@@ -1,0 +1,284 @@
+#include "FusionEngine.h"
+#include "../../../addon/fusion/fusion.hpp"
+#include "../../../addon/fusion/nozzle.hpp"
+#include "JetExhaust.h"
+#include <cmath>
+#include <algorithm>
+
+static constexpr double T_OPT     = 20.0;
+static constexpr double T_STANDBY = 20.0;
+static constexpr double P_STANDBY = 10e6;
+static constexpr double T_PREHEAT = 5.0;
+static constexpr double A0        = 1e-4;
+static constexpr double EXPANSION = 50.0;
+
+// ============================================================
+// 构造 & 析构
+// ============================================================
+
+FusionEngine::FusionEngine()
+    : reactor(new Reacter(1000.0))
+    , nozzle(new FusionNozzle(8.0, 0.85))
+    , expansionRatio(EXPANSION)
+    , deutCapacity(50000.f), h2oCapacity(450000.f)
+    , deutRemain(50000.f), h2oRemain(450000.f)
+    , telemetry()
+{}
+
+FusionEngine::~FusionEngine() { delete reactor; delete nozzle; }
+
+void FusionEngine::init(float vol, float expR, float deutCap, float h2oCap) {
+    reactor->V = vol;
+    expansionRatio = expR;
+    deutCapacity = deutCap; h2oCapacity = h2oCap;
+    deutRemain = deutCap;  h2oRemain  = h2oCap;
+
+    double Tk = T_STANDBY * keV_to_J / k_B;
+    double nD = P_STANDBY / (2.0 * k_B * Tk);
+    double Tp = T_PREHEAT * keV_to_J / k_B;
+    double Pi = 2.0 * nD * k_B * Tp;
+
+    reactor->reacterInit(T_PREHEAT, Pi, A0);
+    reactor->reacterSetGoal(T_STANDBY, P_STANDBY);
+    reactor->reacterSetNozzle(static_cast<double>(expansionRatio), 0.0);
+    // 初始: SHUTDOWN (冷堆)
+    mode = EngineMode::SHUTDOWN;
+    cachedThrust = 0.f;
+}
+
+// ============================================================
+// 控制输入
+// ============================================================
+
+void FusionEngine::setThrottle(float t)    { throttle = std::clamp(t, 0.25f, 4.0f); }
+void FusionEngine::setAfterburner(float ab) { afterburner = std::clamp(ab, 0.f, 1.f); }
+
+// ============================================================
+// 内部映射
+// ============================================================
+
+float FusionEngine::throttleToGoalP(float t) const {
+    t = std::clamp(t, 0.25f, 4.0f);
+    return std::sqrt(t) * 100e6f;   // sqrt(0.25)=0.5→50MPa, sqrt(4)=2→200MPa
+}
+
+float FusionEngine::computeWaterW() const {
+    double Pesc = reactor->P_esc;
+    if (Pesc <= 0) return 0.f;
+    return static_cast<float>(4.0 * Pesc / E_process_H2O);
+}
+
+// ============================================================
+// 反应堆子步
+// ============================================================
+
+static float runReactorSteps(Reacter* r, float dt) {
+    int steps = static_cast<int>(std::ceil(dt / 0.002));
+    steps = std::clamp(steps, 1, 50);  // 配合 dt cap 0.1s → max 2ms/步
+    float sdt = dt / static_cast<float>(steps);
+    float dTot = 0.f;
+    for (int i = 0; i < steps; i++) {
+        r->reacterForward(static_cast<double>(sdt));
+        dTot += static_cast<float>(r->mass_flow_inj * static_cast<double>(sdt));
+    }
+    return dTot;
+}
+
+// ============================================================
+// 主更新
+// ============================================================
+
+EngineConsumption FusionEngine::update(float dt, float totalMass,
+                                        float dRem, float hRem,
+                                        bool wPressed, bool shiftHeld) {
+    EngineConsumption c;
+    deutRemain = dRem;
+    h2oRemain  = hRem;
+
+    // --- 0. 死/泄状态不做任何事 ---
+    if (mode == EngineMode::SHUTDOWN || mode == EngineMode::DEPRESS) {
+        cachedThrust = 0.f;
+        telemetry = {};
+        return c;
+    }
+
+    // --- 1. 按模式设 goal_P ---
+    double goalP = P_STANDBY;   // STARTUP / STANDBY 固定
+    if (mode == EngineMode::COMBAT) {
+        goalP = static_cast<double>(throttleToGoalP(throttle));
+    }
+    reactor->reacterSetGoal(T_OPT, goalP);
+
+    // --- 2. 注水: w = P_esc / E_H2O, flow = afterburner² × w ---
+    float waterFlow = 0.f;
+    if (wPressed) {
+        float w = computeWaterW();
+        waterFlow = afterburner * afterburner * w;
+    }
+    if (h2oRemain <= 0.f) waterFlow = 0.f;
+    reactor->reacterSetNozzle(static_cast<double>(expansionRatio),
+                              static_cast<double>(waterFlow));
+
+    // --- 3. 反应堆子步 ---
+    float dUsed = 0.f;
+    if (deutRemain > 0.f) {
+        dUsed = runReactorSteps(reactor, dt);
+        if (dUsed > deutRemain) dUsed = deutRemain;
+    }
+    deutRemain -= dUsed;
+    c.deut_kg = dUsed;
+
+    // --- 4. 水消耗 ---
+    float hUsed = waterFlow * dt;
+    if (hUsed > h2oRemain) hUsed = h2oRemain;
+    h2oRemain -= hUsed;
+    c.h2o_kg = hUsed;
+
+    // --- 5. STARTUP → STANDBY 自动切换 ---
+    if (mode == EngineMode::STARTUP && reactor->mode == ReactorMode::STEADY) {
+        mode = EngineMode::STANDBY;
+    }
+
+    // --- 6. 喷管 (每帧) ---
+    nozzle->setReactorState(*reactor);
+    nozzle->compute();
+    float rawThrust = static_cast<float>(nozzle->getThrust());
+    float rawAccel  = (totalMass > 0.1f) ? rawThrust / totalMass : 0.f;
+
+    // --- 7. afterburner 衰减 (加速度 > 10g) ---
+    c.crew_dmg = 0.f;
+    telemetry.overloading = false;
+    if (rawAccel > 98.f) {
+        if (shiftHeld) {
+            telemetry.overloading = true;
+            c.crew_dmg = (rawAccel - 98.f) * dt;
+        } else {
+            afterburner *= 0.98f;
+            if (afterburner < 1e-4f) afterburner = 0.f;
+        }
+    }
+
+    cachedThrust = rawThrust;
+
+    // --- 8. 遥测 ---
+    telemetry.exhaustVelocity = static_cast<float>(nozzle->getExhaustVelocity());
+    telemetry.thrustForce     = rawThrust;
+    telemetry.massFlowRate    = static_cast<float>(nozzle->getMassFlowTotal());
+    telemetry.acceleration    = rawAccel;
+    telemetry.fusionPower     = static_cast<float>(reactor->P_fus);
+    telemetry.fusionFuelFlow  = static_cast<float>(reactor->mass_flow_inj);
+    telemetry.goalPressure    = static_cast<float>(goalP);
+    telemetry.currentTemp     = static_cast<float>(reactor->T_keV);
+    telemetry.currentPressure = static_cast<float>(reactor->P);
+    telemetry.waterFlow       = waterFlow;
+    telemetry.startupDone     = (mode == EngineMode::STANDBY || mode == EngineMode::COMBAT);
+
+    // --- 9. 自动填 exhaust state（物理数据）---
+    fillExhaustState(m_exhaustState);
+
+    return c;
+}
+
+// ============================================================
+// 模式控制
+// ============================================================
+
+void FusionEngine::cmdStartup() {
+    if (mode == EngineMode::STARTUP) return;
+    double Tk = T_STANDBY * keV_to_J / k_B;
+    double nD = P_STANDBY / (2.0 * k_B * Tk);
+    double Tp = T_PREHEAT * keV_to_J / k_B;
+    double Pi = 2.0 * nD * k_B * Tp;
+    reactor->reacterInit(T_PREHEAT, Pi, A0);
+    reactor->reacterSetGoal(T_STANDBY, P_STANDBY);
+    reactor->reacterSetNozzle(static_cast<double>(expansionRatio), 0.0);
+    reactor->reacterCtrlTrigger(1);  // STARTUP (a=b=0, 闭口爬升)
+    mode = EngineMode::STARTUP;
+}
+
+void FusionEngine::cmdStandby() {
+    if (mode == EngineMode::STANDBY) return;
+    reactor->reacterCtrlTrigger(2);  // STEADY
+    reactor->reacterSetGoal(T_STANDBY, P_STANDBY);
+    mode = EngineMode::STANDBY;
+}
+
+void FusionEngine::cmdCombat() {
+    if (mode == EngineMode::COMBAT) return;
+    reactor->reacterCtrlTrigger(2);  // STEADY
+    mode = EngineMode::COMBAT;
+}
+
+void FusionEngine::cmdShutdown() {
+    reactor->reacterShutdown();
+    mode = EngineMode::SHUTDOWN;
+    cachedThrust = 0.f;
+}
+
+void FusionEngine::cmdDepress() {
+    reactor->reacterCtrlTrigger(3);
+    mode = EngineMode::DEPRESS;
+}
+
+const char* FusionEngine::getModeName() const {
+    switch (mode) {
+        case EngineMode::SHUTDOWN: return "SHUTDOWN";
+        case EngineMode::STARTUP:  return "STARTUP";
+        case EngineMode::STANDBY:  return "STANDBY";
+        case EngineMode::COMBAT:   return "COMBAT";
+        case EngineMode::DEPRESS:  return "DEPRESS";
+        default:                   return "???";
+    }
+}
+
+// ============================================================
+// 燃料
+// ============================================================
+
+void FusionEngine::resetFuel() {
+    deutRemain = deutCapacity;
+    h2oRemain  = h2oCapacity;
+}
+
+// ============================================================
+// 尾焰渲染数据
+// ============================================================
+void FusionEngine::fillExhaustState(ExhaustState& s) const {
+    if (mode == EngineMode::SHUTDOWN || mode == EngineMode::DEPRESS) {
+        s.active = false;
+        return;
+    }
+
+    s.ve         = static_cast<float>(nozzle->getExhaustVelocity());
+    s.frozenness = static_cast<float>(nozzle->getFrozenness());
+
+    // 独立质量流率: 氘 & 水, 不互相绑定
+    s.plasmaFlow = static_cast<float>(nozzle->getMassFlowPlasma());
+    s.waterFlow  = static_cast<float>(nozzle->getMassFlowWater());
+    s.R_exit     = static_cast<float>(nozzle->getExitRadius());
+    s.T_mix_K    = static_cast<float>(nozzle->getMixtureTemperature());
+
+    s.active = (cachedThrust > 0.01f);
+}
+
+// ============================================================
+// 尾焰渲染（附属 JetExhaust）
+// ============================================================
+
+void FusionEngine::setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction) {
+    m_exhaustState.nozzlePos = nozzlePos;
+    m_exhaustState.direction = direction;
+}
+
+void FusionEngine::drawExhaust(sf::RenderTarget& target) {
+    m_exhaust.setState(m_exhaustState);
+    m_exhaust.draw(target);
+}
+
+void FusionEngine::drawSplashes(sf::RenderTarget& target,
+                                const std::vector<EnemySplashInfo>& enemies) const {
+    m_exhaust.drawSplashes(target, enemies);
+}
+
+float FusionEngine::getTanO() const { return m_exhaust.getTanO(); }
+float FusionEngine::getTanH() const { return m_exhaust.getTanH(); }

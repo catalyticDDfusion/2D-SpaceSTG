@@ -1,0 +1,90 @@
+#pragma once
+#include "IGameState.h"
+#include "../entity/ShipPlayer.h"
+#include "../entity/ShipEnemy.h"
+#include "../entities/Bullet.h"
+#include "../entities/missile.h"
+#include "../ui/Ui.h"
+#include "../world/Bloom.h"
+#include "../world/aimBox.h"
+#include "../world/WaveManager.h"
+#include "../world/SimpleExhaustRenderer.h"
+#include "../world/ExhaustImpingement.h"
+#include "../world/effects.h"
+#include "../cmd/PlayerCmd.h"
+#include "../cmd/EnemyCmd.h"
+#include "../shipyard/PrefabShips.h"
+#include <list>
+#include <vector>
+#include <memory>
+
+// ============================================================
+// PlayingState — 游戏本体状态
+// ============================================================
+
+class PlayingState : public IGameState {
+public:
+    PlayingState();
+
+    void handleEvent(const sf::Event& event, sf::RenderWindow& window) override;
+    void update(float deltaTime) override;
+    void render(sf::RenderWindow& window) override;
+    void onEnter() override;
+    void onExit() override;
+
+    const sf::View& getGameView() const { return m_gameView; }
+    sf::View&       getGameViewRef()    { return m_gameView; }
+    sf::RenderWindow* getWindow()       { return m_window; }
+    void setWindow(sf::RenderWindow* w) { m_window = w; }
+
+    // 供 PlayingState::handleEvent 中 lambda 访问
+    ShipPlayer* getPlayer() const { return m_playerShip.get(); }
+
+private:
+    sf::RenderWindow* m_window = nullptr;
+
+    sf::View m_gameView;
+    sf::View m_uiView;
+    sf::FloatRect m_letterboxViewport{{0.f, 0.f}, {1.f, 1.f}};
+    float m_currentZoom = 1.0f;
+
+    // ── 游戏世界 ──
+    std::unique_ptr<ShipPlayer> m_playerShip;
+    std::list<ShipEnemy> m_enemies;
+    std::vector<Bullet> m_bullets;
+    std::vector<Missile> m_missiles;
+    std::vector<warHeadExplosion> m_explosions;
+    GameUI m_ui;
+    int m_bulletId = 0;
+
+    // ── Cmd 层 ──
+    PlayerCmd m_playerCmd;
+    EnemyCmd  m_enemyCmd;
+
+    // ── 系统 ──
+    BloomRenderer         m_bloom;
+    ParticleSystem        m_particles;
+    WaveManager           m_waveManager;
+    SimpleExhaustRenderer  m_simpleExhaust;
+    ExhaustImpingement     m_impingement;
+
+    // ── 瞄准框 ──
+    EnemyAimBox    m_enemyAimBox;
+    MissileAimBox  m_missileAimBox;
+    myMissileAimBox m_myMissileAimBox;
+    myPos          m_myPosAimBox;
+    MouseCrosshair m_mouseCrosshair;
+
+    // ── 预计算鼠标坐标（每帧一次，避免 OS 重复查询）──
+    sf::Vector2f m_mouseWorld;  // 游戏世界坐标
+    sf::Vector2f m_mouseUI;     // UI 坐标
+
+    // ── 内部方法 ──
+    void initWorld();
+    void destroyWorld();
+    void applyLetterbox();  // 根据当前窗口大小计算并应用 letterbox viewport
+    void updateEntities(float deltaTime);
+    void processCollisions();
+    void cleanupDeadEntities();
+    static float getDist(sf::Vector2f a, sf::Vector2f b);
+};

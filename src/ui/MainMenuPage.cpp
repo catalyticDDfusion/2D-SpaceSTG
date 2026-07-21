@@ -1,0 +1,115 @@
+#include "MainMenuPage.h"
+#include "Utility.h"
+
+MainMenuPage::MainMenuPage()
+    : titleText(getSharedFont())
+{
+    // 标题
+    titleText.setString("SPACE STG");
+    titleText.setCharacterSize(64);
+    titleText.setFillColor(sf::Color(220, 220, 255, 255));
+    // 居中（在 onEnter 中根据窗口大小调整位置）
+
+    // 开始按钮
+    startButton.setSize(sf::Vector2f(280.f, 60.f));
+    startButton.setText("Start Game");
+    startButton.setColors(
+        sf::Color(40, 80, 40, 200),
+        sf::Color(60, 120, 60, 220),
+        sf::Color(20, 40, 20, 240)
+    );
+
+    // 设置按钮（预留，点击后回调由 Game 注入）
+    settingsButton.setSize(sf::Vector2f(280.f, 60.f));
+    settingsButton.setText("Settings");
+    settingsButton.setColors(
+        sf::Color(60, 60, 60, 200),
+        sf::Color(100, 100, 100, 220),
+        sf::Color(40, 40, 40, 240)
+    );
+
+    // 退出按钮
+    exitButton.setSize(sf::Vector2f(280.f, 60.f));
+    exitButton.setText("Exit");
+    exitButton.setColors(
+        sf::Color(80, 40, 40, 200),
+        sf::Color(140, 60, 60, 220),
+        sf::Color(50, 20, 20, 240)
+    );
+
+    // 半透明黑色背景
+    backgroundDim.setFillColor(sf::Color(0, 0, 0, 180));
+}
+
+void MainMenuPage::onEnter() {
+    // 布局由 Game 在构造时调用一次 layoutForWindow（或者在这里做）
+    // 实际布局放在 render 前由 Game 调用 setLayout 完成
+}
+
+void MainMenuPage::onExit() {
+    // 离开主菜单时的清理（暂无需求）
+}
+
+void MainMenuPage::setOnStartGame(std::function<void()> callback) {
+    onStartGame = std::move(callback);
+    startButton.setCallback([this]() {
+        if (onStartGame) onStartGame();
+    });
+}
+
+void MainMenuPage::setOnExitGame(std::function<void()> callback) {
+    onExitGame = std::move(callback);
+    exitButton.setCallback([this]() {
+        if (onExitGame) onExitGame();
+    });
+}
+
+void MainMenuPage::setOnSettings(std::function<void()> callback) {
+    onSettings = std::move(callback);
+    settingsButton.setCallback([this]() {
+        if (onSettings) onSettings();
+    });
+}
+
+// 供 Game 调用，根据窗口大小布局元素
+void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
+    // 固定逻辑分辨率为 1600x1200，保证配合 Viewport 不变形
+    sf::Vector2u winSize(1600, 1200);
+    float cx = static_cast<float>(winSize.x) / 2.f;
+    float cy = static_cast<float>(winSize.y) / 2.f;
+
+    // 标题在窗口上半部分
+    sf::FloatRect tb = titleText.getLocalBounds();
+    titleText.setOrigin(sf::Vector2f(tb.position.x + tb.size.x / 2.f,
+                                      tb.position.y + tb.size.y / 2.f));
+    titleText.setPosition(sf::Vector2f(cx, cy - 200.f));
+
+    // 背景覆盖全窗口
+    backgroundDim.setSize(sf::Vector2f(static_cast<float>(winSize.x),
+                                        static_cast<float>(winSize.y)));
+
+    // 按钮垂直排列
+    startButton.setPosition(sf::Vector2f(cx - 140.f, cy - 60.f));
+    settingsButton.setPosition(sf::Vector2f(cx - 140.f, cy + 30.f));
+    exitButton.setPosition(sf::Vector2f(cx - 140.f, cy + 120.f));
+}
+
+void MainMenuPage::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
+    startButton.handleEvent(event, window);
+    settingsButton.handleEvent(event, window);
+    exitButton.handleEvent(event, window);
+}
+
+void MainMenuPage::update(float deltaTime) {
+    // 主菜单无动态内容
+    (void)deltaTime;
+}
+
+void MainMenuPage::render(sf::RenderWindow& window) {
+    window.draw(backgroundDim);
+    window.draw(titleText);
+    startButton.render(window);
+    settingsButton.render(window);
+    exitButton.render(window);
+    mouseCrosshair.drawAt(window, 1.f);
+}

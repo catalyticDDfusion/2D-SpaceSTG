@@ -1,0 +1,114 @@
+#include "SimpleExhaustRenderer.h"
+#include <cmath>
+#include <algorithm>
+#include <cstdint>
+
+void SimpleExhaustRenderer::submit(const SimpleExhaustState& s) {
+    if (s.active && s.opacity > 0.001f && s.length > 0.1f)
+        m_exhausts.push_back(s);
+}
+
+void SimpleExhaustRenderer::clear() {
+    m_exhausts.clear();
+}
+
+// ============================================================
+// init — 懒初始化 RT + blur shader（参考 BloomRenderer）
+// ============================================================
+
+void SimpleExhaustRenderer::init(const sf::RenderTarget& target) {
+    if (m_inited) return;
+
+    sf::Vector2u sz = target.getSize();
+    float viewAR = target.getView().getSize().x / target.getView().getSize().y;
+    unsigned int hh = sz.y / 2;
+    unsigned int hw = static_cast<unsigned int>(static_cast<float>(hh) * viewAR);
+    if (hw < 1) hw = 1;
+    (void)m_rt.resize({hw, hh});
+    m_rt.setSmooth(true);
+
+    if (!m_blurShader.loadFromFile("assets/batch_blur.frag",
+                                     sf::Shader::Type::Fragment))
+        printf("[WARN] batch_blur.frag load failed for SimpleExhaust\n");
+
+    m_inited = true;
+}
+
+// ============================================================
+// drawBatch — RT 绘制 → blur → 合成
+// ============================================================
+
+void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
+    if (m_exhausts.empty()) return;
+
+    init(target);
+
+    sf::Vector2u bSize = m_rt.getSize();
+    if (bSize.x == 0 || bSize.y == 0) return;
+
+    sf::Vector2f vs = target.getView().getSize();
+    sf::Vector2f vc = target.getView().getCenter();
+
+    // ---- Pass 1: 世界坐标画入 RT ----
+    sf::View rtView = target.getView();
+    rtView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
+    m_rt.setView(rtView);
+    m_rt.clear(sf::Color::Transparent);
+
+    sf::VertexArray tris(sf::PrimitiveType::Triangles);
+    tris.resize(m_exhausts.size() * 6);
+
+    for (size_t i = 0; i < m_exhausts.size(); ++i) {
+        const auto& s = m_exhausts[i];
+
+        sf::Vector2f dir = s.direction;
+        float len2 = dir.x * dir.x + dir.y * dir.y;
+        if (len2 < 0.0001f) { dir = {0.f, -1.f}; }
+        else dir = dir / std::sqrt(len2);
+        sf::Vector2f perp(-dir.y, dir.x);
+
+        float halfRad = s.halfAngleDeg * 3.14159265f / 180.f;
+        float nearHalf = 1.5f;
+        float farHalf  = nearHalf + s.length * std::tan(halfRad);
+
+        sf::Vector2f nPos = s.nozzlePos;
+        sf::Vector2f tip  = nPos + dir * s.length;
+
+        uint8_t ao = static_cast<uint8_t>(std::clamp(s.opacity * 255.f, 0.f, 255.f));
+        sf::Color col0 = s.color; col0.a = ao;
+        sf::Color col1 = s.color; col1.a = 0;
+
+        sf::Vector2f nearL = nPos - perp * nearHalf;
+        sf::Vector2f nearR = nPos + perp * nearHalf;
+        sf::Vector2f farL  = tip  - perp * farHalf;
+        sf::Vector2f farR  = tip  + perp * farHalf;
+
+        size_t vi = i * 6;
+        tris[vi+0].position = nearL; tris[vi+0].color = col0;
+        tris[vi+1].position = nearR; tris[vi+1].color = col0;
+        tris[vi+2].position = farR;  tris[vi+2].color = col1;
+        tris[vi+3].position = nearL; tris[vi+3].color = col0;
+        tris[vi+4].position = farR;  tris[vi+4].color = col1;
+        tris[vi+5].position = farL;  tris[vi+5].color = col1;
+    }
+
+    sf::RenderStates st;
+    st.blendMode = sf::BlendAdd;
+    m_rt.draw(tris, st);
+    m_rt.display();
+
+    // ---- Pass 2+3: 模糊 + 合成 ----
+    m_blurShader.setUniform("texture", m_rt.getTexture());
+    m_blurShader.setUniform("texSize",
+        sf::Vector2f(1.f / bSize.x, 1.f / bSize.y));
+    m_blurShader.setUniform("sigma", blurSigma);
+
+    sf::Sprite sprite(m_rt.getTexture());
+    sprite.setPosition(vc - vs * 0.5f);
+    sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
+
+    sf::RenderStates blurStates;
+    blurStates.shader    = &m_blurShader;
+    blurStates.blendMode = sf::BlendAdd;
+    target.draw(sprite, blurStates);
+}
