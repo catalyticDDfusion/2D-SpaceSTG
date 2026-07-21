@@ -1,0 +1,44 @@
+#include "PausedState.h"
+#include "../world/music.h"
+
+PausedState::PausedState() = default;
+
+void PausedState::setOnResume(std::function<void()> cb) {
+    m_onResume = std::move(cb);
+    m_pausePage.setOnResume([this]() { if (m_onResume) m_onResume(); });
+}
+
+void PausedState::setOnReturnToMenu(std::function<void()> cb) {
+    m_onReturnToMenu = std::move(cb);
+    m_pausePage.setOnReturnToMenu([this]() { if (m_onReturnToMenu) m_onReturnToMenu(); });
+}
+
+void PausedState::onEnter() {
+    m_pausePage.onEnter();
+}
+
+void PausedState::onExit() {
+    m_pausePage.onExit();
+    MusicPlayer::getInstance().resume();
+}
+
+void PausedState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
+    // Esc → 恢复
+    if (event.is<sf::Event::KeyPressed>()) {
+        const auto& key = event.getIf<sf::Event::KeyPressed>();
+        if (key->code == sf::Keyboard::Key::Escape) {
+            if (m_onResume) m_onResume();
+            return;
+        }
+    }
+    m_pausePage.handleEvent(event, window);
+}
+
+void PausedState::update(float deltaTime) {
+    m_pausePage.update(deltaTime);
+}
+
+void PausedState::render(sf::RenderWindow& window) {
+    window.setView(window.getDefaultView());
+    m_pausePage.render(window);
+}

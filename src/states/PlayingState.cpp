@@ -1,0 +1,548 @@
+#include "PlayingState.h"
+#include "PausedState.h"
+#include "MainMenuState.h"
+#include "SettingsState.h"
+#include "StateMachine.h"
+#include "WorldContext.h"
+#include "../world/music.h"
+#include "Utility.h"
+#include "../world/effects.h"
+#include "../world/aimBox.h"
+#include "../world/ArmorCollision.h"
+#include "../world/AreaDamage.h"
+#include "../system/armor/ArmorSystem.h"
+#include "../shipyard/PrefabShips.h"
+#include <cmath>
+#include <algorithm>
+#include <iostream>
+
+// ============================================================
+// 构造
+// ============================================================
+
+PlayingState::PlayingState() = default;
+
+float PlayingState::getDist(sf::Vector2f a, sf::Vector2f b) {
+    float dx = a.x - b.x;
+    float dy = a.y - b.y;
+    return std::sqrt(dx * dx + dy * dy);
+}
+
+// ============================================================
+// 生命周期
+// ============================================================
+
+void PlayingState::onEnter() {
+    initWorld();
+}
+
+void PlayingState::onExit() {
+    destroyWorld();
+}
+
+void PlayingState::initWorld() {
+    destroyWorld();
+
+    auto playerCfg = PrefabShips::PlayerStandard();
+    m_playerShip = std::make_unique<ShipPlayer>(
+        playerCfg,
+        sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f));
+
+    m_playerShip->setBloom(&m_bloom);
+    m_playerShip->setParticles(&m_particles);
+
+    // 绑定 PlayerCmd 能力
+    m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
+
+    // 设置敌人模板
+    auto enemyCfg = PrefabShips::EnemyStandard();
+    m_waveManager.setEnemyShipConfig(enemyCfg);
+    m_enemyCmd.bindCapabilities(enemyCfg.toCapabilities());
+
+    m_enemies.clear();
+    m_bullets.clear();
+    m_missiles.clear();
+    m_explosions.clear();
+
+    m_bulletId = 0;
+    m_currentZoom = 1.0f;
+    m_gameView.setCenter(m_playerShip->getPosition());
+    m_gameView.setSize(sf::Vector2f(1600.f, 1200.f));
+
+    // 初始化 letterbox viewport（否则要等第一次 resize 事件才正确）
+    applyLetterbox();
+}
+
+void PlayingState::destroyWorld() {
+    if (m_playerShip) {
+        if (m_playerShip->m_thrustHandle >= 0) {
+            SoundEffectPlayer::getInstance().stopLooped(m_playerShip->m_thrustHandle);
+        }
+        m_playerShip.reset();
+    }
+    m_enemies.clear();
+    m_bullets.clear();
+    m_missiles.clear();
+    m_explosions.clear();
+    m_bulletId = 0;
+
+    SoundEffectPlayer::getInstance().stopAllEffect();
+}
+
+// ============================================================
+// applyLetterbox — 根据窗口实际尺寸计算并应用 letterbox viewport
+// ============================================================
+
+void PlayingState::applyLetterbox() {
+    if (!m_window) return;
+
+    auto size = m_window->getSize();
+    float targetRatio = 1600.f / 1200.f;
+    float windowRatio = static_cast<float>(size.x) / static_cast<float>(size.y);
+
+    float sizeX = 1.f, sizeY = 1.f;
+    float posX  = 0.f, posY  = 0.f;
+
+    if (windowRatio > targetRatio) {
+        sizeX = targetRatio / windowRatio;
+        posX  = (1.f - sizeX) / 2.f;
+    } else {
+        sizeY = windowRatio / targetRatio;
+        posY  = (1.f - sizeY) / 2.f;
+    }
+    m_letterboxViewport = sf::FloatRect({posX, posY}, {sizeX, sizeY});
+
+    m_gameView = m_window->getDefaultView();
+    m_gameView.setViewport(m_letterboxViewport);
+
+    m_uiView = m_window->getDefaultView();
+    m_uiView.setViewport(m_letterboxViewport);
+}
+
+// ============================================================
+// 事件处理
+// ============================================================
+
+void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
+    // Esc → 暂停
+    if (event.is<sf::Event::KeyPressed>()) {
+        const auto& key = event.getIf<sf::Event::KeyPressed>();
+        if (key->code == sf::Keyboard::Key::Escape && m_fsm) {
+            auto paused = std::make_unique<PausedState>();
+            paused->setOnResume([this]() {
+                m_fsm->pop();
+            });
+            paused->setOnReturnToMenu([this]() {
+                m_fsm->pop();
+                m_fsm->pop();
+                auto menu = std::make_unique<MainMenuState>();
+                menu->setWindow(m_window);
+                menu->setOnStartGame([this]() {
+                    auto playing = std::make_unique<PlayingState>();
+                    playing->setWindow(m_window);
+                    m_fsm->replace(std::move(playing));
+                });
+                menu->setOnSettings([this]() {
+                    auto settings = std::make_unique<SettingsState>();
+                    settings->layoutForWindow(*m_window);
+                    settings->setOnBack([this]() { m_fsm->pop(); });
+                    m_fsm->push(std::move(settings));
+                });
+                menu->setOnExitGame([this]() {
+                    if (m_window) m_window->close();
+                });
+                m_fsm->replace(std::move(menu));
+            });
+            paused->layoutForWindow(window);
+
+            MusicPlayer::getInstance().pause();
+            if (m_playerShip && m_playerShip->m_thrustHandle >= 0) {
+                SoundEffectPlayer::getInstance().stopLooped(m_playerShip->m_thrustHandle);
+                m_playerShip->m_thrustHandle = -1;
+            }
+
+            m_fsm->push(std::move(paused));
+            return;
+        }
+    }
+
+    // 窗口拉伸
+    if (const auto* resized = event.getIf<sf::Event::Resized>()) {
+        applyLetterbox();
+    }
+
+    // 滚轮缩放
+    if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
+        if (mw->wheel == sf::Mouse::Wheel::Vertical) {
+            m_currentZoom *= (mw->delta > 0) ? 0.9f : 1.1f;
+            if (m_currentZoom < 0.2f) m_currentZoom = 0.2f;
+            if (m_currentZoom > 20.0f) m_currentZoom = 20.0f;
+        }
+    }
+
+    // 测试: 右键生成敌方导弹
+    if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
+        if (mb->button == sf::Mouse::Button::Right && m_playerShip && !m_playerShip->isDead()) {
+            sf::Vector2i pixel(mb->position.x, mb->position.y);
+            sf::Vector2f worldPos = window.mapPixelToCoords(pixel, m_gameView);
+
+            sf::Vector2f toPlayer = m_playerShip->getPosition() - worldPos;
+            float dist = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
+            if (dist > 0.0001f) toPlayer /= dist;
+            sf::Vector2f initVel = toPlayer * 50.f;
+
+            LaunchCommand testCmd{m_playerShip.get(), GuidanceMode::ImprovedPN,
+                                   5.f, FuzeMode::Contact, 200.f, 10.f};
+            m_missiles.emplace_back(worldPos, initVel, 1,
+                                     m_playerShip.get(), PrefabShips::HVAR, testCmd);
+            auto& missile = m_missiles.back();
+            missile.setParticles(&m_particles);
+            missile.setExhaustRenderer(&m_simpleExhaust);
+        }
+    }
+
+    // 转发给 UI（切到 UI view 确保按钮坐标映射正确）
+    {
+        sf::View prevView = window.getView();
+        window.setView(m_uiView);
+        m_ui.handleEvent(event, window);
+        window.setView(prevView);
+    }
+}
+
+// ============================================================
+// 更新
+// ============================================================
+
+void PlayingState::update(float deltaTime) {
+    if (!m_playerShip) return;
+
+    // 视图跟随
+    m_gameView.setCenter(m_playerShip->getPosition());
+    m_gameView.setSize(sf::Vector2f(1600.f, 1200.f) * m_currentZoom);
+    if (m_window) m_window->setView(m_gameView);
+
+    // 波次刷新
+    m_waveManager.update(m_enemies, *m_playerShip, m_enemies);
+
+    // ── ★ 新流程: 输入 → Cmd → 执行 → 物理 ──
+
+    // 1. 采集输入
+    InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
+    std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
+
+    // ★ 预计算鼠标世界/UI坐标（每帧一次，后续消费者复用）
+    m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
+    m_mouseUI    = m_window->mapPixelToCoords(input.mousePixel, m_uiView);
+
+    // 2. PlayerCmd 生成 ShipCommand
+    ShipCommand playerCmd = m_playerCmd.build(input, uiCmds);
+
+    // 为导弹命令填充目标 (需要敌人列表)
+    if (playerCmd.launchMissile.active && !playerCmd.launchMissile.target) {
+        ShipEnemy* closest = nullptr;
+        float minDist = 1e9f;
+        for (auto& enemy : m_enemies) {
+            if (enemy.isDead()) continue;
+            float d = getDist(enemy.getPosition(), m_playerShip->getPosition());
+            if (d < minDist) { minDist = d; closest = &enemy; }
+        }
+        playerCmd.launchMissile.target = closest;
+    }
+
+    // 枪瞄准点：复用预计算的世界坐标
+    playerCmd.fireGun.aimPoint = m_mouseWorld;
+
+    // 3. ShipPlayer 执行命令
+    auto results = m_playerShip->executeCommand(
+        playerCmd, deltaTime, m_bullets, m_missiles, m_enemies, m_bulletId);
+
+    // 4. 敌人: EnemyCmd → ShipCommand → executeCommand
+    for (auto& enemy : m_enemies) {
+        if (enemy.isDead()) continue;
+
+        enemy.setParticles(&m_particles);
+        enemy.setExhaustRenderer(&m_simpleExhaust);
+
+        m_enemyCmd.bindCapabilities(enemy.getCapabilities());
+
+        TelemetrySnapshot selfSnap = enemy.snapshot();
+        ShipCommand enemyCmd = m_enemyCmd.build(
+            selfSnap,
+            m_playerShip->getPosition(),
+            m_playerShip->getVelocity(),
+            enemy.enemyGun.getBulletSpeed(),
+            deltaTime,
+            enemy.enemyNavParams);
+
+        // 枪瞄准点: 世界空间 (从 EnemyCmd 的 aimPoint 拿到)
+        // EnemyCmd 产出 aimPoint 已经在世界坐标
+
+        enemy.executeCommand(enemyCmd, deltaTime,
+                              m_bullets, m_missiles, m_bulletId,
+                              m_playerShip.get());
+    }
+
+    // 5. 物理更新
+    m_playerShip->updatePhysics(deltaTime);
+    for (auto& enemy : m_enemies) {
+        if (!enemy.isDead()) enemy.updatePhysics(deltaTime);
+    }
+
+    // ★ 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd
+    m_playerCmd.syncAfterburner(m_playerShip->m_cmdAfterburner);
+
+    // ── 子弹/导弹/粒子 ──
+    for (auto& bullet  : m_bullets)   bullet.update(deltaTime);
+    for (auto& missile : m_missiles) {
+        missile.setParticles(&m_particles);
+        missile.update(deltaTime);
+    }
+    for (auto& exp     : m_explosions) exp.update(deltaTime);
+
+    // 给导弹注入尾焰
+    for (auto& missile : m_missiles) {
+        missile.setExhaustRenderer(&m_simpleExhaust);
+    }
+
+    m_particles.update(deltaTime);
+    SoundEffectPlayer::getInstance().update();
+
+    // ── 自身位置指示器 ──
+    m_myPosAimBox.update(m_playerShip->getPosition(), m_playerShip->getVelocity());
+
+    // ── 碰撞 ──
+    processCollisions();
+
+    // ── 尾焰 ──
+    {
+        const auto& t = m_playerShip->m_propulsion.getTelemetry();
+        float thrustForce = t.massFlowRate * t.exhaustVelocity;
+        float jetPower    = 0.5f * thrustForce * t.exhaustVelocity;
+        const auto& es    = m_playerShip->getExhaustState();
+
+        m_playerShip->applyExhaustDamage(m_enemies, m_missiles, deltaTime);
+        m_impingement.update(*m_playerShip, m_enemies, jetPower, thrustForce, es);
+    }
+
+    // ── 清理 ──
+    cleanupDeadEntities();
+
+    // ── UI ──
+    TelemetrySnapshot snap = m_playerShip->snapshot();
+    snap.lastFeedbacks = results;
+    m_ui.update(snap);
+}
+
+// ============================================================
+// processCollisions — 不变, 只更新类型名
+// ============================================================
+
+void PlayingState::processCollisions() {
+    std::vector<ArmorSystem*> enemyArmors;
+    for (auto& e : m_enemies)
+        if (!e.isDead())
+            enemyArmors.push_back(&e.armor);
+    std::vector<ArmorSystem*> playerArmorList;
+    if (!m_playerShip->isDead())
+        playerArmorList.push_back(&m_playerShip->armor);
+
+    // 导弹装甲也加入子弹碰撞目标列表
+    for (auto& m : m_missiles) {
+        if (m.isDead()) continue;
+        if (m.ownerType != 0)
+            enemyArmors.push_back(&m.getArmor());
+        else
+            playerArmorList.push_back(&m.getArmor());
+    }
+
+    std::vector<ArmorSystem*> allTargets;
+    allTargets.insert(allTargets.end(), enemyArmors.begin(), enemyArmors.end());
+    allTargets.insert(allTargets.end(), playerArmorList.begin(), playerArmorList.end());
+
+    // 导弹 vs 目标
+    for (auto& m : m_missiles) {
+        if (m.isDead()) continue;
+        bool hit = false;
+
+        if (m.m_fuze == FuzeMode::Proximity && m.m_target && !m.m_target->isDead()) {
+            sf::Vector2f tc = m.m_target->getPosition();
+            sf::FloatRect tb = m.m_target->getBounds();
+            float targetSize = std::max(tb.size.x, tb.size.y);
+            float triggerR = targetSize + m.m_proxFuseDist;
+
+            sf::Vector2f disp = m.getPosition() - m.getPrevPosition();
+            if (disp.x == 0.f && disp.y == 0.f) disp = m.getVelocity() * 0.016f;
+            sf::Vector2f nextPos = m.getPosition() + disp;
+            float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
+                      + (nextPos.y - tc.y) * (nextPos.y - tc.y);
+            if (nd2 < triggerR * triggerR) {
+                auto expl = m.detonate(allTargets, m_missiles);
+                SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
+                m_explosions.push_back(expl);
+                hit = true;
+            }
+        }
+
+        if (hit) continue;
+
+        const auto& armors = (m.ownerType == 0) ? enemyArmors : playerArmorList;
+        sf::Vector2f extrapEnd = m.getPosition() + m.getVelocity();
+        float x0 = std::min(m.getPosition().x, extrapEnd.x) - 5.f;
+        float y0 = std::min(m.getPosition().y, extrapEnd.y) - 5.f;
+        float x1 = std::max(m.getPosition().x, extrapEnd.x) + 5.f;
+        float y1 = std::max(m.getPosition().y, extrapEnd.y) + 5.f;
+        sf::FloatRect missileAABB({x0, y0}, {x1 - x0, y1 - y0});
+
+        struct Raw { float t; ArmorSystem* armor; int idx; sf::Vector2f lp; };
+        std::vector<Raw> raws;
+
+        for (auto* arm : armors) {
+            if (!arm) continue;
+            auto opt = missileAABB.findIntersection(arm->GetAABB());
+            if (!opt.has_value()) continue;
+
+            sf::Vector2f lp  = arm->WorldToLocal(m.getPosition());
+            sf::Vector2f lp2 = arm->WorldToLocal(m.getPosition() + m.getVelocity());
+            sf::Vector2f lv  = lp2 - lp;
+
+            const auto& plates = arm->GetPlates();
+            for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
+                if (plates[i].IsDestroyed()) continue;
+                HitResult hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
+                if (hr.hit) raws.push_back({hr.time, arm, i, hr.localPoint});
+            }
+        }
+
+        if (!raws.empty()) {
+            std::sort(raws.begin(), raws.end(),
+                [](const Raw& a, const Raw& b) { return a.t < b.t; });
+            const auto& first = raws[0];
+            float speed = std::sqrt(m.getVelocity().x * m.getVelocity().x
+                                  + m.getVelocity().y * m.getVelocity().y);
+            bool detonateNow = false;
+
+            if (first.t < 0.f) {
+                detonateNow = true;
+            } else if (first.t <= 1.f && speed > 0.0001f) {
+                float distToHit = first.t * speed;
+                if (distToHit <= m.m_contactStandoff) detonateNow = true;
+            }
+
+            if (detonateNow) {
+                sf::Vector2f worldHit = first.armor->LocalToWorld(first.lp);
+                sf::Vector2f flightDir = m.getVelocity();
+                float len2 = flightDir.x * flightDir.x + flightDir.y * flightDir.y;
+                if (len2 > 0.0001f) flightDir /= std::sqrt(len2);
+                else flightDir = {1.f, 0.f};
+
+                m.position = worldHit - flightDir * m.m_contactStandoff;
+                auto expl = m.detonate(allTargets, m_missiles);
+                SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
+                m_explosions.push_back(expl);
+            }
+        }
+    }
+
+    // 子弹 vs 装甲
+    CollisionSystem cs;
+
+    std::function<bool(const Bullet&)> playerBulletFilter = [](const Bullet& b) {
+        return b.getOwnerType() == 0;
+    };
+    auto hits_playerToEnemy = cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter);
+    for (const auto& hi : hits_playerToEnemy) {
+        if (hi.moduleDestroyed && hi.moduleId >= 0) {
+            auto* def = hi.armor->GetModuleDef(hi.moduleId);
+            if (def) std::cout << "[ENEMY MODULE DESTROYED] "
+                               << def->name << std::endl;
+        }
+    }
+
+    std::function<bool(const Bullet&)> enemyBulletFilter = [](const Bullet& b) {
+        return b.getOwnerType() != 0;
+    };
+    auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmorList, enemyBulletFilter);
+    for (const auto& hi : hits_enemyToPlayer) {
+        if (hi.moduleDestroyed && hi.moduleId >= 0) {
+            auto* def = hi.armor->GetModuleDef(hi.moduleId);
+            if (def) std::cout << "[PLAYER MODULE DESTROYED] "
+                               << def->name << std::endl;
+        }
+        SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
+    }
+
+}
+
+// ============================================================
+// cleanupDeadEntities
+// ============================================================
+
+void PlayingState::cleanupDeadEntities() {
+    m_bullets.erase(std::remove_if(m_bullets.begin(), m_bullets.end(),
+        [](const Bullet& b) { return !b.active; }), m_bullets.end());
+
+    m_explosions.erase(std::remove_if(m_explosions.begin(), m_explosions.end(),
+        [](const warHeadExplosion& e) { return e.isDead(); }), m_explosions.end());
+
+    for (auto it = m_enemies.begin(); it != m_enemies.end(); ) {
+        if (it->isDead()) {
+            for (auto& m : m_missiles) {
+                if (m.m_target == &(*it)) m.m_target = nullptr;
+            }
+            it = m_enemies.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    m_missiles.erase(std::remove_if(m_missiles.begin(), m_missiles.end(),
+        [](const Missile& m) { return m.isDead(); }), m_missiles.end());
+}
+
+// ============================================================
+// 渲染
+// ============================================================
+
+void PlayingState::render(sf::RenderWindow& window) {
+    window.setView(m_gameView);
+
+    for (const auto& bullet  : m_bullets)    bullet.draw(window);
+    for (const auto& exp     : m_explosions) exp.draw(window);
+    m_particles.draw(window);
+    m_playerShip->draw(window);
+
+    for (auto& enemy : m_enemies) {
+        enemy.draw(window);
+        m_enemyAimBox.update(enemy.getPosition(), enemy.getVelocity());
+        m_enemyAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+    }
+
+    m_impingement.draw(window);
+    m_impingement.clear();
+
+    m_simpleExhaust.drawBatch(window);
+    m_simpleExhaust.clear();
+
+    for (auto& m : m_missiles) {
+        m.draw(window);
+        if (m.ownerType == 1) {
+            m_missileAimBox.update(m.getPosition(), m.getVelocity());
+            m_missileAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+        } else {
+            m_myMissileAimBox.update(m.getPosition(), m.getVelocity());
+            m_myMissileAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+        }
+    }
+
+    m_myPosAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+    m_mouseCrosshair.drawAt(window, m_currentZoom);
+
+    for (const auto& bullet : m_bullets)
+        bullet.addBloom(m_bloom);
+    m_bloom.drawBatched(window);
+    m_bloom.clear();
+
+    window.setView(m_uiView);
+    m_ui.render(window);
+}
