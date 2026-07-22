@@ -114,7 +114,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrame(
             if (plate.IsDestroyed()) continue;
 
             remPen -= plate.scheme->armorGrade;
-            ApplyDamageToPlate(plate, bullet.GetDamagePacket());
+            ApplyDamageToPlate(plate, bullet.GetMass(), bullet.GetVelocity(), rh.armor->GetVelocity());
             dealt = true;
 
             HitInfo info;
@@ -184,7 +184,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             if (plate.IsDestroyed()) continue;
 
             remPen -= plate.scheme->armorGrade;
-            ApplyDamageToPlate(plate, bullet.GetDamagePacket());
+            ApplyDamageToPlate(plate, bullet.GetMass(), bullet.GetVelocity(), rh.armor->GetVelocity());
             dealt = true;
 
             HitInfo info;

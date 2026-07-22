@@ -53,3 +53,20 @@ class MouseCrosshair {
 public:
     void drawAt(sf::RenderWindow& window, float scale = 1.f);
 };
+
+// ============================================================
+// LockIndicator — 锁定目标悬浮三角标
+// ============================================================
+// 在锁定目标头顶绘制浮动倒三角 ▼（空心线段，sin 波浮动）
+class LockIndicator {
+public:
+    void setTarget(sf::Vector2f pos);
+    void clearTarget();
+    void update(float dt);
+    void draw(sf::RenderWindow& window, float zoom);
+
+private:
+    bool m_active = false;
+    sf::Vector2f m_targetPos;
+    float m_bobTimer = 0.f;
+};

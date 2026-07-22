@@ -7,6 +7,7 @@
 #include "../system/armor/ArmorSystem.h"
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
+#include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
 #include "../cmd/ShipCapabilities.h"
 #include "../ui/core/TelemetrySnapshot.h"
@@ -35,7 +36,7 @@ public:
     std::vector<TelemetrySnapshot::Feedback>
         executeCommand(const ShipCommand& cmd, float dt,
                        std::vector<Bullet>& bullets,
-                       std::vector<Missile>& missiles,
+                       std::list<Missile>& missiles,
                        std::list<ShipEnemy>& enemies,
                        int& bulletId);
     TelemetrySnapshot snapshot() const;
@@ -51,7 +52,7 @@ public:
 
     // ── 尾焰伤害 ──
     void applyExhaustDamage(std::list<ShipEnemy>& enemies,
-                            std::vector<Missile>& missiles, float deltaTime);
+                            std::list<Missile>& missiles, float deltaTime);
 
     // ── 查询 ──
     sf::Vector2f getMuzzlePosition() const { return position; }
@@ -76,6 +77,7 @@ public:
     Gun          mainGun;
     ArmorSystem  armor;
     FluidSystem  m_fluid;
+    FireControl& fireControl() { return m_fireControl; }  // ★ 供 PlayingState 访问
 
     // ── 控制状态公开 (供 PlayingState 同步限幅) ──
     float m_cmdAfterburner = 0.f;       // 加力目标 k (引擎可能衰减)
@@ -86,20 +88,25 @@ private:
     TelemetrySnapshot::Feedback executeRotation(const ShipCommand& cmd, float dt);
     TelemetrySnapshot::Feedback executeGun(const ShipCommand::FireGun& fg, float dt,
                                             std::vector<Bullet>& bullets, int& bulletId);
-    TelemetrySnapshot::Feedback executeMissile(const ShipCommand::LaunchMissile& lm, float dt,
-                                                std::vector<Missile>& missiles,
-                                                std::list<ShipEnemy>& enemies);
     TelemetrySnapshot::Feedback executeReactor(const ShipCommand::ReactorCmd& rc);
+
+    // 辅助：向存活的发射器均分发射任务
+    int launchFromAllLaunchers(float dt, Body* target, GuidanceMode guidance, FuzeMode fuze,
+                                float proxDist, float contactStandoff, int count,
+                                std::list<Missile>& missiles);
 
     void syncVisuals();
     void buildArmorFromConfig(const ShipConfig& cfg);
 
     // ── 弹药 ──
-    MissileMagazine  m_missileMag;
-    MissileLauncher  m_missileLauncher;
+    MissileMagazine             m_missileMag;
+    std::vector<MissileLauncher> m_launchers;   // 多发射器（均分任务）
 
     // ── CIWS ──
     Ciws m_ciws;
+
+    // ── 火控 ──
+    FireControl m_fireControl;    // ★ 每个舰船一个火控实例
 
     // ── 控制状态 (硬件侧，直接使用命令值，无 ramp) ──
     float m_cmdThrottle  = 1.0f;

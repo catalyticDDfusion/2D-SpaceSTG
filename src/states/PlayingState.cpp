@@ -180,6 +180,30 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         }
     }
 
+    // ★ 鼠标左键点击 → 锁定/解锁敌舰
+    if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
+        if (mb->button == sf::Mouse::Button::Left && m_playerShip && !m_playerShip->isDead()) {
+            sf::Vector2f clickWorld = window.mapPixelToCoords(
+                sf::Vector2i(mb->position.x, mb->position.y), m_gameView);
+
+            // 检测点击是否落在某艘敌舰上
+            ShipEnemy* clicked = nullptr;
+            for (auto& enemy : m_enemies) {
+                if (enemy.isDead()) continue;
+                sf::FloatRect bounds = enemy.getBounds();
+                if (bounds.contains(clickWorld)) {
+                    clicked = &enemy;
+                    break;
+                }
+            }
+
+            if (clicked) {
+                m_playerShip->fireControl().lockShip(clicked);
+                m_lockIndicator.setTarget(clicked->getPosition());
+            }
+        }
+    }
+
     // 测试: 右键生成敌方导弹
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Right && m_playerShip && !m_playerShip->isDead()) {
@@ -238,16 +262,19 @@ void PlayingState::update(float deltaTime) {
     // 2. PlayerCmd 生成 ShipCommand
     ShipCommand playerCmd = m_playerCmd.build(input, uiCmds);
 
-    // 为导弹命令填充目标 (需要敌人列表)
-    if (playerCmd.launchMissile.active && !playerCmd.launchMissile.target) {
-        ShipEnemy* closest = nullptr;
-        float minDist = 1e9f;
-        for (auto& enemy : m_enemies) {
-            if (enemy.isDead()) continue;
-            float d = getDist(enemy.getPosition(), m_playerShip->getPosition());
-            if (d < minDist) { minDist = d; closest = &enemy; }
+    // ★ FireControl：同步鼠标指向（核拦截弹瞄准方向）
+    m_playerShip->fireControl().setNukeAim(m_mouseWorld);
+
+    // ★ LockIndicator 更新（同步锁定目标位置，清除死亡目标）
+    {
+        Body* locked = m_playerShip->fireControl().lockedShip();
+        if (locked && !locked->isDead()) {
+            m_lockIndicator.setTarget(locked->getPosition());
+        } else if (locked && locked->isDead()) {
+            m_playerShip->fireControl().unlockShip();
+            m_lockIndicator.clearTarget();
         }
-        playerCmd.launchMissile.target = closest;
+        m_lockIndicator.update(deltaTime);
     }
 
     // 枪瞄准点：复用预计算的世界坐标
@@ -485,10 +512,16 @@ void PlayingState::cleanupDeadEntities() {
     m_explosions.erase(std::remove_if(m_explosions.begin(), m_explosions.end(),
         [](const warHeadExplosion& e) { return e.isDead(); }), m_explosions.end());
 
+    // ── 敌舰清理：清除导弹目标 + FireControl 锁定目标 ──
     for (auto it = m_enemies.begin(); it != m_enemies.end(); ) {
         if (it->isDead()) {
+            // 清除指向该敌舰的导弹目标
             for (auto& m : m_missiles) {
                 if (m.m_target == &(*it)) m.m_target = nullptr;
+            }
+            // 清除 FireControl 锁定目标
+            if (m_playerShip && m_playerShip->fireControl().lockedShip() == &(*it)) {
+                m_playerShip->fireControl().unlockShip();
             }
             it = m_enemies.erase(it);
         } else {
@@ -496,8 +529,16 @@ void PlayingState::cleanupDeadEntities() {
         }
     }
 
-    m_missiles.erase(std::remove_if(m_missiles.begin(), m_missiles.end(),
-        [](const Missile& m) { return m.isDead(); }), m_missiles.end());
+    // ── 导弹清理：先清除导弹→导弹的悬空目标，再移除死导弹 ──
+    for (auto& m : m_missiles) {
+        if (m.isDead()) continue;
+        // 如果目标导弹已死，取消制导（不切换目标）
+        if (m.m_target && m.m_target->isDead()) {
+            m.m_target = nullptr;
+        }
+    }
+
+    m_missiles.remove_if([](const Missile& m) { return m.isDead(); });
 }
 
 // ============================================================
@@ -536,6 +577,7 @@ void PlayingState::render(sf::RenderWindow& window) {
     }
 
     m_myPosAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+    m_lockIndicator.draw(window, m_currentZoom);     // ★ 锁定三角标
     m_mouseCrosshair.drawAt(window, m_currentZoom);
 
     for (const auto& bullet : m_bullets)

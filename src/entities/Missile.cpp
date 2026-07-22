@@ -51,6 +51,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     m_armor.AddHullPlate(0, {-3.5f, 6.f}, { 3.5f, 6.f});   // 后底
     m_armor.AddHullPlate(0, { 3.5f, 6.f}, { 0.f, -8.f});   // 右刃
     m_armor.SetPosition(position);
+    m_armor.SetVelocity(velocity);
 }
 
 // ============================================================
@@ -96,6 +97,7 @@ void Missile::update(float deltaTime) {
     Rocket::update(deltaTime);
     shape.setPosition(position);
     m_armor.SetPosition(position);
+    m_armor.SetVelocity(velocity);
     m_armor.SetRotation(angle);
 }
 
@@ -128,7 +130,7 @@ void Missile::takeDamage(float damage) {
 // 引爆 — 委托给战斗部
 // ============================================================
 warHeadExplosion Missile::detonate(const std::vector<ArmorSystem*>& allTargets,
-                                    std::vector<Missile>& missiles) {
+                                    std::list<Missile>& missiles) {
     takeDamage(9999.f);
 
     if (!m_warhead) return warHeadExplosion(position, sf::Vector2f(0.f, 0.f), 0.f, 0.f);

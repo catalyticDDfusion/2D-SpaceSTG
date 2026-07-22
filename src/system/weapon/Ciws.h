@@ -21,8 +21,9 @@ public:
     Ciws(const AmmoType& ammo, int capacity, float cooldown,
          int owner, float closingTime, float muzzleDist);
 
+    // 新接口：接收 FireControl 指定的目标（可以为 nullptr = 不射击）
     void update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
-                std::vector<Missile>& missiles, std::vector<Bullet>& bullets,
+                Missile* target, std::vector<Bullet>& bullets,
                 int& bulletId);
 
     // 查询

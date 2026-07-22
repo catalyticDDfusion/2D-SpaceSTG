@@ -1,6 +1,6 @@
 #include "NuclearWarhead.h"
 #include "../../armor/ArmorSystem.h"       // ArmorSystem (complete type)
-#include "../../../entities/missile.h"     // warHeadExplosion, Missile
+#include "../../../entities/Missile.h"     // warHeadExplosion, Missile
 #include "../../../world/AreaDamage.h"   // AreaDamage::ProcessNuke
 #include <cmath>
 #include <algorithm>

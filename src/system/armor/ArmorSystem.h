@@ -58,9 +58,11 @@ public:
     // ---- 世界变换 ----
     void SetPosition(sf::Vector2f pos) { m_pos = pos; }
     void SetRotation(float deg)       { m_rot = deg; }
+    void SetVelocity(sf::Vector2f vel){ m_vel = vel; }
     void Move(sf::Vector2f delta)     { m_pos += delta; }
     sf::Vector2f GetPosition() const  { return m_pos; }
     float        GetRotation() const  { return m_rot; }
+    sf::Vector2f GetVelocity() const  { return m_vel; }
     sf::Vector2f WorldToLocal(sf::Vector2f world) const;
     sf::Vector2f LocalToWorld(sf::Vector2f local) const;
     sf::FloatRect GetAABB() const;
@@ -103,4 +105,5 @@ private:
     std::vector<LayerInfo>  m_layers;
     sf::Vector2f m_pos;
     float        m_rot = 0.f;
+    sf::Vector2f m_vel;
 };

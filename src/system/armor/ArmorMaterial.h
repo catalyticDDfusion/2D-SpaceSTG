@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include <cstdint>
+#include <cmath>
 
 // ============================================================
 // ArmorMaterial.h — 装甲方案数据 & 伤害包
@@ -72,3 +73,13 @@ struct ArmorPlate;
 /// 对单块甲片结算伤害 (能量 + 冲量双轨)
 /// @return true 如果甲片损毁
 bool ApplyDamageToPlate(ArmorPlate& plate, const DamagePacket& dmg);
+
+// ---- 动能碰撞重载：传入物理量，甲片内部计算相对速度 ----
+inline void ApplyDamageToPlate(ArmorPlate& plate, float mass_kg,
+                                sf::Vector2f projVel, sf::Vector2f armorVel) {
+    sf::Vector2f relVel = projVel - armorVel;
+    float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
+    float ke  = 0.5f * mass_kg * relSpeed * relSpeed;
+    float imp = mass_kg * relSpeed;
+    ApplyDamageToPlate(plate, DamagePacket::Kinetic(ke, imp));
+}

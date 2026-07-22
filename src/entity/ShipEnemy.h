@@ -5,6 +5,7 @@
 #include "../system/armor/ArmorSystem.h"
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
+#include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
 #include "../cmd/ShipCapabilities.h"
 #include "../ui/core/TelemetrySnapshot.h"
@@ -34,7 +35,7 @@ public:
     std::vector<TelemetrySnapshot::Feedback>
         executeCommand(const ShipCommand& cmd, float dt,
                        std::vector<Bullet>& bullets,
-                       std::vector<Missile>& missiles,
+                       std::list<Missile>& missiles,
                        int& bulletId,
                        const ShipPlayer* player = nullptr);
     TelemetrySnapshot snapshot() const;
@@ -67,12 +68,15 @@ private:
     TelemetrySnapshot::Feedback executeGun(const ShipCommand::FireGun& fg, float dt,
                                             std::vector<Bullet>& bullets, int& bulletId);
     TelemetrySnapshot::Feedback executeMissile(const ShipCommand::LaunchMissile& lm, float dt,
-                                                std::vector<Missile>& missiles,
+                                                std::list<Missile>& missiles,
                                                 const ShipPlayer* player);
 
     // ── 弹药 ──
     MissileMagazine  m_missileMag;
     MissileLauncher  m_missileLauncher;
+
+    // ── 火控 ──
+    FireControl m_fireControl;    // ★ 每个敌人一个火控
 
     // ── 角运动参数 ──
     float m_maxAngVel   = 180.f;   // °/s

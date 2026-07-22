@@ -42,8 +42,9 @@ ShipConfig PlayerStandard() {
         {{"AP", 20000.f, 1.f, 0, sf::Color{255, 240, 100}}, 10000}
     }});
 
-    // ── 导弹 ──
-    cfg.missiles.push_back({0.05f, 10, &HVAR});
+    // ── 导弹：双发射器，共用弹匣（容量 20 发 HVAR）──
+    cfg.missiles.push_back({0.05f, 20, &HVAR});   // 发射器 1
+    cfg.missiles.push_back({0.05f, 20, &HVAR});   // 发射器 2
 
     // ── CIWS ──
     cfg.hasCIWS           = true;
