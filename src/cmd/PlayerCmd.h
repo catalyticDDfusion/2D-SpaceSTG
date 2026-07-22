@@ -14,6 +14,7 @@ struct InputSnapshot {
     bool lShift = false, lCtrl = false;
     bool z = false, x = false;
     bool c = false;
+    bool v = false;
     bool mouseLeft = false, mouseRight = false;
     sf::Vector2i mousePixel;
     float dt = 0.f;
@@ -57,6 +58,7 @@ private:
     void buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in);
     void buildGunCmd(ShipCommand& cmd, const InputSnapshot& in);
     void buildMissileCmd(ShipCommand& cmd, const InputSnapshot& in);
+    void buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in);
     void consumeUICommands(ShipCommand& cmd, const std::vector<UICommand>& cmds);
 
     ShipCapabilities m_defaultCaps;  // 持有值，不是指针
@@ -67,5 +69,6 @@ private:
 
     // 防止按住键反复触发离散操作
     bool m_cWasDown       = false;
+    bool m_vWasDown       = false;
     bool m_ecmToggleState = false;
 };

@@ -3,7 +3,7 @@
 #include "../entity/ShipPlayer.h"
 #include "../entity/ShipEnemy.h"
 #include "../entities/Bullet.h"
-#include "../entities/missile.h"
+#include "../entities/Missile.h"
 #include "../ui/Ui.h"
 #include "../world/Bloom.h"
 #include "../world/aimBox.h"
@@ -52,7 +52,7 @@ private:
     std::unique_ptr<ShipPlayer> m_playerShip;
     std::list<ShipEnemy> m_enemies;
     std::vector<Bullet> m_bullets;
-    std::vector<Missile> m_missiles;
+    std::list<Missile> m_missiles;
     std::vector<warHeadExplosion> m_explosions;
     GameUI m_ui;
     int m_bulletId = 0;
@@ -74,6 +74,7 @@ private:
     myMissileAimBox m_myMissileAimBox;
     myPos          m_myPosAimBox;
     MouseCrosshair m_mouseCrosshair;
+    LockIndicator  m_lockIndicator;      // ★ 锁定目标悬浮三角标
 
     // ── 预计算鼠标坐标（每帧一次，避免 OS 重复查询）──
     sf::Vector2f m_mouseWorld;  // 游戏世界坐标

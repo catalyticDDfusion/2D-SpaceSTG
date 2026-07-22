@@ -27,7 +27,7 @@ space_stg/
 ├── src/entities/                  # 通用战斗实体（非舰船专用）
 │   ├── Rocket.h / Rocket.cpp      # ★ 化学/核热推进基类：Config{推力/Ve/推进剂} + ThrustResult + throttle控制
 │   ├── Bullet.h / Bullet.cpp      # 子弹：直线飞行、6秒自毁、曳光拖尾（自声明bloom）
-│   └── missile.h / missile.cpp    # 导弹：PP+PN混合制导、核战斗部爆炸、比例导引
+│   └── Missile.h / Missile.cpp    # 导弹：PP+PN混合制导、核战斗部爆炸、比例导引
 ├── src/entity/                    # 舰船实体（执行层）
 │   ├── ShipPlayer.h / .cpp        # ★ 玩家飞船：接收ShipCommand→执行→产出TelemetrySnapshot
 │   └── ShipEnemy.h / .cpp         # ★ 敌舰：接收ShipCommand→执行→产出TelemetrySnapshot（AI在EnemyCmd）

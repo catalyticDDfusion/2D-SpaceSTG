@@ -1,6 +1,6 @@
 #include "MissileLauncher.h"
 #include "MissileMagazine.h"
-#include "../../entities/missile.h"
+#include "../../entities/Missile.h"
 #include "../../world/music.h"
 #include <cmath>
 
@@ -13,7 +13,7 @@ bool MissileLauncher::tryLaunch(float dt,
                                  sf::Vector2f hostPos, sf::Vector2f hostVel,
                                  Body* target,
                                  const LaunchCommand& cmdOverrides,
-                                 std::vector<Missile>& missiles) {
+                                 std::list<Missile>& missiles) {
     m_timer += dt;
     if (m_timer < m_cooldown) return false;
     if (!m_alive) return false;

@@ -25,6 +25,7 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
            cfg.hasCIWS ? cfg.ciwsAmmoCapacity : 0,
            cfg.ciwsCooldown_s, 1, cfg.ciwsClosingTime_s, 25.f)
     , m_initialPropellant_kg(cfg.engine.propellantMass_kg)
+    , m_fireControl(1)   // ownerType = 1 (enemy side)
 {
     // ── 导弹弹药库 ──
     if (!cfg.missiles.empty() && cfg.missiles[0].ammo) {
@@ -69,7 +70,7 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
 std::vector<TelemetrySnapshot::Feedback>
 ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
                            std::vector<Bullet>& bullets,
-                           std::vector<Missile>& missiles,
+                           std::list<Missile>& missiles,
                            int& bulletId,
                            const ShipPlayer* player) {
     std::vector<TelemetrySnapshot::Feedback> results;
@@ -122,8 +123,27 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
         }
     }
 
-    // ── CIWS ──
-    ciws.update(dt, position, velocity, missiles, bullets, bulletId);
+    // ── CIWS（目标由 FireControl 分配）──
+    {
+        auto orders = m_fireControl.evaluate(dt, missiles, position, velocity,
+                                              m_missileMag.getCount());
+        ciws.update(dt, position, velocity, orders.ciwsTarget, bullets, bulletId);
+
+        // ★ 动能拦截器：自动发射
+        for (auto* tgt : orders.kineticTargets) {
+            if (!tgt || tgt->isDead()) continue;
+            LaunchCommand lc;
+            lc.target          = tgt;
+            lc.guidance        = GuidanceMode::ImprovedPN;
+            lc.navGain         = 5.f;
+            lc.fuze            = FuzeMode::Contact;
+            lc.proxDist        = 50.f;
+            lc.contactStandoff = 5.f;
+            m_missileLauncher.tryLaunch(dt, position, velocity, tgt, lc, missiles);
+        }
+        m_fireControl.reportKineticLaunched(
+            static_cast<int>(orders.kineticTargets.size()));
+    }
 
     // ── 主炮 ──
     if (cmd.fireGun.active) {
@@ -162,7 +182,7 @@ TelemetrySnapshot::Feedback ShipEnemy::executeGun(const ShipCommand::FireGun& fg
 }
 
 TelemetrySnapshot::Feedback ShipEnemy::executeMissile(const ShipCommand::LaunchMissile& lm, float dt,
-                                                        std::vector<Missile>& missiles,
+                                                        std::list<Missile>& missiles,
                                                         const ShipPlayer* player) {
     if (!player || player->isDead()) {
         return {"MISSILE", "NO_TARGET"};
@@ -189,6 +209,7 @@ void ShipEnemy::updatePhysics(float dt) {
     if (angularVelocity >  m_maxAngVel) angularVelocity =  m_maxAngVel;
     if (angularVelocity < -m_maxAngVel) angularVelocity = -m_maxAngVel;
     armor.SetPosition(position);
+    armor.SetVelocity(velocity);
     armor.SetRotation(angle+90.f);
 }
 

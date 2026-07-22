@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include <vector>
+#include <list>
 #include "../../armor/ArmorMaterial.h"  // DamagePacket
 
 class Missile;
@@ -14,7 +15,7 @@ struct DetonationContext {
     sf::Vector2f position;                       // 爆心世界坐标
     sf::Vector2f velocity;                       // 爆炸初速 (用于视觉漂移)
     const std::vector<ArmorSystem*>& armorTargets; // 范围内所有装甲
-    std::vector<Missile>& missiles;              // 链式反应目标
+    std::list<Missile>& missiles;              // 链式反应目标
     int ownerType = 0;                           // 0=player, 1=enemy
 };
 

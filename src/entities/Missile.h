@@ -4,6 +4,7 @@
 #include "../system/armor/ArmorSystem.h"
 #include <SFML/Graphics.hpp>
 #include <vector>
+#include <list>
 
 class Body;
 class ParticleSystem;
@@ -42,7 +43,7 @@ public:
 
     /// 引爆：委托给战斗部
     warHeadExplosion detonate(const std::vector<ArmorSystem*>& allTargets,
-                               std::vector<Missile>& missiles);
+                               std::list<Missile>& missiles);
 
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
     void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }

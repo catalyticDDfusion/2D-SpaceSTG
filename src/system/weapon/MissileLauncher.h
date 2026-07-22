@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include <vector>
+#include <list>
 #include "MissileAmmoType.h"
 
 class Missile;
@@ -26,7 +27,7 @@ public:
                    sf::Vector2f hostPos, sf::Vector2f hostVel,
                    Body* target,
                    const LaunchCommand& cmdOverrides,
-                   std::vector<Missile>& missiles);
+                   std::list<Missile>& missiles);
 
     float getTimer()    const { return m_timer; }
     float getCooldown() const { return m_cooldown; }

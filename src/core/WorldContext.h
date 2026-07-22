@@ -20,7 +20,7 @@ class ParticleSystem;
 struct WorldContext {
     ShipPlayer*   player    = nullptr;
     std::vector<Bullet>*   bullets   = nullptr;
-    std::vector<Missile>*  missiles  = nullptr;
+    std::list<Missile>*  missiles  = nullptr;
     std::list<ShipEnemy>*  enemies   = nullptr;
     int*           bulletId  = nullptr;
     const sf::RenderWindow* window = nullptr;

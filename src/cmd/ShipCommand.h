@@ -1,5 +1,6 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
+#include <vector>
 
 // ============================================================
 // ShipCommand — 纯数据结构
@@ -28,7 +29,25 @@ struct ShipCommand {
         sf::Vector2f aimPoint;          // 世界坐标瞄准点
     } fireGun;
 
-    // ── 导弹 ──
+    // ── 对舰导弹（玩家 C 键触发）──
+    struct LaunchASM {
+        bool active = false;
+        Body* target = nullptr;     // FireControl 锁定目标
+        int   count  = 4;           // 一次打几发
+    } launchASM;
+
+    // ── 动能拦截器（FireControl 自动触发，玩家/敌人通用）──
+    struct LaunchInterceptor {
+        std::vector<Body*> targets; // 本帧拦截的敌方导弹列表
+    } launchInterceptor;
+
+    // ── 核拦截弹（玩家 V 键触发，朝方向飞行）──
+    struct LaunchNuke {
+        bool active = false;
+        sf::Vector2f aimPoint;      // 飞向的世界坐标点
+    } launchNuke;
+
+    // ── 旧版导弹（敌人 AI 用，保留兼容）──
     struct LaunchMissile {
         bool active = false;
         Body* target = nullptr;

@@ -19,6 +19,7 @@ InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     in.z         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Z);
     in.x         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::X);
     in.c         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::C);
+    in.v         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::V);
     in.mouseLeft  = sf::Mouse::isButtonPressed(sf::Mouse::Button::Left);
     in.mouseRight = sf::Mouse::isButtonPressed(sf::Mouse::Button::Right);
     in.mousePixel = sf::Mouse::getPosition(window);
@@ -37,6 +38,7 @@ ShipCommand PlayerCmd::build(const InputSnapshot& in,
     buildRotationCmd(cmd, in);
     buildGunCmd(cmd, in);
     buildMissileCmd(cmd, in);
+    buildInterceptorCmd(cmd, in);
     consumeUICommands(cmd, uiCommands);
 
     return cmd;
@@ -126,12 +128,23 @@ void PlayerCmd::buildGunCmd(ShipCommand& cmd, const InputSnapshot& in) {
 void PlayerCmd::buildMissileCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canLaunchMissile) return;
 
-    // C 键 — 边沿触发 (按下瞬间, 不是按住)
+    // C 键 — 边沿触发 → 对舰导弹批次
     if (in.c && !m_cWasDown) {
-        cmd.launchMissile.active = true;
-        // target 由 PlayingState 填入 (需要敌人列表)
+        cmd.launchASM.active = true;
+        // target 和 count 由 ShipPlayer 从 FireControl 读取
     }
     m_cWasDown = in.c;
+}
+
+void PlayerCmd::buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in) {
+    if (!m_defaultCaps.canLaunchMissile) return;
+
+    // V 键 — 边沿触发 → 核拦截弹
+    if (in.v && !m_vWasDown) {
+        cmd.launchNuke.active = true;
+        // aimPoint 由 ShipPlayer 从 FireControl 读取
+    }
+    m_vWasDown = in.v;
 }
 
 // ============================================================
