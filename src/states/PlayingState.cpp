@@ -11,6 +11,7 @@
 #include "../world/ArmorCollision.h"
 #include "../world/AreaDamage.h"
 #include "../system/armor/ArmorSystem.h"
+#include "../system/weapon/warhead/Warhead.h"
 #include "../shipyard/PrefabShips.h"
 #include <cmath>
 #include <algorithm>
@@ -56,10 +57,12 @@ void PlayingState::initWorld() {
 
     // 设置敌人模板
     auto enemyCfg = PrefabShips::EnemyStandard();
-    m_waveManager.setEnemyShipConfig(enemyCfg);
     m_enemyCmd.bindCapabilities(enemyCfg.toCapabilities());
 
     m_enemies.clear();
+    // 测试用：生成 2 条敌舰
+    m_enemies.emplace_back(enemyCfg, sf::Vector2f(10000.f, 0.f),    sf::Vector2f(0.f, 0.f));
+    m_enemies.emplace_back(enemyCfg, sf::Vector2f(10000.f, 1000.f), sf::Vector2f(0.f, 0.f));
     m_bullets.clear();
     m_missiles.clear();
     m_explosions.clear();
@@ -245,9 +248,6 @@ void PlayingState::update(float deltaTime) {
     m_gameView.setCenter(m_playerShip->getPosition());
     m_gameView.setSize(sf::Vector2f(1600.f, 1200.f) * m_currentZoom);
     if (m_window) m_window->setView(m_gameView);
-
-    // 波次刷新
-    m_waveManager.update(m_enemies, *m_playerShip, m_enemies);
 
     // ── ★ 新流程: 输入 → Cmd → 执行 → 物理 ──
 
@@ -464,9 +464,35 @@ void PlayingState::processCollisions() {
                 else flightDir = {1.f, 0.f};
 
                 m.position = worldHit - flightDir * m.m_contactStandoff;
-                auto expl = m.detonate(allTargets, m_missiles);
-                SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
-                m_explosions.push_back(expl);
+
+                // 计算相对速度 (用于动能战斗部)
+                sf::Vector2f armorVel = first.armor->GetVelocity();
+                sf::Vector2f relVel = m.getVelocity() - armorVel;
+                float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
+
+                // ★ 尝试动能撞击 — 动能战斗部走此路径
+                if (m.m_warhead) {
+                    DamagePacket kineticDmg = m.m_warhead->onKineticImpact(
+                        m.getTotalMass(), relSpeed);
+                    if (kineticDmg.energy_J > 0.f || kineticDmg.impulse_Ns > 0.f) {
+                        // 动能侵彻：直接对被命中甲片结算
+                        auto& plates = first.armor->GetPlates();
+                        if (first.idx >= 0 && first.idx < static_cast<int>(plates.size())) {
+                            ApplyDamageToPlate(plates[first.idx], kineticDmg);
+                        }
+                        m.takeDamage(9999.f);  // 拦截器自毁
+                    } else {
+                        // 核/爆炸战斗部：走完整 detonate 流程
+                        auto expl = m.detonate(allTargets, m_missiles);
+                        SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
+                        m_explosions.push_back(expl);
+                    }
+                } else {
+                    // 无战斗部 fallback
+                    auto expl = m.detonate(allTargets, m_missiles);
+                    SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
+                    m_explosions.push_back(expl);
+                }
             }
         }
     }

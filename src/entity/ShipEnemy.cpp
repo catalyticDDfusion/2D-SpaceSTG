@@ -20,17 +20,22 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
       })
     , enemyGun(cfg.guns.empty() ? 0.5f : cfg.guns[0].cooldown_s, 0.f, 1,
                 cfg.guns.empty() ? std::vector<AmmoSlot>{} : cfg.guns[0].slots)
-    , m_missileLauncher(cfg.missiles.empty() ? 10.0f : cfg.missiles[0].cooldown_s, 1)
     , ciws(cfg.hasCIWS ? cfg.ciwsAmmo : AmmoType{},
            cfg.hasCIWS ? cfg.ciwsAmmoCapacity : 0,
            cfg.ciwsCooldown_s, 1, cfg.ciwsClosingTime_s, 25.f)
     , m_initialPropellant_kg(cfg.engine.propellantMass_kg)
     , m_fireControl(1)   // ownerType = 1 (enemy side)
 {
-    // ── 导弹弹药库 ──
-    if (!cfg.missiles.empty() && cfg.missiles[0].ammo) {
-        m_missileMag.init(*cfg.missiles[0].ammo, cfg.missiles[0].capacity);
-        m_missileLauncher.setMagazine(&m_missileMag);
+    // ── 导弹系统：每个 MissileDef 独立弹匣 + 发射器 ──
+    m_missileMags.reserve(cfg.missiles.size());
+    m_launchers.reserve(cfg.missiles.size());
+    for (const auto& mdef : cfg.missiles) {
+        m_missileMags.emplace_back();
+        if (mdef.ammo) {
+            m_missileMags.back().init(*mdef.ammo, mdef.capacity);
+        }
+        m_launchers.emplace_back(mdef.cooldown_s, 1);
+        m_launchers.back().setMagazine(&m_missileMags.back());
     }
 
     // ── 装甲 ──
@@ -123,26 +128,30 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
         }
     }
 
-    // ── CIWS（目标由 FireControl 分配）──
+    // ── CIWS + 动能拦截器（目标由 FireControl 分配）──
     {
+        // 计算拦截弹总数（发射器 1 的弹匣）
+        int interceptorCount = (m_missileMags.size() > 1) ? m_missileMags[1].getCount() : 0;
+
+        // ★ 传入 this 作为 hostBody：仅拦截锁定此舰的导弹
         auto orders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                              m_missileMag.getCount());
+                                              interceptorCount, this);
         ciws.update(dt, position, velocity, orders.ciwsTarget, bullets, bulletId);
 
-        // ★ 动能拦截器：自动发射
-        for (auto* tgt : orders.kineticTargets) {
-            if (!tgt || tgt->isDead()) continue;
-            LaunchCommand lc;
-            lc.target          = tgt;
-            lc.guidance        = GuidanceMode::ImprovedPN;
-            lc.navGain         = 5.f;
-            lc.fuze            = FuzeMode::Contact;
-            lc.proxDist        = 50.f;
-            lc.contactStandoff = 5.f;
-            m_missileLauncher.tryLaunch(dt, position, velocity, tgt, lc, missiles);
+        // ★ 动能拦截器：从发射器 1 (KINETIC_INTERCEPTOR) 自动发射
+        if (m_launchers.size() > 1) {
+            for (auto* tgt : orders.kineticTargets) {
+                if (!tgt || tgt->isDead()) continue;
+                LaunchCommand lc;
+                lc.target          = tgt;
+                lc.guidance        = GuidanceMode::ImprovedPN;
+                lc.navGain         = 5.f;
+                lc.fuze            = FuzeMode::Contact;
+                lc.proxDist        = 50.f;
+                lc.contactStandoff = 5.f;
+                m_launchers[1].tryLaunch(dt, position, velocity, tgt, lc, missiles);
+            }
         }
-        m_fireControl.reportKineticLaunched(
-            static_cast<int>(orders.kineticTargets.size()));
     }
 
     // ── 主炮 ──
@@ -193,7 +202,7 @@ TelemetrySnapshot::Feedback ShipEnemy::executeMissile(const ShipCommand::LaunchM
     lc.target          = const_cast<ShipPlayer*>(player);  // target 在内部被设为 nullptr
     (void)lm;  // 使用默认弹种参数
 
-    if (m_missileLauncher.tryLaunch(dt, position, velocity,
+    if (!m_launchers.empty() && m_launchers[0].tryLaunch(dt, position, velocity,
                                      const_cast<ShipPlayer*>(player), lc, missiles)) {
         return {"MISSILE", "LAUNCHED"};
     }
@@ -228,7 +237,9 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     snap.speed_mps = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
 
     snap.bulletCount = enemyGun.getAmmoCount();
-    snap.missileCount = m_missileMag.getCount();
+    int totalMissiles = 0;
+    for (const auto& mag : m_missileMags) totalMissiles += mag.getCount();
+    snap.missileCount = totalMissiles;
 
     return snap;
 }

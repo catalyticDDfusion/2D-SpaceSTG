@@ -9,7 +9,8 @@
 
 void TrackStore::refresh(const std::list<Missile>& allMissiles,
                           int selfOwnerType,
-                          sf::Vector2f hostPos, sf::Vector2f hostVel) {
+                          sf::Vector2f hostPos, sf::Vector2f hostVel,
+                          const Body* hostBody) {
     m_selfOwnerType = selfOwnerType;
 
     // ★ 每帧全量重建 — 避免上一帧已销毁导弹的悬空指针
@@ -18,6 +19,9 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
     for (const auto& m : allMissiles) {
         if (m.isDead()) continue;
         if (m.ownerType == selfOwnerType) continue;
+
+        // ★ 目标过滤：hostBody 非空时，仅追踪锁定了自己的导弹
+        if (hostBody && m.m_target != hostBody) continue;
 
         sf::Vector2f relPos = m.getPosition() - hostPos;
         sf::Vector2f relVel = m.getVelocity() - hostVel;
@@ -62,44 +66,5 @@ std::vector<SensorTrack*> TrackStore::threatsByTTI() {
     return result;
 }
 
-// ============================================================
-// 查找
-// ============================================================
-
-SensorTrack* TrackStore::find(EntityId id) {
-    for (auto& t : m_tracks) {
-        if (t.entityId == id) return &t;
-    }
-    return nullptr;
-}
-
-// ============================================================
-// 拦截标记
-// ============================================================
-
-void TrackStore::markCIWS(EntityId id) {
-    for (auto& t : m_tracks) {
-        if (t.entityId == id || t.ptr == reinterpret_cast<Missile*>(static_cast<uintptr_t>(id))) {
-            t.assignedCIWS++;
-            return;
-        }
-    }
-    // fallback: mark first unassigned track
-    for (auto& t : m_tracks) {
-        if (t.assignedCIWS == 0) {
-            t.assignedCIWS++;
-            return;
-        }
-    }
-}
-
-void TrackStore::markKinetic(EntityId id, int count) {
-    for (auto& t : m_tracks) {
-        if (t.entityId == id || t.ptr == reinterpret_cast<Missile*>(static_cast<uintptr_t>(id))) {
-            t.assignedKinetic += count;
-            return;
-        }
-    }
-}
-
-// purgeDead 已移除 — refresh() 每帧全量重建，无需单独清理
+// find / markCIWS / markKinetic / purgeDead 已移除
+// — refresh() 每帧全量重建，分配计数由 FireControl 直接操作 SensorTrack 字段

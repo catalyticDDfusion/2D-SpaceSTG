@@ -1,6 +1,5 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
-#include <vector>
 
 // ============================================================
 // ShipCommand — 纯数据结构
@@ -8,8 +7,6 @@
 // 由 PlayerCmd 或 EnemyCmd 构建，由 ShipPlayer/ShipEnemy 执行。
 // 完全不依赖 SFML 事件或游戏对象，任何输入源都能产出。
 // ============================================================
-
-class Body;  // 前向声明，避免依赖具体实体
 
 struct ShipCommand {
     // ── 推进 ──
@@ -32,31 +29,16 @@ struct ShipCommand {
     // ── 对舰导弹（玩家 C 键触发）──
     struct LaunchASM {
         bool active = false;
-        Body* target = nullptr;     // FireControl 锁定目标
-        int   count  = 4;           // 一次打几发
     } launchASM;
 
-    // ── 动能拦截器（FireControl 自动触发，玩家/敌人通用）──
-    struct LaunchInterceptor {
-        std::vector<Body*> targets; // 本帧拦截的敌方导弹列表
-    } launchInterceptor;
-
-    // ── 核拦截弹（玩家 V 键触发，朝方向飞行）──
+    // ── 核拦截弹（玩家 V 键触发）──
     struct LaunchNuke {
         bool active = false;
-        sf::Vector2f aimPoint;      // 飞向的世界坐标点
     } launchNuke;
 
-    // ── 旧版导弹（敌人 AI 用，保留兼容）──
+    // ── 导弹（敌人 AI 用）──
     struct LaunchMissile {
         bool active = false;
-        Body* target = nullptr;
-        int guidanceMode = 2;           // 0=PP, 1=PN, 2=ImprovedPN
-        float navGain = 5.f;
-        int fuzeMode = 0;              // 0=Proximity, 1=Contact
-        float proxDist = 200.f;
-        float contactStandoff = 10.f;
-        int salvoSize = 1;
     } launchMissile;
 
     // ── 反应堆 ──

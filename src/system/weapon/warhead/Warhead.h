@@ -36,12 +36,12 @@ public:
     // 动能碰撞（导弹本体撞击，传入残余质量和速度）
     // 核/破片头返回空包；动能头据此构造 DamagePacket
     virtual DamagePacket onKineticImpact(float residualMass_kg,
-                                          float impactVelocity_mps);
+                                          float impactVelocity_mps) const;
 
     virtual const char* getName() const = 0;
 };
 
 // 默认实现：空包
-inline DamagePacket Warhead::onKineticImpact(float, float) {
+inline DamagePacket Warhead::onKineticImpact(float, float) const {
     return DamagePacket{};
 }

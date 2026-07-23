@@ -7,6 +7,13 @@ sf::Vector2f chaseUnitVector(sf::Vector2f fromP, sf::Vector2f toP) {
     if (length != 0.f) return dir / length;
     return sf::Vector2f(0.f, 0.f);
 }
+// 朝世界坐标点飞行（无目标实体，持续加速）
+sf::Vector2f mouseChase(sf::Vector2f fromP, sf::Vector2f toP) {
+    sf::Vector2f dir = toP - fromP;
+    float length = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+    if (length != 0.f) return dir / length;
+    return sf::Vector2f(0.f, 0.f);
+}
 //VP
 sf::Vector2f coSpeedUnitVector(sf::Vector2f fromV, sf::Vector2f toV) {
     sf::Vector2f dir = toV - fromV;

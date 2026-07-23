@@ -2,6 +2,7 @@
 #include "ShipConfig.h"
 #include "../system/weapon/MissileAmmoType.h"
 class NuclearWarhead;
+class KineticWarhead;
 
 // ============================================================
 // PrefabShips — 预制舰船库 (静态工厂)
@@ -15,7 +16,9 @@ namespace PrefabShips {
 
     // ── 全局弹药常量 (解决多处 static local 重复) ──
     extern const NuclearWarhead NUKE_10KT;
+    extern const KineticWarhead KINETIC_WARHEAD;
     extern const MissileAmmoType HVAR;
+    extern const MissileAmmoType KINETIC_INTERCEPTOR;
 
     // ── 玩家标准船 ──
     ShipConfig PlayerStandard();

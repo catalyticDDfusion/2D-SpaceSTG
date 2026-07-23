@@ -31,6 +31,8 @@ public:
     float        m_proxFuseDist   = 200.f;
     float        m_contactStandoff = 10.f;
     sf::Vector2f m_prevPos;
+    sf::Vector2f        m_aimPoint;         // 静态飞行方向点
+    const sf::Vector2f* m_aimSource = nullptr; // ★ 动态指向源（驾束制导）
 
     // 新构造：弹种 + 发射指令
     Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,

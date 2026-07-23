@@ -298,17 +298,16 @@ void LockIndicator::update(float dt) {
 void LockIndicator::draw(sf::RenderWindow& window, float zoom) {
     if (!m_active) return;
 
-    float bobOffset = std::sin(m_bobTimer * 6.2832f * 2.f) * 5.f * zoom;  // 2Hz, ±5px
-    float size      = 10.f * zoom;
-    float thickness = 2.5f * zoom;
-    float yBase     = m_targetPos.y - 35.f * zoom + bobOffset;
-    float alpha     = 0.7f;
-    sf::Color color(220, 220, 220, static_cast<uint8_t>(255 * alpha));
+    float size      = 16.f * zoom;
+    float thickness = 3.5f * zoom;
+    float yBase     = m_targetPos.y - 38.f * zoom;
+    float alpha     = 0.5f;  // 与其他 AimBox 指示器一致
+    sf::Color color(255, 40, 40, static_cast<uint8_t>(255 * alpha));  // 红色倒三角
 
     // 倒三角 ▼: 尖端在下（靠近目标），开口在上
     // 左翼 (从左上到尖端)
     {
-        float angle = -60.f;  // 左上到右下
+        float angle = -60.f;
         float len   = size;
         sf::RectangleShape line(sf::Vector2f(len, thickness));
         line.setOrigin(sf::Vector2f(0, thickness / 2.f));
@@ -319,7 +318,7 @@ void LockIndicator::draw(sf::RenderWindow& window, float zoom) {
     }
     // 右翼 (从右上到尖端)
     {
-        float angle = 60.f;   // 右上到左下
+        float angle = 60.f;
         float len   = size;
         sf::RectangleShape line(sf::Vector2f(len, thickness));
         line.setOrigin(sf::Vector2f(len, thickness / 2.f));

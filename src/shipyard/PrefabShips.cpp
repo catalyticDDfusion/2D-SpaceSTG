@@ -1,5 +1,6 @@
 #include "PrefabShips.h"
 #include "../system/weapon/warhead/NuclearWarhead.h"
+#include "../system/weapon/warhead/KineticWarhead.h"
 
 namespace PrefabShips {
 
@@ -8,13 +9,24 @@ namespace PrefabShips {
 // ============================================================
 
 const NuclearWarhead NUKE_10KT(4.184e13f, 100.f);  // 10 kt TNT, 100 kg 等离子体
+const KineticWarhead KINETIC_WARHEAD(5.f);          // 5 kg 动能侵彻体
 
+// 反舰导弹 (核战斗部)
 const MissileAmmoType HVAR{
-    "HVAR", 20.f, 100.f, 10000.f, 5000.f, 2.5f, 5000.f,
+    "HVAR", 100.f, 200.f, 150000.f, 5000.f,
     &NUKE_10KT,
     GuidanceMode::ImprovedPN, 5.f,
     FuzeMode::Proximity, 200.f, 10.f,
     &ArmorSchemes::ALUMINUM, 0.005f, 1, sf::Color::Yellow
+};
+
+// 动能拦截弹 (动能战斗部)
+const MissileAmmoType KINETIC_INTERCEPTOR{
+    "KINETIC_INT", 100.f, 200.f, 150000.f, 6000.f,
+    &KINETIC_WARHEAD,
+    GuidanceMode::ImprovedPN, 5.f,
+    FuzeMode::Contact, 50.f, 5.f,
+    &ArmorSchemes::ALUMINUM, 0.003f, 1, sf::Color::Cyan
 };
 
 // ============================================================
@@ -43,8 +55,8 @@ ShipConfig PlayerStandard() {
     }});
 
     // ── 导弹：双发射器，共用弹匣（容量 20 发 HVAR）──
-    cfg.missiles.push_back({0.05f, 20, &HVAR});   // 发射器 1
-    cfg.missiles.push_back({0.05f, 20, &HVAR});   // 发射器 2
+    cfg.missiles.push_back({0.05f, 12, &HVAR});                  // 发射器 0: ASM (核)
+    cfg.missiles.push_back({0.05f, 24, &KINETIC_INTERCEPTOR});  // 发射器 1: 动能拦截弹
 
     // ── CIWS ──
     cfg.hasCIWS           = true;
@@ -135,8 +147,9 @@ ShipConfig EnemyStandard() {
         {{"AP", 3500.f, 1.f, 0, sf::Color::Red}, 9999}
     }});
 
-    // ── 导弹 ──
-    cfg.missiles.push_back({10.0f, 9999, &HVAR});
+    // ── 导弹：双发射器，独立弹匣 ──
+    cfg.missiles.push_back({10.0f, 9999, &HVAR});                  // 发射器 0: 反舰导弹 (核)
+    cfg.missiles.push_back({0.3f,  9999, &KINETIC_INTERCEPTOR});   // 发射器 1: 动能拦截弹
 
     // ── CIWS ──
     cfg.hasCIWS           = true;

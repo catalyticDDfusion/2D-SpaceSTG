@@ -30,13 +30,16 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
         m_fluid.addTank(FluidType::H2O,  cfg.engine.h2oCapacity_kg);
     }
 
-    // ── 导弹系统：每个 MissileDef 创建一个发射器，共用弹匣 ──
-    if (!cfg.missiles.empty() && cfg.missiles[0].ammo) {
-        m_missileMag.init(*cfg.missiles[0].ammo, cfg.missiles[0].capacity);
-    }
+    // ── 导弹系统：每个 MissileDef 独立弹匣 + 发射器 ──
+    m_missileMags.reserve(cfg.missiles.size());
+    m_launchers.reserve(cfg.missiles.size());
     for (const auto& mdef : cfg.missiles) {
+        m_missileMags.emplace_back();
+        if (mdef.ammo) {
+            m_missileMags.back().init(*mdef.ammo, mdef.capacity);
+        }
         m_launchers.emplace_back(mdef.cooldown_s, 0);
-        m_launchers.back().setMagazine(&m_missileMag);
+        m_launchers.back().setMagazine(&m_missileMags.back());
     }
 
     // ── 装甲 ──
@@ -119,9 +122,13 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
         m_fireControl.triggerNuke();
     }
 
+    // ── 导弹总数（跨所有弹匣）──
+    int totalMissiles = 0;
+    for (const auto& mag : m_missileMags) totalMissiles += mag.getCount();
+
     // ── ★ 火控评估：每帧只调用一次 ──
     auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                            m_missileMag.getCount());
+                                            totalMissiles);
 
     // ── CIWS（目标由 FireControl 分配）──
     {
@@ -134,50 +141,43 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     // ── 导弹发射（统一：ASM + 动能拦截器 + 核拦截弹）──
     {
         int totalLaunched = 0;
-        int avail = m_missileMag.getCount();
 
-        // 对舰导弹
+        // 对舰导弹 — 仅从发射器 0 (HVAR 核弹匣)
         if (fcOrders.launchASM && fcOrders.asmTarget && fcOrders.asmCount > 0) {
-            int n = launchFromAllLaunchers(dt, fcOrders.asmTarget,
-                                            GuidanceMode::ImprovedPN, FuzeMode::Proximity,
-                                            200.f, 10.f, fcOrders.asmCount, missiles);
+            int n = launchFromLauncher(0, dt, fcOrders.asmTarget,
+                                        GuidanceMode::ImprovedPN, FuzeMode::Proximity,
+                                        200.f, 10.f, fcOrders.asmCount, missiles);
             m_fireControl.reportASMLaunched(n);
             totalLaunched += n;
         }
 
-        // 动能拦截器
+        // 动能拦截器 — 仅从发射器 1 (KINETIC_INTERCEPTOR 弹匣)
         for (auto* tgt : fcOrders.kineticTargets) {
             if (!tgt || tgt->isDead()) continue;
-            int n = launchFromAllLaunchers(dt, tgt,
-                                            GuidanceMode::ImprovedPN, FuzeMode::Contact,
-                                            50.f, 5.f, 1, missiles);
-            m_fireControl.reportKineticLaunched(n);
+            int n = launchFromLauncher(1, dt, tgt,
+                                        GuidanceMode::ImprovedPN, FuzeMode::Contact,
+                                        50.f, 5.f, 1, missiles);
             totalLaunched += n;
         }
 
-        // 核拦截弹（朝鼠标方向手动创建导弹）
+        // 核拦截弹 — 从发射器 0 的弹匣 (HVAR)，驾束制导
         if (fcOrders.launchNuke) {
             sf::Vector2f toTarget = fcOrders.nukeAimPoint - position;
             float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
-            if (len2 > 0.001f && m_missileMag.canSpend(1)) {
-                sf::Vector2f dir = toTarget / std::sqrt(len2);
-                // 朝鼠标方向发射：初始速度 = 舰船速度 + 方向 * 发射初速
-                float launchSpeed = 200.f;  // m/s，给一个初始速度让它飞出去
-                sf::Vector2f launchVel = velocity + dir * launchSpeed;
-
+            auto& asmMag = m_missileMags[0];
+            if (len2 > 0.001f && asmMag.canSpend(1)) {
                 LaunchCommand lc;
-                lc.target          = nullptr;     // 无锁定目标，靠初始速度飞
+                lc.aimSource       = m_fireControl.nukeAimSource();  // ★ 驾束制导
                 lc.guidance        = GuidanceMode::PP;
                 lc.navGain         = 1.f;
                 lc.fuze            = FuzeMode::Proximity;
                 lc.proxDist        = 300.f;
                 lc.contactStandoff = 10.f;
 
-                // 手动构造导弹，使用计算好的初速
-                const MissileAmmoType& ammo = m_missileMag.getAmmoType();
-                missiles.emplace_back(position, launchVel, 0,
+                const MissileAmmoType& ammo = asmMag.getAmmoType();
+                missiles.emplace_back(position, velocity, 0,
                                        nullptr, ammo, lc);
-                m_missileMag.spend(1);
+                asmMag.spend(1);
                 totalLaunched++;
             }
         }
@@ -249,22 +249,19 @@ TelemetrySnapshot::Feedback ShipPlayer::executeGun(const ShipCommand::FireGun& f
 }
 
 // ============================================================
-// launchFromAllLaunchers — 向存活发射器均分任务
+// launchFromLauncher — 从指定发射器 idx 连续发射 count 发
 // ============================================================
 
-int ShipPlayer::launchFromAllLaunchers(float dt, Body* target,
-                                        GuidanceMode guidance, FuzeMode fuze,
-                                        float proxDist, float contactStandoff,
-                                        int count, std::list<Missile>& missiles)
+int ShipPlayer::launchFromLauncher(int idx, float dt, Body* target,
+                                    GuidanceMode guidance, FuzeMode fuze,
+                                    float proxDist, float contactStandoff,
+                                    int count, std::list<Missile>& missiles)
 {
     if (!target || target->isDead()) return 0;
+    if (idx < 0 || idx >= static_cast<int>(m_launchers.size())) return 0;
 
-    // 收集存活发射器
-    std::vector<MissileLauncher*> alive;
-    for (auto& l : m_launchers) {
-        if (l.isAlive()) alive.push_back(&l);
-    }
-    if (alive.empty()) return 0;
+    auto& launcher = m_launchers[idx];
+    if (!launcher.isAlive()) return 0;
 
     LaunchCommand lc;
     lc.target          = target;
@@ -275,17 +272,12 @@ int ShipPlayer::launchFromAllLaunchers(float dt, Body* target,
     lc.contactStandoff = contactStandoff;
 
     int launched = 0;
-    // 轮流尝试每个发射器，直到发完或全部冷却中
-    int attempts = 0;
-    int idx = 0;
-    while (launched < count && attempts < count * 2) {
-        auto* launcher = alive[idx % alive.size()];
-        if (launcher->tryLaunch(dt, position, velocity, target, lc, missiles)) {
+    for (int i = 0; i < count; ++i) {
+        if (launcher.tryLaunch(dt, position, velocity, target, lc, missiles)) {
             launched++;
+        } else {
+            break;  // 冷却中或弹药不足，停止尝试
         }
-        idx++;
-        attempts++;
-        if (attempts > static_cast<int>(alive.size()) * count) break;
     }
 
     return launched;
@@ -407,7 +399,9 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.waterFlow_kgs        = t.waterFlow;
     snap.overloading          = t.overloading;
 
-    snap.missileCount    = m_missileMag.getCount();
+    int totalMissiles = 0;
+    for (const auto& mag : m_missileMags) totalMissiles += mag.getCount();
+    snap.missileCount    = totalMissiles;
     snap.bulletCount     = mainGun.getAmmoCount();
     snap.bulletSpeed_mps = mainGun.getBulletSpeed();
 

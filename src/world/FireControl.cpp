@@ -54,13 +54,14 @@ FireControl::Orders FireControl::evaluate(
     float dt,
     const std::list<Missile>& allMissiles,
     sf::Vector2f hostPos, sf::Vector2f hostVel,
-    int availableMissiles)
+    int availableMissiles,
+    const Body* hostBody)
 {
     (void)dt;
     Orders orders;
 
-    // ── 1. 刷新航迹 ──
-    m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel);
+    // ── 1. 刷新航迹（hostBody 过滤：仅追踪锁定自己的导弹）──
+    m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, hostBody);
 
     auto threats = m_trackStore.threatsByTTI();
 
@@ -159,7 +160,4 @@ void FireControl::reportASMLaunched(int count) {
     }
 }
 
-void FireControl::reportKineticLaunched(int count) {
-    // 已通过 assignKinetic 消耗 availableMissiles
-    (void)count;
-}
+// reportKineticLaunched 已移除 — 分配计数在 assignKinetic 内完成

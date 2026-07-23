@@ -47,6 +47,7 @@ public:
 
     void setNukeAim(sf::Vector2f worldPoint) { m_nukeAim = worldPoint; }
     sf::Vector2f nukeAim() const { return m_nukeAim; }
+    const sf::Vector2f* nukeAimSource() const { return &m_nukeAim; }
 
     // ── 发射触发（由 ShipPlayer/ShipEnemy 根据 ShipCommand 调用）──
     void triggerASM();       // C 键 → 对舰导弹
@@ -71,18 +72,15 @@ public:
     };
 
     // 主评估接口：刷新航迹 → 评估威胁 → 分配武器 → 返回 Orders
+    // hostBody != nullptr → 仅追踪锁定此舰的导弹（敌方模式：只保卫自己）
     Orders evaluate(float dt,
                     const std::list<Missile>& allMissiles,
                     sf::Vector2f hostPos, sf::Vector2f hostVel,
-                    int availableMissiles);
+                    int availableMissiles,
+                    const Body* hostBody = nullptr);
 
-    // ── 发射反馈（ShipPlayer 执行后回报实际发射数量）──
+    // ASM 发射后回报实际发射数（消耗 pending 批次）
     void reportASMLaunched(int count);
-    void reportKineticLaunched(int count);
-
-    // 查询
-    const TrackStore& trackStore() const { return m_trackStore; }
-    TrackStore& trackStore() { return m_trackStore; }
 
 private:
     int m_ownerType;

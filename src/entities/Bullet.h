@@ -25,9 +25,8 @@ public:
     bool          IsAlive()             const { return active; }
     void          Kill()                      { active = false; }
 
-    // --- 新伤害系统 ---
+    // --- 质量（供碰撞系统计算相对速度伤害）---
     float GetMass() const { return mass; }
-    DamagePacket GetDamagePacket() const;
 
     int   getId()        const { return Id; }
     int   getOwnerType() const { return ownerType; }
