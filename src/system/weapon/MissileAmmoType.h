@@ -33,6 +33,8 @@ struct LaunchCommand {
     FuzeMode     fuze            = FuzeMode::Proximity;
     float        proxDist        = 200.f;
     float        contactStandoff = 10.f;
+    sf::Vector2f             aimPoint;   // 静态飞行方向点
+    const sf::Vector2f*      aimSource = nullptr;  // ★ 动态指向源（驾束制导）
 };
 
 // ============================================================
@@ -46,8 +48,6 @@ struct MissileAmmoType {
     float propellantMass_kg   = 20.f;
     float thrust_N            = 10000.f;
     float exhaustVelocity_mps = 5000.f;
-    float fuelDuration_s      = 2.5f;
-    float maxSpeed_mps        = 5000.f;
 
     // ---- 战斗部 ----
     const Warhead* warhead    = nullptr;

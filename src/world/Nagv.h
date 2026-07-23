@@ -25,6 +25,8 @@ struct NagvOutput {
 
 //PP纯追逐
 sf::Vector2f chaseUnitVector(sf::Vector2f fromP, sf::Vector2f toP);
+// 朝世界坐标点追逐（无目标实体，持续加速）
+sf::Vector2f mouseChase(sf::Vector2f fromP, sf::Vector2f toP);
 //VP纯速度匹配
 sf::Vector2f coSpeedUnitVector(sf::Vector2f fromV, sf::Vector2f toV);
 //PN纯比例导航

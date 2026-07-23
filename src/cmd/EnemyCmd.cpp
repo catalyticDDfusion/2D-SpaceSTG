@@ -130,7 +130,5 @@ void EnemyCmd::buildMissileCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
     // 发射计时由 ShipEnemy 管理，这里只表达"我想发射"
     if (dist < m_engageDist && dist > 100.f) {
         cmd.launchMissile.active = true;
-        // target 由 PlayingState 填入 (需要 Body*)
-        cmd.launchMissile.fuzeMode = 0;  // Proximity
     }
 }

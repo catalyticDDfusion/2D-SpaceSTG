@@ -71,9 +71,9 @@ private:
                                                 std::list<Missile>& missiles,
                                                 const ShipPlayer* player);
 
-    // ── 弹药 ──
-    MissileMagazine  m_missileMag;
-    MissileLauncher  m_missileLauncher;
+    // ── 弹药（每个 MissileDef 独立弹匣 + 发射器）──
+    std::vector<MissileMagazine>  m_missileMags;
+    std::vector<MissileLauncher>  m_launchers;
 
     // ── 火控 ──
     FireControl m_fireControl;    // ★ 每个敌人一个火控

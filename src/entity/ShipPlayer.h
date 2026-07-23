@@ -91,16 +91,16 @@ private:
     TelemetrySnapshot::Feedback executeReactor(const ShipCommand::ReactorCmd& rc);
 
     // 辅助：向存活的发射器均分发射任务
-    int launchFromAllLaunchers(float dt, Body* target, GuidanceMode guidance, FuzeMode fuze,
-                                float proxDist, float contactStandoff, int count,
-                                std::list<Missile>& missiles);
+    int launchFromLauncher(int idx, float dt, Body* target, GuidanceMode guidance, FuzeMode fuze,
+                           float proxDist, float contactStandoff, int count,
+                           std::list<Missile>& missiles);
 
     void syncVisuals();
     void buildArmorFromConfig(const ShipConfig& cfg);
 
-    // ── 弹药 ──
-    MissileMagazine             m_missileMag;
-    std::vector<MissileLauncher> m_launchers;   // 多发射器（均分任务）
+    // ── 弹药（每个 MissileDef 对应一个独立弹匣 + 发射器）──
+    std::vector<MissileMagazine>  m_missileMags;
+    std::vector<MissileLauncher>  m_launchers;
 
     // ── CIWS ──
     Ciws m_ciws;

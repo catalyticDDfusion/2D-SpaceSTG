@@ -53,9 +53,4 @@ sf::FloatRect Bullet::GetAABB() const {
     return sf::FloatRect({minX, minY}, {maxX - minX, maxY - minY});
 }
 
-DamagePacket Bullet::GetDamagePacket() const {
-    float spd = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
-    float ke = 0.5f * mass * spd * spd;   // J
-    float imp = mass * spd;                // N·s
-    return DamagePacket::Kinetic(ke, imp);
-}
+// GetDamagePacket 已移除 — 碰撞路径改为 ArmorMaterial.h 的 ApplyDamageToPlate 重载

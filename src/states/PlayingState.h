@@ -7,7 +7,7 @@
 #include "../ui/Ui.h"
 #include "../world/Bloom.h"
 #include "../world/aimBox.h"
-#include "../world/WaveManager.h"
+
 #include "../world/SimpleExhaustRenderer.h"
 #include "../world/ExhaustImpingement.h"
 #include "../world/effects.h"
@@ -64,7 +64,7 @@ private:
     // ── 系统 ──
     BloomRenderer         m_bloom;
     ParticleSystem        m_particles;
-    WaveManager           m_waveManager;
+
     SimpleExhaustRenderer  m_simpleExhaust;
     ExhaustImpingement     m_impingement;
 

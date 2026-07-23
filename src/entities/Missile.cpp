@@ -35,6 +35,8 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , m_fuze(cmd.fuze)
     , m_proxFuseDist(cmd.proxDist)
     , m_contactStandoff(cmd.contactStandoff)
+    , m_aimPoint(cmd.aimPoint)
+    , m_aimSource(cmd.aimSource)
 {
     shape.setRadius(5.f);
     shape.setOrigin(sf::Vector2f(5.f, 5.f));
@@ -69,14 +71,25 @@ void Missile::update(float deltaTime) {
         hasTarget = true;
     }
 
-    if (hasTarget && getPropellantMass() > 0.f) {
-        sf::Vector2f thrustDir = missileAi(position, velocity, targetPos, targetVel, nagvF);
-        auto result = thrust(deltaTime, 0.2f, thrustDir);
+    if (getPropellantMass() > 0.f) {
+        sf::Vector2f thrustDir(0.f, 0.f);
 
-        if (result.active && m_exhaust) {
-            float len2 = thrustDir.x * thrustDir.x + thrustDir.y * thrustDir.y;
-            if (len2 > 0.0001f) {
-                sf::Vector2f dir = thrustDir / std::sqrt(len2);
+        if (hasTarget) {
+            thrustDir = missileAi(position, velocity, targetPos, targetVel, nagvF);
+        } else {
+            // ★ 驾束制导：每帧从动态源读取当前鼠标位置
+            if (m_aimSource)
+                m_aimPoint = *m_aimSource;
+            if (m_aimPoint.x != 0.f || m_aimPoint.y != 0.f)
+                thrustDir = mouseChase(position, m_aimPoint);
+        }
+
+        float dirLen2 = thrustDir.x * thrustDir.x + thrustDir.y * thrustDir.y;
+        if (dirLen2 > 0.0001f) {
+            auto result = thrust(deltaTime, 0.2f, thrustDir);
+
+            if (result.active && m_exhaust) {
+                sf::Vector2f dir = thrustDir / std::sqrt(dirLen2);
                 SimpleExhaustState es;
                 es.nozzlePos    = position - dir * 5.f;
                 es.direction    = -dir;
