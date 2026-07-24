@@ -42,6 +42,18 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
         m_launchers.back().setMagazine(&m_missileMags.back());
     }
 
+    // ── 拦截弹发射器预设指令（发射器 1 = KINETIC_INTERCEPTOR）──
+    if (m_launchers.size() > 1) {
+        LaunchCommand base;
+        base.guidance        = GuidanceMode::ImprovedPN;
+        base.navGain         = 5.f;
+        base.fuze            = FuzeMode::Contact;
+        base.proxDist        = 50.f;
+        base.contactStandoff = 5.f;
+        base.isInterceptor   = true;
+        m_launchers[1].setBaseCmd(base);
+    }
+
     // ── 装甲 ──
     buildArmorFromConfig(cfg);
 
@@ -122,13 +134,10 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
         m_fireControl.triggerNuke();
     }
 
-    // ── 导弹总数（跨所有弹匣）──
-    int totalMissiles = 0;
-    for (const auto& mag : m_missileMags) totalMissiles += mag.getCount();
-
-    // ── ★ 火控评估：每帧只调用一次 ──
+    // ── ★ 火控评估：每帧调用一次，直接 enqueue 拦截弹 ──
+    auto* kinLauncher = (m_launchers.size() > 1) ? &m_launchers[1] : nullptr;
     auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                            totalMissiles);
+                                            kinLauncher);
 
     // ── CIWS（目标由 FireControl 分配）──
     {
@@ -138,7 +147,7 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
         }
     }
 
-    // ── 导弹发射（统一：ASM + 动能拦截器 + 核拦截弹）──
+    // ── 导弹发射（ASM + 核拦截弹）──
     {
         int totalLaunched = 0;
 
@@ -146,17 +155,8 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
         if (fcOrders.launchASM && fcOrders.asmTarget && fcOrders.asmCount > 0) {
             int n = launchFromLauncher(0, dt, fcOrders.asmTarget,
                                         GuidanceMode::ImprovedPN, FuzeMode::Proximity,
-                                        200.f, 10.f, fcOrders.asmCount, missiles);
+                                        200.f, 10.f, false, fcOrders.asmCount, missiles);
             m_fireControl.reportASMLaunched(n);
-            totalLaunched += n;
-        }
-
-        // 动能拦截器 — 仅从发射器 1 (KINETIC_INTERCEPTOR 弹匣)
-        for (auto* tgt : fcOrders.kineticTargets) {
-            if (!tgt || tgt->isDead()) continue;
-            int n = launchFromLauncher(1, dt, tgt,
-                                        GuidanceMode::ImprovedPN, FuzeMode::Contact,
-                                        50.f, 5.f, 1, missiles);
             totalLaunched += n;
         }
 
@@ -186,6 +186,10 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
             results.push_back({"MISSILE", "LAUNCHED"});
         }
     }
+
+    // ── 拦截弹 FIFO 消费（每帧冷却到就发射）──
+    if (m_launchers.size() > 1)
+        m_launchers[1].update(dt, position, velocity, missiles);
 
     // ── 反应堆 ──
     if (cmd.reactor.active) {
@@ -255,7 +259,8 @@ TelemetrySnapshot::Feedback ShipPlayer::executeGun(const ShipCommand::FireGun& f
 int ShipPlayer::launchFromLauncher(int idx, float dt, Body* target,
                                     GuidanceMode guidance, FuzeMode fuze,
                                     float proxDist, float contactStandoff,
-                                    int count, std::list<Missile>& missiles)
+                                    bool isInterceptor, int count,
+                                    std::list<Missile>& missiles)
 {
     if (!target || target->isDead()) return 0;
     if (idx < 0 || idx >= static_cast<int>(m_launchers.size())) return 0;
@@ -270,6 +275,7 @@ int ShipPlayer::launchFromLauncher(int idx, float dt, Body* target,
     lc.fuze            = fuze;
     lc.proxDist        = proxDist;
     lc.contactStandoff = contactStandoff;
+    lc.isInterceptor   = isInterceptor;
 
     int launched = 0;
     for (int i = 0; i < count; ++i) {

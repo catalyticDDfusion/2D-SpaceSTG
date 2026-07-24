@@ -26,11 +26,13 @@ public:
         const char*        name;
         const ArmorScheme* defaultScheme;
         float              defaultThickness;
+        float              depth      = 1.0f;  // Z轴宽度 (m)，舰船1.0，导弹0.2
         bool               reflective = false;
     };
 
     // ---- 层管理 ----
-    int  AddLayer(const char* name, const ArmorScheme* scheme, float thickness);
+    int  AddLayer(const char* name, const ArmorScheme* scheme, float thickness,
+                  float depth = 1.0f);
     void SetLayerReflective(int layerId, bool r);
     const LayerInfo& GetLayer(int id) const;
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
@@ -98,7 +100,8 @@ private:
     void OnPlateDestroyed(int plateId);
 
     // 通用: 构造甲片物理参数
-    void InitPlate(ArmorPlate& p, const ArmorScheme* scheme, float thickness);
+    void InitPlate(ArmorPlate& p, const ArmorScheme* scheme, float thickness,
+                   float depth = 1.0f);
 
     std::vector<ArmorPlate> m_plates;
     std::vector<ModuleDef>  m_modules;

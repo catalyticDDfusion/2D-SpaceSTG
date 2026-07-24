@@ -38,6 +38,18 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
         m_launchers.back().setMagazine(&m_missileMags.back());
     }
 
+    // ── 拦截弹发射器预设指令（发射器 1 = KINETIC_INTERCEPTOR）──
+    if (m_launchers.size() > 1) {
+        LaunchCommand base;
+        base.guidance        = GuidanceMode::ImprovedPN;
+        base.navGain         = 5.f;
+        base.fuze            = FuzeMode::Contact;
+        base.proxDist        = 50.f;
+        base.contactStandoff = 5.f;
+        base.isInterceptor   = true;
+        m_launchers[1].setBaseCmd(base);
+    }
+
     // ── 装甲 ──
     if (!cfg.armorLayers.empty()) {
         for (size_t li = 0; li < cfg.armorLayers.size(); ++li) {
@@ -128,31 +140,17 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
         }
     }
 
-    // ── CIWS + 动能拦截器（目标由 FireControl 分配）──
+    // ── CIWS + 动能拦截器（目标由 FireControl 分配 → FIFO enqueue）──
     {
-        // 计算拦截弹总数（发射器 1 的弹匣）
-        int interceptorCount = (m_missileMags.size() > 1) ? m_missileMags[1].getCount() : 0;
-
-        // ★ 传入 this 作为 hostBody：仅拦截锁定此舰的导弹
+        auto* kinLauncher = (m_launchers.size() > 1) ? &m_launchers[1] : nullptr;
         auto orders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                              interceptorCount, this);
+                                              kinLauncher);
         ciws.update(dt, position, velocity, orders.ciwsTarget, bullets, bulletId);
-
-        // ★ 动能拦截器：从发射器 1 (KINETIC_INTERCEPTOR) 自动发射
-        if (m_launchers.size() > 1) {
-            for (auto* tgt : orders.kineticTargets) {
-                if (!tgt || tgt->isDead()) continue;
-                LaunchCommand lc;
-                lc.target          = tgt;
-                lc.guidance        = GuidanceMode::ImprovedPN;
-                lc.navGain         = 5.f;
-                lc.fuze            = FuzeMode::Contact;
-                lc.proxDist        = 50.f;
-                lc.contactStandoff = 5.f;
-                m_launchers[1].tryLaunch(dt, position, velocity, tgt, lc, missiles);
-            }
-        }
     }
+
+    // ── 拦截弹 FIFO 消费（每帧冷却到就发射）──
+    if (m_launchers.size() > 1)
+        m_launchers[1].update(dt, position, velocity, missiles);
 
     // ── 主炮 ──
     if (cmd.fireGun.active) {

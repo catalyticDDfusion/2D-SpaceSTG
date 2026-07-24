@@ -383,16 +383,23 @@ void PlayingState::processCollisions() {
             playerArmorList.push_back(&m.getArmor());
     }
 
+    // 导弹爆炸伤害目标列表（保留，核战斗部仍然扫全场）
     std::vector<ArmorSystem*> allTargets;
     allTargets.insert(allTargets.end(), enemyArmors.begin(), enemyArmors.end());
     allTargets.insert(allTargets.end(), playerArmorList.begin(), playerArmorList.end());
 
-    // 导弹 vs 目标
+    // ★ 导弹只和 m_target 交互（AABB → 线段求交）──
     for (auto& m : m_missiles) {
         if (m.isDead()) continue;
+        if (!m.m_target || m.m_target->isDead()) continue;
+
+        ArmorSystem* tgtArmor = m.m_target->getArmorSystem();
+        if (!tgtArmor) continue;
+
         bool hit = false;
 
-        if (m.m_fuze == FuzeMode::Proximity && m.m_target && !m.m_target->isDead()) {
+        // ── 近炸 ──
+        if (m.m_fuze == FuzeMode::Proximity) {
             sf::Vector2f tc = m.m_target->getPosition();
             sf::FloatRect tb = m.m_target->getBounds();
             float targetSize = std::max(tb.size.x, tb.size.y);
@@ -413,32 +420,29 @@ void PlayingState::processCollisions() {
 
         if (hit) continue;
 
-        const auto& armors = (m.ownerType == 0) ? enemyArmors : playerArmorList;
+        // ── 碰炸：仅对目标装甲做 AABB 粗筛 → 线段求交 ──
         sf::Vector2f extrapEnd = m.getPosition() + m.getVelocity();
-        float x0 = std::min(m.getPosition().x, extrapEnd.x) - 5.f;
-        float y0 = std::min(m.getPosition().y, extrapEnd.y) - 5.f;
-        float x1 = std::max(m.getPosition().x, extrapEnd.x) + 5.f;
-        float y1 = std::max(m.getPosition().y, extrapEnd.y) + 5.f;
+        float x0 = std::min(m.getPosition().x, extrapEnd.x) - 1.5f;
+        float y0 = std::min(m.getPosition().y, extrapEnd.y) - 1.5f;
+        float x1 = std::max(m.getPosition().x, extrapEnd.x) + 1.5f;
+        float y1 = std::max(m.getPosition().y, extrapEnd.y) + 1.5f;
         sf::FloatRect missileAABB({x0, y0}, {x1 - x0, y1 - y0});
 
-        struct Raw { float t; ArmorSystem* armor; int idx; sf::Vector2f lp; };
+        auto opt = missileAABB.findIntersection(tgtArmor->GetAABB());
+        if (!opt.has_value()) continue;
+
+        sf::Vector2f lp  = tgtArmor->WorldToLocal(m.getPosition());
+        sf::Vector2f lp2 = tgtArmor->WorldToLocal(m.getPosition() + m.getVelocity());
+        sf::Vector2f lv  = lp2 - lp;
+
+        struct Raw { float t; int idx; sf::Vector2f lp; };
         std::vector<Raw> raws;
 
-        for (auto* arm : armors) {
-            if (!arm) continue;
-            auto opt = missileAABB.findIntersection(arm->GetAABB());
-            if (!opt.has_value()) continue;
-
-            sf::Vector2f lp  = arm->WorldToLocal(m.getPosition());
-            sf::Vector2f lp2 = arm->WorldToLocal(m.getPosition() + m.getVelocity());
-            sf::Vector2f lv  = lp2 - lp;
-
-            const auto& plates = arm->GetPlates();
-            for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
-                if (plates[i].IsDestroyed()) continue;
-                HitResult hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
-                if (hr.hit) raws.push_back({hr.time, arm, i, hr.localPoint});
-            }
+        const auto& plates = tgtArmor->GetPlates();
+        for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
+            if (plates[i].IsDestroyed()) continue;
+            HitResult hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
+            if (hr.hit) raws.push_back({hr.time, i, hr.localPoint});
         }
 
         if (!raws.empty()) {
@@ -457,7 +461,7 @@ void PlayingState::processCollisions() {
             }
 
             if (detonateNow) {
-                sf::Vector2f worldHit = first.armor->LocalToWorld(first.lp);
+                sf::Vector2f worldHit = tgtArmor->LocalToWorld(first.lp);
                 sf::Vector2f flightDir = m.getVelocity();
                 float len2 = flightDir.x * flightDir.x + flightDir.y * flightDir.y;
                 if (len2 > 0.0001f) flightDir /= std::sqrt(len2);
@@ -465,30 +469,25 @@ void PlayingState::processCollisions() {
 
                 m.position = worldHit - flightDir * m.m_contactStandoff;
 
-                // 计算相对速度 (用于动能战斗部)
-                sf::Vector2f armorVel = first.armor->GetVelocity();
+                sf::Vector2f armorVel = tgtArmor->GetVelocity();
                 sf::Vector2f relVel = m.getVelocity() - armorVel;
                 float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
 
-                // ★ 尝试动能撞击 — 动能战斗部走此路径
                 if (m.m_warhead) {
                     DamagePacket kineticDmg = m.m_warhead->onKineticImpact(
                         m.getTotalMass(), relSpeed);
                     if (kineticDmg.energy_J > 0.f || kineticDmg.impulse_Ns > 0.f) {
-                        // 动能侵彻：直接对被命中甲片结算
-                        auto& plates = first.armor->GetPlates();
+                        auto& plates = tgtArmor->GetPlates();
                         if (first.idx >= 0 && first.idx < static_cast<int>(plates.size())) {
                             ApplyDamageToPlate(plates[first.idx], kineticDmg);
                         }
-                        m.takeDamage(9999.f);  // 拦截器自毁
+                        m.destroy();  // 拦截弹碰撞后摧毁
                     } else {
-                        // 核/爆炸战斗部：走完整 detonate 流程
                         auto expl = m.detonate(allTargets, m_missiles);
                         SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
                         m_explosions.push_back(expl);
                     }
                 } else {
-                    // 无战斗部 fallback
                     auto expl = m.detonate(allTargets, m_missiles);
                     SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
                     m_explosions.push_back(expl);
@@ -555,15 +554,42 @@ void PlayingState::cleanupDeadEntities() {
         }
     }
 
-    // ── 导弹清理：先清除导弹→导弹的悬空目标，再移除死导弹 ──
+    // ── 导弹清理：死目标通知 + 悬空指针清除 ──
     for (auto& m : m_missiles) {
         if (m.isDead()) continue;
-        // 如果目标导弹已死，取消制导（不切换目标）
         if (m.m_target && m.m_target->isDead()) {
-            m.m_target = nullptr;
+            if (m.isInterceptor()) {
+                m.m_targetDied = true;   // 触发 3s 自毁倒计时（Missile::update 消费）
+            }
+            m.m_target = nullptr;        // 防悬空指针
         }
     }
 
+    // ★ 在 erase 导弹之前，清理所有 FireControl 中指向死导弹的航迹
+    //    此时导弹仍在 m_missiles 中，指针有效，isDead() 能安全判定
+    if (m_playerShip) {
+        m_playerShip->fireControl().cleanupDeadTracks();
+    }
+    for (auto& enemy : m_enemies) {
+        if (!enemy.isDead()) {
+            enemy.fireControl().cleanupDeadTracks();
+        }
+    }
+
+    // ★ 批次状态更新（必须在 remove_if 之前：目标仍在列表中，指针有效）
+    //    处理目标死亡导致的批次死亡（m_targetDied 刚被设好）
+    if (m_playerShip)
+        m_playerShip->fireControl().updateBatches(m_missiles);
+    for (auto& enemy : m_enemies)
+        if (!enemy.isDead())
+            enemy.fireControl().updateBatches(m_missiles);
+
+    // 甲片被外部击穿而死的导弹，补发破片云
+    for (auto& m : m_missiles) {
+        if (!m.isDestroyed() && m.isDead()) {
+            m.destroy();
+        }
+    }
     m_missiles.remove_if([](const Missile& m) { return m.isDead(); });
 }
 

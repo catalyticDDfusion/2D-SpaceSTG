@@ -17,7 +17,7 @@ const MissileAmmoType HVAR{
     &NUKE_10KT,
     GuidanceMode::ImprovedPN, 5.f,
     FuzeMode::Proximity, 200.f, 10.f,
-    &ArmorSchemes::ALUMINUM, 0.005f, 1, sf::Color::Yellow
+    &ArmorSchemes::ALUMINUM, 0.005f, 2.0f, 0.2f, 1, sf::Color::Yellow
 };
 
 // 动能拦截弹 (动能战斗部)
@@ -26,7 +26,7 @@ const MissileAmmoType KINETIC_INTERCEPTOR{
     &KINETIC_WARHEAD,
     GuidanceMode::ImprovedPN, 5.f,
     FuzeMode::Contact, 50.f, 5.f,
-    &ArmorSchemes::ALUMINUM, 0.003f, 1, sf::Color::Cyan
+    &ArmorSchemes::ALUMINUM, 0.003f, 2.0f, 0.2f, 1, sf::Color::Cyan
 };
 
 // ============================================================
@@ -62,7 +62,7 @@ ShipConfig PlayerStandard() {
     cfg.hasCIWS           = true;
     cfg.ciwsClosingTime_s = 4.f;
     cfg.ciwsCooldown_s    = 0.01f;
-    cfg.ciwsAmmo          = {"CIWS", 1000.f, 0.5f, 0, sf::Color::Yellow};
+    cfg.ciwsAmmo          = {"CIWS", 2000.f, 0.5f, 0, sf::Color::Yellow};
     cfg.ciwsAmmoCapacity  = 5000;
 
     // ── 装甲 (2 层 + 船体轮廓) ──

@@ -17,6 +17,10 @@ private:
     sf::CircleShape shape;
     ArmorSystem m_armor;
     float selfDestructTimer = 0.f; // 燃料耗尽后的自毁计时器
+    float m_wastedTimer   = 0.f;   // 飞越目标后的计时器 (>3s → 自毁)
+    float m_noTargetTimer = 0.f;   // 目标死亡后的计时器 (>3s → 自毁)
+    bool  m_isInterceptor = false; // 是否为拦截弹 (动能弹头)
+    bool  m_destroyed = false;     // 已被摧毁 (isDead() 返回 true)
 
 public:
     int ownerType;
@@ -25,6 +29,8 @@ public:
 
     // 制导 & 引信
     Body*        m_target         = nullptr;
+    bool         m_targetDied     = false;  // cleanup 置位 → Missile::update 3s 自毁
+    int          m_batchId        = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
     GuidanceMode m_guidance       = GuidanceMode::ImprovedPN;
     float        m_navGain        = 5.f;
     FuzeMode     m_fuze           = FuzeMode::Proximity;
@@ -42,6 +48,10 @@ public:
     void update(float deltaTime) override;
     void draw(sf::RenderWindow& window) const;
     void takeDamage(float damage);
+    void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
+    bool isDestroyed()   const { return m_destroyed; }
+    bool isInterceptor() const { return m_isInterceptor; }
+    bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }
 
     /// 引爆：委托给战斗部
     warHeadExplosion detonate(const std::vector<ArmorSystem*>& allTargets,
@@ -52,9 +62,11 @@ public:
 
     ArmorSystem& getArmor() { return m_armor; }
     const ArmorSystem& getArmor() const { return m_armor; }
+    ArmorSystem* getArmorSystem() override { return &m_armor; }
+    const ArmorSystem* getArmorSystem() const override { return &m_armor; }
 
-    bool isDead() const;
-    sf::FloatRect getBounds() const;
+    bool isDead() const override;
+    sf::FloatRect getBounds() const override;
 
     sf::FloatRect GetSweptAABB() const;
     sf::Vector2f getPrevPosition() const { return m_prevPos; }

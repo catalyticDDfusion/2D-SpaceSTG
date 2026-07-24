@@ -37,21 +37,24 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , m_contactStandoff(cmd.contactStandoff)
     , m_aimPoint(cmd.aimPoint)
     , m_aimSource(cmd.aimSource)
+    , m_isInterceptor(cmd.isInterceptor)
+    , m_batchId(cmd.batchId)
 {
-    shape.setRadius(5.f);
-    shape.setOrigin(sf::Vector2f(5.f, 5.f));
+    shape.setRadius(1.0f);
+    shape.setOrigin(sf::Vector2f(1.f, 1.f));
     shape.setFillColor(ammo.color);
     shape.setPosition(position);
 
     m_prevPos = pos;
     nagvF = rand() % 100 / 100.f * 0.4f + 0.2f;
 
-    // ── 装甲：3 片等腰三角形 ──
-    // 顶点: 弹头(0,-8), 左后(-3.5,6), 右后(3.5,6)
-    m_armor.AddLayer("MissileBody", ammo.bodyScheme, ammo.bodyThickness);
-    m_armor.AddHullPlate(0, { 0.f, -8.f }, {-3.5f, 6.f});  // 左刃
-    m_armor.AddHullPlate(0, {-3.5f, 6.f}, { 3.5f, 6.f});   // 后底
-    m_armor.AddHullPlate(0, { 3.5f, 6.f}, { 0.f, -8.f});   // 右刃
+    // ── 装甲：等腰三角形甲片 (尺寸来自弹种配置) ──
+    float hl = ammo.bodyLength * 0.5f;  // 半长
+    float hw = ammo.bodyWidth  * 0.5f;  // 半宽
+    m_armor.AddLayer("MissileBody", ammo.bodyScheme, ammo.bodyThickness, 0.2f);
+    m_armor.AddHullPlate(0, { 0.f, -hl }, {-hw, hl});   // 左刃
+    m_armor.AddHullPlate(0, {-hw, hl}, { hw, hl});       // 后底
+    m_armor.AddHullPlate(0, { hw, hl}, { 0.f, -hl});     // 右刃
     m_armor.SetPosition(position);
     m_armor.SetVelocity(velocity);
 }
@@ -91,9 +94,9 @@ void Missile::update(float deltaTime) {
             if (result.active && m_exhaust) {
                 sf::Vector2f dir = thrustDir / std::sqrt(dirLen2);
                 SimpleExhaustState es;
-                es.nozzlePos    = position - dir * 5.f;
+                es.nozzlePos    = position - dir * 1.5f;
                 es.direction    = -dir;
-                es.length       = 10.f + 20.f * (result.thrustForce_N / getMaxThrust());
+                es.length       = 3.f + 8.f * (result.thrustForce_N / getMaxThrust());
                 es.halfAngleDeg = 60.f;
                 es.opacity      = 0.8f;
                 es.color        = (ownerType == 0) ? sf::Color::Yellow : sf::Color(255, 100, 80);
@@ -107,34 +110,73 @@ void Missile::update(float deltaTime) {
         selfDestructTimer += deltaTime;
     }
 
+    // ── 拦截弹：目标已死 → 自毁倒计时 ──
+    if (m_targetDied) {
+        m_noTargetTimer += deltaTime;
+        if (m_noTargetTimer > 3.f)
+            m_destroyed = true;  // 目标死后 3s 自毁
+    }
+
+    // ── 拦截弹飞越目标判定 ──
+    if (hasTarget && m_isInterceptor) {
+        sf::Vector2f toTarget = targetPos - position;
+        sf::Vector2f relVel   = velocity - targetVel;
+        float dot = toTarget.x * relVel.x + toTarget.y * relVel.y;
+        if (dot < 5.f) {  // 不再接近目标 → 废了
+            m_wastedTimer += deltaTime;
+            if (m_wastedTimer > 3.f)
+                m_destroyed = true;  // 飞越目标，直接消失
+        } else {
+            m_wastedTimer = 0.f;
+        }
+    }
+
+    // ── 导弹自旋：朝向飞行方向 ──
+    float speed2 = velocity.x * velocity.x + velocity.y * velocity.y;
+    if (speed2 > 1.f)
+        angle = std::atan2(velocity.y, velocity.x) * 180.f / 3.1415926535f;
+
     Rocket::update(deltaTime);
     shape.setPosition(position);
     m_armor.SetPosition(position);
     m_armor.SetVelocity(velocity);
-    m_armor.SetRotation(angle);
+    m_armor.SetRotation(angle+90.f);
 }
 
 void Missile::draw(sf::RenderWindow& window) const {
-    window.draw(shape);
+    m_armor.Draw(window);
 }
 
 void Missile::takeDamage(float damage) {
-    // 对第一片未摧毁的甲片结算伤害
     for (auto& plate : m_armor.GetPlates()) {
         if (!plate.IsDestroyed()) {
-            ApplyDamageToPlate(plate, DamagePacket::Kinetic(damage, 0.f));
+            if (ApplyDamageToPlate(plate, DamagePacket::Kinetic(damage, 0.f))) {
+                destroy();  // 甲片被击穿 → 导弹摧毁 + 破片云
+            }
             break;
         }
     }
+}
+
+// ============================================================
+// destroy — 摧毁导弹（破片云）
+// ============================================================
+void Missile::destroy() {
+    m_destroyed = true;
     if (m_particles) {
+        float totalMass = getTotalMass();
+        int count = static_cast<int>(std::sqrt(totalMass) * 2.f);
+        if (count < 5)  count = 5;
+        if (count > 200) count = 200;
+        float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
         m_particles->emit(
             position, velocity,
             sf::Vector2f(0.f, -1.f),
             360.f,
-            150.f, 100.f,
-            static_cast<int>(std::min(2.f * damage, 500.f)),
-            0.5f, 0.2f,
-            sf::Color::Yellow
+            speed * 0.3f, 50.f,
+            count,
+            0.8f, 0.3f,
+            m_isInterceptor ? sf::Color(100, 200, 255) : sf::Color(255, 200, 80)
         );
     }
 }
@@ -144,7 +186,7 @@ void Missile::takeDamage(float damage) {
 // ============================================================
 warHeadExplosion Missile::detonate(const std::vector<ArmorSystem*>& allTargets,
                                     std::list<Missile>& missiles) {
-    takeDamage(9999.f);
+    m_destroyed = true;  // 弹头引爆，不另加粒子（防与爆炸特效干扰）
 
     if (!m_warhead) return warHeadExplosion(position, sf::Vector2f(0.f, 0.f), 0.f, 0.f);
 
@@ -156,23 +198,29 @@ warHeadExplosion Missile::detonate(const std::vector<ArmorSystem*>& allTargets,
 }
 
 bool Missile::isDead() const {
+    if (m_destroyed) return true;
     // 燃料耗尽后 5 秒自毁
     if (getPropellantMass() <= 0.f && selfDestructTimer >= 5.0f) return true;
-    // 任意一片甲片被摧毁
+    // 任意一片甲片被摧毁（子弹/尾焰命中）
     for (const auto& plate : m_armor.GetPlates()) {
         if (plate.IsDestroyed()) return true;
     }
     return false;
 }
 
-sf::FloatRect Missile::getBounds() const { return shape.getGlobalBounds(); }
+sf::FloatRect Missile::getBounds() const { return m_armor.GetAABB(); }
 
 sf::FloatRect Missile::GetSweptAABB() const {
-    float r = shape.getRadius();
-    float x0 = std::min(m_prevPos.x, position.x) - r;
-    float y0 = std::min(m_prevPos.y, position.y) - r;
-    float x1 = std::max(m_prevPos.x, position.x) + r;
-    float y1 = std::max(m_prevPos.y, position.y) + r;
+    sf::FloatRect cur = m_armor.GetAABB();
+    // 回到 prevPos 的 AABB（装甲在 m_prevPos 时的包围盒）
+    // 简化：取 prev 和 cur 的并集
+    float prevW = cur.size.x, prevH = cur.size.y;
+    sf::FloatRect prev({m_prevPos.x - prevW * 0.5f, m_prevPos.y - prevH * 0.5f},
+                       {prevW, prevH});
+    float x0 = std::min(prev.position.x, cur.position.x);
+    float y0 = std::min(prev.position.y, cur.position.y);
+    float x1 = std::max(prev.position.x + prev.size.x, cur.position.x + cur.size.x);
+    float y1 = std::max(prev.position.y + prev.size.y, cur.position.y + cur.size.y);
     return sf::FloatRect({x0, y0}, {x1 - x0, y1 - y0});
 }
 

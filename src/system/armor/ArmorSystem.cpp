@@ -6,12 +6,13 @@
 // ============================================================
 // 内部: 甲片物理参数初始化
 // ============================================================
-void ArmorSystem::InitPlate(ArmorPlate& p, const ArmorScheme* scheme, float thickness) {
+void ArmorSystem::InitPlate(ArmorPlate& p, const ArmorScheme* scheme, float thickness,
+                             float depth) {
     p.scheme = scheme;
     float dx = p.localB.x - p.localA.x, dy = p.localB.y - p.localA.y;
     p.length = std::sqrt(dx * dx + dy * dy);
 
-    float volume  = p.length * 1.0f * thickness;
+    float volume  = p.length * depth * thickness;
     float mass_kg = scheme->density * volume;
     p.maxEnergy   = scheme->eFail * mass_kg * 1e6f;
     p.maxImpulse  = scheme->vSpall * mass_kg;
@@ -22,8 +23,9 @@ void ArmorSystem::InitPlate(ArmorPlate& p, const ArmorScheme* scheme, float thic
 // ============================================================
 // 层管理
 // ============================================================
-int ArmorSystem::AddLayer(const char* name, const ArmorScheme* scheme, float thickness) {
-    m_layers.push_back({name, scheme, thickness, false});
+int ArmorSystem::AddLayer(const char* name, const ArmorScheme* scheme, float thickness,
+                           float depth) {  // 实现: 默认值仅在声明中
+    m_layers.push_back({name, scheme, thickness, depth, false});
     return static_cast<int>(m_layers.size()) - 1;
 }
 
@@ -33,7 +35,7 @@ void ArmorSystem::SetLayerReflective(int layerId, bool r) {
 }
 
 const ArmorSystem::LayerInfo& ArmorSystem::GetLayer(int id) const {
-    static LayerInfo dummy{"", &ArmorSchemes::CC_COMPOSITE, 0.1f, false};
+    static LayerInfo dummy{"", &ArmorSchemes::CC_COMPOSITE, 0.1f, 1.0f, false};
     if (id < 0 || id >= static_cast<int>(m_layers.size())) return dummy;
     return m_layers[id];
 }
@@ -48,7 +50,7 @@ void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     ArmorPlate p{a, b};
     p.layerId  = layerId;
     p.moduleId = -1;
-    InitPlate(p, layer.defaultScheme, layer.defaultThickness);
+    InitPlate(p, layer.defaultScheme, layer.defaultThickness, layer.depth);
     m_plates.push_back(p);
 }
 

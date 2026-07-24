@@ -56,8 +56,10 @@ public:
 
     // ── 查询 ──
     sf::Vector2f getMuzzlePosition() const { return position; }
-    bool  isDead() const;
-    sf::FloatRect getBounds() const { return armor.GetAABB(); }
+    bool  isDead() const override;
+    sf::FloatRect getBounds() const override { return armor.GetAABB(); }
+    ArmorSystem* getArmorSystem() override { return &armor; }
+    const ArmorSystem* getArmorSystem() const override { return &armor; }
     float getBulletSpeed() const;
     void  ResetFuel()          { m_fluid.reloadAll(); }
 
@@ -92,7 +94,7 @@ private:
 
     // 辅助：向存活的发射器均分发射任务
     int launchFromLauncher(int idx, float dt, Body* target, GuidanceMode guidance, FuzeMode fuze,
-                           float proxDist, float contactStandoff, int count,
+                           float proxDist, float contactStandoff, bool isInterceptor, int count,
                            std::list<Missile>& missiles);
 
     void syncVisuals();
