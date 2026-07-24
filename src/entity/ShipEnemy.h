@@ -48,14 +48,19 @@ public:
     void draw(sf::RenderWindow& window);
 
     // ── 查询 ──
-    bool  isDead() const;
-    sf::FloatRect getBounds() const { return armor.GetAABB(); }
+    bool  isDead() const override;
+    sf::FloatRect getBounds() const override { return armor.GetAABB(); }
     sf::FloatRect getHullAABB() const { return armor.GetAABB(); }
+    ArmorSystem* getArmorSystem() override { return &armor; }
+    const ArmorSystem* getArmorSystem() const override { return &armor; }
 
     // ── 公开子系统 ──
     ArmorSystem armor;
     Gun          enemyGun;
     Ciws         ciws;
+
+    // ── 火控 ──
+    FireControl& fireControl() { return m_fireControl; }
 
     // ── 粒子 ──
     void setParticles(ParticleSystem* ps) { m_particles = ps; }

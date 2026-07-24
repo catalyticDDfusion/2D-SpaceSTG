@@ -33,6 +33,8 @@ struct LaunchCommand {
     FuzeMode     fuze            = FuzeMode::Proximity;
     float        proxDist        = 200.f;
     float        contactStandoff = 10.f;
+    bool         isInterceptor   = false;  // ★ 拦截弹标记（碰撞判定+飞越自毁）
+    int          batchId         = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
     sf::Vector2f             aimPoint;   // 静态飞行方向点
     const sf::Vector2f*      aimSource = nullptr;  // ★ 动态指向源（驾束制导）
 };
@@ -59,9 +61,11 @@ struct MissileAmmoType {
     float        defaultProxDist   = 200.f;
     float        defaultStandoff   = 10.f;
 
-    // ---- 弹体装甲 (3片三角形甲片) ----
+    // ---- 弹体装甲 (等腰三角形甲片) ----
     const ArmorScheme* bodyScheme    = &ArmorSchemes::ALUMINUM;
     float              bodyThickness = 0.005f;  // 5mm 铝壳
+    float              bodyLength    = 2.0f;    // 弹长 (m)
+    float              bodyWidth     = 0.2f;    // 弹宽 (m)
 
     // ---- 弹药库 ----
     int        ammoPerShot = 1;

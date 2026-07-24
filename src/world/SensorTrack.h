@@ -7,22 +7,19 @@ class Missile;
 // ============================================================
 // SensorTrack — 一条来袭导弹航迹
 // ============================================================
-// 只记录对我方有威胁的导弹（dot(relPos, relVel) < 0 = 正在接近）。
-// 由 TrackStore 维护，存储在 std::list 中（频繁增删不失效迭代器）。
+// 使用 theta-angle 判定威胁（sinTheta < phi），按抵达最近点时间排序。
+// TrackStore 以 Missile* 为 key 增量维护，只清理死亡导弹。
 // ============================================================
 
 struct SensorTrack {
-    EntityId     entityId;
-    Missile*     ptr = nullptr;       // 每帧验证 isDead()
+    Missile*     ptr = nullptr;       // 每帧验证 isDead()，死亡时移除
 
     sf::Vector2f position;
     sf::Vector2f velocity;
 
-    float distance      = 0.f;        // 到本舰距离 (m)
-    float closingSpeed  = 0.f;        // 接近速率 (m/s, 正值=靠近)
-    float timeToImpact  = 1e9f;       // 预计碰撞时间 (s)
-
-    // 拦截分配计数（防止过杀伤）
-    int assignedCIWS     = 0;         // CIWS 已分配
-    int assignedKinetic  = 0;         // 动能拦截器已分配
+    float distance      = 0.f;        // 当前到本舰距离 (m)
+    float closingSpeed  = 0.f;        // 接近速率 (m/s)
+    float sinTheta      = 0.f;        // sin(relPos, relVel 夹角)
+    float timeToClosest = 1e9f;       // 抵达最近点的时间 (s)
+    float closestDist   = 1e9f;       // 最近点距离 (m)
 };

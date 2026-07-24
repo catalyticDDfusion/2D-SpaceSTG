@@ -2,6 +2,8 @@
 #include <SFML/System/Vector2.hpp>
 #include <SFML/Graphics/Rect.hpp>
 
+class ArmorSystem;
+
 // ============================================================
 // 角运动模式
 // ============================================================
@@ -64,6 +66,10 @@ public:
 
     // --- 碰撞边界 (子类重写) ---
     virtual sf::FloatRect getBounds() const { return sf::FloatRect(); }
+
+    // --- 装甲系统 (子类重写，用于碰撞检测；无装甲返回 nullptr) ---
+    virtual ArmorSystem* getArmorSystem() { return nullptr; }
+    virtual const ArmorSystem* getArmorSystem() const { return nullptr; }
 
     // --- 直接访问（子类/友元可读写，避免大量 getter/setter 模板） ---
     // 这些是运动状态的核心变量，设置为 public 以简化子类操作

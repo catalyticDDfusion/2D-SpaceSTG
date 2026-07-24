@@ -9,25 +9,23 @@ class Body;
 // ============================================================
 // TrackStore — 航迹存储器（每舰一个实例）
 // ============================================================
-// 当前阶段：直接从全局 Missile 列表全量读取（透明战场）。
-// 未来阶段：换为 Sensor 子系统增量填充。
-// 使用 std::list 存储，频繁增删不使迭代器失效。
-//
-// 目标过滤：
-//   hostBody == nullptr → 追踪所有敌对导弹（玩家模式）
-//   hostBody != nullptr → 仅追踪锁定 hostBody 的导弹（敌方模式：只拦截瞄准自己的）
+// 以 Missile* 为 key 增量维护：每帧清理死亡导弹 + 更新存量 + 追加新威胁。
+// 威胁判定：sinTheta < phi（theta ≈ relPos 与 relVel 夹角）。
 // ============================================================
 
 class TrackStore {
 public:
-    // 从全局导弹列表刷新 — 保留正在接近的敌方导弹
+    // 增量刷新：清理死亡 → 更新存量 → 追加新威胁
     void refresh(const std::list<Missile>& allMissiles,
                  int selfOwnerType,
                  sf::Vector2f hostPos, sf::Vector2f hostVel,
-                 const Body* hostBody = nullptr);
+                 float phi);
 
-    // 按 timeToImpact 升序排列（最紧迫的在前）
+    // 按 timeToClosest 升序排列（最紧迫的在前）
     std::vector<SensorTrack*> threatsByTTI();
+
+    // 移除指定航迹（导弹死亡时由 FireControl 调用）
+    void removeDead();
 
 private:
     std::list<SensorTrack> m_tracks;
