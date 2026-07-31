@@ -209,6 +209,9 @@ GameUI::GameUI() {
     m_reactorButtons = std::make_unique<ReactorButtonControl>(BTN_X0, BTN_ROW_Y);
     m_rightPanel.instruments().push_back(std::move(m_reactorStatus));
     m_rightPanel.controls().push_back(std::move(m_reactorButtons));
+
+    m_fpsText.setPosition(sf::Vector2f(FPS_DISPLAY_X, FPS_DISPLAY_Y));
+    m_fpsText.setText("FPS: --");
 }
 
 void GameUI::update(const TelemetrySnapshot& snap) {
@@ -221,6 +224,13 @@ void GameUI::render(sf::RenderWindow& window) {
     m_leftPanel.render(window);
     m_sliderPanel.render(window);
     m_rightPanel.render(window);
+    m_fpsText.draw(window);
+}
+
+void GameUI::setFPS(float fps) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "FPS: %d", static_cast<int>(fps));
+    m_fpsText.setText(buf);
 }
 
 void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {

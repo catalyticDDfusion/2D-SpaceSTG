@@ -1,4 +1,5 @@
 #include "aimBox.h"
+#include "../core/Body.h"
 #include "../entity/ShipPlayer.h"
 #include "../entity/ShipEnemy.h"
 #include "../entities/Missile.h"
@@ -39,6 +40,19 @@ bool AimBox::getOffScreenEdge(const sf::View& view, sf::Vector2f& edgePos, sf::V
     edgePos = center + dir * t;
 
     return true;
+}
+
+// ============================================================
+// hitTest — 屏幕空间命中检测（30px 固定半径，与缩放无关）
+// ============================================================
+
+Body* AimBox::hitTest(sf::Vector2i screenPos) const {
+    for (const auto& [body, sp] : m_hitCache) {
+        float dx = static_cast<float>(screenPos.x) - sp.x;
+        float dy = static_cast<float>(screenPos.y) - sp.y;
+        if (dx * dx + dy * dy < 30.f * 30.f) return body;
+    }
+    return nullptr;
 }
 
 void EnemyAimBox::draw(sf::RenderWindow& window, float zoom,
@@ -278,51 +292,35 @@ void myPos::draw(sf::RenderWindow& window, float zoom,
     }
 
 // ============================================================
-// LockIndicator — 锁定目标悬浮倒三角
+// drawLockMarker — 锁定目标标记（静态倒三角，无动画）
 // ============================================================
 
-void LockIndicator::setTarget(sf::Vector2f pos) {
-    m_targetPos = pos;
-    m_active    = true;
-}
-
-void LockIndicator::clearTarget() {
-    m_active = false;
-}
-
-void LockIndicator::update(float dt) {
-    if (!m_active) return;
-    m_bobTimer += dt;
-}
-
-void LockIndicator::draw(sf::RenderWindow& window, float zoom) {
-    if (!m_active) return;
-
+void EnemyAimBox::drawLockMarker(sf::RenderWindow& window, float zoom) const {
     float size      = 16.f * zoom;
     float thickness = 3.5f * zoom;
-    float yBase     = m_targetPos.y - 38.f * zoom;
-    float alpha     = 0.5f;  // 与其他 AimBox 指示器一致
-    sf::Color color(255, 40, 40, static_cast<uint8_t>(255 * alpha));  // 红色倒三角
+    float yBase     = targetPos.y - 38.f * zoom;
+    float alpha     = 0.5f;
+    sf::Color color(255, 40, 40, static_cast<uint8_t>(255 * alpha));
 
-    // 倒三角 ▼: 尖端在下（靠近目标），开口在上
-    // 左翼 (从左上到尖端)
+    // 倒三角 ▼: 尖端在下，开口在上
+    // 左翼
     {
         float angle = -60.f;
         float len   = size;
         sf::RectangleShape line(sf::Vector2f(len, thickness));
         line.setOrigin(sf::Vector2f(0, thickness / 2.f));
-        line.setPosition(sf::Vector2f(m_targetPos.x, yBase));
+        line.setPosition(sf::Vector2f(targetPos.x, yBase));
         line.setRotation(sf::degrees(angle));
         line.setFillColor(color);
         window.draw(line);
     }
-    // 右翼 (从右上到尖端)
+    // 右翼
     {
         float angle = 60.f;
         float len   = size;
         sf::RectangleShape line(sf::Vector2f(len, thickness));
         line.setOrigin(sf::Vector2f(len, thickness / 2.f));
-        line.setPosition(sf::Vector2f(m_targetPos.x, yBase));
+        line.setPosition(sf::Vector2f(targetPos.x, yBase));
         line.setRotation(sf::degrees(angle));
         line.setFillColor(color);
         window.draw(line);

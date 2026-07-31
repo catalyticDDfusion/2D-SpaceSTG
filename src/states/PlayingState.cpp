@@ -183,26 +183,13 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         }
     }
 
-    // ★ 鼠标左键点击 → 锁定/解锁敌舰
+    // ★ 鼠标左键点击 → 锁定/解锁敌舰（前端 AimBox 屏幕空间判定）
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left && m_playerShip && !m_playerShip->isDead()) {
-            sf::Vector2f clickWorld = window.mapPixelToCoords(
-                sf::Vector2i(mb->position.x, mb->position.y), m_gameView);
-
-            // 检测点击是否落在某艘敌舰上
-            ShipEnemy* clicked = nullptr;
-            for (auto& enemy : m_enemies) {
-                if (enemy.isDead()) continue;
-                sf::FloatRect bounds = enemy.getBounds();
-                if (bounds.contains(clickWorld)) {
-                    clicked = &enemy;
-                    break;
-                }
-            }
-
-            if (clicked) {
+            sf::Vector2i screenPos(mb->position.x, mb->position.y);
+            Body* clicked = m_enemyAimBox.hitTest(screenPos);
+            if (clicked && !clicked->isDead()) {
                 m_playerShip->fireControl().lockShip(clicked);
-                m_lockIndicator.setTarget(clicked->getPosition());
             }
         }
     }
@@ -265,16 +252,12 @@ void PlayingState::update(float deltaTime) {
     // ★ FireControl：同步鼠标指向（核拦截弹瞄准方向）
     m_playerShip->fireControl().setNukeAim(m_mouseWorld);
 
-    // ★ LockIndicator 更新（同步锁定目标位置，清除死亡目标）
+    // ★ 锁定目标死亡 → 自动解锁
     {
         Body* locked = m_playerShip->fireControl().lockedShip();
-        if (locked && !locked->isDead()) {
-            m_lockIndicator.setTarget(locked->getPosition());
-        } else if (locked && locked->isDead()) {
+        if (locked && locked->isDead()) {
             m_playerShip->fireControl().unlockShip();
-            m_lockIndicator.clearTarget();
         }
-        m_lockIndicator.update(deltaTime);
     }
 
     // 枪瞄准点：复用预计算的世界坐标
@@ -339,7 +322,7 @@ void PlayingState::update(float deltaTime) {
     m_myPosAimBox.update(m_playerShip->getPosition(), m_playerShip->getVelocity());
 
     // ── 碰撞 ──
-    processCollisions();
+    processCollisions(deltaTime);
 
     // ── 尾焰 ──
     {
@@ -355,6 +338,16 @@ void PlayingState::update(float deltaTime) {
     // ── 清理 ──
     cleanupDeadEntities();
 
+    // ── FPS 统计（20 帧环形缓冲区）──
+    {
+        m_dtSum += deltaTime - m_dtRing[m_ringIdx];
+        m_dtRing[m_ringIdx] = deltaTime;
+        m_ringIdx = (m_ringIdx + 1) % 20;
+        if (m_ringCount < 20) m_ringCount++;
+        m_fps = 1.f / (m_dtSum / static_cast<float>(m_ringCount));
+        m_ui.setFPS(m_fps);
+    }
+
     // ── UI ──
     TelemetrySnapshot snap = m_playerShip->snapshot();
     snap.lastFeedbacks = results;
@@ -365,7 +358,7 @@ void PlayingState::update(float deltaTime) {
 // processCollisions — 不变, 只更新类型名
 // ============================================================
 
-void PlayingState::processCollisions() {
+void PlayingState::processCollisions(float dt) {
     std::vector<ArmorSystem*> enemyArmors;
     for (auto& e : m_enemies)
         if (!e.isDead())
@@ -420,13 +413,8 @@ void PlayingState::processCollisions() {
 
         if (hit) continue;
 
-        // ── 碰炸：仅对目标装甲做 AABB 粗筛 → 线段求交 ──
-        sf::Vector2f extrapEnd = m.getPosition() + m.getVelocity();
-        float x0 = std::min(m.getPosition().x, extrapEnd.x) - 1.5f;
-        float y0 = std::min(m.getPosition().y, extrapEnd.y) - 1.5f;
-        float x1 = std::max(m.getPosition().x, extrapEnd.x) + 1.5f;
-        float y1 = std::max(m.getPosition().y, extrapEnd.y) + 1.5f;
-        sf::FloatRect missileAABB({x0, y0}, {x1 - x0, y1 - y0});
+        // ── 碰炸：Swept AABB 粗筛（半宽 = max(2×弹长, |v*dt|)）──
+        sf::FloatRect missileAABB = m.GetSweptAABB(dt);
 
         auto opt = missileAABB.findIntersection(tgtArmor->GetAABB());
         if (!opt.has_value()) continue;
@@ -605,10 +593,17 @@ void PlayingState::render(sf::RenderWindow& window) {
     m_particles.draw(window);
     m_playerShip->draw(window);
 
+    m_enemyAimBox.beginHitFrame();
     for (auto& enemy : m_enemies) {
         enemy.draw(window);
-        m_enemyAimBox.update(enemy.getPosition(), enemy.getVelocity());
+        m_enemyAimBox.update(enemy.getPosition(), enemy.getVelocity(), &enemy);
         m_enemyAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+        // 记录屏幕坐标供点击命中检测
+        m_enemyAimBox.feedHitTarget(
+            sf::Vector2f(window.mapCoordsToPixel(enemy.getPosition())));
+        // 若此敌舰为锁定目标，叠加锁定标记
+        if (m_playerShip->fireControl().lockedShip() == &enemy)
+            m_enemyAimBox.drawLockMarker(window, m_currentZoom);
     }
 
     m_impingement.draw(window);
@@ -629,7 +624,6 @@ void PlayingState::render(sf::RenderWindow& window) {
     }
 
     m_myPosAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
-    m_lockIndicator.draw(window, m_currentZoom);     // ★ 锁定三角标
     m_mouseCrosshair.drawAt(window, m_currentZoom);
 
     for (const auto& bullet : m_bullets)

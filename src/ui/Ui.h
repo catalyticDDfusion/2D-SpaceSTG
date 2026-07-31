@@ -127,6 +127,9 @@ public:
     void render(sf::RenderWindow& window);
     void handleEvent(const sf::Event& event, const sf::RenderWindow& window);
 
+    /// 设置帧率显示（前端渲染用）
+    void setFPS(float fps);
+
     CommandQueue& getCommandQueue() { return m_cmdQueue; }
 
 private:
@@ -135,6 +138,8 @@ private:
     Panel m_leftPanel;
     Panel m_sliderPanel;
     Panel m_rightPanel;
+
+    TextRender m_fpsText;
 
     std::unique_ptr<FuelGauge>            m_fuelGauge;
     std::unique_ptr<FusionFuelGauge>      m_fusionGauge;

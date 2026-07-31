@@ -74,7 +74,13 @@ private:
     myMissileAimBox m_myMissileAimBox;
     myPos          m_myPosAimBox;
     MouseCrosshair m_mouseCrosshair;
-    LockIndicator  m_lockIndicator;      // ★ 锁定目标悬浮三角标
+
+    // ── FPS 统计（20 帧环形缓冲区）──
+    float m_dtRing[20] = {};
+    float m_dtSum = 0.f;
+    int   m_ringIdx = 0;
+    int   m_ringCount = 0;
+    float m_fps = 0.f;
 
     // ── 预计算鼠标坐标（每帧一次，避免 OS 重复查询）──
     sf::Vector2f m_mouseWorld;  // 游戏世界坐标
@@ -85,7 +91,7 @@ private:
     void destroyWorld();
     void applyLetterbox();  // 根据当前窗口大小计算并应用 letterbox viewport
     void updateEntities(float deltaTime);
-    void processCollisions();
+    void processCollisions(float dt);
     void cleanupDeadEntities();
     static float getDist(sf::Vector2f a, sf::Vector2f b);
 };
