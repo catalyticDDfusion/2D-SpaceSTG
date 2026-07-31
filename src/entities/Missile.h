@@ -17,6 +17,7 @@ private:
     sf::CircleShape shape;
     ArmorSystem m_armor;
     float selfDestructTimer = 0.f; // 燃料耗尽后的自毁计时器
+    float m_bodyLength      = 2.f;  // 弹长 (m)，AABB 半宽计算用
     float m_wastedTimer   = 0.f;   // 飞越目标后的计时器 (>3s → 自毁)
     float m_noTargetTimer = 0.f;   // 目标死亡后的计时器 (>3s → 自毁)
     bool  m_isInterceptor = false; // 是否为拦截弹 (动能弹头)
@@ -68,7 +69,7 @@ public:
     bool isDead() const override;
     sf::FloatRect getBounds() const override;
 
-    sf::FloatRect GetSweptAABB() const;
+    sf::FloatRect GetSweptAABB(float dt) const;
     sf::Vector2f getPrevPosition() const { return m_prevPos; }
 
 private:

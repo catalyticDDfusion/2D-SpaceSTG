@@ -38,6 +38,10 @@ namespace HUDLayout {
     constexpr unsigned int FONT_SIZE_LARGE  = 48;
     constexpr unsigned int FONT_SIZE_TITLE  = 64;
 
+    // ── 左上角：FPS 显示（紧接状态读数之后）──
+    constexpr float FPS_DISPLAY_X = LEFT_READOUT_X;
+    constexpr float FPS_DISPLAY_Y = LEFT_READOUT_Y0 + LEFT_READOUT_DY * 7.f;
+
     // ── 颜色 ──
     inline const sf::Color TEXT_NORMAL(255, 255, 255, 255);
     inline const sf::Color TEXT_WARN(255, 200, 50, 255);

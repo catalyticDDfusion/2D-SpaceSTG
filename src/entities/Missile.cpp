@@ -39,6 +39,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , m_aimSource(cmd.aimSource)
     , m_isInterceptor(cmd.isInterceptor)
     , m_batchId(cmd.batchId)
+    , m_bodyLength(ammo.bodyLength)
 {
     shape.setRadius(1.0f);
     shape.setOrigin(sf::Vector2f(1.f, 1.f));
@@ -210,17 +211,17 @@ bool Missile::isDead() const {
 
 sf::FloatRect Missile::getBounds() const { return m_armor.GetAABB(); }
 
-sf::FloatRect Missile::GetSweptAABB() const {
-    sf::FloatRect cur = m_armor.GetAABB();
-    // 回到 prevPos 的 AABB（装甲在 m_prevPos 时的包围盒）
-    // 简化：取 prev 和 cur 的并集
-    float prevW = cur.size.x, prevH = cur.size.y;
-    sf::FloatRect prev({m_prevPos.x - prevW * 0.5f, m_prevPos.y - prevH * 0.5f},
-                       {prevW, prevH});
-    float x0 = std::min(prev.position.x, cur.position.x);
-    float y0 = std::min(prev.position.y, cur.position.y);
-    float x1 = std::max(prev.position.x + prev.size.x, cur.position.x + cur.size.x);
-    float y1 = std::max(prev.position.y + prev.size.y, cur.position.y + cur.size.y);
+sf::FloatRect Missile::GetSweptAABB(float dt) const {
+    // 半宽 = max(2×弹长, |vx*dt|)，即使导弹旋转也能兜住
+    float halfExtent = m_bodyLength * 2.f;
+    float halfW = std::max(halfExtent, std::abs(velocity.x * dt));
+    float halfH = std::max(halfExtent, std::abs(velocity.y * dt));
+
+    sf::Vector2f end = position + velocity * dt;
+    float x0 = std::min(position.x, end.x) - halfW;
+    float y0 = std::min(position.y, end.y) - halfH;
+    float x1 = std::max(position.x, end.x) + halfW;
+    float y1 = std::max(position.y, end.y) + halfH;
     return sf::FloatRect({x0, y0}, {x1 - x0, y1 - y0});
 }
 

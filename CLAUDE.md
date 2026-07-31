@@ -70,7 +70,11 @@ space_stg/
 │           └── NuclearWarhead.h / .cpp # 核战斗部：yield+plasma+etaKinetic+爆炸半径
 ├── src/world/                     # 世界系统
 │   ├── Nagv.h / Nagv.cpp          # ★ 导航算法库：PP/PN/IPN/轨道AI/预判瞄准
-│   ├── aimBox.h / aimBox.cpp      # 屏幕目标指示器：X/Y括号、血条、离屏方向标
+│   ├── aimBox.h / aimBox.cpp      # 屏幕目标指示器：括号框+预瞄三角+点击锁定+锁定标记
+│   ├── SensorTrack.h              # 威胁航迹数据：sinTheta判定+timeToClosest排序
+│   ├── TrackStore.h / .cpp        # ★ 航迹存储器：增量刷新+远离剔除(closingSpeed<0)
+│   ├── FireBatch.h / .cpp         # ★ 打击批次：全灭才补发，全局批次计数
+│   ├── FireControl.h / .cpp       # ★ 火控总指挥：TrackStore+CIWS+批次拦截+ASM+核弹
 │   ├── effects.h / effects.cpp    # 全局粒子系统（单例）
 │   ├── Bloom.h / Bloom.cpp        # ★ 通用光晕渲染器：逐源+批量RT
 │   ├── AreaDamage.h / .cpp        # 尾焰锥内伤害：O/H角度加权+1/r²衰减+烧蚀粒子
@@ -178,7 +182,7 @@ ShipConfig (PrefabShips::PlayerStandard())
 Body (纯运动学: Euler积分 + 力/力矩累加 + AngularMode)
 ├── Rocket (化学/核热推进: thrust()+propellant消耗)
 │   ├── ShipEnemy (执行层: executeCommand()+snapshot())
-│   └── Missile (PP+PN制导 + 核战斗部)
+│   └── Missile (PP+PN制导 + 核战斗部 + Swept AABB碰撞)
 └── ShipPlayer (执行层: executeCommand()+snapshot(), 使用PropulsionSystem)
 ```
 
@@ -223,7 +227,7 @@ StateMachine (状态栈)
 4. **物理更新**: ShipPlayer/ShipEnemy/Bullet/Missile各`updatePhysics(dt)`
 5. **CIWS**: 扫描来袭导弹，预判射击
 6. **尾焰伤害**: `ShipPlayer::applyExhaustDamage()` — AreaDamage锥内伤害+烧蚀粒子
-7. **碰撞检测**: `processCollisions()` — 导弹vs敌人/玩家、子弹vs敌人/导弹、撞击
+7. **碰撞检测**: `processCollisions(dt)` — 导弹 Swept AABB 粗筛 → 装甲线段求交；子弹 vs 装甲
 8. **清理**: `cleanupDeadEntities()`
 9. **遥测→UI**: `m_ui.update(player->snapshot())`
 10. **渲染**: world层→UI层
@@ -339,6 +343,63 @@ FluidSystem (全舰流体分配)
 - **CIWS近防:** 扫描→优先最近威胁→预判射击→拦截导弹
 - **撞击伤害:** 敌人直接碰撞玩家
 
+### 威胁航迹系统（TrackStore）
+
+```
+TrackStore (每舰一个实例)
+  refresh() 三步:
+    1. 清理死导弹 + 拦截弹（拦截弹不进入威胁筛查，防止正反馈）
+    2. 更新存量航迹运动参数（closingSpeed, sinTheta, timeToClosest...）
+    2b. ★ 剔除正在远离的航迹（closingSpeed < 0 → 不再构成威胁）
+    3. 追加新威胁（sinTheta < phi && t_closest >= 0 && relSpeed >= 100）
+```
+
+- **威胁判定**: `sinTheta = |cross(relPos, relVel)| / (|relPos|·|relVel|)`，`sinTheta < phi` 即在碰撞航线上
+- **远离剔除**: 一旦 `closingSpeed < 0`（导弹已飞越/正在离开），航迹移除，停止消耗拦截弹
+- **拦截弹互锁防护**: `isInterceptor()` 的导弹不进入 TrackStore，防止双方互射拦截弹正反馈
+
+### 批次拦截系统（FireBatch + FireControl）
+
+```
+FireControl::evaluate():
+  updateBatches(allMissiles) → 清理死批次 → decGlobalBatches
+  for each threat (按TTI排序):
+    if 本舰已有活跃批次 → skip
+    if 全局批次数 >= maxBatchesGlobal → skip
+    → FireBatch(id, target, batchSize) → incGlobalBatches → launcher.submitBatch()
+
+FireBatch::update(allMissiles):
+  扫描 batchId 匹配的导弹，统计 alive（!isDoomed && !isDead）
+  totalCount 发全部发射 && alive == 0 → 批次死亡
+```
+
+- **Config**: `maxBatchesPerShip=1, maxBatchesGlobal=2, batchSize=2`
+- **isDoomed()**: `m_targetDied || m_wastedTimer > 0.f` — 当帧立刻解除锁定，不等 3s 销毁
+- **全局计数器**: `s_globalBatches[ownerType][target]`，跨舰共享—防止多舰对同一目标超发
+- **悬空指针保护**: `updateBatches()` 在 `cleanupDeadEntities` 的 `remove_if` 之前调用，确保目标指针仍有效
+- **发射器 FIFO**: `MissileLauncher` 队列 `deque<LaunchCommand>`，`submitBatch()` 展开为 N 个入队
+
+### 导弹碰撞（Swept AABB）
+
+```cpp
+GetSweptAABB(float dt):
+  halfExtent = bodyLength * 2.f;                    // 最小半宽 (当前 4m)
+  halfW = max(halfExtent, |velocity.x * dt|);        // 慢轴保底
+  halfH = max(halfExtent, |velocity.y * dt|);
+  AABB = [min(pos, pos+vel*dt)-half, max(pos, pos+vel*dt)+half]
+```
+
+- 半宽取自 `bodyLength`（弹种配置），加新弹种自动适配
+- 弹长 2m → 半宽 4m，旋转任意角度 AABB 都能兜住
+- 粗筛后进入装甲线段求交（`LineSegmentIntersect`）精确判定
+
+### 点击锁定（AimBox 前端命中检测）
+
+- **屏幕空间固定半径**: `hitTest(screenPos)` 遍历帧内缓存的全部敌人屏幕投影，距离 < 30px 命中
+- **与缩放无关**: 30px 固定像素半径，放大缩小都不影响判定
+- **锁定标记**: `EnemyAimBox::drawLockMarker()` — 静态倒三角 ▼，绘制在锁定目标的 AimBox 上方
+- **帧缓存**: `beginHitFrame()` / `feedHitTarget()` 在 render 循环中重建，`hitTest` 遍历缓存
+
 ### 伤害系统（能量+冲量双轨）
 
 所有伤害统一用焦耳(J)和牛·秒(N·s)计量。详见 `ArmorMaterial.h`。
@@ -428,6 +489,11 @@ cmake --build . -j 8               # 编译
 - [x] **UI组件化** — Instrument(只读)/Control(只写)/Panel(布局)/CommandQueue
 - [x] **ShipConfig配置化** — 舰船由纯数据配置组装，PrefabShips工厂
 - [x] **系统子目录重组** — armor/fluid/propulsion/weapon/子系统独立目录+世界系统移至world/
+- [x] **拦截弹正反馈** — TrackStore 剔除拦截弹（isInterceptor），防止双方互射
+- [x] **批次拦截体系** — FireBatch 批次管理，全灭才补发，全局批次计数
+- [x] **TrackStore 远离剔除** — closingSpeed < 0 的导弹自动移除航迹
+- [x] **导弹碰撞 AABB** — Swept AABB（半宽 = max(2×弹长, |v·dt|)），替代魔法数 ±1.5f
+- [x] **点击锁定** — AimBox 屏幕空间 30px 固定半径命中检测，LockIndicator 归入 EnemyAimBox
 
 ## 稳定性 & 调试
 
