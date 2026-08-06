@@ -14,6 +14,7 @@
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
 #include "../shipyard/PrefabShips.h"
+#include <SFML/System/Clock.hpp>
 #include <list>
 #include <vector>
 #include <memory>
@@ -76,6 +77,7 @@ private:
     MouseCrosshair m_mouseCrosshair;
 
     // ── FPS 统计（20 帧环形缓冲区）──
+    sf::Clock m_fpsClock;         // 真实帧时间（含渲染耗时）
     float m_dtRing[20] = {};
     float m_dtSum = 0.f;
     int   m_ringIdx = 0;
@@ -92,6 +94,7 @@ private:
     void applyLetterbox();  // 根据当前窗口大小计算并应用 letterbox viewport
     void updateEntities(float deltaTime);
     void processCollisions(float dt);
+    void detonateBeamNukes();  // 空格：引爆己方驾束核弹（当前位置空爆）
     void cleanupDeadEntities();
     static float getDist(sf::Vector2f a, sf::Vector2f b);
 };

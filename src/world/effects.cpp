@@ -10,10 +10,15 @@ float randomFloat() {
 const float PI = 3.14159265f;
 
 void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color) {
+    // ★ 全局数量上限：爆炸/烧蚀同时爆发时防止 vector 无限增长
+    static const size_t kMaxParticles = 2000;
+
     // 基准角度
     float baseAngle = std::atan2(direction.y, direction.x);
 
     for (int i = 0; i < count; ++i) {
+        if (particles.size() >= kMaxParticles) break;
+
         Particle p;
 
         // 1. 位置微小抖动
@@ -49,14 +54,16 @@ void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Ve
 }
 
 void ParticleSystem::update(float dt) {
-    for (auto it = particles.begin(); it != particles.end(); ) {
-        it->lifetime -= dt;
-        if (it->lifetime <= 0.f) {
-            it = particles.erase(it);
+    // swap-and-pop：死粒子换到末尾再删除，避免中段 erase 的 O(n²) 搬移
+    for (size_t i = 0; i < particles.size(); ) {
+        particles[i].lifetime -= dt;
+        if (particles[i].lifetime <= 0.f) {
+            particles[i] = particles.back();
+            particles.pop_back();
         } else {
-            it->position += it->velocity * dt;
-            it->rotation += it->rotSpeed * dt; // 旋转更新
-            ++it;
+            particles[i].position += particles[i].velocity * dt;
+            particles[i].rotation += particles[i].rotSpeed * dt; // 旋转更新
+            ++i;
         }
     }
 }
@@ -64,19 +71,33 @@ void ParticleSystem::update(float dt) {
 #include <cstdint>
 
 void ParticleSystem::draw(sf::RenderWindow& window) const {
-    // 使用 RectangleShape 绘制方形粒子，支持旋转和尺寸
-    sf::RectangleShape shape;
+    // ★ 单次 VertexArray 批渲染（每粒子一个 quad = 2 三角形 = 6 顶点），
+    //   替代逐粒子 draw call。SFML 3 无 Quads，用 Triangles 拼四边形。
+    if (particles.empty()) return;
+
+    sf::VertexArray quads(sf::PrimitiveType::Triangles, particles.size() * 6);
+    const float radPerDeg = 3.14159265f / 180.f;
+    const int quadIdx[6] = {0, 1, 2,  0, 2, 3};
+
+    size_t vi = 0;
     for (const auto& p : particles) {
-        shape.setSize({p.size, p.size});
-        shape.setOrigin({p.size / 2.f, p.size / 2.f}); // 设置中心为旋转原点
-        shape.setPosition(p.position);
-        shape.setRotation(sf::degrees(p.rotation)); // SFML 3 使用 sf::degrees
+        float s = p.size * 0.5f;
+        float rot = p.rotation * radPerDeg;
+        float c = std::cos(rot), sn = std::sin(rot);
 
-        sf::Color c = p.color;
+        sf::Color col = p.color;
         // 随生命周期淡出
-        c.a = static_cast<std::uint8_t>(255 * (p.lifetime / p.maxLifetime));
-        shape.setFillColor(c);
+        col.a = static_cast<std::uint8_t>(255 * (p.lifetime / p.maxLifetime));
 
-        window.draw(shape);
+        const sf::Vector2f corners[4] = {{-s, -s}, {s, -s}, {s, s}, {-s, s}};
+        for (int k = 0; k < 6; ++k) {
+            const sf::Vector2f& cr = corners[quadIdx[k]];
+            quads[vi].position = p.position + sf::Vector2f(
+                cr.x * c - cr.y * sn,
+                cr.x * sn + cr.y * c);
+            quads[vi].color = col;
+            ++vi;
+        }
     }
+    window.draw(quads);
 }

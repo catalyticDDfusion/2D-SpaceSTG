@@ -10,11 +10,13 @@
 #include "../world/aimBox.h"
 #include "../world/ArmorCollision.h"
 #include "../world/AreaDamage.h"
+#include "../world/FireControl.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../system/weapon/warhead/Warhead.h"
 #include "../shipyard/PrefabShips.h"
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <iostream>
 
 // ============================================================
@@ -43,6 +45,9 @@ void PlayingState::onExit() {
 
 void PlayingState::initWorld() {
     destroyWorld();
+
+    // ★ 新一局清空全局批次计数（防跨会话泄漏的计数压制拦截）
+    FireControl::resetGlobalBatches();
 
     auto playerCfg = PrefabShips::PlayerStandard();
     m_playerShip = std::make_unique<ShipPlayer>(
@@ -120,6 +125,10 @@ void PlayingState::applyLetterbox() {
 
     m_uiView = m_window->getDefaultView();
     m_uiView.setViewport(m_letterboxViewport);
+
+    // ★ 窗口尺寸变化后重建模糊 RT，使光晕/尾焰分辨率跟随窗口
+    m_simpleExhaust.resetRT();
+    m_bloom.resetRT();
 }
 
 // ============================================================
@@ -135,26 +144,28 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             paused->setOnResume([this]() {
                 m_fsm->pop();
             });
-            paused->setOnReturnToMenu([this]() {
-                m_fsm->pop();
-                m_fsm->pop();
+            paused->setOnReturnToMenu([fsm = m_fsm, win = m_window]() {
+                // 双 pop 会销毁 PlayingState，因此回调必须捕获常驻的
+                // StateMachine* 与 RenderWindow*，绝不能捕获 this（悬垂）。
+                fsm->pop();
+                fsm->pop();
                 auto menu = std::make_unique<MainMenuState>();
-                menu->setWindow(m_window);
-                menu->setOnStartGame([this]() {
+                menu->setWindow(win);
+                menu->setOnStartGame([fsm, win]() {
                     auto playing = std::make_unique<PlayingState>();
-                    playing->setWindow(m_window);
-                    m_fsm->replace(std::move(playing));
+                    playing->setWindow(win);
+                    fsm->replace(std::move(playing));
                 });
-                menu->setOnSettings([this]() {
+                menu->setOnSettings([fsm, win]() {
                     auto settings = std::make_unique<SettingsState>();
-                    settings->layoutForWindow(*m_window);
-                    settings->setOnBack([this]() { m_fsm->pop(); });
-                    m_fsm->push(std::move(settings));
+                    settings->layoutForWindow(*win);
+                    settings->setOnBack([fsm]() { fsm->pop(); });
+                    fsm->push(std::move(settings));
                 });
-                menu->setOnExitGame([this]() {
-                    if (m_window) m_window->close();
+                menu->setOnExitGame([win]() {
+                    if (win) win->close();
                 });
-                m_fsm->replace(std::move(menu));
+                fsm->replace(std::move(menu));
             });
             paused->layoutForWindow(window);
 
@@ -324,6 +335,11 @@ void PlayingState::update(float deltaTime) {
     // ── 碰撞 ──
     processCollisions(deltaTime);
 
+    // ── 核弹手动引爆（空格）：在当前位置空爆己方驾束核弹 ──
+    if (m_playerShip->consumeDetonateNuke()) {
+        detonateBeamNukes();
+    }
+
     // ── 尾焰 ──
     {
         const auto& t = m_playerShip->m_propulsion.getTelemetry();
@@ -339,9 +355,13 @@ void PlayingState::update(float deltaTime) {
     cleanupDeadEntities();
 
     // ── FPS 统计（20 帧环形缓冲区）──
+    // 用真实帧时间（含渲染耗时）而非被 cap 的模拟 dt：低帧率不失真、首帧不除零
     {
-        m_dtSum += deltaTime - m_dtRing[m_ringIdx];
-        m_dtRing[m_ringIdx] = deltaTime;
+        float realDt = m_fpsClock.restart().asSeconds();
+        if (realDt > 0.5f) realDt = 0.5f;       // 暂停/失焦保护
+        if (realDt <= 0.f) realDt = 0.001f;     // 防除零
+        m_dtSum += realDt - m_dtRing[m_ringIdx];
+        m_dtRing[m_ringIdx] = realDt;
         m_ringIdx = (m_ringIdx + 1) % 20;
         if (m_ringCount < 20) m_ringCount++;
         m_fps = 1.f / (m_dtSum / static_cast<float>(m_ringCount));
@@ -357,6 +377,34 @@ void PlayingState::update(float deltaTime) {
 // ============================================================
 // processCollisions — 不变, 只更新类型名
 // ============================================================
+
+// ============================================================
+// detonateBeamNukes — 空格引爆己方驾束核弹（当前位置空爆）
+// ============================================================
+
+void PlayingState::detonateBeamNukes() {
+    // 构建全目标装甲列表（玩家 + 敌舰 + 双方导弹）
+    std::vector<ArmorSystem*> targets;
+    if (m_playerShip && !m_playerShip->isDead())
+        targets.push_back(&m_playerShip->armor);
+    for (auto& e : m_enemies)
+        if (!e.isDead())
+            targets.push_back(&e.armor);
+    for (auto& m : m_missiles)
+        if (!m.isDead())
+            targets.push_back(&m.getArmor());
+
+    // 引爆所有己方驾束核弹（ownerType==0 且无跟踪目标 → 手动空爆）
+    for (auto& m : m_missiles) {
+        if (m.isDead()) continue;
+        if (m.ownerType != 0) continue;   // 只引爆己方
+        if (m.m_target) continue;         // 有跟踪目标的导弹不归空格管
+        if (!m.m_warhead) continue;
+        auto expl = m.detonate(targets, m_missiles);
+        SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
+        m_explosions.push_back(expl);
+    }
+}
 
 void PlayingState::processCollisions(float dt) {
     std::vector<ArmorSystem*> enemyArmors;
@@ -424,19 +472,21 @@ void PlayingState::processCollisions(float dt) {
         sf::Vector2f lv  = lp2 - lp;
 
         struct Raw { float t; int idx; sf::Vector2f lp; };
-        std::vector<Raw> raws;
+        // ★ 栈上定长缓冲：避免每颗导弹堆分配 + sort
+        std::array<Raw, 16> rawBuf;
+        int nRaw = 0;
 
         const auto& plates = tgtArmor->GetPlates();
         for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
             if (plates[i].IsDestroyed()) continue;
             HitResult hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
-            if (hr.hit) raws.push_back({hr.time, i, hr.localPoint});
+            if (hr.hit && nRaw < 16) rawBuf[nRaw++] = {hr.time, i, hr.localPoint};
         }
 
-        if (!raws.empty()) {
-            std::sort(raws.begin(), raws.end(),
+        if (nRaw > 0) {
+            std::sort(rawBuf.begin(), rawBuf.begin() + nRaw,
                 [](const Raw& a, const Raw& b) { return a.t < b.t; });
-            const auto& first = raws[0];
+            const auto& first = rawBuf[0];
             float speed = std::sqrt(m.getVelocity().x * m.getVelocity().x
                                   + m.getVelocity().y * m.getVelocity().y);
             bool detonateNow = false;

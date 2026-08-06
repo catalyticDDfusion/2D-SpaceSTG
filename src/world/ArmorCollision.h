@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include <vector>
+#include <array>
 #include <algorithm>
 #include <functional>
 #include "../system/armor/ArmorSystem.h"
@@ -79,7 +80,9 @@ std::vector<HitInfo> CollisionSystem::ProcessFrame(
 
         // --- 收集本弹所有命中 (AABB粗筛 + 精确求交) ---
         struct Raw { float t; ArmorSystem* armor; int idx; sf::Vector2f lp; };
-        std::vector<Raw> raws;
+        // ★ 栈上定长缓冲：避免每颗子弹堆分配 + sort
+        std::array<Raw, 16> rawBuf;
+        int nRaw = 0;
 
         for (auto* armor : armors) {
             auto opt = bullet.GetAABB().findIntersection(armor->GetAABB());
@@ -95,21 +98,22 @@ std::vector<HitInfo> CollisionSystem::ProcessFrame(
                 if (plates[i].IsDestroyed()) continue;
                 HitResult hr = LineSegmentIntersect(lp, lv,
                     plates[i].localA, plates[i].localB);
-                if (hr.hit) raws.push_back({hr.time, armor, i, hr.localPoint});
+                if (hr.hit && nRaw < 16) rawBuf[nRaw++] = {hr.time, armor, i, hr.localPoint};
             }
         }
 
-        if (raws.empty()) continue;
+        if (nRaw == 0) continue;
 
         // --- 按命中时间排序 ---
-        std::sort(raws.begin(), raws.end(),
+        std::sort(rawBuf.begin(), rawBuf.begin() + nRaw,
             [](const Raw& a, const Raw& b) { return a.t < b.t; });
 
         // --- 穿透逐层判定 ---
         int remPen = bullet.GetPenetrationLevel();
         bool dealt = false;
 
-        for (const auto& rh : raws) {
+        for (int k = 0; k < nRaw; ++k) {
+            const auto& rh = rawBuf[k];
             auto& plate = rh.armor->GetPlates()[rh.idx];
             if (plate.IsDestroyed()) continue;
 
@@ -151,7 +155,9 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
         if (!bullet.IsAlive() || !filter(bullet)) continue;
 
         struct Raw { float t; ArmorSystem* armor; int idx; sf::Vector2f lp; };
-        std::vector<Raw> raws;
+        // ★ 栈上定长缓冲：避免每颗子弹堆分配 + sort
+        std::array<Raw, 16> rawBuf;
+        int nRaw = 0;
 
         for (auto* armor : armors) {
             auto opt = bullet.GetAABB().findIntersection(armor->GetAABB());
@@ -167,19 +173,20 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 if (plates[i].IsDestroyed()) continue;
                 HitResult hr = LineSegmentIntersect(lp, lv,
                     plates[i].localA, plates[i].localB);
-                if (hr.hit) raws.push_back({hr.time, armor, i, hr.localPoint});
+                if (hr.hit && nRaw < 16) rawBuf[nRaw++] = {hr.time, armor, i, hr.localPoint};
             }
         }
 
-        if (raws.empty()) continue;
+        if (nRaw == 0) continue;
 
-        std::sort(raws.begin(), raws.end(),
+        std::sort(rawBuf.begin(), rawBuf.begin() + nRaw,
             [](const Raw& a, const Raw& b) { return a.t < b.t; });
 
         int remPen = bullet.GetPenetrationLevel();
         bool dealt = false;
 
-        for (const auto& rh : raws) {
+        for (int k = 0; k < nRaw; ++k) {
+            const auto& rh = rawBuf[k];
             auto& plate = rh.armor->GetPlates()[rh.idx];
             if (plate.IsDestroyed()) continue;
 

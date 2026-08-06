@@ -41,7 +41,9 @@ warHeadExplosion NuclearWarhead::detonate(const DetonationContext& ctx) const {
         float aRad = armor.GetRotation() * 3.14159265f / 180.f;
         float aCos = std::cos(aRad), aSin = std::sin(aRad);
 
-        for (auto& plate : armor.GetPlates()) {
+        auto& plates = armor.GetPlates();
+        for (size_t pi = 0; pi < plates.size(); ++pi) {
+            auto& plate = plates[pi];
             if (plate.IsDestroyed()) continue;
 
             sf::Vector2f lc = (plate.localA + plate.localB) * 0.5f;
@@ -72,8 +74,13 @@ warHeadExplosion NuclearWarhead::detonate(const DetonationContext& ctx) const {
             float flux = m_yield_J * 0.5f / (4.f * 3.14159265f * d2);
             float energy = flux * projArea;
 
-            ApplyDamageToPlate(plate, DamagePacket::Nuke(energy, 0.f));
+            // ★ 走正式伤害管线（反射层跳过 / pendingImpulse 缓冲 / 模块死亡回调），
+            //   不再直接 ApplyDamageToPlate
+            armor.AccumulateDamage(static_cast<int>(pi), energy, 0.f, DT_Nuke);
         }
+
+        // 帧末统一结算冲量（与 ProcessNuke/ProcessExhaust 一致）
+        armor.FlushFrameImpulse();
     }
 
     return expl;

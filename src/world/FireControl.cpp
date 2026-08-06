@@ -6,20 +6,21 @@
 
 // ============================================================
 // 全局批次计数器（分阵营）
+// 键 = 目标导弹稳定 ID（Missile::getId），防裸指针悬空/ABA
 // ============================================================
-static std::unordered_map<const Body*, int> s_globalBatches[2];  // [ownerType]
+static std::unordered_map<unsigned long long, int> s_globalBatches[2];  // [ownerType]
 
-static int globalBatchCount(const Body* target, int ownerType) {
-    auto it = s_globalBatches[ownerType].find(target);
+static int globalBatchCount(unsigned long long targetId, int ownerType) {
+    auto it = s_globalBatches[ownerType].find(targetId);
     return (it != s_globalBatches[ownerType].end()) ? it->second : 0;
 }
 
-static void incGlobalBatches(const Body* target, int ownerType) {
-    s_globalBatches[ownerType][target]++;
+static void incGlobalBatches(unsigned long long targetId, int ownerType) {
+    s_globalBatches[ownerType][targetId]++;
 }
 
-static void decGlobalBatches(const Body* target, int ownerType) {
-    auto it = s_globalBatches[ownerType].find(target);
+static void decGlobalBatches(unsigned long long targetId, int ownerType) {
+    auto it = s_globalBatches[ownerType].find(targetId);
     if (it != s_globalBatches[ownerType].end()) {
         if (--it->second <= 0)
             s_globalBatches[ownerType].erase(it);
@@ -32,12 +33,25 @@ static void decGlobalBatches(const Body* target, int ownerType) {
 int FireControl::s_nextBatchId = 1;
 
 // ============================================================
-// 构造
+// 构造 / 析构
 // ============================================================
 
 FireControl::FireControl(int ownerType)
     : m_ownerType(ownerType)
 {
+}
+
+FireControl::~FireControl() {
+    // ★ 析构时清理本舰所有批次占用的全局计数
+    //   （敌舰被击毁时 FireControl 随 ShipEnemy 析构，否则计数永久泄漏压制拦截）
+    for (auto& kv : m_batches) {
+        decGlobalBatches(kv.second.targetId, m_ownerType);
+    }
+}
+
+void FireControl::resetGlobalBatches() {
+    s_globalBatches[0].clear();
+    s_globalBatches[1].clear();
 }
 
 // ============================================================
@@ -82,7 +96,7 @@ void FireControl::updateBatches(const std::list<Missile>& allMissiles) {
     for (auto it = m_batches.begin(); it != m_batches.end(); ) {
         it->second.update(allMissiles);
         if (it->second.isDead()) {
-            decGlobalBatches(it->second.target, m_ownerType);
+            decGlobalBatches(it->second.targetId, m_ownerType);
             it = m_batches.erase(it);
         } else {
             ++it;
@@ -106,7 +120,7 @@ FireControl::Orders FireControl::evaluate(
     // ── 1. 刷新航迹 ──
     m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, cfg.phi);
     m_trackStore.removeDead();
-    auto threats = m_trackStore.threatsByTTI();
+    const auto& threats = m_trackStore.threatsByTTI();
 
     // ── 2. 更新已有批次，清理死批次 ──
     updateBatches(allMissiles);
@@ -167,20 +181,21 @@ void FireControl::assignBatches(
 {
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;
+        unsigned long long targetId = t->ptr->getId();
 
         // 本舰是否已有对此目标的活跃批次？
-        auto it = m_batches.find(t->ptr);
+        auto it = m_batches.find(targetId);
         if (it != m_batches.end() && it->second.isAlive())
             continue;
 
         // 全局批次数是否已达上限？
-        if (globalBatchCount(t->ptr, m_ownerType) >= cfg.maxBatchesGlobal)
+        if (globalBatchCount(targetId, m_ownerType) >= cfg.maxBatchesGlobal)
             continue;
 
         // 创建新批次
         int id = s_nextBatchId++;
-        m_batches.emplace(t->ptr, FireBatch(id, t->ptr, cfg.batchSize));
-        incGlobalBatches(t->ptr, m_ownerType);
+        m_batches.emplace(targetId, FireBatch(id, t->ptr, targetId, cfg.batchSize));
+        incGlobalBatches(targetId, m_ownerType);
 
         launcher.submitBatch(id, t->ptr, cfg.batchSize);
     }

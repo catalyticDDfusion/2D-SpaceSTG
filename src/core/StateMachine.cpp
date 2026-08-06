@@ -127,13 +127,10 @@ void StateMachine::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     flushPending();  // 处理上一帧遗留的动作
     if (m_stack.empty()) return;
 
-    for (auto it = m_stack.rbegin(); it != m_stack.rend(); ++it) {
-        (*it)->handleEvent(event, window);
-        if (!(*it)->isTransparent()) {
-            flushPending();  // 处理事件回调中产生的动作
-            return;
-        }
-    }
+    // 事件只投递给最顶层状态。
+    // 透明状态（Paused/Settings）覆盖时不应穿透到下层，否则下层
+    // 会与浮层同时响应（如 Esc 同时被 Paused 与 Playing 处理）。
+    m_stack.back()->handleEvent(event, window);
     flushPending();
 }
 

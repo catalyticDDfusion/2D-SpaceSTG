@@ -39,6 +39,10 @@ public:
     Config cfg;
 
     explicit FireControl(int ownerType);
+    ~FireControl();
+
+    /// 清空全局批次计数（新一局开始时调用，防跨会话泄漏压制拦截）
+    static void resetGlobalBatches();
 
     // ── 手动设定（由 PlayingState/EnemyCmd 调用）──
     void lockShip(Body* ship);
@@ -94,8 +98,8 @@ private:
 
     bool m_nukePending = false;
 
-    // ── 批次管理 ──
-    std::unordered_map<const Body*, FireBatch> m_batches;
+    // ── 批次管理（键 = 目标导弹稳定 ID，防 ABA 悬空指针）──
+    std::unordered_map<unsigned long long, FireBatch> m_batches;
     static int s_nextBatchId;
 
     // ── 内部分配逻辑 ──

@@ -22,15 +22,16 @@ public:
 
     // 每帧主接口: 根据自身遥测 + 战场状态 产出 ShipCommand
     // dt 用于节流速率限幅，navParams 用于导航矢量场
+    // navParams 为每舰持久参数（跨帧节流状态存于此，防多舰串扰）
     ShipCommand build(const TelemetrySnapshot& self,
                        sf::Vector2f playerPos, sf::Vector2f playerVel,
                        float bulletSpeed_mps, float dt,
-                       const EnemyNavParams& navParams);
+                       EnemyNavParams& navParams);
 
 private:
     void buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                           sf::Vector2f playerPos, sf::Vector2f playerVel,
-                          float dt, const EnemyNavParams& navParams);
+                          float dt, EnemyNavParams& navParams);
     void buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                      sf::Vector2f playerPos, sf::Vector2f playerVel,
                      float bulletSpeed_mps);
@@ -43,10 +44,6 @@ private:
     float m_engageDist    = 800.f;
     float m_disengageDist = 0.f;
     bool  m_preferKiting  = false;
-
-    // ── 节流状态（跨帧连续）──
-    sf::Vector2f m_lastThrustDir{1.f, 0.f};  // 推力方向维持
-    float        m_currentThrottle = 0.05f;   // 当前节流（限幅用）
 
     // ── urgency / 节流参数 ──
     float m_minThrottle   = 0.1f;   // 怠速节流（聚变堆维持临界）

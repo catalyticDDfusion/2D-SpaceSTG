@@ -22,7 +22,8 @@ public:
                  float phi);
 
     // 按 timeToClosest 升序排列（最紧迫的在前）
-    std::vector<SensorTrack*> threatsByTTI();
+    // ★ 返回成员复用缓冲的 const 引用：避免每舰每帧堆分配
+    const std::vector<SensorTrack*>& threatsByTTI();
 
     // 移除指定航迹（导弹死亡时由 FireControl 调用）
     void removeDead();
@@ -30,4 +31,5 @@ public:
 private:
     std::list<SensorTrack> m_tracks;
     int m_selfOwnerType = 0;
+    std::vector<SensorTrack*> m_threatBuf;  // 复用输出缓冲
 };

@@ -49,7 +49,7 @@ void EnemyCmd::bindCapabilities(const ShipCapabilities& caps) {
 ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
                               sf::Vector2f playerPos, sf::Vector2f playerVel,
                               float bulletSpeed_mps, float dt,
-                              const EnemyNavParams& navParams) {
+                              EnemyNavParams& navParams) {
     ShipCommand cmd;
 
     buildMovementCmd(cmd, self, playerPos, playerVel, dt, navParams);
@@ -65,14 +65,14 @@ ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
 
 void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                                  sf::Vector2f playerPos, sf::Vector2f playerVel,
-                                 float dt, const EnemyNavParams& navParams) {
+                                 float dt, EnemyNavParams& navParams) {
     // ── 1. 方向：Nagv 矢量场 ──
     NagvOutput nav = enemyAI(playerPos, playerVel,
                               self.position, self.velocity, navParams);
 
     if (nav.direction.x != 0.f || nav.direction.y != 0.f)
-        m_lastThrustDir = nav.direction;
-    cmd.thrustDirection = m_lastThrustDir;
+        navParams.lastThrustDir = nav.direction;
+    cmd.thrustDirection = navParams.lastThrustDir;
 
     // ── 2. 大小：urgency → 连续节流 ──
     float urgencyPos = std::clamp(nav.positionError / m_R_saturate, 0.f, 1.f);
@@ -81,14 +81,14 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 
     float rawThrottle = m_minThrottle + urgency * (1.f - m_minThrottle);
 
-    // ── 3. 节流速率限幅 ──
+    // ── 3. 节流速率限幅（状态存于每舰 navParams，防多敌舰串扰）──
     float maxDelta = m_throttleRate * dt;
-    float delta    = rawThrottle - m_currentThrottle;
+    float delta    = rawThrottle - navParams.currentThrottle;
     if (delta >  maxDelta) delta =  maxDelta;
     if (delta < -maxDelta) delta = -maxDelta;
-    m_currentThrottle += delta;
+    navParams.currentThrottle += delta;
 
-    cmd.thrustRequest = m_defaultCaps.canThrust ? m_currentThrottle : 0.f;
+    cmd.thrustRequest = m_defaultCaps.canThrust ? navParams.currentThrottle : 0.f;
 
     // ── 4. 船头指向机动方向 ──
     cmd.aimDirection = self.position + cmd.thrustDirection;

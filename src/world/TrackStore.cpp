@@ -110,16 +110,17 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
 // threatsByTTI — 按紧迫度排序
 // ============================================================
 
-std::vector<SensorTrack*> TrackStore::threatsByTTI() {
-    std::vector<SensorTrack*> result;
+const std::vector<SensorTrack*>& TrackStore::threatsByTTI() {
+    // 复用成员缓冲：clear 不释放容量，避免每帧堆分配
+    m_threatBuf.clear();
     for (auto& t : m_tracks) {
-        result.push_back(&t);
+        m_threatBuf.push_back(&t);
     }
-    std::sort(result.begin(), result.end(),
+    std::sort(m_threatBuf.begin(), m_threatBuf.end(),
         [](const SensorTrack* a, const SensorTrack* b) {
             return a->timeToClosest < b->timeToClosest;
         });
-    return result;
+    return m_threatBuf;
 }
 
 // ============================================================

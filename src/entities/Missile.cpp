@@ -14,6 +14,9 @@
 // 默认核战斗部 (10 kt TNT, 100 kg 等离子体质量)
 static const NuclearWarhead s_defaultNuke(4.184e13f, 100.f);
 
+// 稳定唯一 ID 计数器
+unsigned long long Missile::s_nextId = 1;
+
 // ============================================================
 // 新构造：弹种 + 发射指令
 // ============================================================
@@ -40,6 +43,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , m_isInterceptor(cmd.isInterceptor)
     , m_batchId(cmd.batchId)
     , m_bodyLength(ammo.bodyLength)
+    , m_id(s_nextId++)
 {
     shape.setRadius(1.0f);
     shape.setOrigin(sf::Vector2f(1.f, 1.f));

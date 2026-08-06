@@ -4,6 +4,7 @@
 #include "effects.h"
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <iostream>
 
 namespace AreaDamage {
@@ -22,23 +23,26 @@ static void ApplyRay(ArmorSystem& armor, const Ray& ray,
     sf::Vector2f lv  = lp2 - lp;
 
     struct Hit { float t; int idx; };
-    std::vector<Hit> hits;
+    // ★ 栈上定长缓冲：避免每条射线堆分配 + sort（热路径，尾焰每帧可达数百射线）
+    std::array<Hit, 32> hitBuf;
+    int nHits = 0;
     const auto& plates = armor.GetPlates();
     for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
         if (plates[i].IsDestroyed()) continue;
         auto hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
-        if (hr.hit && hr.time > 1e-6f)
-            hits.push_back({hr.time, i});
+        if (hr.hit && hr.time > 1e-6f && nHits < 32)
+            hitBuf[nHits++] = {hr.time, i};
     }
-    if (hits.empty()) return;
+    if (nHits == 0) return;
 
-    std::sort(hits.begin(), hits.end(),
+    std::sort(hitBuf.begin(), hitBuf.begin() + nHits,
         [](const Hit& a, const Hit& b) { return a.t < b.t; });
 
     float E_remain = ray.energy0;  // 剩余能量 (J)
     float I_remain = ray.impulse0; // 剩余冲量 (N·s)
 
-    for (const auto& h : hits) {
+    for (int k = 0; k < nHits; ++k) {
+        const auto& h = hitBuf[k];
         auto& plate = armor.GetPlates()[h.idx];
         if (plate.IsDestroyed()) continue;
 

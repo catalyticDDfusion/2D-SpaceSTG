@@ -33,6 +33,9 @@ public:
     void drawBatch(sf::RenderTarget& target);
     void clear();
 
+    /// 窗口 resize 后调用：重建 RT，使模糊分辨率跟随窗口
+    void resetRT() { m_inited = false; }
+
 private:
     std::vector<SimpleExhaustState> m_exhausts;
 
