@@ -101,7 +101,10 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
     m_blurShader.setUniform("texture", m_rt.getTexture());
     m_blurShader.setUniform("texSize",
         sf::Vector2f(1.f / bSize.x, 1.f / bSize.y));
-    m_blurShader.setUniform("sigma", blurSigma);
+    // ★ shader 声明的 uniform 是 invSigma2（CPU 预计算 1/σ²）。
+    //   原代码设置 "sigma" 不存在于 shader：每帧触发 SFML 错误日志，
+    //   且 invSigma2 保持 0 → 权重全 1 → 模糊退化为方盒。
+    m_blurShader.setUniform("invSigma2", 1.f / (blurSigma * blurSigma));
 
     sf::Sprite sprite(m_rt.getTexture());
     sprite.setPosition(vc - vs * 0.5f);

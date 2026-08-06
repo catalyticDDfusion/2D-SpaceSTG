@@ -13,13 +13,15 @@ MissileLauncher::MissileLauncher(float cooldown_s, int ownerType)
 // 批次提交 — FireControl 调用，展开为 N 个 LaunchCommand 入队
 // ============================================================
 
-void MissileLauncher::submitBatch(int batchId, Body* target, int totalCount) {
+void MissileLauncher::submitBatch(int batchId, Missile* target, int totalCount) {
     if (!target || target->isDead()) return;
+    unsigned long long targetId = target->getId();
 
     for (int i = 0; i < totalCount; ++i) {
         LaunchCommand cmd = m_baseCmd;
-        cmd.target  = target;
-        cmd.batchId = batchId;
+        cmd.target   = target;
+        cmd.targetId = targetId;   // ★ 记录稳定 ID，消费时校验存活
+        cmd.batchId  = batchId;
         m_queue.push_back(cmd);
     }
 }
@@ -35,19 +37,30 @@ void MissileLauncher::update(float dt,
     if (!m_alive || !m_magazine) return;
 
     while (m_timer >= m_cooldown && !m_queue.empty()) {
+        // ★ 先检查弹药再出队：耗尽时保留队列等补弹（原实现先 pop 再丢命令）
+        if (!m_magazine->canSpend(1))
+            return;
+
         LaunchCommand cmd = m_queue.front();
         m_queue.pop_front();
 
-        if (!cmd.target || cmd.target->isDead())
-            continue;  // 死目标跳过，不消耗冷却
-
-        if (!m_magazine->canSpend(1))
-            return;    // 弹药耗尽，保留队列等补弹
+        // ★ 目标以稳定 ID 校验存活（防止解引用已销毁的导弹节点）
+        Body* liveTarget = nullptr;
+        if (cmd.targetId != 0) {
+            for (auto& m : missiles) {
+                if (m.getId() == cmd.targetId && !m.isDead()) { liveTarget = &m; break; }
+            }
+            if (!liveTarget) continue;  // 目标已销毁/死亡 → 丢弃该命令
+        } else {
+            if (!cmd.target || cmd.target->isDead())
+                continue;
+            liveTarget = cmd.target;
+        }
 
         const MissileAmmoType& ammo = m_magazine->getAmmoType();
 
         missiles.emplace_back(hostPos, hostVel, m_ownerType,
-                               cmd.target, ammo, cmd);
+                               liveTarget, ammo, cmd);
 
         m_magazine->spend(ammo.ammoPerShot);
         m_timer -= m_cooldown;

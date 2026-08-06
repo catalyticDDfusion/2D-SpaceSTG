@@ -5,6 +5,12 @@ project(SpaceSTG)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# ★ 默认 Release 构建：MinGW Makefiles 未指定 build type 时无优化且不定义 NDEBUG，
+#   整个游戏以 -O0 编译、assert 全开（点 Settings 即 abort）。
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 # 自动收集 src/ 下所有 .cpp 源文件（无需手动列出）
 file(GLOB_RECURSE SOURCES "src/*.cpp")
 

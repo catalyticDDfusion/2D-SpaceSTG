@@ -84,6 +84,9 @@ public:
     // ── 控制状态公开 (供 PlayingState 同步限幅) ──
     float m_cmdAfterburner = 0.f;       // 加力目标 k (引擎可能衰减)
 
+    // ── 核弹引爆请求（空格 → PlayingState 执行引爆）──
+    bool consumeDetonateNuke();         // 返回并清除请求
+
 private:
     // ── 内部执行方法 ──
     TelemetrySnapshot::Feedback executeThrust(const ShipCommand& cmd, float dt);
@@ -122,6 +125,9 @@ private:
     // ── 乘员 ──
     float m_crewHP    = 100.f;
     float m_maxCrewHP = 100.f;
+
+    // ── 核弹引爆请求（空格边沿置位，PlayingState 消费）──
+    bool m_detonateNukeRequest = false;
 
     // ── 渲染 ──
     ExhaustState m_pendingExhaust;

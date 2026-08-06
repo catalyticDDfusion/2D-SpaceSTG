@@ -96,6 +96,18 @@ void ShipPlayer::buildArmorFromConfig(const ShipConfig& cfg) {
 }
 
 // ============================================================
+// ============================================================
+// 核弹引爆请求（空格 → PlayingState 执行引爆）
+// ============================================================
+bool ShipPlayer::consumeDetonateNuke() {
+    if (m_detonateNukeRequest) {
+        m_detonateNukeRequest = false;
+        return true;
+    }
+    return false;
+}
+
+// ============================================================
 // executeCommand — 核心接口
 // ============================================================
 
@@ -124,6 +136,11 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     if (cmd.fireGun.active) {
         auto fb2 = executeGun(cmd.fireGun, dt, bullets, bulletId);
         if (!fb2.result.empty()) results.push_back(fb2);
+    }
+
+    // ── 核弹引爆（空格）──
+    if (cmd.detonateNuke.active) {
+        m_detonateNukeRequest = true;   // 由 PlayingState 消费并执行引爆
     }
 
     // ── 火控触发（读取 ShipCommand 的玩家意图 → FireControl）──
@@ -161,7 +178,8 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
         }
 
         // 核拦截弹 — 从发射器 0 的弹匣 (HVAR)，驾束制导
-        if (fcOrders.launchNuke) {
+        // ★ 加空弹匣守卫（原实现无守卫，配船无导弹时越界 UB）
+        if (fcOrders.launchNuke && !m_missileMags.empty()) {
             sf::Vector2f toTarget = fcOrders.nukeAimPoint - position;
             float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
             auto& asmMag = m_missileMags[0];
@@ -225,7 +243,8 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     float error = targetAngVel - angularVelocity;
 
     // 直接计算所需角加速度，clamp 到物理上限
-    float alpha = error / dt;
+    // ★ 防极端帧时间除零（dt=0 → 0/0=NaN 污染运动状态）
+    float alpha = (dt > 1e-6f) ? error / dt : error * 1e6f;
     if (alpha >  m_maxAngAccel) alpha =  m_maxAngAccel;
     if (alpha < -m_maxAngAccel) alpha = -m_maxAngAccel;
 

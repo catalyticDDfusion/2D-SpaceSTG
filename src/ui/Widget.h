@@ -9,7 +9,7 @@ protected:
     sf::Text text;
 public:
     TextRender();
-    void setText(const std::string& str);
+    void setText(const char* str);   // ★ 直达 sf::String，省掉一层 std::string 临时分配
     void setPosition(const sf::Vector2f& pos);
     void draw(sf::RenderWindow& window);
 };
@@ -65,6 +65,17 @@ private:
     TextRender label; // 标签
     TextRender uppLim; // 上界
     TextRender lowLim; // 下界
+
+    // ★ 指数档分母常量（构造时缓存，render 不再重算 log）
+    float m_invLogRange = 1.f;
+
+    // ★ 预建静态几何：render 只更新滑块位置，避免每帧重建形状对象
+    sf::RectangleShape m_track;
+    sf::RectangleShape m_gradRect;
+    sf::RectangleShape m_boundRect;
+    sf::CircleShape     m_knob;
+
+    void buildStaticShapes();  // 构造时初始化静态几何
 public:
     slider();// 默认构造函数
     slider(float minV, float maxV, float initNum, float width, float gradW, std::string lab, std::string uLim, std::string lLim, int t);// 参数化构造函数

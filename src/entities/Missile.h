@@ -22,6 +22,8 @@ private:
     float m_noTargetTimer = 0.f;   // 目标死亡后的计时器 (>3s → 自毁)
     bool  m_isInterceptor = false; // 是否为拦截弹 (动能弹头)
     bool  m_destroyed = false;     // 已被摧毁 (isDead() 返回 true)
+    unsigned long long m_id = 0;   // 稳定唯一 ID（跨帧引用防悬空指针）
+    static unsigned long long s_nextId;
 
 public:
     int ownerType;
@@ -52,6 +54,7 @@ public:
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
     bool isInterceptor() const { return m_isInterceptor; }
+    unsigned long long getId() const { return m_id; }
     bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }
 
     /// 引爆：委托给战斗部

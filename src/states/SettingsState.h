@@ -17,6 +17,9 @@ public:
     void onEnter() override;
     void onExit() override;
 
+    // 透明状态：覆盖在下层之上，下层继续渲染（back 时 pop 恢复）
+    bool isTransparent() const override { return true; }
+
     void setOnBack(std::function<void()> cb) { m_onBack = std::move(cb); }
     void layoutForWindow(const sf::RenderWindow& window);
 

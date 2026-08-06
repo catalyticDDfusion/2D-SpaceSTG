@@ -29,7 +29,7 @@ public:
     void setBaseCmd(const LaunchCommand& cmd) { m_baseCmd = cmd; }
 
     /// FireControl 提交一个批次：展开为 totalCount 个 LaunchCommand 入 FIFO
-    void submitBatch(int batchId, Body* target, int totalCount);
+    void submitBatch(int batchId, Missile* target, int totalCount);
 
     /// 每帧调用：冷却到了就消费队列（检查目标存活，跳过死目标）
     void update(float dt,

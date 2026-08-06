@@ -20,6 +20,7 @@ InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     in.x         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::X);
     in.c         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::C);
     in.v         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::V);
+    in.space     = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space);
     in.mouseLeft  = sf::Mouse::isButtonPressed(sf::Mouse::Button::Left);
     in.mouseRight = sf::Mouse::isButtonPressed(sf::Mouse::Button::Right);
     in.mousePixel = sf::Mouse::getPosition(window);
@@ -39,6 +40,7 @@ ShipCommand PlayerCmd::build(const InputSnapshot& in,
     buildGunCmd(cmd, in);
     buildMissileCmd(cmd, in);
     buildInterceptorCmd(cmd, in);
+    buildNukeDetonateCmd(cmd, in);
     consumeUICommands(cmd, uiCommands);
 
     return cmd;
@@ -145,6 +147,16 @@ void PlayerCmd::buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in) {
         // aimPoint 由 ShipPlayer 从 FireControl 读取
     }
     m_vWasDown = in.v;
+}
+
+void PlayerCmd::buildNukeDetonateCmd(ShipCommand& cmd, const InputSnapshot& in) {
+    if (!m_defaultCaps.canLaunchMissile) return;
+
+    // 空格 — 边沿触发 → 引爆己方驾束核弹（在当前位置空爆）
+    if (in.space && !m_spaceWasDown) {
+        cmd.detonateNuke.active = true;
+    }
+    m_spaceWasDown = in.space;
 }
 
 // ============================================================

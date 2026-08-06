@@ -122,11 +122,11 @@ void Reacter::reacterCtrlTrigger(int mood) {
             a = a0; b = 1.0;
             err_T_int = 0; err_P_int = 0;
             break;
-        case 3: // DEPRESS — 紧急泄压 dump (a=0, b大开, 不留控制)
+        case 3: // DEPRESS — 紧急泄压 dump (a=0, b开大, 不留控制)
             mode = ReactorMode::DEPRESS;
             a_esc_ref = a;               // 缓存, 防止 a×b=0
             a = 0;
-            b = b_depress_k * a0;
+            b = 50.0;                    // ★ 泄压逃逸系数: 逃逸=注入×50, 充分大但不暴力 (原 b_depress_k*a0=5000)
             if (b < 1.0) b = 1.0;
             f_inj = 0; f_esc = b;
             err_T_int = 0; err_P_int = 0;
@@ -338,6 +338,10 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
     // STARTUP → STEADY: T 达到过滤后 target 的 90%
     if (mode == ReactorMode::STARTUP && T_keV >= target_T * 0.90) {
         reacterCtrlTrigger(2);
+    }
+    // ★ DEPRESS → SHUTDOWN: 泄压完成（内压降到安全下限, 等离子体基本排空）自动关机
+    if (mode == ReactorMode::DEPRESS && P < 1e4) {
+        reacterCtrlTrigger(0);
     }
 }
 

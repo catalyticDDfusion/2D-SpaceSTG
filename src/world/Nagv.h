@@ -11,6 +11,10 @@ struct EnemyNavParams {
     float tangentialFactor;     // 旋场强度系数
     float orbitDirection;       // 旋场方向，1.0f 或 -1.0f
     float linearDamping;        // 线性阻尼系数 (对应阻力项)
+
+    // ★ 跨帧节流状态（每舰持久）：多敌舰共用 EnemyCmd 时防止状态串扰
+    sf::Vector2f lastThrustDir{1.f, 0.f};   // 推力方向维持
+    float        currentThrottle = 0.05f;   // 当前节流（限幅用）
 };
 
 struct NagvOutput {

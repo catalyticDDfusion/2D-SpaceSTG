@@ -37,6 +37,7 @@ struct LaunchCommand {
     int          batchId         = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
     sf::Vector2f             aimPoint;   // 静态飞行方向点
     const sf::Vector2f*      aimSource = nullptr;  // ★ 动态指向源（驾束制导）
+    unsigned long long targetId  = 0;   // ★ 目标稳定 ID（防队列/批次持有悬空指针；放末尾不破坏聚合初始化顺序）
 };
 
 // ============================================================

@@ -36,6 +36,11 @@ struct ShipCommand {
         bool active = false;
     } launchNuke;
 
+    // ── 引爆己方驾束核弹（玩家空格触发）──
+    struct DetonateNuke {
+        bool active = false;
+    } detonateNuke;
+
     // ── 导弹（敌人 AI 用）──
     struct LaunchMissile {
         bool active = false;

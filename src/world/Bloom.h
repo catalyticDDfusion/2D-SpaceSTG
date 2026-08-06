@@ -48,6 +48,9 @@ public:
     void clear();
     static float computeViewZoom(const sf::RenderTarget& target);
 
+    /// 窗口 resize 后调用：重建批量 RT，使模糊分辨率跟随窗口
+    void resetRT() { m_batchInited = false; }
+
 private:
     std::vector<BloomSource> m_sources;
     std::vector<BatchedGlow> m_batched;

@@ -95,11 +95,18 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     deutRemain = dRem;
     h2oRemain  = hRem;
 
-    // --- 0. 死/泄状态不做任何事 ---
-    if (mode == EngineMode::SHUTDOWN || mode == EngineMode::DEPRESS) {
+    // --- 0. 死状态不做任何事 ---
+    if (mode == EngineMode::SHUTDOWN) {
         cachedThrust = 0.f;
         telemetry = {};
         return c;
+    }
+
+    // ★ 泄压（DEPRESS）：引擎把反应堆当黑盒，不做特殊干预。
+    //   唯一引擎策略：停止加力（泄压=不加速）。之后照常走正常流程
+    //   （注水/步进/喷管换算推力），推力随内压自然衰减。
+    if (mode == EngineMode::DEPRESS) {
+        afterburner = 0.f;
     }
 
     // --- 1. 按模式设 goal_P ---
@@ -124,6 +131,11 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     if (deutRemain > 0.f) {
         dUsed = runReactorSteps(reactor, dt);
         if (dUsed > deutRemain) dUsed = deutRemain;
+    } else {
+        // ★ 燃料耗尽：继续步进反应堆让等离子体逃逸排空，推力自然衰减归零。
+        //   （原实现不步进 → 反应堆状态冻结，喷管每帧输出恒定满推力，空油箱无限加速）
+        runReactorSteps(reactor, dt);
+        dUsed = 0.f;
     }
     deutRemain -= dUsed;
     c.deut_kg = dUsed;
@@ -137,6 +149,12 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     // --- 5. STARTUP → STANDBY 自动切换 ---
     if (mode == EngineMode::STARTUP && reactor->mode == ReactorMode::STEADY) {
         mode = EngineMode::STANDBY;
+    }
+
+    // --- 5b. DEPRESS 泄压完成 → 自动回归 SHUTDOWN（反应堆已自动关机）---
+    if (mode == EngineMode::DEPRESS && reactor->mode == ReactorMode::SHUTDOWN) {
+        mode = EngineMode::SHUTDOWN;
+        cachedThrust = 0.f;
     }
 
     // --- 6. 喷管 (每帧) ---
@@ -153,7 +171,8 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
             telemetry.overloading = true;
             c.crew_dmg = (rawAccel - 98.f) * dt;
         } else {
-            afterburner *= 0.98f;
+            // ★ 按秒衰减而非逐帧：帧率无关（60fps 下每帧约 0.98）
+            afterburner *= std::pow(0.98f, dt * 60.f);
             if (afterburner < 1e-4f) afterburner = 0.f;
         }
     }
@@ -244,7 +263,9 @@ void FusionEngine::resetFuel() {
 // 尾焰渲染数据
 // ============================================================
 void FusionEngine::fillExhaustState(ExhaustState& s) const {
-    if (mode == EngineMode::SHUTDOWN || mode == EngineMode::DEPRESS) {
+    // ★ DEPRESS 不再特判：泄压初期有真实推力（残余等离子体排空），
+    //   尾焰按 cachedThrust 统一判断
+    if (mode == EngineMode::SHUTDOWN) {
         s.active = false;
         return;
     }
