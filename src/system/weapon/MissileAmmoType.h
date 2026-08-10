@@ -1,5 +1,5 @@
 #pragma once
-#include "../armor/ArmorMaterial.h"
+#include "../armor/Material.h"
 #include <SFML/Graphics/Color.hpp>
 #include <cstdint>
 
@@ -63,7 +63,7 @@ struct MissileAmmoType {
     float        defaultStandoff   = 10.f;
 
     // ---- 弹体装甲 (等腰三角形甲片) ----
-    const ArmorScheme* bodyScheme    = &ArmorSchemes::ALUMINUM;
+    const Material* bodyScheme    = &Materials::ALUMINUM;
     float              bodyThickness = 0.005f;  // 5mm 铝壳
     float              bodyLength    = 2.0f;    // 弹长 (m)
     float              bodyWidth     = 0.2f;    // 弹宽 (m)

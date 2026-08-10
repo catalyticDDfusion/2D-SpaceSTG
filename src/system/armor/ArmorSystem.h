@@ -23,16 +23,14 @@ struct RayHit {
 class ArmorSystem {
 public:
     struct LayerInfo {
-        const char*        name;
-        const ArmorScheme* defaultScheme;
-        float              defaultThickness;
-        float              depth      = 1.0f;  // Z轴宽度 (m)，舰船1.0，导弹0.2
-        bool               reflective = false;
+        const char*      name;
+        const Material*  defaultMaterial;
+        float            defaultThickness;
+        bool             reflective = false;
     };
 
     // ---- 层管理 ----
-    int  AddLayer(const char* name, const ArmorScheme* scheme, float thickness,
-                  float depth = 1.0f);
+    int  AddLayer(const char* name, const Material* mat, float thickness);
     void SetLayerReflective(int layerId, bool r);
     const LayerInfo& GetLayer(int id) const;
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
@@ -46,9 +44,9 @@ public:
     int  AddModule(const char* name, sf::Color color, bool canCookoff = false,
                    ModuleType type = ModuleType::Structure);
     void AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
-                        const ArmorScheme* scheme, float thickness);
+                        const Material* mat, float thickness);
     void AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
-                         const ArmorScheme* scheme, float thickness);
+                         const Material* mat, float thickness);
     void BuildModules(const std::vector<ModuleSpec>& specs);
     void DestroyModule(int moduleId);
     bool IsModuleDestroyed(int moduleId) const;
@@ -69,14 +67,22 @@ public:
     sf::Vector2f LocalToWorld(sf::Vector2f local) const;
     sf::FloatRect GetAABB() const;
 
-    // ---- 射线求交 (统一入口, 替代 CollisionSystem 多 armor 手动遍历) ----
+    // ---- 射线求交 (统一入口) ----
     std::vector<RayHit> IntersectRay(sf::Vector2f worldOrigin,
                                       sf::Vector2f worldVelocity) const;
 
-    // ---- 范围伤害 ----
-    void AccumulateDamage(int plateIdx, float energy_J,
-                          float impulse_Ns, DamageType type);
+    // ---- 甲块宽度 (阵营设定：Player 0.01m, Enemy 0.1m) ----
+    void  SetBlockWidth(float w) { m_blockWidth = w; }
+    float GetBlockWidth() const   { return m_blockWidth; }
+
+    // ---- 范围伤害 (热辐射均匀剥蚀甲块) ----
+    void AccumulateDamage(int plateIdx, float energy_J);
     void FlushFrameImpulse();
+
+    // ---- 甲块 crater 切削 (crater 参数由 ArmorFrag::Compute 提供) ----
+    void ApplyImpactCrater(int plateIdx,
+                           float craterRadius_m, float craterDepth_m,
+                           sf::Vector2f localHitPoint);
 
     // ---- 自适应射线数 ----
     int ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const;
@@ -100,12 +106,12 @@ private:
     void OnPlateDestroyed(int plateId);
 
     // 通用: 构造甲片物理参数
-    void InitPlate(ArmorPlate& p, const ArmorScheme* scheme, float thickness,
-                   float depth = 1.0f);
+    void InitPlate(ArmorPlate& p, const Material* mat, float thickness);
 
     std::vector<ArmorPlate> m_plates;
     std::vector<ModuleDef>  m_modules;
     std::vector<LayerInfo>  m_layers;
+    float m_blockWidth = 0.1f;   // 默认 0.1m (Enemy), Player 覆盖为 0.01m
     sf::Vector2f m_pos;
     float        m_rot = 0.f;
     sf::Vector2f m_vel;

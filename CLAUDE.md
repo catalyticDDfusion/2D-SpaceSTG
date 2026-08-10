@@ -26,8 +26,8 @@ space_stg/
 │   └── Utility.h / Utility.cpp    # 共享字体(单例)、WASD输入向量、鼠标偏移
 ├── src/entities/                  # 通用战斗实体（非舰船专用）
 │   ├── Rocket.h / Rocket.cpp      # ★ 化学/核热推进基类：Config{推力/Ve/推进剂} + ThrustResult + throttle控制
-│   ├── Bullet.h / Bullet.cpp      # 子弹：直线飞行、6秒自毁、曳光拖尾（自声明bloom）
-│   └── Missile.h / Missile.cpp    # 导弹：PP+PN混合制导、核战斗部爆炸、比例导引
+│   ├── Bullet.h / Bullet.cpp      # ★ 投射物：Material* + 半径 + 长度 → 质量推导, 穿透后缩短, 曳光拖尾
+│   └── Missile.h / Missile.cpp    # 导弹：PP+PN混合制导、核/动能战斗部、比例导引
 ├── src/entity/                    # 舰船实体（执行层）
 │   ├── ShipPlayer.h / .cpp        # ★ 玩家飞船：接收ShipCommand→执行→产出TelemetrySnapshot
 │   └── ShipEnemy.h / .cpp         # ★ 敌舰：接收ShipCommand→执行→产出TelemetrySnapshot（AI在EnemyCmd）
@@ -46,9 +46,10 @@ space_stg/
 │   └── SettingsState.h / .cpp     # 设置页面（占位）
 ├── src/system/
 │   ├── armor/                     # 装甲子系统
-│   │   ├── ArmorMaterial.h / .cpp # ★ 5种复合装甲方案 + DamagePacket + ApplyDamageToPlate
-│   │   ├── ArmorPlate.h           # ArmorPlate/ModuleDef/HullSection/ModuleSpec纯数据结构
-│   │   └── ArmorSystem.h / .cpp   # ★ 装甲系统：层管理/甲片/模块/射线求交/范围伤害
+│   │   ├── Material.h             # ★ 均质材料表：4种(钢/钨/铝/钛) + 全属性统一引用
+│   │   ├── ArmorPlate.h           # ★ ArmorPlate(离散甲块+originalThickness)/ModuleDef/HullSection/ModuleSpec
+│   │   ├── ArmorFragmentation.h/.cpp # ★ crater/spall/ejecta/等离子体 物理模型 (移植自 addon/new.cpp)
+│   │   └── ArmorSystem.h / .cpp   # ★ 装甲系统：层管理/甲片/模块/射线求交/范围伤害/crater切削
 │   ├── fluid/                     # 流体子系统
 │   │   ├── Tank.h                 # 储罐：FluidType(Deut/H2O/Coolant)+优先级+reserve
 │   │   └── FluidSystem.h / .cpp   # ★ 全舰流体分配：draw/reload/多罐优先级排序
@@ -57,7 +58,7 @@ space_stg/
 │   │   ├── PropulsionSystem.h / .cpp # ★ 推进系统：统一接口封装FusionEngine+FluidSystem交互
 │   │   └── JetExhaust.h / .cpp    # ★ 尾焰渲染器：连续函数plume+Cauchy光晕
 │   └── weapon/                    # 武器子系统
-│       ├── AmmoType.h             # 弹种定义（纯数据）：速度/伤害/质量/穿透等级/颜色
+│       ├── AmmoType.h             # 弹种定义：材料+半径+长度→质量推导, 速度, 颜色
 │       ├── Gun.h / .cpp           # 武器基类：射速冷却+弹药槽切换
 │       ├── Magazine.h / .cpp      # 弹匣：多槽弹药管理
 │       ├── Ciws.h / .cpp          # CIWS近防系统：拦截来袭导弹的自动炮台
@@ -66,8 +67,9 @@ space_stg/
 │       ├── MissileLauncher.h / .cpp # ★ 导弹发射器：弹药源绑定+tryLaunch
 │       ├── MissileMagazine.h      # 导弹弹药库（多槽混装）
 │       └── warhead/               # 战斗部
-│           ├── Warhead.h          # 战斗部基类：detonate()+onKineticImpact()
-│           └── NuclearWarhead.h / .cpp # 核战斗部：yield+plasma+etaKinetic+爆炸半径
+│           ├── Warhead.h          # 战斗部基类：detonate()+isKinetic()
+│           ├── NuclearWarhead.h / .cpp # 核战斗部：yield+plasma+etaKinetic+爆炸半径
+│           └── KineticWarhead.h / .cpp # ★ 动能战斗部：材料+半径+长度, 质量自动推导
 ├── src/world/                     # 世界系统
 │   ├── Nagv.h / Nagv.cpp          # ★ 导航算法库：PP/PN/IPN/轨道AI/预判瞄准
 │   ├── aimBox.h / aimBox.cpp      # 屏幕目标指示器：括号框+预瞄三角+点击锁定+锁定标记
@@ -80,7 +82,7 @@ space_stg/
 │   ├── AreaDamage.h / .cpp        # 尾焰锥内伤害：O/H角度加权+1/r²衰减+烧蚀粒子
 │   ├── ExhaustImpingement.h / .cpp # 喷流烧蚀：能流→亮度+动压→长度
 │   ├── SimpleExhaustRenderer.h / .cpp # ★ 批量尾焰渲染器：RT+blur（敌舰用，3 draw calls）
-│   ├── ArmorCollision.h           # 装甲碰撞工具
+│   ├── ArmorCollision.h           # ★ 装甲碰撞：Swept AABB粗筛→Cramer求交→逐板侵彻(exitLength)
 │   ├── WaveManager.h / .cpp       # 敌人波次管理
 │   └── music.h / music.cpp        # 音效+背景音乐播放器（单例）
 ├── src/ui/                        # UI系统
@@ -97,8 +99,9 @@ space_stg/
 │   │   └── CommandQueue.h         # UI命令队列：UI→Cmd层的单向数据流
 │   └── layout/
 │       └── DefaultLayout.h        # HUD布局常量：坐标/间距/字体/颜色
-├── addon/
-│   ├── system.md                  # "TorchDrive" 装甲碰撞系统设计文档（未实现）
+├── addon/                         # ★ 工程范例（不参与编译：CMake 只 GLOB src/*.cpp）
+│   ├── new.cpp                    # 装甲破片物理推导原型（MU/spall/ejecta 参数来源）
+│   ├── src/                       # TorchDrive 原型：Armor/CollisionSystem/Bullet 等
 │   └── fusion/                    # 独立聚变堆模拟器（已通过FusionEngine接入Player）
 │       ├── fusion.hpp / .cpp      # 0D聚变等离子体模型（Bosch-Hale反应率、PI双回路控制）
 │       ├── nozzle.hpp / .cpp      # 喷管排气分析（Knudsen桥接、推力/比冲计算）
@@ -182,7 +185,7 @@ ShipConfig (PrefabShips::PlayerStandard())
 Body (纯运动学: Euler积分 + 力/力矩累加 + AngularMode)
 ├── Rocket (化学/核热推进: thrust()+propellant消耗)
 │   ├── ShipEnemy (执行层: executeCommand()+snapshot())
-│   └── Missile (PP+PN制导 + 核战斗部 + Swept AABB碰撞)
+│   └── Missile (PP+PN制导 + 核/动能战斗部 + Swept AABB碰撞)
 └── ShipPlayer (执行层: executeCommand()+snapshot(), 使用PropulsionSystem)
 ```
 
@@ -223,11 +226,11 @@ StateMachine (状态栈)
 
 1. **input → Cmd**: `InputSnapshot::capture()` + `m_playerCmd.build()` → 产出 `ShipCommand`
 2. **AI → Cmd**: `m_enemyCmd.build(telemetry, playerPos, ...)` → 产出 `ShipCommand`
-3. **Cmd → Entity**: `ShipPlayer::executeCommand(cmd)` / `ShipEnemy::executeCommand(cmd)`
-4. **物理更新**: ShipPlayer/ShipEnemy/Bullet/Missile各`updatePhysics(dt)`
-5. **CIWS**: 扫描来袭导弹，预判射击
-6. **尾焰伤害**: `ShipPlayer::applyExhaustDamage()` — AreaDamage锥内伤害+烧蚀粒子
-7. **碰撞检测**: `processCollisions(dt)` — 导弹 Swept AABB 粗筛 → 装甲线段求交；子弹 vs 装甲
+3. **Cmd → Entity**: `ShipPlayer::executeCommand(cmd)` / `ShipEnemy::executeCommand(cmd)`（内含 CIWS/火控）
+4. **物理更新**: ShipPlayer/ShipEnemy `updatePhysics(dt)`
+5. **碰撞检测**: `processCollisions(dt)` — 导弹 Swept AABB 粗筛 → 装甲线段求交；子弹 vs 装甲 ArmorFrag 逐板侵彻；破片生成(ejecta/spall→碎片 Bullet)。★ 必须先于弹丸 update（射线从 pre-move 位置出发）
+6. **弹丸更新**: bullets/fragments/missiles `update(dt)` + explosions/particles
+7. **尾焰伤害**: `ShipPlayer::applyExhaustDamage()` — AreaDamage锥内热剥蚀+烧蚀粒子
 8. **清理**: `cleanupDeadEntities()`
 9. **遥测→UI**: `m_ui.update(player->snapshot())`
 10. **渲染**: world层→UI层
@@ -263,32 +266,44 @@ ShipPlayer / ShipEnemy
 
 **MissileAmmoType** 定义导弹弹种（HVAR等）：弹体参数+战斗部+默认发射指令+生存性。
 
+### 材料系统（Material）
+
+**统一材料表** — 弹丸和装甲共用同一套均质材料常量。需要复合材料性能 → 定义一种新材料即可。
+
+`Material` = name + density + hardness_Pa + brittleness + Rmax + soundSpeed_mps + SF + eVapor + eFail
+
+| 材料 | ρ kg/m³ | 硬度 Pa | 脆度 | Rmax | 声速 m/s | SF | 蒸发热 J/kg | eFail MJ/kg |
+|------|---------|--------|------|------|---------|-----|------------|-------------|
+| **Steel** | 7800 | 1.5e9 | 0.5 | 0.2 | 5100 | 0.60 | 8.0e6 | 1.2 |
+| **Tungsten** | 19300 | 1.2e9 | 0.3 | 0.2 | 5220 | 0.60 | 4.2e6 | 0.9 |
+| **Aluminum** | 2700 | 0.5e9 | 0.6 | 0.2 | 5100 | 0.60 | 1.1e7 | 1.5 |
+| **Titanium** | 4500 | 0.9e9 | 0.4 | 0.2 | 6100 | 0.60 | 7.0e6 | 1.8 |
+
 ### 装甲系统（ArmorSystem）
 
 ```
 ArmorSystem (一艘船的全部防护)
   ├── LayerInfo[] — 多层装甲（惠盾/主甲/内衬等）
-  │   ├── ArmorPlate[] — 层内甲片（线段碰撞）
-  │   └── 层属性: name + defaultScheme + defaultThickness + reflective
-  ├── ModuleDef[] — 内部模块（乘员/弹药库/储罐/反应堆/炮座等）
-  │   └── 每个模块独立装甲（不继承外层）
+  │   ├── ArmorPlate[] — 层内甲片（线段碰撞 + 离散甲块）
+  │   │   └── blocks[] — BlockInfo{thickness_m, destroyed}; 甲块宽按阵营 (Player 0.01m / Enemy 0.1m)
+  │   └── 层属性: name + defaultMaterial + defaultThickness + reflective
+  ├── ModuleDef[] — 内部模块
+  │   └── 每个模块独立 Material 和厚度
   └── 世界变换: SetPosition/SetRotation/Move + WorldToLocal/LocalToWorld
 ```
 
-**伤害结算** (ApplyDamageToPlate):
-1. 能量结算 → 热抗性折扣 + 热→冲量转换
-2. 冲量结算 → 三区间：忽略/降韧/直接破碎
-3. 平缓 → hpRatio < toughnessRatio时同步衰减
+**甲块损伤模型**（韧性/冲量通道已移除，全部走厚度）:
+- **局部厚度** — `blocks[].thickness_m`: 动能 crater（Holsapple π-定理）经 `ApplyImpactCrater` 抛物线轮廓切削, 单块 ≤0 → 死, >75% 块死 → 甲片死 (`IsDestroyed`)
+- **命中点厚度** — `GetBlockThicknessAt(localPoint)` 把命中点映射到甲块索引取当前厚度
+- **热剥蚀** — 非动能 (`AccumulateDamage(plateIdx, energy_J)`) 均匀剥蚀所有甲块: `removed = E/(eFail·ρ·L)`; 反射层(惠盾)免疫热辐射
 
-**ArmorSchemes**（5种预复合）:
-
-| 材料 | ρ kg/m³ | eFail MJ/kg | vSpall m/s | 热抗性 | 等级 |
-|------|---------|------------|------------|--------|------|
-| C-C 复合 | 1700 | 2.5 | 55 | 0.20 | 2 |
-| 陶瓷复合 | 2200 | 2.0 | 48 | 0.00 | 3 |
-| 芳纶层压 | 1350 | 3.5 | 78 | -0.50 | 1 |
-| 钢复合 | 6000 | 1.0 | 42 | -1.00 | 2 |
-| 铝合金 | 2500 | 1.2 | 52 | -2.00 | 1 |
+**物理模型** (ArmorFragmentation, 移植自 addon/new.cpp):
+- 强度crater: Holsapple π-定理 (π₃→π_V→V_crater→r/d)
+- 流体crater: 面密度对消 + 声速限制
+- 混合: vRatio 线性插值
+- Spall: 冲击波指数衰减→反射拉伸→层裂深度→πr²h质量→能量法速度→Grady-Kipp碎片化
+- Ejecta: 抛物体截断体积→crater形成功扣除→蒸发→Grady-Kipp中位质量→前/后向分配
+- exitLength: 弹丸面密度 − 装甲等效面密度(速度修正), 残余侵彻能力
 
 ### 流体系统（FluidSystem）
 
@@ -338,7 +353,10 @@ FluidSystem (全舰流体分配)
 
 ## 战斗模型
 
-- **动能子弹:** 视觉飞行轨迹 + 命中时构造 `DamagePacket::Kinetic(½mv², mv)` 结算
+- **动能子弹:** 投射物 = Material* + radius + length (mass = ρ·π·r²·L 推导); 穿透后 exitLength 缩短弹芯继续侵彻; 曳光拖尾
+- **子弹碰撞:** Swept AABB粗筛 → Cramer线段求交 → ArmorFrag::Compute 计算 crater/spall/ejecta/exitLength → 逐板侵彻直到耗尽或打穿
+- **破片生成:** 命中后 `ArmorFrag::Compute` 的 ejecta/spall 输出 → `PlayingState` 生成碎片 Bullet（lognormal质量分布 + 锥角喷射 + 寿命∝√E），碎片同帧参与碰撞
+- **动能拦截弹:** `KineticWarhead` 命中后蜕皮成钢质杆状投射物（Ø20cm/5kg）→ 走 crater 管线
 - **制导导弹:** 物理飞行 + PP/PN混合制导 + 核战斗部(扩散白圈，1.5s衰减)
 - **CIWS近防:** 扫描→优先最近威胁→预判射击→拦截导弹
 - **撞击伤害:** 敌人直接碰撞玩家
@@ -400,19 +418,37 @@ GetSweptAABB(float dt):
 - **锁定标记**: `EnemyAimBox::drawLockMarker()` — 静态倒三角 ▼，绘制在锁定目标的 AimBox 上方
 - **帧缓存**: `beginHitFrame()` / `feedHitTarget()` 在 render 循环中重建，`hitTest` 遍历缓存
 
-### 伤害系统（能量+冲量双轨）
+### 投射物模型
 
-所有伤害统一用焦耳(J)和牛·秒(N·s)计量。详见 `ArmorMaterial.h`。
+```
+统一投射物 = const Material* + float radius_m + float length_m
+                ↓
+         mass = ρ · π · r² · L    (推导量, 穿透后自动更新)
+```
 
-**DamagePacket** — 一次伤害事件：
-- `energy_J`：沉积能量 (J)
-- `impulse_Ns`：冲量 (N·s)
-- `type`：DT_Kinetic / DT_Exhaust / DT_Nuke
+**弹药尺寸一览:**
 
-**结算流程** (ApplyDamageToPlate):
-1. **能量结算** — `E_absorbed = E × (1-thermalResist)`, 产生 `bonusI = E_absorbed × k_convert` (热→冲量转换)
-2. **冲量结算** — 三区间: `<5% I_max` 忽略 / `5%~80%` 降韧 / `>80%` 直接破碎
-3. **平缓** — `if hpRatio < toughnessRatio: toughnessRatio = hpRatio`
+| 弹药 | 材料 | Ø | L | 质量 |
+|------|------|---|---|------|
+| 玩家主炮 AP | Steel | 8 cm | 2.55 cm | 1.0 kg |
+| 敌方主炮 AP | Steel | 6 cm | 4.53 cm | 1.0 kg |
+| CIWS | Steel | 2 cm | 20.4 cm | 0.5 kg |
+| 动能拦截战斗部 | Steel | 20 cm | 2.04 cm | 5.0 kg |
+
+### 伤害系统
+
+伤害统一用焦耳(J)计量。旧的 DamagePacket / 冲量(韧性)双轨已移除。
+
+**动能伤害**（子弹/破片/动能战斗部）:
+1. `ArmorFrag::Compute` 按撞击参数算 crater 深度/半径 + exitLength
+2. `ArmorSystem::ApplyImpactCrater` 抛物线轮廓切削命中点附近甲块厚度
+3. `exitLength ≤ 0` → 弹丸耗尽 Kill；否则 `Bullet::ApplyPenetration` 缩短弹芯继续侵彻
+4. ejecta/spall 由 `PlayingState` 消费生成碎片 Bullet
+
+**热伤害**（核弹 `ProcessNuke` / 尾焰 `ProcessExhaust`）:
+- `AccumulateDamage(plateIdx, energy_J)` 均匀剥蚀所有甲块: `removed = E/(eFail·ρ·L)`
+- 反射层（惠盾 isReflective）免疫热辐射
+- 甲片死亡后剩余能量继续穿透下一板
 
 ### 尾焰 AreaDamage（O/H 角度加权）
 
@@ -420,7 +456,7 @@ GetSweptAABB(float dt):
 **射线跨度**: ±θ_H (氢锥), 氧层内 w=1.0, 氢区 w = 1/(1+100×((|α|-θ_O)/Δθ)²) → 边界~0.01
 **z轴衰减**: `1/(θ_O × dist)` (小角度 tan≈θ)
 **锥角预筛**: 目标中心与喷流夹角 > 1.5×θ_H 时跳过
-**烧蚀粒子**: 随机生成, pExpect = absorbed × 1e-4, 小数部分按概率roll
+**烧蚀粒子**: 随机生成, pExpect = absorbed × 1e-5, 小数部分按概率roll
 
 ---
 
@@ -474,9 +510,15 @@ cmake --build . -j 8               # 编译
 - [ ] **addon/fusion/** — 已通过FusionEngine接入ShipPlayer，ShipEnemy仍用简化Rocket公式
 - [ ] **Enemy 纹理缺失** — ShipEnemy当前用矩形色块渲染，无纹理
 - [ ] **Settings 页面** — SettingsState存在但为占位实现
-- [ ] **惠盾碎片云衰减** — 外层惠盾被击穿后，碎片云对主甲的冲击衰减未实现
-- [ ] **eFail 偏高 ~5×** — 板甲能量容量偏大约5倍，需除以5使AP子弹2~4发击穿
-- [x] **装甲双轨伤害** — 能量(J)+冲量(N·s)双轨，5种复合方案，ArmorNode多层节点，模块独立装甲
+- [ ] **子弹穿透后继续飞行** — exitLength 仅驱动逐板侵彻，弹丸穿出后仍在同一帧 Kill，未实现"打穿飞船继续飞"
+- [ ] **cookoff 殉爆视觉暂移除** — `OnPlateDestroyed` 只置 destroyed，连带摧毁同模块甲片待从 crater 通道重建
+- [ ] **自尾焰对导弹伤害 TBD** — `ShipPlayer::applyExhaustDamage` 导弹分支已停用（toughness 通道移除）
+- [x] **统一材料系统** — Material 4种均质材料替代旧 ArmorScheme 5种复合方案；弹丸+甲板共用
+- [x] **统一投射物模型** — Material* + radius + length, mass = ρ·π·r²·L 推导
+- [x] **装甲甲块损伤** — 离散甲块厚度(crater切削) + 热均匀剥蚀，韧性/冲量通道已移除
+- [x] **逐板侵彻** — exitLength 驱动穿透循环，弹丸逐层缩短，耗尽或打穿后 Kill
+- [x] **破片生成** — ArmorFrag ejecta/spall → PlayingState 生成碎片 Bullet（lognormal质量分布+锥角喷射+同帧碰撞）
+- [x] **ArmorFrag 物理模型** — crater/spall/ejecta/plasma/exitLength 从 addon/new.cpp 完整移植
 - [x] **dt 爆炸** — Game::run()已加dt cap 0.1s，FusionEngine steps上限50
 - [x] **窗口resize** — uiView/gameView在Resized事件中重建，letterbox viewport同步
 - [x] **尾焰渲染** — 每层独立k_tan+二次反比轴向衰减+early exit优化
@@ -509,12 +551,14 @@ cmake --build . -j 8               # 编译
 
 ## addon/ 补充模块
 
-### TorchDrive（system.md）
+### TorchDrive（已实现）
 
-装甲碰撞系统设计——基于线段的飞船装甲模拟：
-- `Armor`类：装甲片(线段)+内部模块，支持世界变换、关联销毁
-- `CollisionSystem`：AABB粗筛→Cramer法则精确求交→穿透逐层判定
-- 声明式舰船配置（`HullSection[]`+`ModuleSpec[]`数组）
+装甲碰撞系统已完整集成到主代码库：
+- `ArmorSystem` + `ArmorCollision.h`：Swept AABB粗筛 → Cramer法则精确求交 → ArmorFrag物理模型逐板侵彻
+- `ArmorPlate` + `BlockInfo`：线段甲片 + 离散甲块（厚度切削 + >75%死判定）
+- 声明式舰船配置（`HullSection[]`+`ModuleSpec[]`→`ArmorSystem::BuildHull/BuildModules`）
+- 破片生成：`ArmorFrag::Compute` → `PlayingState` 消费 ejecta/spall 输出生成碎片 Bullet
+- 工程原型（`addon/new.cpp` 破片物理推导 + `addon/src/` 原始 Armor/CollisionSystem）仅作参考，不参与编译
 
 ### Fusion Reactor（fusion/）
 

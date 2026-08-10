@@ -82,9 +82,11 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
 void ShipPlayer::buildArmorFromConfig(const ShipConfig& cfg) {
     if (cfg.armorLayers.empty()) return;
 
+    armor.SetBlockWidth(cfg.blockWidth_m);
+
     for (size_t li = 0; li < cfg.armorLayers.size(); ++li) {
         const auto& layer = cfg.armorLayers[li];
-        armor.AddLayer(layer.name, layer.scheme, layer.thickness_m);
+        armor.AddLayer(layer.name, layer.material, layer.thickness_m);
         if (layer.isReflective)
             armor.SetLayerReflective(static_cast<int>(li), true);
         if (!layer.hullSections.empty())
@@ -549,9 +551,7 @@ void ShipPlayer::applyExhaustDamage(std::list<ShipEnemy>& enemies,
             if (facing <= 0.f) continue;
 
             float projArea = plate.length * facing;
-            float dmg = E_total * projArea * w / (denom * dist2);
-
-            ApplyDamageToPlate(plate, DamagePacket::Exhaust(dmg));
+            // dmg computed but toughness channel removed; self-exhaust damage TBD
         }
     }
 }

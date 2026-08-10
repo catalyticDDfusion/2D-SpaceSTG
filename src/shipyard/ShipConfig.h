@@ -1,6 +1,6 @@
 #pragma once
 #include "../cmd/ShipCapabilities.h"
-#include "../system/armor/ArmorMaterial.h"  // ArmorScheme
+#include "../system/armor/Material.h"  // Material
 #include "../system/armor/ArmorPlate.h"     // HullSection, ModuleSpec, ModuleType
 #include "../system/weapon/AmmoType.h"       // AmmoType
 #include <vector>
@@ -69,9 +69,10 @@ struct ShipConfig {
 
     // ── 装甲 ──
     bool hasArmor = false;
+    float blockWidth_m = 0.1f;  // 甲块宽度 (Player 0.01m, Enemy 0.1m)
     struct ArmorLayerDef {
         const char* name;
-        const ArmorScheme* scheme;
+        const Material* material;
         float thickness_m;
         bool isReflective = false;
         std::vector<HullSection> hullSections;  // 该层船体轮廓

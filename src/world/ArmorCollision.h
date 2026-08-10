@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include "../system/armor/ArmorSystem.h"
+#include "../system/armor/ArmorFragmentation.h"
 
 // ============================================================
 // Cramer 法则直线-线段求交 (inline, 来自 TortchDrive)
@@ -45,7 +46,19 @@ struct HitInfo {
     bool         moduleDestroyed = false;
     sf::Vector2f localPoint, worldPoint;
     float        hitTime             = 0.f;
-    int          remainingPenetration = 0;
+
+    // ── 破片生成参数 (供 PlayingState 消费) ──
+    const Material*  projMaterial     = nullptr;
+    float            projLength_m    = 0.f;
+    float            projRadius_m    = 0.f;
+    float            impactSpeed_mps = 0.f;
+    const Material*  plateMaterial   = nullptr;
+    float            plateThickness_m = 0.f;
+    int              ownerType       = -1;
+    sf::Vector2f     incomingDir;           // 弹丸飞行方向 (世界坐标, 单位向量)
+
+    // ── 物理计算结果 (由 ProcessFrameFiltered 填入, PlayingState 直接消费) ──
+    ArmorFrag::Output fragOutput{};
 };
 
 // ============================================================
@@ -53,17 +66,19 @@ struct HitInfo {
 // ============================================================
 class CollisionSystem {
 public:
-    // 需要特定接口的 Bullet: GetPosition, GetVelocity, GetPenetrationLevel,
-    // GetDamage, IsAlive, Kill, GetAABB
+    // 所需接口: GetPosition, GetVelocity,
+    // GetMass, IsAlive, Kill, GetAABB, getOwnerType
     template<typename BulletT>
     std::vector<HitInfo> ProcessFrame(std::vector<BulletT>& bullets,
-                                       std::vector<ArmorSystem*>& armors);
+                                       std::vector<ArmorSystem*>& armors,
+                                       float dt);
 
     // 带过滤器的版本：只处理 filter(bullet)==true 的子弹
     template<typename BulletT>
     std::vector<HitInfo> ProcessFrameFiltered(std::vector<BulletT>& bullets,
                                                std::vector<ArmorSystem*>& armors,
-                                               const std::function<bool(const BulletT&)>& filter);
+                                               const std::function<bool(const BulletT&)>& filter,
+                                               float dt);
 };
 
 // ============================================================
@@ -71,83 +86,18 @@ public:
 // ============================================================
 template<typename BulletT>
 std::vector<HitInfo> CollisionSystem::ProcessFrame(
-    std::vector<BulletT>& bullets, std::vector<ArmorSystem*>& armors)
+    std::vector<BulletT>& bullets, std::vector<ArmorSystem*>& armors,
+    float dt)
 {
-    std::vector<HitInfo> results;
-
-    for (auto& bullet : bullets) {
-        if (!bullet.IsAlive()) continue;
-
-        // --- 收集本弹所有命中 (AABB粗筛 + 精确求交) ---
-        struct Raw { float t; ArmorSystem* armor; int idx; sf::Vector2f lp; };
-        // ★ 栈上定长缓冲：避免每颗子弹堆分配 + sort
-        std::array<Raw, 16> rawBuf;
-        int nRaw = 0;
-
-        for (auto* armor : armors) {
-            auto opt = bullet.GetAABB().findIntersection(armor->GetAABB());
-            if (!opt.has_value()) continue;
-
-            sf::Vector2f lp  = armor->WorldToLocal(bullet.GetPosition());
-            sf::Vector2f lp2 = armor->WorldToLocal(
-                bullet.GetPosition() + bullet.GetVelocity());
-            sf::Vector2f lv  = lp2 - lp;
-
-            const auto& plates = armor->GetPlates();
-            for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
-                if (plates[i].IsDestroyed()) continue;
-                HitResult hr = LineSegmentIntersect(lp, lv,
-                    plates[i].localA, plates[i].localB);
-                if (hr.hit && nRaw < 16) rawBuf[nRaw++] = {hr.time, armor, i, hr.localPoint};
-            }
-        }
-
-        if (nRaw == 0) continue;
-
-        // --- 按命中时间排序 ---
-        std::sort(rawBuf.begin(), rawBuf.begin() + nRaw,
-            [](const Raw& a, const Raw& b) { return a.t < b.t; });
-
-        // --- 穿透逐层判定 ---
-        int remPen = bullet.GetPenetrationLevel();
-        bool dealt = false;
-
-        for (int k = 0; k < nRaw; ++k) {
-            const auto& rh = rawBuf[k];
-            auto& plate = rh.armor->GetPlates()[rh.idx];
-            if (plate.IsDestroyed()) continue;
-
-            remPen -= plate.scheme->armorGrade;
-            ApplyDamageToPlate(plate, bullet.GetMass(), bullet.GetVelocity(), rh.armor->GetVelocity());
-            dealt = true;
-
-            HitInfo info;
-            info.armor           = rh.armor;
-            info.plateIndex      = rh.idx;
-            info.moduleId        = plate.moduleId;
-            info.moduleDestroyed = false;
-            info.localPoint      = rh.lp;
-            info.worldPoint      = rh.armor->LocalToWorld(rh.lp);
-            info.hitTime         = rh.t;
-            info.remainingPenetration = remPen;
-
-            if (plate.moduleId >= 0 && plate.IsDestroyed()) {
-                rh.armor->DestroyModule(plate.moduleId);
-                info.moduleDestroyed = true;
-            }
-            results.push_back(info);
-
-            if (remPen <= 0) { bullet.Kill(); break; }
-        }
-        if (dealt && bullet.IsAlive()) bullet.Kill();
-    }
-    return results;
+    return ProcessFrameFiltered(bullets, armors,
+        [](const BulletT&) { return true; }, dt);
 }
 
 template<typename BulletT>
 std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
     std::vector<BulletT>& bullets, std::vector<ArmorSystem*>& armors,
-    const std::function<bool(const BulletT&)>& filter)
+    const std::function<bool(const BulletT&)>& filter,
+    float dt)
 {
     std::vector<HitInfo> results;
 
@@ -160,12 +110,24 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
         int nRaw = 0;
 
         for (auto* armor : armors) {
-            auto opt = bullet.GetAABB().findIntersection(armor->GetAABB());
-            if (!opt.has_value()) continue;
+            // ★ Swept AABB 粗筛：与射线覆盖范围一致 [pos, pos+vel*2*dt]
+            {
+                sf::Vector2f bp  = bullet.GetPosition();
+                sf::Vector2f fwd = bp + bullet.GetVelocity() * 2.f * dt;
+                float x0 = std::min(bp.x, fwd.x) - 3.f;
+                float y0 = std::min(bp.y, fwd.y) - 3.f;
+                float x1 = std::max(bp.x, fwd.x) + 3.f;
+                float y1 = std::max(bp.y, fwd.y) + 3.f;
+                sf::FloatRect swept({x0, y0}, {x1 - x0, y1 - y0});
+                auto opt = swept.findIntersection(armor->GetAABB());
+                if (!opt.has_value()) continue;
+            }
 
+            // ★ 帧位移参数化：lv = vel * 2*dt，使 t ∈ [0,1] 归一化
+            //    2*dt 提供帧率波动安全余量，时间误差可忽略
             sf::Vector2f lp  = armor->WorldToLocal(bullet.GetPosition());
             sf::Vector2f lp2 = armor->WorldToLocal(
-                bullet.GetPosition() + bullet.GetVelocity());
+                bullet.GetPosition() + bullet.GetVelocity() * 2.f * dt);
             sf::Vector2f lv  = lp2 - lp;
 
             const auto& plates = armor->GetPlates();
@@ -173,7 +135,9 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 if (plates[i].IsDestroyed()) continue;
                 HitResult hr = LineSegmentIntersect(lp, lv,
                     plates[i].localA, plates[i].localB);
-                if (hr.hit && nRaw < 16) rawBuf[nRaw++] = {hr.time, armor, i, hr.localPoint};
+                // ★ t ∈ [0, 1] 过滤：仅保留当前帧窗口内的命中
+                if (hr.hit && hr.time >= 0.f && hr.time <= 1.f && nRaw < 16)
+                    rawBuf[nRaw++] = {hr.time, armor, i, hr.localPoint};
             }
         }
 
@@ -182,27 +146,56 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
         std::sort(rawBuf.begin(), rawBuf.begin() + nRaw,
             [](const Raw& a, const Raw& b) { return a.t < b.t; });
 
-        int remPen = bullet.GetPenetrationLevel();
-        bool dealt = false;
+        // --- 逐板侵彻 (exitLength 驱动) ---
+        bool killed = false;
 
         for (int k = 0; k < nRaw; ++k) {
             const auto& rh = rawBuf[k];
             auto& plate = rh.armor->GetPlates()[rh.idx];
             if (plate.IsDestroyed()) continue;
 
-            remPen -= plate.scheme->armorGrade;
-            ApplyDamageToPlate(plate, bullet.GetMass(), bullet.GetVelocity(), rh.armor->GetVelocity());
-            dealt = true;
+            sf::Vector2f rv = bullet.GetVelocity() - rh.armor->GetVelocity();
+            float rs = std::sqrt(rv.x * rv.x + rv.y * rv.y);
+
+            // ── 侵彻计算 (ArmorFrag) ──
+            ArmorFrag::Input fi;
+            fi.projMass_kg      = bullet.GetMass();
+            fi.projDensity_kgpm3 = bullet.GetDensity();
+            fi.projLength_m     = bullet.GetLength();
+            fi.projRadius_m     = bullet.GetRadius();
+            fi.impactSpeed_mps  = rs;
+            fi.plateThickness_m = plate.GetBlockThicknessAt(rh.lp);
+            if (fi.plateThickness_m <= 0.f) continue;  // 甲块已毁 → 穿弹
+            fi.material          = plate.material;
+
+            auto fragResult = ArmorFrag::Compute(fi);
+
+            // ── crater 切削 (唯一伤害途径) ──
+            rh.armor->ApplyImpactCrater(rh.idx,
+                fragResult.craterRadius_m, fragResult.craterDepth_m, rh.lp);
 
             HitInfo info;
-            info.armor           = rh.armor;
-            info.plateIndex      = rh.idx;
-            info.moduleId        = plate.moduleId;
-            info.moduleDestroyed = false;
-            info.localPoint      = rh.lp;
-            info.worldPoint      = rh.armor->LocalToWorld(rh.lp);
-            info.hitTime         = rh.t;
-            info.remainingPenetration = remPen;
+            info.armor            = rh.armor;
+            info.plateIndex       = rh.idx;
+            info.moduleId         = plate.moduleId;
+            info.moduleDestroyed  = false;
+            info.localPoint       = rh.lp;
+            info.worldPoint       = rh.armor->LocalToWorld(rh.lp);
+            info.hitTime          = rh.t;
+            info.projMaterial     = bullet.GetMaterial();
+            info.projLength_m     = bullet.GetLength();
+            info.projRadius_m     = bullet.GetRadius();
+            info.plateMaterial    = plate.material;
+            info.plateThickness_m = plate.originalThickness_m;
+            info.ownerType        = bullet.getOwnerType();
+            info.impactSpeed_mps  = rs;
+            {
+                sf::Vector2f dir = bullet.GetVelocity();
+                float len2 = dir.x * dir.x + dir.y * dir.y;
+                info.incomingDir = (len2 > 0.0001f) ? dir / std::sqrt(len2)
+                                                    : sf::Vector2f(1.f, 0.f);
+            }
+            info.fragOutput = fragResult;
 
             if (plate.moduleId >= 0 && plate.IsDestroyed()) {
                 rh.armor->DestroyModule(plate.moduleId);
@@ -210,9 +203,30 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             }
             results.push_back(info);
 
-            if (remPen <= 0) { bullet.Kill(); break; }
+            // ── 穿透判定 ──
+            if (fragResult.exitLength_m <= 0.f) {
+                // 弹丸全消耗
+                bullet.SetDeathPos(info.worldPoint);
+                bullet.Kill();
+                killed = true;
+                break;
+            }
+
+            // 换算回弹丸材料长度
+            float newLen = fragResult.exitLength_m * plate.material->density
+                         / bullet.GetDensity();
+            if (newLen >= bullet.GetLength()) {
+                // 打到已毁的孔 (或板太薄无消耗), 继续飞行
+                continue;
+            }
+
+            bullet.ApplyPenetration(fragResult.exitLength_m, plate.material->density);
         }
-        if (dealt && bullet.IsAlive()) bullet.Kill();
+        // 全部命中处理完仍未死 → 命中点取最后一个 worldPoint
+        if (!killed && !results.empty()) {
+            bullet.SetDeathPos(results.back().worldPoint);
+            bullet.Kill();
+        }
     }
     return results;
 }

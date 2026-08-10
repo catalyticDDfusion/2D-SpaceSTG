@@ -16,8 +16,7 @@ namespace AreaDamage {
 
 static void ApplyRay(ArmorSystem& armor, const Ray& ray,
                      sf::Vector2f enemyVel,
-                     ParticleSystem* particles,
-                     DamageType type) {
+                     ParticleSystem* particles) {
     sf::Vector2f lp  = armor.WorldToLocal(ray.origin);
     sf::Vector2f lp2 = armor.WorldToLocal(ray.origin + ray.dir * ray.maxDist);
     sf::Vector2f lv  = lp2 - lp;
@@ -39,22 +38,15 @@ static void ApplyRay(ArmorSystem& armor, const Ray& ray,
         [](const Hit& a, const Hit& b) { return a.t < b.t; });
 
     float E_remain = ray.energy0;  // 剩余能量 (J)
-    float I_remain = ray.impulse0; // 剩余冲量 (N·s)
 
     for (int k = 0; k < nHits; ++k) {
         const auto& h = hitBuf[k];
         auto& plate = armor.GetPlates()[h.idx];
         if (plate.IsDestroyed()) continue;
 
-        float energyBefore = plate.energy;
-
-        // 按吸收比例分配冲量
-        float impFrac = (ray.energy0 > 0.f) ? (E_remain / ray.energy0) : 0.f;
-        float impToPlate = ray.impulse0 * impFrac;
-
-        // 范围伤害: 能量立即, 冲量入池
-        armor.AccumulateDamage(h.idx, E_remain, impToPlate, type);
-        float absorbed = energyBefore - plate.energy;
+        // 热辐射均匀剥蚀甲块
+        armor.AccumulateDamage(h.idx, E_remain);
+        float absorbed = E_remain;  // 全部能量被甲片吸收
 
         // 粒子: 随机生成 (期望值 = absorbed × 1e-5, 避免截断)
         if (absorbed > 1.f && particles && plate.length > 0.f) {
@@ -102,35 +94,6 @@ static void ApplyRay(ArmorSystem& armor, const Ray& ray,
     }
 }
 
-// ============================================================
-// 内部: 自适应射线数
-// ============================================================
-
-static int ComputeRayCount(const ArmorSystem& armor, sf::Vector2f origin,
-                           float fanWidth) {
-    sf::FloatRect aabb = armor.GetAABB();
-    sf::Vector2f c(aabb.position.x + aabb.size.x * 0.5f,
-                   aabb.position.y + aabb.size.y * 0.5f);
-    float dist = std::sqrt(
-        (c.x - origin.x) * (c.x - origin.x) +
-        (c.y - origin.y) * (c.y - origin.y));
-    if (dist < 1.f) dist = 1.f;
-
-    float shipLen = std::max(aabb.size.x, aabb.size.y);
-    float plateCnt = static_cast<float>(armor.GetPlates().size());
-    if (plateCnt < 1.f) plateCnt = 1.f;
-    float plateW = shipLen / plateCnt;
-    float raySpacing = plateW * 0.25f;
-
-    float angularSpan = 2.f * std::atan2(fanWidth * 0.5f, dist);
-    float angleStep = raySpacing / dist;
-    if (angleStep < 0.001f) angleStep = 0.001f;
-
-    int count = static_cast<int>(std::ceil(angularSpan / angleStep));
-    if (count < 8) count = 8;
-    if (count > 720) count = 720;
-    return count;
-}
 
 // ============================================================
 // 公开: 核弹
@@ -155,7 +118,7 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
             (c.y - origin.y) * (c.y - origin.y));
         float shipLen = std::max(aabb.size.x, aabb.size.y);
         float fanW = shipLen * 1.5f;
-        int nRays = ComputeRayCount(*armor, origin, fanW);
+        int nRays = armor->ComputeOptimalRayCount(origin, fanW);
 
         // 目标截获的能量/冲量 (各向同性, 热能和冲量同一衰减)
         float targetAngSpan = 2.f * std::atan2(fanW * 0.5f, dist);
@@ -174,7 +137,7 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
             float a = step * static_cast<float>(i);
             sf::Vector2f d(std::cos(a), std::sin(a));
             Ray r{origin, d, maxD, E_per_ray, I_per_ray};
-            ApplyRay(*armor, r, {0.f, 0.f}, nullptr, DT_Nuke);
+            ApplyRay(*armor, r, {0.f, 0.f}, nullptr);
         }
 
         // 帧末统一结算冲量
@@ -219,8 +182,7 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
         float coneW = 2.f * dist * halfRadH;  // 小角度: tanθ≈θ
         float shipLen = std::max(aabb.size.x, aabb.size.y);
         float fanW = std::max(coneW, shipLen * 1.5f);
-        int nRays = ComputeRayCount(*armor, origin, fanW);
-        if (nRays < 8) nRays = 8;
+        int nRays = armor->ComputeOptimalRayCount(origin, fanW);
 
         // ---- 能量分配 (锥宽 = 2×halfRadH) ----
         float targetAngSpan = 2.f * std::atan2(fanW * 0.5f, dist);
@@ -253,7 +215,7 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
 
             sf::Vector2f d(std::cos(a), std::sin(a));
             Ray r{origin, d, maxD, E_ray, 0.f};  // 尾焰纯热辐射, 冲量为0
-            ApplyRay(*armor, r, enemyVel, particles, DT_Exhaust);
+            ApplyRay(*armor, r, enemyVel, particles);
         }
 
         // 帧末统一结算冲量

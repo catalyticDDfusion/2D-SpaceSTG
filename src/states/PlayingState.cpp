@@ -13,6 +13,7 @@
 #include "../world/FireControl.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../system/weapon/warhead/Warhead.h"
+#include "../system/weapon/warhead/KineticWarhead.h"
 #include "../shipyard/PrefabShips.h"
 #include <cmath>
 #include <algorithm>
@@ -65,10 +66,11 @@ void PlayingState::initWorld() {
     m_enemyCmd.bindCapabilities(enemyCfg.toCapabilities());
 
     m_enemies.clear();
-    // 测试用：生成 2 条敌舰
-    m_enemies.emplace_back(enemyCfg, sf::Vector2f(10000.f, 0.f),    sf::Vector2f(0.f, 0.f));
-    m_enemies.emplace_back(enemyCfg, sf::Vector2f(10000.f, 1000.f), sf::Vector2f(0.f, 0.f));
+    // 测试用：生成 1 条敌舰，0.5km 外
+    m_enemies.emplace_back(enemyCfg, sf::Vector2f(1300.f, 400.f), sf::Vector2f(0.f, 0.f));
+    // m_enemies.emplace_back(enemyCfg, sf::Vector2f(10000.f, 1000.f), sf::Vector2f(0.f, 0.f));
     m_bullets.clear();
+    m_fragments.clear();
     m_missiles.clear();
     m_explosions.clear();
 
@@ -90,6 +92,7 @@ void PlayingState::destroyWorld() {
     }
     m_enemies.clear();
     m_bullets.clear();
+    m_fragments.clear();
     m_missiles.clear();
     m_explosions.clear();
     m_bulletId = 0;
@@ -313,8 +316,12 @@ void PlayingState::update(float deltaTime) {
     // ★ 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd
     m_playerCmd.syncAfterburner(m_playerShip->m_cmdAfterburner);
 
-    // ── 子弹/导弹/粒子 ──
+    // ── 碰撞 (必须在弹丸 update 之前：射线从 pre-move 位置出发) ──
+    processCollisions(deltaTime);
+
+    // ── 子弹/破片/导弹/粒子更新 ──
     for (auto& bullet  : m_bullets)   bullet.update(deltaTime);
+    for (auto& frag    : m_fragments) frag.update(deltaTime);
     for (auto& missile : m_missiles) {
         missile.setParticles(&m_particles);
         missile.update(deltaTime);
@@ -331,9 +338,6 @@ void PlayingState::update(float deltaTime) {
 
     // ── 自身位置指示器 ──
     m_myPosAimBox.update(m_playerShip->getPosition(), m_playerShip->getVelocity());
-
-    // ── 碰撞 ──
-    processCollisions(deltaTime);
 
     // ── 核弹手动引爆（空格）：在当前位置空爆己方驾束核弹 ──
     if (m_playerShip->consumeDetonateNuke()) {
@@ -511,23 +515,27 @@ void PlayingState::processCollisions(float dt) {
                 sf::Vector2f relVel = m.getVelocity() - armorVel;
                 float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
 
-                if (m.m_warhead) {
-                    DamagePacket kineticDmg = m.m_warhead->onKineticImpact(
-                        m.getTotalMass(), relSpeed);
-                    if (kineticDmg.energy_J > 0.f || kineticDmg.impulse_Ns > 0.f) {
-                        auto& plates = tgtArmor->GetPlates();
-                        if (first.idx >= 0 && first.idx < static_cast<int>(plates.size())) {
-                            ApplyDamageToPlate(plates[first.idx], kineticDmg);
-                        }
-                        m.destroy();  // 拦截弹碰撞后摧毁
-                    } else {
-                        auto expl = m.detonate(allTargets, m_missiles);
-                        SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
-                        m_explosions.push_back(expl);
-                    }
+                if (m.m_warhead && m.m_warhead->isKinetic()) {
+                    // ★ 动能弹蜕皮成投射物，走 CollisionSystem 子弹管线
+                    const auto* kw = static_cast<const KineticWarhead*>(m.m_warhead);
+                    float angle = std::atan2(flightDir.y, flightDir.x) * 180.f / 3.14159265f;
+                    m_bullets.emplace_back(
+                        worldHit,
+                        m.getVelocity(),
+                        m_bulletId++,
+                        kw->projMaterial,
+                        kw->projRadius_m,
+                        kw->projLength_m,
+                        m.ownerType,
+                        sf::Color::White,
+                        angle,
+                        0.5f
+                    );
+                    m.destroy();
                 } else {
                     auto expl = m.detonate(allTargets, m_missiles);
-                    SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
+                    if (m.m_warhead)
+                        SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
                     m_explosions.push_back(expl);
                 }
             }
@@ -540,7 +548,7 @@ void PlayingState::processCollisions(float dt) {
     std::function<bool(const Bullet&)> playerBulletFilter = [](const Bullet& b) {
         return b.getOwnerType() == 0;
     };
-    auto hits_playerToEnemy = cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter);
+    auto hits_playerToEnemy = cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter, dt);
     for (const auto& hi : hits_playerToEnemy) {
         if (hi.moduleDestroyed && hi.moduleId >= 0) {
             auto* def = hi.armor->GetModuleDef(hi.moduleId);
@@ -552,7 +560,7 @@ void PlayingState::processCollisions(float dt) {
     std::function<bool(const Bullet&)> enemyBulletFilter = [](const Bullet& b) {
         return b.getOwnerType() != 0;
     };
-    auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmorList, enemyBulletFilter);
+    auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmorList, enemyBulletFilter, dt);
     for (const auto& hi : hits_enemyToPlayer) {
         if (hi.moduleDestroyed && hi.moduleId >= 0) {
             auto* def = hi.armor->GetModuleDef(hi.moduleId);
@@ -560,6 +568,124 @@ void PlayingState::processCollisions(float dt) {
                                << def->name << std::endl;
         }
         SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
+    }
+
+    // ============================================================
+    // ★ 破片生成 (来自 ArmorFragmentation 物理模型)
+    // ============================================================
+    // 合并两路命中结果
+    auto allHits = hits_playerToEnemy;
+    allHits.insert(allHits.end(), hits_enemyToPlayer.begin(), hits_enemyToPlayer.end());
+
+    static constexpr float MASS_SIGMA   = 0.7f;         // log10 空间 σ (放宽质量随机范围)
+    static constexpr float LIFETIME_K   = 0.003f;       // lifetime = k * √E_kinetic (系数缩 10 倍砍寿命)
+    static constexpr float MIN_MASS_KG  = 5e-5f;        // 0.05g 下限
+    static constexpr int   MAX_FRAGS    = 300;           // 全局破片上限
+    static constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, 避开 t=0 自击
+
+    for (const auto& hi : allHits) {
+        if (!hi.projMaterial || !hi.plateMaterial || hi.impactSpeed_mps < 1.f) continue;
+
+        // 能量阈值: <100J 不生成
+        float projMass = hi.projMaterial->density * 3.14159265f
+                       * hi.projRadius_m * hi.projRadius_m * hi.projLength_m;
+        float eImpact = 0.5f * projMass * hi.impactSpeed_mps * hi.impactSpeed_mps;
+        if (eImpact < 100.f) continue;
+
+        // 已达上限，跳过
+        if (static_cast<int>(m_fragments.size()) >= MAX_FRAGS) break;
+
+        const auto& result = hi.fragOutput;
+
+        // ── 破片生成辅助 lambda ──
+        auto spawnFrags = [&](int count, float medianMass, float medianVel,
+                              float coneAngle, sf::Vector2f baseDir,
+                              int ownerType) {
+            if (count <= 0 || medianMass <= 0.f || medianVel <= 0.f) return;
+
+            float sigmaAngle = coneAngle / 2.f;   // 2σ = coneAngle (锥内散布更宽, clamp 保留)
+            std::normal_distribution<float> angleDist(0.f, sigmaAngle);
+            std::lognormal_distribution<float> massDist(
+                std::log(medianMass), MASS_SIGMA);
+            std::normal_distribution<float> velDist(medianVel, medianVel * 0.35f);
+
+            for (int i = 0; i < count; ++i) {
+                if (static_cast<int>(m_fragments.size()) >= MAX_FRAGS) break;
+
+                float m = massDist(m_rng);
+                // 质量截断
+                if (m < std::max(medianMass * 0.1f, MIN_MASS_KG)) continue;
+                if (m > medianMass * 5.f) continue;
+
+                float ang = std::clamp(angleDist(m_rng), -coneAngle, coneAngle);
+                float vel = std::max(velDist(m_rng), 10.f);
+
+                // 旋转 baseDir ±ang
+                float c = std::cos(ang), s = std::sin(ang);
+                sf::Vector2f dir(
+                    baseDir.x * c - baseDir.y * s,
+                    baseDir.x * s + baseDir.y * c);
+
+                sf::Vector2f fragVel = dir * vel + hi.armor->GetVelocity();
+
+                // 寿命 ∝ √E
+                float eFrag = 0.5f * m * vel * vel;
+                float lifetime = std::clamp(LIFETIME_K * std::sqrt(eFrag), 0.05f, 3.0f);
+
+                // 颜色：按速度从暗红到亮黄
+                float speedRatio = std::clamp(vel / 3000.f, 0.f, 1.f);
+                sf::Color fragColor(
+                    static_cast<uint8_t>(200 + 55 * speedRatio),
+                    static_cast<uint8_t>(80 + 140 * speedRatio),
+                    static_cast<uint8_t>(20 + 40 * speedRatio));
+
+                // 碎片近似球形: L≈R≈∛(m/ρ)
+                float fragR = std::cbrt(m / hi.plateMaterial->density);
+                // ★ 生成点沿自身速度方向外移 FRAG_SPAWN_OFFSET_M:
+                //    扫掠线起点移出出生甲板平面 → 出生板交叉落在 t<0 被 [0,1] 窗口排除,
+                //    避免破片当帧与出生甲板 t=0 自击被吞掉
+                sf::Vector2f spawnPos = hi.worldPoint + dir * FRAG_SPAWN_OFFSET_M;
+                m_fragments.emplace_back(
+                    spawnPos, fragVel, m_bulletId++,
+                    hi.plateMaterial, fragR, fragR,
+                    ownerType, fragColor, -1e9f, lifetime);
+            }
+
+        };
+
+        // ── 前向喷射 (反弹回射击者方向) ──
+        sf::Vector2f backDir = -hi.incomingDir;  // 反方向
+        spawnFrags(result.ejectaCountForward,
+                   result.ejectaMedianMass_kg,
+                   result.ejectaVelocity_mps,
+                   result.ejectaAngleForward_rad,
+                   backDir, hi.ownerType);
+
+        // ── 后向喷射 (穿透后向内飞) ──
+        if (result.ejectaCountBackward > 0) {
+            spawnFrags(result.ejectaCountBackward,
+                       result.ejectaMedianMass_kg,
+                       result.ejectaVelocity_mps,
+                       result.ejectaAngleBackward_rad,
+                       hi.incomingDir, hi.ownerType);
+        }
+
+        // ── 崩落 (未穿透时, 背板向内飞) ──
+        if (result.hasSpall && result.spallCount > 0) {
+            spawnFrags(result.spallCount,
+                       result.spallMass_kg / static_cast<float>(result.spallCount),
+                       result.spallVelocity_mps,
+                       result.spallAngle_rad,
+                       hi.incomingDir, hi.ownerType);
+        }
+    }
+
+    // ── 破片 vs 装甲 (同帧碰撞) ──
+    if (!m_fragments.empty()) {
+        CollisionSystem fragCs;
+        std::function<bool(const Bullet&)> fragFilter = [](const Bullet&) { return true; };
+        fragCs.ProcessFrameFiltered(m_fragments, enemyArmors, fragFilter, dt);
+        fragCs.ProcessFrameFiltered(m_fragments, playerArmorList, fragFilter, dt);
     }
 
 }
@@ -571,6 +697,9 @@ void PlayingState::processCollisions(float dt) {
 void PlayingState::cleanupDeadEntities() {
     m_bullets.erase(std::remove_if(m_bullets.begin(), m_bullets.end(),
         [](const Bullet& b) { return !b.active; }), m_bullets.end());
+
+    m_fragments.erase(std::remove_if(m_fragments.begin(), m_fragments.end(),
+        [](const Bullet& f) { return !f.active; }), m_fragments.end());
 
     m_explosions.erase(std::remove_if(m_explosions.begin(), m_explosions.end(),
         [](const warHeadExplosion& e) { return e.isDead(); }), m_explosions.end());
@@ -639,6 +768,7 @@ void PlayingState::render(sf::RenderWindow& window) {
     window.setView(m_gameView);
 
     for (const auto& bullet  : m_bullets)    bullet.draw(window);
+    for (const auto& frag    : m_fragments)  frag.draw(window);
     for (const auto& exp     : m_explosions) exp.draw(window);
     m_particles.draw(window);
     m_playerShip->draw(window);
@@ -678,6 +808,8 @@ void PlayingState::render(sf::RenderWindow& window) {
 
     for (const auto& bullet : m_bullets)
         bullet.addBloom(m_bloom);
+    for (const auto& frag : m_fragments)
+        frag.addBloom(m_bloom);
     m_bloom.drawBatched(window);
     m_bloom.clear();
 

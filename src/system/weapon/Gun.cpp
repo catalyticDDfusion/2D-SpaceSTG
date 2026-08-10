@@ -48,8 +48,6 @@ bool Gun::tryFire(float dt,
     if (m_slots[m_currentSlot].current < perShot) return false;
 
     float bulletSpeed = ammo->bulletSpeed;
-    float mass        = ammo->mass;
-    int   penLevel    = ammo->penetrationLevel;
     sf::Color color   = ammo->color;
 
     sf::Vector2f bulletVel = aimDir * bulletSpeed + hostVel;
@@ -57,7 +55,8 @@ bool Gun::tryFire(float dt,
     float shotAngle = std::atan2(aimDir.y, aimDir.x) * 180.f / 3.14159265f + 90.f;
 
     bullets.emplace_back(muzzlePos, bulletVel, bulletId++,
-                         mass, ownerType, color, shotAngle, penLevel);
+                         ammo->projMaterial, ammo->projRadius_m, ammo->projLength_m,
+                         ownerType, color, shotAngle);
 
     m_slots[m_currentSlot].current -= perShot;
     timer = 0.f;

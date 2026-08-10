@@ -1,31 +1,32 @@
 #include "ArmorSystem.h"
 #include "../../world/ArmorCollision.h"  // LineSegmentIntersect
-#include "ArmorMaterial.h"
 #include <cmath>
 
 // ============================================================
 // 内部: 甲片物理参数初始化
 // ============================================================
-void ArmorSystem::InitPlate(ArmorPlate& p, const ArmorScheme* scheme, float thickness,
-                             float depth) {
-    p.scheme = scheme;
+void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness) {
+    p.material = mat;
     float dx = p.localB.x - p.localA.x, dy = p.localB.y - p.localA.y;
     p.length = std::sqrt(dx * dx + dy * dy);
 
-    float volume  = p.length * depth * thickness;
-    float mass_kg = scheme->density * volume;
-    p.maxEnergy   = scheme->eFail * mass_kg * 1e6f;
-    p.maxImpulse  = scheme->vSpall * mass_kg;
-    p.energy      = p.maxEnergy;
-    p.toughness   = 1.0f;
+    // ── 甲块分配 ──
+    p.blockWidth_m = m_blockWidth;
+    p.originalThickness_m = thickness;
+    int blockCount = static_cast<int>(std::ceil(p.length / m_blockWidth));
+    if (blockCount < 1) blockCount = 1;
+    p.blocks.resize(static_cast<size_t>(blockCount));
+    for (auto& b : p.blocks) {
+        b.thickness_m = thickness;
+        b.destroyed   = false;
+    }
 }
 
 // ============================================================
 // 层管理
 // ============================================================
-int ArmorSystem::AddLayer(const char* name, const ArmorScheme* scheme, float thickness,
-                           float depth) {  // 实现: 默认值仅在声明中
-    m_layers.push_back({name, scheme, thickness, depth, false});
+int ArmorSystem::AddLayer(const char* name, const Material* mat, float thickness) {
+    m_layers.push_back({name, mat, thickness, false});
     return static_cast<int>(m_layers.size()) - 1;
 }
 
@@ -35,7 +36,7 @@ void ArmorSystem::SetLayerReflective(int layerId, bool r) {
 }
 
 const ArmorSystem::LayerInfo& ArmorSystem::GetLayer(int id) const {
-    static LayerInfo dummy{"", &ArmorSchemes::CC_COMPOSITE, 0.1f, 1.0f, false};
+    static LayerInfo dummy{"", &Materials::STEEL, 0.1f, false};
     if (id < 0 || id >= static_cast<int>(m_layers.size())) return dummy;
     return m_layers[id];
 }
@@ -50,7 +51,7 @@ void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     ArmorPlate p{a, b};
     p.layerId  = layerId;
     p.moduleId = -1;
-    InitPlate(p, layer.defaultScheme, layer.defaultThickness, layer.depth);
+    InitPlate(p, layer.defaultMaterial, layer.defaultThickness);
     m_plates.push_back(p);
 }
 
@@ -93,20 +94,20 @@ int ArmorSystem::AddModule(const char* name, sf::Color color, bool canCookoff,
 }
 
 void ArmorSystem::AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
-                                  const ArmorScheme* scheme, float thickness) {
+                                  const Material* mat, float thickness) {
     ArmorPlate p{a, b};
     p.layerId  = (m_layers.empty() ? -1 : static_cast<int>(m_layers.size()) - 1);
     p.moduleId = moduleId;
-    InitPlate(p, scheme, thickness);
+    InitPlate(p, mat, thickness);
     m_plates.push_back(p);
 }
 
 void ArmorSystem::AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
-                                   const ArmorScheme* scheme, float thickness) {
+                                   const Material* mat, float thickness) {
     if (verts.size() < 2) return;
     for (size_t i = 0; i < verts.size(); ++i) {
         size_t j = (i + 1) % verts.size();
-        AddModulePlate(moduleId, verts[i], verts[j], scheme, thickness);
+        AddModulePlate(moduleId, verts[i], verts[j], mat, thickness);
     }
 }
 
@@ -119,13 +120,13 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
             AddModulePlates(id, {
                 {cx - hw, cy - hh}, {cx + hw, cy - hh},
                 {cx + hw, cy + hh}, {cx - hw, cy + hh}
-            }, m.scheme, m.thickness);
+            }, m.material, m.thickness);
         } else {
             float bhw = (m.bottomHW > 0) ? m.bottomHW : hw;
             AddModulePlates(id, {
                 {cx - hw,  cy - hh}, {cx + hw,  cy - hh},
                 {cx + bhw, cy + hh}, {cx - bhw, cy + hh}
-            }, m.scheme, m.thickness);
+            }, m.material, m.thickness);
         }
     }
 }
@@ -136,16 +137,9 @@ void ArmorSystem::OnPlateDestroyed(int plateId) {
     if (plate.moduleId >= static_cast<int>(m_modules.size())) return;
 
     auto& mod = m_modules[plate.moduleId];
-    if (mod.destroyed) return;  // 已经处理过
+    if (mod.destroyed) return;
 
-    if (mod.canCookoff) {
-        // 殉爆: 连带摧毁所有同模块甲片
-        for (auto& p : m_plates) {
-            if (p.moduleId == plate.moduleId)
-                p.energy = 0.f;
-        }
-    }
-
+    // cookoff 视觉暂移除, 待后续从 crater 物理通道重建
     mod.destroyed = true;
     if (onModuleDisabled)
         onModuleDisabled(plate.moduleId);
@@ -154,9 +148,6 @@ void ArmorSystem::OnPlateDestroyed(int plateId) {
 void ArmorSystem::DestroyModule(int moduleId) {
     if (moduleId < 0 || moduleId >= static_cast<int>(m_modules.size())) return;
     m_modules[moduleId].destroyed = true;
-    for (auto& p : m_plates) {
-        if (p.moduleId == moduleId) p.energy = 0.f;
-    }
 }
 
 bool ArmorSystem::IsModuleDestroyed(int moduleId) const {
@@ -254,7 +245,6 @@ std::vector<RayHit> ArmorSystem::IntersectRay(sf::Vector2f worldOrigin,
         hits.push_back(rh);
     }
 
-    // 按 t 排序
     std::sort(hits.begin(), hits.end(),
         [](const RayHit& a, const RayHit& b) { return a.t < b.t; });
 
@@ -292,62 +282,75 @@ int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth
 // ============================================================
 // 范围伤害
 // ============================================================
-void ArmorSystem::AccumulateDamage(int idx, float energy_J,
-                                    float impulse_Ns, DamageType type) {
+void ArmorSystem::AccumulateDamage(int idx, float energy_J) {
     if (idx < 0 || idx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[idx];
     if (p.IsDestroyed()) return;
 
-    // 反射层跳过核弹热能
-    bool skipEnergy = false;
-    if (p.layerId >= 0 && p.layerId < static_cast<int>(m_layers.size()))
-        skipEnergy = m_layers[p.layerId].reflective && type == DT_Nuke;
+    // 反射层免疫热辐射
+    if (p.layerId >= 0 && p.layerId < static_cast<int>(m_layers.size())
+        && m_layers[p.layerId].reflective)
+        return;
 
-    if (!skipEnergy && energy_J > 0.f) {
-        float eAbsorbed = energy_J;
-        if (type != DT_Kinetic) {
-            eAbsorbed = energy_J * (1.f - p.scheme->thermalResist);
-            p.pendingImpulse_Ns += eAbsorbed * p.scheme->kConvert;
-        }
-        p.energy -= eAbsorbed;
-        if (p.energy <= 0.f) {
-            p.energy = 0.f;
-            p.toughness = 0.f;
-            p.pendingImpulse_Ns = 0.f;
-            OnPlateDestroyed(idx);
-            return;
+    if (energy_J <= 0.f) return;
+
+    // ── 热辐射均匀剥蚀所有甲块 ──
+    float energyPerMeter = p.material->eFail * p.material->density * p.length * 1e6f;
+    if (energyPerMeter > 0.f) {
+        float removed = energy_J / energyPerMeter;
+        for (auto& blk : p.blocks) {
+            if (blk.destroyed) continue;
+            blk.thickness_m -= removed;
+            if (blk.thickness_m <= 0.f) {
+                blk.thickness_m = 0.f;
+                blk.destroyed   = true;
+            }
         }
     }
+}
 
-    p.pendingImpulse_Ns += impulse_Ns;
+// ============================================================
+// 甲块 crater 切削 — crater 参数由 ArmorFrag::Compute 统一提供
+// ============================================================
+void ArmorSystem::ApplyImpactCrater(int plateIdx,
+                                     float craterRadius_m, float craterDepth_m,
+                                     sf::Vector2f localHitPoint) {
+    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
+    auto& plate = m_plates[plateIdx];
+    if (plate.IsDestroyed()) return;
+    if (plate.blocks.empty()) return;
+    if (craterRadius_m <= 0.f || craterDepth_m <= 0.f) return;
+
+    // ── 命中点映射到甲片上的距离 ──
+    sf::Vector2f segDir = plate.localB - plate.localA;
+    float segLen2 = segDir.x * segDir.x + segDir.y * segDir.y;
+    if (segLen2 < 1e-12f) return;
+    float tHit = ((localHitPoint.x - plate.localA.x) * segDir.x +
+                  (localHitPoint.y - plate.localA.y) * segDir.y) / segLen2;
+    float hitDist = std::clamp(tHit, 0.f, 1.f) * plate.length;
+
+    // ── 抛物线轮廓切削甲块 ──
+    int nBlocks = static_cast<int>(plate.blocks.size());
+    for (int i = 0; i < nBlocks; ++i) {
+        float blockCenter = (static_cast<float>(i) + 0.5f) * plate.blockWidth_m;
+        float dist = std::abs(blockCenter - hitDist);
+        if (dist > craterRadius_m) continue;
+
+        float removal = craterDepth_m * (1.f - dist * dist / (craterRadius_m * craterRadius_m));
+        if (removal <= 0.f) continue;
+
+        auto& blk = plate.blocks[i];
+        if (blk.destroyed) continue;
+        blk.thickness_m -= removal;
+        if (blk.thickness_m <= 0.f) {
+            blk.thickness_m = 0.f;
+            blk.destroyed   = true;
+        }
+    }
 }
 
 void ArmorSystem::FlushFrameImpulse() {
-    for (auto& p : m_plates) {
-        if (p.pendingImpulse_Ns <= 0.f || p.energy <= 0.f) {
-            p.pendingImpulse_Ns = 0.f;
-            continue;
-        }
-        float I = p.pendingImpulse_Ns;
-        float shatterHi = IMPULSE_SHATTER_THRESH * p.maxImpulse;
-        float ignoreLo  = IMPULSE_IGNORE_THRESH  * p.maxImpulse;
-
-        if (I > shatterHi) {
-            p.energy = 0.f; p.toughness = 0.f;
-        } else if (I > ignoreLo) {
-            float ratio = (I - ignoreLo) / (shatterHi - ignoreLo);
-            const float degradeRate = 0.3f;
-            p.toughness -= ratio * degradeRate;
-            if (p.toughness < 0.f) p.toughness = 0.f;
-        }
-
-        float hpRatio = p.energy / p.maxEnergy;
-        if (hpRatio < p.toughness) p.toughness = hpRatio;
-
-        p.pendingImpulse_Ns = 0.f;
-    }
-
-    // 冲量结算后检查模块状态
+    // 检查是否有甲片在热剥蚀后死亡，触发模块失能
     for (int i = 0; i < static_cast<int>(m_plates.size()); ++i) {
         if (m_plates[i].IsDestroyed() && m_plates[i].moduleId >= 0)
             OnPlateDestroyed(i);
@@ -359,18 +362,43 @@ void ArmorSystem::FlushFrameImpulse() {
 // ============================================================
 sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
     if (plate.IsDestroyed()) return sf::Color(30, 30, 30);
-    float ratio = plate.energy / plate.maxEnergy;
-    if (plate.moduleId >= 0 && plate.moduleId < static_cast<int>(m_modules.size())) {
-        const sf::Color& base = m_modules[plate.moduleId].color;
-        float f = 0.35f + 0.65f * ratio;
+
+    // ── 模块保底色 ──
+    sf::Color base = sf::Color::Green;
+    if (plate.moduleId >= 0 && plate.moduleId < static_cast<int>(m_modules.size()))
+        base = m_modules[plate.moduleId].color;
+
+    // ── 甲块损伤率着色 (blockRatio 0→1: 亮色→暗色) ──
+    float blockRatio = 0.f;
+    if (!plate.blocks.empty()) {
+        int destroyed = 0;
+        for (const auto& b : plate.blocks)
+            if (b.destroyed) ++destroyed;
+        blockRatio = static_cast<float>(destroyed) / plate.blocks.size();
+    }
+
+    float f = 1.0f - 0.65f * blockRatio;
+    if (blockRatio > 0.5f) {
+        return sf::Color(
+            static_cast<uint8_t>(255.f * f),
+            static_cast<uint8_t>(60.f * f),
+            static_cast<uint8_t>(60.f * f));
+    } else if (blockRatio > 0.f) {
+        return sf::Color(
+            static_cast<uint8_t>(255.f * f),
+            static_cast<uint8_t>(220.f * f),
+            static_cast<uint8_t>(60.f * f));
+    }
+
+    if (plate.moduleId >= 0) {
         return sf::Color(
             static_cast<uint8_t>(base.r * f),
             static_cast<uint8_t>(base.g * f),
             static_cast<uint8_t>(base.b * f), base.a);
     }
-    if (ratio > 0.66f)      return sf::Color::Green;
-    else if (ratio > 0.33f) return sf::Color::Yellow;
-    else                    return sf::Color::Red;
+    if (blockRatio < 0.33f)          return sf::Color::Green;
+    else if (blockRatio < 0.66f)     return sf::Color::Yellow;
+    else                              return sf::Color::Red;
 }
 
 void ArmorSystem::Draw(sf::RenderWindow& window) const {
@@ -390,8 +418,10 @@ void ArmorSystem::Draw(sf::RenderWindow& window) const {
 // ============================================================
 void ArmorSystem::Reset() {
     for (auto& p : m_plates) {
-        p.energy    = p.maxEnergy;
-        p.toughness = 1.0f;
+        for (auto& b : p.blocks) {
+            b.thickness_m = p.originalThickness_m;
+            b.destroyed   = false;
+        }
     }
     for (auto& m : m_modules) m.destroyed = false;
 }

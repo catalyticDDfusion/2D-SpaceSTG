@@ -52,9 +52,10 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
 
     // ── 装甲 ──
     if (!cfg.armorLayers.empty()) {
+        armor.SetBlockWidth(cfg.blockWidth_m);
         for (size_t li = 0; li < cfg.armorLayers.size(); ++li) {
             const auto& layer = cfg.armorLayers[li];
-            armor.AddLayer(layer.name, layer.scheme, layer.thickness_m);
+            armor.AddLayer(layer.name, layer.material, layer.thickness_m);
             if (!layer.hullSections.empty())
                 armor.BuildHull(static_cast<int>(li), layer.hullSections);
         }
@@ -158,11 +159,11 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
         results.push_back(fb);
     }
 
-    // ── 导弹 ──
-    if (cmd.launchMissile.active) {
-        auto fb = executeMissile(cmd.launchMissile, dt, missiles, player);
-        if (!fb.result.empty()) results.push_back(fb);
-    }
+    // ── 导弹 (测试期间禁用) ──
+    // if (cmd.launchMissile.active) {
+    //     auto fb = executeMissile(cmd.launchMissile, dt, missiles, player);
+    //     if (!fb.result.empty()) results.push_back(fb);
+    // }
 
     return results;
 }

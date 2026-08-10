@@ -2,7 +2,6 @@
 #include <SFML/System/Vector2.hpp>
 #include <vector>
 #include <list>
-#include "../../armor/ArmorMaterial.h"  // DamagePacket
 
 class Missile;
 class ArmorSystem;
@@ -33,15 +32,8 @@ public:
     // 返回爆炸视觉特效
     virtual warHeadExplosion detonate(const DetonationContext& ctx) const = 0;
 
-    // 动能碰撞（导弹本体撞击，传入残余质量和速度）
-    // 核/破片头返回空包；动能头据此构造 DamagePacket
-    virtual DamagePacket onKineticImpact(float residualMass_kg,
-                                          float impactVelocity_mps) const;
-
     virtual const char* getName() const = 0;
-};
 
-// 默认实现：空包
-inline DamagePacket Warhead::onKineticImpact(float, float) const {
-    return DamagePacket{};
-}
+    // 动能战斗部：命中后蜕皮成投射物走 crater 管线
+    virtual bool isKinetic() const { return false; }
+};

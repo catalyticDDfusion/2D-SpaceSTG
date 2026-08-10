@@ -3,7 +3,6 @@
 #include "../entity/ShipEnemy.h"
 #include "../world/effects.h"
 #include "../world/AreaDamage.h"
-#include "../system/armor/ArmorMaterial.h"  // ApplyDamageToPlate
 #include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../world/music.h"
 #include "../world/SimpleExhaustRenderer.h"
@@ -56,7 +55,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     // ── 装甲：等腰三角形甲片 (尺寸来自弹种配置) ──
     float hl = ammo.bodyLength * 0.5f;  // 半长
     float hw = ammo.bodyWidth  * 0.5f;  // 半宽
-    m_armor.AddLayer("MissileBody", ammo.bodyScheme, ammo.bodyThickness, 0.2f);
+    m_armor.AddLayer("MissileBody", ammo.bodyScheme, ammo.bodyThickness);
     m_armor.AddHullPlate(0, { 0.f, -hl }, {-hw, hl});   // 左刃
     m_armor.AddHullPlate(0, {-hw, hl}, { hw, hl});       // 后底
     m_armor.AddHullPlate(0, { hw, hl}, { 0.f, -hl});     // 右刃
@@ -150,17 +149,6 @@ void Missile::update(float deltaTime) {
 
 void Missile::draw(sf::RenderWindow& window) const {
     m_armor.Draw(window);
-}
-
-void Missile::takeDamage(float damage) {
-    for (auto& plate : m_armor.GetPlates()) {
-        if (!plate.IsDestroyed()) {
-            if (ApplyDamageToPlate(plate, DamagePacket::Kinetic(damage, 0.f))) {
-                destroy();  // 甲片被击穿 → 导弹摧毁 + 破片云
-            }
-            break;
-        }
-    }
 }
 
 // ============================================================

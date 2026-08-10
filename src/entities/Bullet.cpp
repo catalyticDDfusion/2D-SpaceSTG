@@ -2,13 +2,20 @@
 #include "../world/Bloom.h"
 #include <cmath>
 
+static constexpr float PI = 3.14159265f;
+
 Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
-               float mass, int ownerType, sf::Color color,
-               float initialAngle, int penetrationLevel)
+               const Material* projMat, float radius_m, float length_m,
+               int ownerType, sf::Color color,
+               float initialAngle, float lifetime)
     : position(pos), prevPos(pos)
     , velocity(vel + sf::Vector2f(rand() % 30 - 15, rand() % 30 - 15))
-    , Id(id), mass(mass), ownerType(ownerType)
-    , m_color(color), penetrationLevel(penetrationLevel)
+    , m_color(color)
+    , m_material(projMat)
+    , m_length(length_m)
+    , m_radius(radius_m)
+    , Id(id), ownerType(ownerType)
+    , mTime(lifetime)
 {
     shape.setSize(sf::Vector2f(5.f, 15.f));
     shape.setOrigin(sf::Vector2f(2.5f, 7.5f));
@@ -23,7 +30,25 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
     }
 }
 
+void Bullet::ApplyPenetration(float exitLength_m, float plateDensity) {
+    // exitLength 是装甲材料等效长度，换算回弹丸材料长度
+    float newLength = exitLength_m * plateDensity / m_material->density;
+    if (newLength >= m_length) return;  // 打到孔, 不变
+    m_length = newLength;
+}
+
 void Bullet::update(float deltaTime) {
+    if (m_dying) {
+        if (!m_dyingHandled) {
+            prevPos = position;
+            position = m_deathPos;
+            shape.setPosition(position);
+            m_dyingHandled = true;
+        } else {
+            active = false;
+        }
+        return;
+    }
     prevPos = position;
     position += velocity * deltaTime;
     shape.setPosition(position);
@@ -38,7 +63,6 @@ void Bullet::draw(sf::RenderWindow& window) const {
 void Bullet::addBloom(BloomRenderer& bloom) const {
     if (!active) return;
     float base = (ownerType == 0) ? 2.0f : 0.7f;
-    // 拖尾线段: prevPos→position, 头亮尾暗
     if (prevPos.x != 0.f || prevPos.y != 0.f)
         bloom.addBatchedLine(prevPos, position, base, m_color);
     else
@@ -52,5 +76,3 @@ sf::FloatRect Bullet::GetAABB() const {
     float maxY = std::max(prevPos.y, position.y) + RADIUS;
     return sf::FloatRect({minX, minY}, {maxX - minX, maxY - minY});
 }
-
-// GetDamagePacket 已移除 — 碰撞路径改为 ArmorMaterial.h 的 ApplyDamageToPlate 重载
