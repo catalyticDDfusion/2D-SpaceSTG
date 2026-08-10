@@ -10,7 +10,7 @@ using namespace std;
 //  魔法常数
 constexpr double PI = 3.14159265358979323846;
 constexpr double K  = 0.10;   // 基准情景反算标定
-constexpr double MU = 0.42;   // 强度主导区指数 (金属 0.40~0.45)
+constexpr double MU = 0.55;   // 强度主导区指数 (金属 0.40~0.45)
 // 材料属性
 
 struct material {
@@ -188,7 +188,7 @@ class armorPlate {
             craterParameters craterFluid = fluid(input, mat);
             // 混合 crater
             double vRatio = input.impactVelocity / mat.soundSpeed;
-            double t = min(max(0.0, (vRatio-0.45)), 1.0);
+            double t = min(max(0.0, (vRatio-0.75)), 1.0);
             crater.depth = craterFluid.depth * (1.0 - t) + crater.depth * t;
             crater.radius = craterFluid.radius * (1.0 - t) + crater.radius * t;
 
@@ -227,7 +227,7 @@ class armorPlate {
                             * input.projectileLength;
 
             // π₃ = H_t / (ρ_t · v²)  —— 无量纲强度数
-            double pi3 = mat.hardness/ (mat.density * input.impactVelocity * input.impactVelocity);
+            double pi3 = (3.0*mat.hardness)/ (mat.density * input.impactVelocity * input.impactVelocity);
 
             // π_V = K · π₃^(−1.5μ)  —— 无量纲 crater 体积
             double piV = K * std::pow(pi3, -1.5 * MU);
@@ -246,13 +246,7 @@ class armorPlate {
         craterParameters fluid(impactInput input, material mat) {
             //直接面密度对消挖洞
             double depth = input.projectileLength * input.projectileMaterial.density / mat.density;
-            // 斜撞击：法向深度 = 弹道深度 × cosθ
-            double cosA = std::cos(input.angleOfImpact);
-            depth *= cosA;
-            // 表面 crater 沿撞击方向拉长：有效半径 × 1/cosθ，clamp 防掠射发散
             double radius = input.projectileRadius * min(1.5*min(input.impactVelocity, mat.soundSpeed)/ mat.soundSpeed, 3.0);
-            if (cosA > 0.1) radius /= cosA;
-            else           radius /= 0.1;  // >80° 掠射，半径饱和
             return craterParameters{depth, radius};
         }
     //破片与冲击波
@@ -267,17 +261,22 @@ class armorPlate {
 
             // 1. 背板质点速度: 冲击波指数衰减
             double decayLen = (input.projectileLength > 1e-6) ? input.projectileLength : 1e-6;
-            double up = input.impactVelocity * std::cos(input.angleOfImpact)
-                      * std::exp(-blockThickness / decayLen);
+            double up = input.impactVelocity * std::exp(-blockThickness / decayLen);
 
             // 2. 反射拉伸应力 vs 动态层裂强度
             double sigmaPull  = mat.density * mat.soundSpeed * up;
-            double sigmaSpall = mat.hardness * 0.12;   // 动态层裂强度 ≈ 压缩强度 12%
+            double sigmaSpall = mat.hardness * 2.0;   // 动态层裂强度 ≈ 压缩强度 200%
 
             if (sigmaPull <= sigmaSpall) return result;
 
-            // 3. 崩落厚度: 超应力比例 × 剩余厚度 × 最大崩落比
-            double rOver  = std::clamp((sigmaPull - sigmaSpall) / sigmaSpall, 0.0, 1.0);
+            // 3. 崩落厚度: 冲击波从背板继续向内衰减, 只有拉应力超过层裂
+            //    强度的深度区间才会崩落.
+            //    σ(x) = σ_pull · exp(−x/λ)  (x 从背板向内)
+            //    d = λ · ln(σ_pull / σ_spall)   — 崩落深度
+            //    rOver = clamp(d / (T · Rmax), 0, 1)
+            double stressRatio = sigmaPull / sigmaSpall;          // >1 才会到这里
+            double dSpall     = decayLen * std::log(stressRatio); // 崩落深度
+            double rOver = std::clamp(dSpall / (blockThickness * mat.Rmax), 0.0, 1.0);
             double hSpall = rOver * blockThickness * mat.Rmax;
 
             // 4. 崩落半径: 受 crater 和冲击波扩散共同影响
@@ -332,7 +331,7 @@ class armorPlate {
             if (eAvail < 0.0) eAvail = 0.0;                    // 极端低速：全部动能耗在挖坑上
             // 4.计算蒸发量，最多50%可用能用于蒸发
             double eVaporRatio = std::min(0.5, max(0.0, input.impactVelocity / mat.soundSpeed - 0.5));
-            double mVapor = (mat.eVapor > 0.0) ? eVaporRatio * eAvail / mat.eVapor : 0.0;
+            double mVapor = min((mat.eVapor > 0.0) ? eVaporRatio * eAvail / mat.eVapor : 0.0, mCrater);
             // 5.计算剩余质量
             double mSolid = mCrater - mVapor;
             double mEff = (mCrater > 0.0) ? mCrater : 1.0;
@@ -347,10 +346,7 @@ class armorPlate {
                             ? static_cast<int>(std::round(mSolid / mMedian)) : 1;
             // 8. 计算出射长度
             double velCorr = max(1.0, 2.0*input.impactVelocity / mat.soundSpeed);
-            //如果穿透才有杆，否则0
-            double exitLength = 0;
-            if(crater.depth >= blockThickness) 
-            exitLength = max(0.0, (input.projectileLength*input.projectileMaterial.density - blockThickness*mat.density * velCorr)/mat.density);
+            double exitLength = max(0.0, (input.projectileLength*input.projectileMaterial.density - blockThickness*mat.density * velCorr)/mat.density);
             // 9. 填入结果
             result.fragments.mass     = mMedian;
             result.fragments.velocity = vAvg;

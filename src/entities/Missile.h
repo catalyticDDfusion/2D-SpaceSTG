@@ -50,7 +50,6 @@ public:
 
     void update(float deltaTime) override;
     void draw(sf::RenderWindow& window) const;
-    void takeDamage(float damage);
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
     bool isInterceptor() const { return m_isInterceptor; }

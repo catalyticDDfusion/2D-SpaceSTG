@@ -1,14 +1,13 @@
 #pragma once
-#include "ArmorMaterial.h"
+#include "Material.h"
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <string>
+#include <algorithm>
+#include <cmath>
 
 // ============================================================
-// ArmorPlate.h — 装甲数据结构的声明
-// ============================================================
-// ModuleDef, ArmorPlate, HullSection, ModuleSpec
-// 纯数据结构, 供 ArmorLayer 和 ArmorSystem 使用
+// ArmorPlate.h — 装甲数据结构
 // ============================================================
 
 // ---- 模块形状 ----
@@ -37,21 +36,53 @@ struct ModuleDef {
 };
 
 // ============================================================
+// BlockInfo — 甲块 (来自 addon/new.cpp 的 armorBlock)
+// ============================================================
+struct BlockInfo {
+    float thickness_m;   // 当前剩余厚度 (m)
+    bool  destroyed = false;
+};
+
+// ============================================================
 // ArmorPlate — 单个甲片 (本地坐标线段)
 // ============================================================
 struct ArmorPlate {
     sf::Vector2f localA, localB;   // 本地坐标端点
-    const ArmorScheme* scheme = &ArmorSchemes::CC_COMPOSITE;
-    float energy      = 100.f;     // 当前能量容量 (MJ)
-    float maxEnergy   = 100.f;     // 临界能量 (MJ)
-    float toughness   = 1.0f;      // 韧性比率 0~1
-    float maxImpulse  = 100.f;     // 临界冲量 (kN·s)
+    const Material* material = &Materials::STEEL;
     int   layerId     = -1;        // 所属层索引
     int   moduleId    = -1;        // -1=外壳, >=0=模块
-    float length      = 0.f;       // |localB - localA| 边长, 用于粒子散布
-    float pendingImpulse_Ns = 0.f; // 帧内累计冲量 (延迟结算)
+    float length      = 0.f;       // |localB - localA| 边长
 
-    bool IsDestroyed() const { return energy <= 0.f; }
+    // ── 甲块系统 ──
+    std::vector<BlockInfo> blocks;          // 动态甲块数组
+    float blockWidth_m      = 0.f;          // 甲块宽度 (m)
+    float originalThickness_m = 0.f;        // 原始板厚 (m), 用于 crater 深度判断
+
+    bool IsDestroyed() const {
+        if (!blocks.empty()) {
+            int n = 0;
+            for (const auto& b : blocks)
+                if (b.destroyed) ++n;
+            // >75% 甲块损伤(向下取整) → 甲片判定为死
+            if (n > static_cast<int>(blocks.size()) * 3 / 4) return true;
+        }
+        return false;
+    }
+
+    // ── 查询命中点处甲块当前厚度 (来自 addon/new.cpp 的 getBlockThickness) ──
+    float GetBlockThicknessAt(sf::Vector2f localPoint) const {
+        if (blocks.empty()) return originalThickness_m;
+        sf::Vector2f segDir = localB - localA;
+        float segLen2 = segDir.x * segDir.x + segDir.y * segDir.y;
+        if (segLen2 < 1e-12f) return 0.f;
+        float tHit = ((localPoint.x - localA.x) * segDir.x +
+                      (localPoint.y - localA.y) * segDir.y) / segLen2;
+        float hitDist = std::clamp(tHit, 0.f, 1.f) * length;
+        int idx = static_cast<int>(std::floor(hitDist / blockWidth_m));
+        if (idx < 0) idx = 0;
+        if (idx >= static_cast<int>(blocks.size())) idx = static_cast<int>(blocks.size()) - 1;
+        return blocks[idx].thickness_m;
+    }
 };
 
 // ============================================================
@@ -69,8 +100,8 @@ struct ModuleSpec {
     float cx, cy;             // 中心 (本地坐标)
     float hw, hh;             // 半宽, 半高 (或梯形顶部半宽/半高)
     float bottomHW = 0;       // 梯形底部半宽 (Rect=0)
-    const ArmorScheme* scheme;  // 模块专用材料 (独立, 不继承外层)
-    float thickness = 0.1f;     // 模块专用厚度 (m)
+    const Material* material = &Materials::STEEL;  // 模块专用材料
+    float thickness = 0.1f;   // 模块专用厚度 (m)
     sf::Color color;
     ModuleType type = ModuleType::Structure;
 };

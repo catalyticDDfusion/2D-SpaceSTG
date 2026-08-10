@@ -74,12 +74,10 @@ warHeadExplosion NuclearWarhead::detonate(const DetonationContext& ctx) const {
             float flux = m_yield_J * 0.5f / (4.f * 3.14159265f * d2);
             float energy = flux * projArea;
 
-            // ★ 走正式伤害管线（反射层跳过 / pendingImpulse 缓冲 / 模块死亡回调），
-            //   不再直接 ApplyDamageToPlate
-            armor.AccumulateDamage(static_cast<int>(pi), energy, 0.f, DT_Nuke);
+            // 热辐射均匀剥蚀甲块
+            armor.AccumulateDamage(static_cast<int>(pi), energy);
         }
 
-        // 帧末统一结算冲量（与 ProcessNuke/ProcessExhaust 一致）
         armor.FlushFrameImpulse();
     }
 

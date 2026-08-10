@@ -1,17 +1,29 @@
 #pragma once
+#include "../armor/Material.h"
 #include <SFML/Graphics/Color.hpp>
 #include <vector>
 
 // ============================================================
 // AmmoType — 弹种定义 (纯数据, header-only)
 // ============================================================
+// 投射物 = 材料 + 半径 + 长度。质量自动推导。
 struct AmmoType {
     const char* name     = "AP";
+
+    // ── 投射物几何 ──
+    const Material* projMaterial = &Materials::STEEL;
+    float projRadius_m  = 0.04f;     // 半径 4cm = Ø8cm
+    float projLength_m  = 0.0255f;   // 长度, 从 mass 反推
+
     float bulletSpeed    = 20000.f;   // 初速 (m/s)
-    float mass           = 1.f;      // 弹丸质量 (kg)
-    int   penetrationLevel = 0;       // 穿甲等级 (0=碰第一层就停)
     sf::Color color      = sf::Color::Green;
-    int   ammoPerShot    = 1;        // 每次开火消耗几发 (霰弹/连发预留)
+    int   ammoPerShot    = 1;        // 每次开火消耗几发
+
+    // 推导: 质量 = ρ·π·r²·L
+    float GetMass() const {
+        return projMaterial->density * 3.14159265f
+             * projRadius_m * projRadius_m * projLength_m;
+    }
 };
 
 // ============================================================
