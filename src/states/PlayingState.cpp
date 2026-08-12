@@ -14,11 +14,31 @@
 #include "../system/armor/ArmorSystem.h"
 #include "../system/weapon/warhead/Warhead.h"
 #include "../system/weapon/warhead/KineticWarhead.h"
+#include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../shipyard/PrefabShips.h"
+#include "../shipyard/ShipHardware.h"
 #include <cmath>
 #include <algorithm>
 #include <array>
 #include <iostream>
+
+namespace {
+
+// 调试用：右键生成敌方核导弹（仅测试路径，非舰船配置）
+const MissileAmmoType& DebugEnemyASM() {
+    static const NuclearWarhead warhead(4.184e13f, 100.f);
+    static const MissileAmmoType ammo = [] {
+        MissileAmmoDef def;
+        def.name = "HVAR(debug)";
+        def.warhead = { WarheadDef::Kind::Nuclear,
+                        &Materials::STEEL, 0.10f, 0.0204f,
+                        4.184e13f, 100.f };
+        return ShipHardware::BuildMissileAmmo(def, warhead);
+    }();
+    return ammo;
+}
+
+}  // namespace
 
 // ============================================================
 // 构造
@@ -58,12 +78,13 @@ void PlayingState::initWorld() {
     m_playerShip->setBloom(&m_bloom);
     m_playerShip->setParticles(&m_particles);
 
-    // 绑定 PlayerCmd 能力
+    // 绑定 PlayerCmd 能力 + 操控手感（来自配置）
     m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
+    m_playerCmd.setControl(playerCfg.control);
 
     // 设置敌人模板
     auto enemyCfg = PrefabShips::EnemyStandard();
-    m_enemyCmd.bindCapabilities(enemyCfg.toCapabilities());
+    m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyCfg));
 
     m_enemies.clear();
     // 测试用：生成 1 条敌舰，0.5km 外
@@ -222,7 +243,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             LaunchCommand testCmd{m_playerShip.get(), GuidanceMode::ImprovedPN,
                                    5.f, FuzeMode::Contact, 200.f, 10.f};
             m_missiles.emplace_back(worldPos, initVel, 1,
-                                     m_playerShip.get(), PrefabShips::HVAR, testCmd);
+                                     m_playerShip.get(), DebugEnemyASM(), testCmd);
             auto& missile = m_missiles.back();
             missile.setParticles(&m_particles);
             missile.setExhaustRenderer(&m_simpleExhaust);
@@ -295,7 +316,7 @@ void PlayingState::update(float deltaTime) {
             selfSnap,
             m_playerShip->getPosition(),
             m_playerShip->getVelocity(),
-            enemy.enemyGun.getBulletSpeed(),
+            enemy.getBulletSpeed(),
             deltaTime,
             enemy.enemyNavParams);
 
@@ -411,6 +432,11 @@ void PlayingState::detonateBeamNukes() {
 }
 
 void PlayingState::processCollisions(float dt) {
+    // ★ 弹射物(破片/动能杆)曳光半宽: 按尺寸分配, 上限 = 子弹曳光(4)的一半
+    static constexpr float PROJ_TRACER_SCALE = 80.f;   // 半宽 = 半径 × 80
+    static constexpr float PROJ_TRACER_MIN   = 0.5f;
+    static constexpr float PROJ_TRACER_MAX   = 2.f;
+
     std::vector<ArmorSystem*> enemyArmors;
     for (auto& e : m_enemies)
         if (!e.isDead())
@@ -529,7 +555,9 @@ void PlayingState::processCollisions(float dt) {
                         m.ownerType,
                         sf::Color::White,
                         angle,
-                        0.5f
+                        0.5f,
+                        std::clamp(kw->projRadius_m * PROJ_TRACER_SCALE,
+                                   PROJ_TRACER_MIN, PROJ_TRACER_MAX)
                     );
                     m.destroy();
                 } else {
@@ -648,7 +676,9 @@ void PlayingState::processCollisions(float dt) {
                 m_fragments.emplace_back(
                     spawnPos, fragVel, m_bulletId++,
                     hi.plateMaterial, fragR, fragR,
-                    ownerType, fragColor, -1e9f, lifetime);
+                    ownerType, fragColor, -1e9f, lifetime,
+                    std::clamp(fragR * PROJ_TRACER_SCALE,
+                               PROJ_TRACER_MIN, PROJ_TRACER_MAX));
             }
 
         };

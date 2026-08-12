@@ -19,6 +19,10 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
                    int& bulletId) {
     // —— 由 FireControl 指定目标，不再内部扫描 ——
     if (!target || target->isDead()) return;
+    if (!isAlive()) return;   // 绑定模块后含模块摧毁检查
+
+    // 绑定模块后从炮台挂架位置射击 (不再是船中心)
+    if (m_module.bound()) hostPos = m_module.center();
 
     float bulletSpeed = gun.getBulletSpeed();
 

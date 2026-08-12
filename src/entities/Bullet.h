@@ -9,7 +9,8 @@ public:
     Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
            const Material* projMat, float radius_m, float length_m,
            int ownerType, sf::Color color = sf::Color::Yellow,
-           float initialAngle = -1e9f, float lifetime = 6.f);
+           float initialAngle = -1e9f, float lifetime = 6.f,
+           float tracerWidth = 8.f);
 
     void update(float deltaTime);
     void draw(sf::RenderWindow& window) const;
@@ -42,6 +43,7 @@ public:
 
     int   getId()        const { return Id; }
     int   getOwnerType() const { return ownerType; }
+    float getTracerWidth() const { return m_tracerWidth; }
 
     bool active = true;
 
@@ -54,6 +56,7 @@ private:
     const Material* m_material;
     float m_length;                  // 弹芯长度 (m), 穿透后缩短
     float m_radius;                  // 弹芯半径 (m), 不变
+    float m_tracerWidth;             // 曳光半宽 (世界单位)
     int   Id;
     int   ownerType;
     float mTime = 6.f;

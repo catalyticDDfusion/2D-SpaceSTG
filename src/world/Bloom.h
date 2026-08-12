@@ -19,6 +19,7 @@ struct BatchedTrail {
     sf::Vector2f from, to;
     float brightness = 0.f;
     sf::Color color  = sf::Color::White;
+    float width      = 8.f;   // 曳光半宽 (世界单位)
 };
 
 class BloomRenderer {
@@ -42,7 +43,8 @@ public:
                     sf::Color color = sf::Color::White);
     // ---- 批量线 (曳光弹拖尾) ----
     void addBatchedLine(sf::Vector2f from, sf::Vector2f to,
-                        float brightness, sf::Color color = sf::Color::White);
+                        float brightness, sf::Color color = sf::Color::White,
+                        float width = 8.f);
 
     void drawBatched(sf::RenderTarget& target);
     void clear();

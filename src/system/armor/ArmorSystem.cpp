@@ -89,7 +89,7 @@ void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& section
 // ============================================================
 int ArmorSystem::AddModule(const char* name, sf::Color color, bool canCookoff,
                            ModuleType type) {
-    m_modules.push_back({name, color, type, false, canCookoff});
+    m_modules.push_back({name, color, type, ModuleHealth::HEALTHY, canCookoff});
     return static_cast<int>(m_modules.size()) - 1;
 }
 
@@ -131,28 +131,33 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
     }
 }
 
+// 模块摧毁统一入口: 置 DESTROYED + 触发 onModuleDisabled 回调。
+// 动能命中 (ArmorCollision) 与热剥蚀 (FlushFrameImpulse) 两条路径都走这里。
+void ArmorSystem::DestroyModule(int moduleId) {
+    if (moduleId < 0 || moduleId >= static_cast<int>(m_modules.size())) return;
+    auto& mod = m_modules[moduleId];
+    if (mod.health == ModuleHealth::DESTROYED) return;
+
+    // cookoff 视觉暂移除, 待后续从 crater 物理通道重建
+    mod.health = ModuleHealth::DESTROYED;
+    if (onModuleDisabled)
+        onModuleDisabled(moduleId);
+}
+
 void ArmorSystem::OnPlateDestroyed(int plateId) {
     auto& plate = m_plates[plateId];
     if (plate.moduleId < 0) return;
-    if (plate.moduleId >= static_cast<int>(m_modules.size())) return;
-
-    auto& mod = m_modules[plate.moduleId];
-    if (mod.destroyed) return;
-
-    // cookoff 视觉暂移除, 待后续从 crater 物理通道重建
-    mod.destroyed = true;
-    if (onModuleDisabled)
-        onModuleDisabled(plate.moduleId);
-}
-
-void ArmorSystem::DestroyModule(int moduleId) {
-    if (moduleId < 0 || moduleId >= static_cast<int>(m_modules.size())) return;
-    m_modules[moduleId].destroyed = true;
+    DestroyModule(plate.moduleId);
 }
 
 bool ArmorSystem::IsModuleDestroyed(int moduleId) const {
     if (moduleId < 0 || moduleId >= static_cast<int>(m_modules.size())) return true;
-    return m_modules[moduleId].destroyed;
+    return m_modules[moduleId].health == ModuleHealth::DESTROYED;
+}
+
+bool ArmorSystem::IsModuleDamaged(int moduleId) const {
+    if (moduleId < 0 || moduleId >= static_cast<int>(m_modules.size())) return false;
+    return m_modules[moduleId].health == ModuleHealth::DAMAGED;
 }
 
 const ModuleDef* ArmorSystem::GetModuleDef(int moduleId) const {
@@ -423,5 +428,5 @@ void ArmorSystem::Reset() {
             b.destroyed   = false;
         }
     }
-    for (auto& m : m_modules) m.destroyed = false;
+    for (auto& m : m_modules) m.health = ModuleHealth::HEALTHY;
 }

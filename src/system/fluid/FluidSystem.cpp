@@ -17,6 +17,11 @@ void FluidSystem::setTankAlive(int id, bool alive) {
         m_tanks[id].isAlive = alive;
 }
 
+void FluidSystem::bindTankModule(int id, ArmorSystem* armor, int moduleId) {
+    if (id >= 0 && id < static_cast<int>(m_tanks.size()))
+        m_tanks[id].module.bind(armor, moduleId);
+}
+
 // ============================================================
 // 抽取 — 两轮分配算法
 // ============================================================
@@ -27,7 +32,7 @@ float FluidSystem::draw(FluidType type, float amount_kg) {
     std::array<int, 16> candBuf;
     int n = 0;
     for (int i = 0; i < static_cast<int>(m_tanks.size()); ++i) {
-        if (m_tanks[i].type == type && m_tanks[i].isAlive && n < 16)
+        if (m_tanks[i].type == type && m_tanks[i].active() && n < 16)
             candBuf[n++] = i;
     }
 
@@ -74,7 +79,7 @@ float FluidSystem::reload(FluidType type, float amount_kg) {
     std::array<int, 16> candBuf;
     int n = 0;
     for (int i = 0; i < static_cast<int>(m_tanks.size()); ++i) {
-        if (m_tanks[i].type == type && m_tanks[i].isAlive && n < 16)
+        if (m_tanks[i].type == type && m_tanks[i].active() && n < 16)
             candBuf[n++] = i;
     }
 
@@ -128,7 +133,7 @@ float FluidSystem::getCapacity(FluidType type) const {
 
 bool FluidSystem::isLow(FluidType type) const {
     for (const auto& t : m_tanks) {
-        if (t.type == type && t.isAlive && !t.isBelowReserve())
+        if (t.type == type && t.active() && !t.isBelowReserve())
             return false;  // 至少有一个罐在 reserve 之上
     }
     return true;

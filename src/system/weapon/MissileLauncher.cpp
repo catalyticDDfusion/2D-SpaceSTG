@@ -34,7 +34,10 @@ void MissileLauncher::update(float dt,
                               sf::Vector2f hostPos, sf::Vector2f hostVel,
                               std::list<Missile>& missiles) {
     m_timer += dt;
-    if (!m_alive || !m_magazine) return;
+    if (!isAlive() || !m_magazine) return;   // 绑定模块后含模块摧毁检查
+
+    // 绑定模块后从发射器挂架位置发射
+    if (m_module.bound()) hostPos = m_module.center();
 
     while (m_timer >= m_cooldown && !m_queue.empty()) {
         // ★ 先检查弹药再出队：耗尽时保留队列等补弹（原实现先 pop 再丢命令）
@@ -82,11 +85,14 @@ bool MissileLauncher::tryLaunch(float dt,
                                  std::list<Missile>& missiles) {
     m_timer += dt;
     if (m_timer < m_cooldown) return false;
-    if (!m_alive) return false;
+    if (!isAlive()) return false;   // 绑定模块后含模块摧毁检查
     if (!m_magazine) return false;
     if (!target) return false;
 
     if (!m_magazine->canSpend(1)) return false;
+
+    // 绑定模块后从发射器挂架位置发射
+    if (m_module.bound()) hostPos = m_module.center();
 
     const MissileAmmoType& ammo = m_magazine->getAmmoType();
 

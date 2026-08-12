@@ -14,7 +14,7 @@ void PropulsionSystem::setAfterburner(float ab) {
 }
 
 float PropulsionSystem::getAfterburner() const {
-    return engine.getAfterburner();
+    return m_reactorDead ? 0.f : engine.getAfterburner();
 }
 
 // ---- 主更新 ----
@@ -22,6 +22,14 @@ float PropulsionSystem::getAfterburner() const {
 EngineConsumption PropulsionSystem::update(float dt, float totalMass,
                                             FluidSystem& fluid,
                                             bool wPressed, bool shiftHeld) {
+    // 反应堆被摧毁: 引擎失去动力, 不消耗燃料, 无推力
+    if (m_module.destroyed()) {
+        m_reactorDead = true;
+        m_telemetry = EngineTelemetry{};
+        return EngineConsumption{};
+    }
+    m_reactorDead = false;
+
     float dRem = fluid.getTotal(FluidType::Deut);
     float hRem = fluid.getTotal(FluidType::H2O);
 
@@ -31,20 +39,26 @@ EngineConsumption PropulsionSystem::update(float dt, float totalMass,
     fluid.draw(FluidType::Deut, consumed.deut_kg);
     fluid.draw(FluidType::H2O, consumed.h2o_kg);
 
+    m_telemetry = engine.getTelemetry();
+
     return consumed;
 }
 
 // ---- 查询 ----
 
 float PropulsionSystem::getThrust() const {
-    return engine.getThrust();
+    return m_reactorDead ? 0.f : engine.getThrust();
 }
 
 const EngineTelemetry& PropulsionSystem::getTelemetry() const {
-    return engine.getTelemetry();
+    return m_telemetry;
 }
 
 void PropulsionSystem::fillExhaustState(ExhaustState& s) const {
+    if (m_reactorDead) {
+        s = ExhaustState{};   // 死堆: 无尾焰
+        return;
+    }
     engine.fillExhaustState(s);
 }
 

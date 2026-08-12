@@ -18,6 +18,7 @@ struct AmmoType {
     float bulletSpeed    = 20000.f;   // 初速 (m/s)
     sf::Color color      = sf::Color::Green;
     int   ammoPerShot    = 1;        // 每次开火消耗几发
+    float tracerWidth    = 8.f;      // 曳光半宽 (世界单位)
 
     // 推导: 质量 = ρ·π·r²·L
     float GetMass() const {

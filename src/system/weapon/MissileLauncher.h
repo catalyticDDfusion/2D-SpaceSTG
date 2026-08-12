@@ -4,6 +4,7 @@
 #include <list>
 #include <deque>
 #include "MissileAmmoType.h"
+#include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
 
 class Missile;
 class MissileMagazine;
@@ -45,11 +46,16 @@ public:
 
     float getTimer()    const { return m_timer; }
     float getCooldown() const { return m_cooldown; }
-    bool  isAlive()     const { return m_alive; }
+    bool  isAlive()     const { return m_alive && !m_module.destroyed(); }
     void  setAlive(bool a)    { m_alive = a; }
+
+    // ── 模块绑定 (发射器挂架: 坐标 + 健康) ──
+    void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
+    bool isModuleBound() const { return m_module.bound(); }
 
 private:
     MissileMagazine* m_magazine = nullptr;
+    ModuleLink m_module;   // 发射器所属模块 (未绑定 = 从 hostPos 发射)
     float m_cooldown;
     float m_timer = 0.f;
     int   m_ownerType;

@@ -1,18 +1,15 @@
 #pragma once
 #include "Rocket.h"
-#include "../system/weapon/Ciws.h"
-#include "../system/weapon/Gun.h"
 #include "../system/armor/ArmorSystem.h"
-#include "../system/weapon/MissileMagazine.h"
-#include "../system/weapon/MissileLauncher.h"
 #include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
-#include "../cmd/ShipCapabilities.h"
 #include "../ui/core/TelemetrySnapshot.h"
 #include "../shipyard/ShipConfig.h"
+#include "../shipyard/ShipHardware.h"
 #include "../world/Nagv.h"            // EnemyNavParams
 #include <SFML/Graphics.hpp>
 #include <vector>
+#include <list>
 
 class Bullet;
 class Missile;
@@ -25,6 +22,8 @@ class SimpleExhaustRenderer;
 // ============================================================
 // 职责: 接收 ShipCommand → 验证 → 执行 → 产出 TelemetrySnapshot。
 // AI 决策在 EnemyCmd 完成。
+// 子系统模块由 ShipHardware 装配器从 ShipConfig 生成，
+// 武器绑定装甲模块 → 可被摧毁。
 // ============================================================
 
 class ShipEnemy : public Rocket {
@@ -39,7 +38,7 @@ public:
                        int& bulletId,
                        const ShipPlayer* player = nullptr);
     TelemetrySnapshot snapshot() const;
-    ShipCapabilities  getCapabilities() const { return m_capabilities; }
+    ShipCapabilities  getCapabilities() const { return m_hardware.installedCaps; }
 
     // ── 物理更新 ──
     void updatePhysics(float dt);
@@ -53,18 +52,21 @@ public:
     sf::FloatRect getHullAABB() const { return armor.GetAABB(); }
     ArmorSystem* getArmorSystem() override { return &armor; }
     const ArmorSystem* getArmorSystem() const override { return &armor; }
+    float getBulletSpeed() const;
 
     // ── 公开子系统 ──
     ArmorSystem armor;
-    Gun          enemyGun;
-    Ciws         ciws;
 
     // ── 火控 ──
     FireControl& fireControl() { return m_fireControl; }
 
-    // ── 粒子 ──
+    // ── 粒子 / 尾焰 ──
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
     void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }
+
+    // ── 硬件访问 ──
+    ShipHardware&       hardware()       { return m_hardware; }
+    const ShipHardware& hardware() const { return m_hardware; }
 
     // ── AI 导航参数 (供 EnemyCmd 使用) ──
     EnemyNavParams enemyNavParams;
@@ -75,10 +77,6 @@ private:
     TelemetrySnapshot::Feedback executeMissile(const ShipCommand::LaunchMissile& lm, float dt,
                                                 std::list<Missile>& missiles,
                                                 const ShipPlayer* player);
-
-    // ── 弹药（每个 MissileDef 独立弹匣 + 发射器）──
-    std::vector<MissileMagazine>  m_missileMags;
-    std::vector<MissileLauncher>  m_launchers;
 
     // ── 火控 ──
     FireControl m_fireControl;    // ★ 每个敌人一个火控
@@ -91,9 +89,9 @@ private:
     ParticleSystem* m_particles = nullptr;
     SimpleExhaustRenderer* m_exhaust = nullptr;
 
-    // ── 能力 ──
-    ShipCapabilities m_capabilities;
-
     // ── 初始推进剂 (用于 snapshot) ──
     float m_initialPropellant_kg = 100.f;
+
+    // ── 硬件（装配器输出）──
+    ShipHardware m_hardware;
 };

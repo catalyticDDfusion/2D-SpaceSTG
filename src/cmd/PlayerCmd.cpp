@@ -53,21 +53,21 @@ ShipCommand PlayerCmd::build(const InputSnapshot& in,
 void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canThrust) return;
 
-    // 油门目标 (Z/X 递增/递减)
+    // 油门目标 (Z/X 递增/递减) — 区间来自 ShipConfig::control
     if (in.z) {
         m_throttleTarget += 1.f * in.dt;
-        if (m_throttleTarget > 4.0f) m_throttleTarget = 4.0f;
+        if (m_throttleTarget > m_control.throttleMax) m_throttleTarget = m_control.throttleMax;
     }
     if (in.x) {
         m_throttleTarget -= 1.f * in.dt;
-        if (m_throttleTarget < 0.25f) m_throttleTarget = 0.25f;
+        if (m_throttleTarget < m_control.throttleMin) m_throttleTarget = m_control.throttleMin;
     }
 
     // 加力目标 (LShift/LCtrl 递增/递减)
     if (m_defaultCaps.canAfterburner) {
         if (in.lShift) {
             m_afterburnerTarget += 1.f * in.dt;
-            if (m_afterburnerTarget > 1.0f) m_afterburnerTarget = 1.0f;
+            if (m_afterburnerTarget > m_control.afterburnerMax) m_afterburnerTarget = m_control.afterburnerMax;
         }
         if (in.lCtrl) {
             m_afterburnerTarget -= 1.f * in.dt;

@@ -1,17 +1,13 @@
 #pragma once
 #include "Body.h"
 #include "../system/propulsion/PropulsionSystem.h"
-#include "../system/weapon/Ciws.h"
-#include "../system/weapon/Gun.h"
 #include "../system/fluid/FluidSystem.h"
 #include "../system/armor/ArmorSystem.h"
-#include "../system/weapon/MissileMagazine.h"
-#include "../system/weapon/MissileLauncher.h"
 #include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
-#include "../cmd/ShipCapabilities.h"
 #include "../ui/core/TelemetrySnapshot.h"
 #include "../shipyard/ShipConfig.h"
+#include "../shipyard/ShipHardware.h"
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <list>
@@ -20,12 +16,15 @@ class Bullet;
 class Missile;
 class ShipEnemy;
 class ParticleSystem;
+class BloomRenderer;
 
 // ============================================================
 // ShipPlayer — 玩家飞船 (执行层)
 // ============================================================
 // 职责: 接收 ShipCommand → 验证 → 执行 → 产出 TelemetrySnapshot。
 // 不读键盘/鼠标，不读 UI。所有输入通过 ShipCommand 进入。
+// 子系统模块由 ShipHardware 装配器从 ShipConfig 生成，
+// 本类只持有硬件 + 驱动物理。
 // ============================================================
 
 class ShipPlayer : public Body {
@@ -40,12 +39,12 @@ public:
                        std::list<ShipEnemy>& enemies,
                        int& bulletId);
     TelemetrySnapshot snapshot() const;
-    ShipCapabilities  getCapabilities() const { return m_capabilities; }
+    ShipCapabilities  getCapabilities() const { return m_hardware.installedCaps; }
 
     // ── 物理更新 ──
     void updatePhysics(float dt);
 
-    // ── 渲染 (不变) ──
+    // ── 渲染 ──
     void draw(sf::RenderWindow& window);
     void drawExhaustSplashes(sf::RenderWindow& window,
                              const std::list<ShipEnemy>& enemies) const;
@@ -66,23 +65,24 @@ public:
     // ── 推进器音效句柄 ──
     int m_thrustHandle = -1;
 
-    // ── 光晕 ──
+    // ── 光晕 / 粒子 ──
     void setBloom(BloomRenderer* b) { m_propulsion.setBloom(b); }
     const ExhaustState& getExhaustState() const { return m_pendingExhaust; }
     ExhaustState& getExhaustStateRef() { return m_pendingExhaust; }
-
-    // ── 粒子 ──
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
 
     // ── 子系统公开 ──
     PropulsionSystem m_propulsion;
-    Gun          mainGun;
     ArmorSystem  armor;
     FluidSystem  m_fluid;
     FireControl& fireControl() { return m_fireControl; }  // ★ 供 PlayingState 访问
 
     // ── 控制状态公开 (供 PlayingState 同步限幅) ──
-    float m_cmdAfterburner = 0.f;       // 加力目标 k (引擎可能衰减)
+    float m_cmdAfterburner = 0.f;
+
+    // ── 硬件访问 ──
+    ShipHardware&       hardware()       { return m_hardware; }
+    const ShipHardware& hardware() const { return m_hardware; }
 
     // ── 核弹引爆请求（空格 → PlayingState 执行引爆）──
     bool consumeDetonateNuke();         // 返回并清除请求
@@ -95,23 +95,17 @@ private:
                                             std::vector<Bullet>& bullets, int& bulletId);
     TelemetrySnapshot::Feedback executeReactor(const ShipCommand::ReactorCmd& rc);
 
-    // 辅助：向存活的发射器均分发射任务
-    int launchFromLauncher(int idx, float dt, Body* target, GuidanceMode guidance, FuzeMode fuze,
-                           float proxDist, float contactStandoff, bool isInterceptor, int count,
-                           std::list<Missile>& missiles);
+    // 从指定发射槽连续发射 count 发（按槽位 profile 发射）
+    int launchFromLauncher(ShipHardware::MissileSlot& slot, float dt,
+                           Body* target, int count, std::list<Missile>& missiles);
 
     void syncVisuals();
-    void buildArmorFromConfig(const ShipConfig& cfg);
 
-    // ── 弹药（每个 MissileDef 对应一个独立弹匣 + 发射器）──
-    std::vector<MissileMagazine>  m_missileMags;
-    std::vector<MissileLauncher>  m_launchers;
-
-    // ── CIWS ──
-    Ciws m_ciws;
+    // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
+    ShipHardware  m_hardware;
 
     // ── 火控 ──
-    FireControl m_fireControl;    // ★ 每个舰船一个火控实例
+    FireControl   m_fireControl;
 
     // ── 控制状态 (硬件侧，直接使用命令值，无 ramp) ──
     float m_cmdThrottle  = 1.0f;
@@ -119,8 +113,8 @@ private:
     bool  m_shiftHeld    = false;
 
     // ── 角运动参数 (从 ShipConfig 读取) ──
-    float m_maxAngVel   = 240.f;   // °/s
-    float m_maxAngAccel = 360.f;   // °/s²
+    float m_maxAngVel   = 240.f;
+    float m_maxAngAccel = 360.f;
 
     // ── 乘员 ──
     float m_crewHP    = 100.f;
@@ -132,8 +126,4 @@ private:
     // ── 渲染 ──
     ExhaustState m_pendingExhaust;
     ParticleSystem* m_particles = nullptr;
-
-    // ── 能力 ──
-    ShipCapabilities m_capabilities;
-    ShipConfig       m_config;
 };

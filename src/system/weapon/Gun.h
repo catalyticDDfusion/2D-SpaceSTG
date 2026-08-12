@@ -2,6 +2,7 @@
 #include <SFML/System/Vector2.hpp>
 #include <vector>
 #include "AmmoType.h"
+#include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
 
 class Bullet;
 
@@ -49,8 +50,13 @@ public:
     float getCooldown()     const { return cooldown; }
 
     // ── 模块存活 ──
-    bool isAlive() const { return m_alive; }
+    // 绑定模块后存活 = 自带开关 && 模块未摧毁 (模块是单一事实源)
+    bool isAlive() const { return m_alive && !m_module.destroyed(); }
     void setAlive(bool a) { m_alive = a; }
+
+    // ── 模块绑定 (所属挂架: 坐标 + 健康) ──
+    void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
+    bool isModuleBound() const { return m_module.bound(); }
 
 private:
     struct Slot {
@@ -62,6 +68,7 @@ private:
     std::vector<Slot> m_slots;
     int   m_currentSlot = 0;
     bool  m_alive = true;
+    ModuleLink m_module;   // 所属模块挂架 (未绑定 = 独立行为)
     float cooldown;
     float muzzleDist;
     int   ownerType;
