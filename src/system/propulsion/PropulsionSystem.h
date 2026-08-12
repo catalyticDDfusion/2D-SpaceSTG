@@ -1,6 +1,7 @@
 #pragma once
 #include "FusionEngine.h"          // FusionEngine + ExhaustState + EnemySplashInfo
 #include "../fluid/FluidSystem.h"
+#include "../armor/ModuleLink.h"   // ModuleLink (模块健康门控引擎)
 #include <vector>
 
 class BloomRenderer;
@@ -46,6 +47,11 @@ public:
     void init(float reactorVolume, float expansionRatio,
               float deutCapacity_kg, float h2oCapacity_kg);
 
+    // ---- 模块绑定 (所属反应堆: 被摧毁 → 引擎失去动力) ----
+    void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
+    bool isModuleAlive() const { return m_module.alive(); }
+    bool isReactorDead() const { return m_reactorDead; }
+
     // ---- 尾焰渲染（转发到引擎内部 JetExhaust）----
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
     void drawExhaust(sf::RenderTarget& target);
@@ -57,4 +63,9 @@ public:
 
 private:
     FusionEngine engine;   // 主推进模块（含 JetExhaust 附属）
+    ModuleLink   m_module; // 所属反应堆模块 (未绑定 = 常开)
+
+    // 反应堆被摧毁时引擎失能: 遥测镜像清零, 推力/加力/尾焰全关
+    EngineTelemetry m_telemetry;   // 镜像引擎遥测 (死堆时清零)
+    bool m_reactorDead = false;
 };

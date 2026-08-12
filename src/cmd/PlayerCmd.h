@@ -3,6 +3,7 @@
 #include "ShipCapabilities.h"
 #include "../ui/core/CommandQueue.h"
 #include "../ui/core/TelemetrySnapshot.h"
+#include "../shipyard/ShipConfig.h"   // ControlDef
 #include <SFML/Graphics.hpp>
 
 // ============================================================
@@ -40,6 +41,9 @@ public:
     void bindCapabilities(const ShipCapabilities& caps) { m_defaultCaps = caps; }
     const ShipCapabilities& caps() const { return m_defaultCaps; }
 
+    // 操控手感（油门/加力区间，来自 ShipConfig::control）
+    void setControl(const ControlDef& c) { m_control = c; }
+
     // 每帧主接口
     ShipCommand build(const InputSnapshot& input,
                        const std::vector<UICommand>& uiCommands);
@@ -64,6 +68,7 @@ private:
     void consumeUICommands(ShipCommand& cmd, const std::vector<UICommand>& cmds);
 
     ShipCapabilities m_defaultCaps;  // 持有值，不是指针
+    ControlDef       m_control;      // 操控手感（油门/加力区间）
 
     // 玩家自身状态（油门/加力有记忆，Z/X 递增）
     float m_throttleTarget    = 1.0f;

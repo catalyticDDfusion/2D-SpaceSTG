@@ -16,51 +16,32 @@
 
 ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     : Body(pos, vel, cfg.dryMass_kg, 0.f, 0.f)
-    , mainGun(cfg.guns.empty() ? 0.05f : cfg.guns[0].cooldown_s, 0.f, 0,
-               cfg.guns.empty() ? std::vector<AmmoSlot>{} : cfg.guns[0].slots)
-    , m_ciws(cfg.hasCIWS ? cfg.ciwsAmmo : AmmoType{},
-             cfg.hasCIWS ? cfg.ciwsAmmoCapacity : 0,
-             cfg.ciwsCooldown_s, 0, cfg.ciwsClosingTime_s, 25.f)
-    , m_fireControl(0)   // ownerType = 0 (player side)
-    , m_config(cfg)
+    , m_fireControl(0, cfg.combat)   // ownerType = 0 (player side)
 {
-    // ── 流体系统 ──
-    if (cfg.engine.type == ShipConfig::EngineConfig::Fusion) {
-        m_fluid.addTank(FluidType::Deut, cfg.engine.deutCapacity_kg);
-        m_fluid.addTank(FluidType::H2O,  cfg.engine.h2oCapacity_kg);
-    }
+    // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
+    ShipHardware::Build(m_hardware, armor, cfg, 0);
 
-    // ── 导弹系统：每个 MissileDef 独立弹匣 + 发射器 ──
-    m_missileMags.reserve(cfg.missiles.size());
-    m_launchers.reserve(cfg.missiles.size());
-    for (const auto& mdef : cfg.missiles) {
-        m_missileMags.emplace_back();
-        if (mdef.ammo) {
-            m_missileMags.back().init(*mdef.ammo, mdef.capacity);
-        }
-        m_launchers.emplace_back(mdef.cooldown_s, 0);
-        m_launchers.back().setMagazine(&m_missileMags.back());
+    // ── 流体系统：从 Tank 模块装配 ──
+    for (const auto& ts : m_hardware.tankSlots) {
+        int id = m_fluid.addTank(ts.def.fluid, ts.def.capacity_kg,
+                                 ts.def.priority, ts.def.reserveFraction);
+        m_fluid.bindTankModule(id, &armor, ts.moduleId);
     }
-
-    // ── 拦截弹发射器预设指令（发射器 1 = KINETIC_INTERCEPTOR）──
-    if (m_launchers.size() > 1) {
-        LaunchCommand base;
-        base.guidance        = GuidanceMode::ImprovedPN;
-        base.navGain         = 5.f;
-        base.fuze            = FuzeMode::Contact;
-        base.proxDist        = 50.f;
-        base.contactStandoff = 5.f;
-        base.isInterceptor   = true;
-        m_launchers[1].setBaseCmd(base);
-    }
-
-    // ── 装甲 ──
-    buildArmorFromConfig(cfg);
 
     // ── 引擎 ──
-    if (cfg.engine.type == ShipConfig::EngineConfig::Fusion) {
-        m_propulsion.init(cfg.engine.reactorVolume, cfg.engine.expansionRatio,
-                          cfg.engine.deutCapacity_kg, cfg.engine.h2oCapacity_kg);
+    if (m_hardware.hasEngine &&
+        m_hardware.engine.type == EngineDef::Type::Fusion) {
+        // 储罐容量作为反应堆初始燃料量
+        float deutCap = 0.f, h2oCap = 0.f;
+        for (const auto& ts : m_hardware.tankSlots) {
+            if (ts.def.fluid == FluidType::Deut)      deutCap = ts.def.capacity_kg;
+            else if (ts.def.fluid == FluidType::H2O)  h2oCap = ts.def.capacity_kg;
+        }
+        m_propulsion.init(m_hardware.engine.reactorVolume_m3,
+                          m_hardware.engine.expansionRatio,
+                          deutCap, h2oCap);
+        // ★ 引擎绑定自身模块（被摧毁 → 引擎失能）
+        m_propulsion.bindModule(&armor, m_hardware.engineModuleId);
     }
     fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
 
@@ -72,35 +53,15 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
     float L = (cfg.colliderH > cfg.colliderW) ? cfg.colliderH : cfg.colliderW;
     setShapeFactor(L * L / 12.f);
 
-    // ── 能力 ──
-    m_capabilities = cfg.toCapabilities();
-
-    // 加速度上限由引擎运行时计算, 这里给个默认
-    m_capabilities.maxAccel_gees = 0.f;
+    // ── 乘员（cfg.crewHP 现在真正被使用）──
+    m_maxCrewHP = cfg.crewHP;
+    m_crewHP    = cfg.crewHP;
 }
 
-void ShipPlayer::buildArmorFromConfig(const ShipConfig& cfg) {
-    if (cfg.armorLayers.empty()) return;
-
-    armor.SetBlockWidth(cfg.blockWidth_m);
-
-    for (size_t li = 0; li < cfg.armorLayers.size(); ++li) {
-        const auto& layer = cfg.armorLayers[li];
-        armor.AddLayer(layer.name, layer.material, layer.thickness_m);
-        if (layer.isReflective)
-            armor.SetLayerReflective(static_cast<int>(li), true);
-        if (!layer.hullSections.empty())
-            armor.BuildHull(static_cast<int>(li), layer.hullSections);
-    }
-
-    if (!cfg.modules.empty())
-        armor.BuildModules(cfg.modules);
-}
-
-// ============================================================
 // ============================================================
 // 核弹引爆请求（空格 → PlayingState 执行引爆）
 // ============================================================
+
 bool ShipPlayer::consumeDetonateNuke() {
     if (m_detonateNukeRequest) {
         m_detonateNukeRequest = false;
@@ -115,10 +76,10 @@ bool ShipPlayer::consumeDetonateNuke() {
 
 std::vector<TelemetrySnapshot::Feedback>
 ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
-                            std::vector<Bullet>& bullets,
-                            std::list<Missile>& missiles,
-                            std::list<ShipEnemy>& enemies,
-                            int& bulletId) {
+                           std::vector<Bullet>& bullets,
+                           std::list<Missile>& missiles,
+                           std::list<ShipEnemy>& enemies,
+                           int& bulletId) {
     (void)enemies;  // 不再直接扫描敌人，由 FireControl 管理
     std::vector<TelemetrySnapshot::Feedback> results;
 
@@ -134,7 +95,7 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     // ── 旋转 ──
     executeRotation(cmd, dt);
 
-    // ── 主炮 ──
+    // ── 主炮（所有存活炮齐射）──
     if (cmd.fireGun.active) {
         auto fb2 = executeGun(cmd.fireGun, dt, bullets, bulletId);
         if (!fb2.result.empty()) results.push_back(fb2);
@@ -154,14 +115,21 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     }
 
     // ── ★ 火控评估：每帧调用一次，直接 enqueue 拦截弹 ──
-    auto* kinLauncher = (m_launchers.size() > 1) ? &m_launchers[1] : nullptr;
+    //     拦截发射器按 Mission 解析（不再是 launcher[1] 索引约定）
+    auto* kinSlot = m_hardware.slotByMission(LauncherDef::Mission::Interceptor);
+    MissileLauncher* kinLauncher = kinSlot ? &kinSlot->launcher : nullptr;
     auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity,
                                             kinLauncher);
 
-    // ── CIWS（目标由 FireControl 分配）──
+    // ── CIWS（目标由 FireControl 分配, 所有存活炮台共享同一目标）──
     {
-        m_ciws.update(dt, position, velocity, fcOrders.ciwsTarget, bullets, bulletId);
-        if (fcOrders.ciwsTarget) {
+        bool anyEngaged = false;
+        for (auto& ciws : m_hardware.ciws) {
+            if (!ciws.isAlive()) continue;   // 炮台模块被摧毁 → 跳过
+            ciws.update(dt, position, velocity, fcOrders.ciwsTarget, bullets, bulletId);
+            anyEngaged = true;
+        }
+        if (anyEngaged && fcOrders.ciwsTarget) {
             results.push_back({"CIWS", "ENGAGED"});
         }
     }
@@ -170,34 +138,39 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     {
         int totalLaunched = 0;
 
-        // 对舰导弹 — 仅从发射器 0 (HVAR 核弹匣)
+        // 对舰导弹 — 从 ASM 发射器
+        auto* asmSlot = m_hardware.slotByMission(LauncherDef::Mission::AntiShip);
         if (fcOrders.launchASM && fcOrders.asmTarget && fcOrders.asmCount > 0) {
-            int n = launchFromLauncher(0, dt, fcOrders.asmTarget,
-                                        GuidanceMode::ImprovedPN, FuzeMode::Proximity,
-                                        200.f, 10.f, false, fcOrders.asmCount, missiles);
-            m_fireControl.reportASMLaunched(n);
-            totalLaunched += n;
+            if (asmSlot) {
+                int n = launchFromLauncher(*asmSlot, dt, fcOrders.asmTarget,
+                                           fcOrders.asmCount, missiles);
+                m_fireControl.reportASMLaunched(n);
+                totalLaunched += n;
+            } else {
+                // 本舰无 ASM 发射器 → 丢弃批次（防 pending 泄漏）
+                m_fireControl.reportASMLaunched(fcOrders.asmCount);
+            }
         }
 
-        // 核拦截弹 — 从发射器 0 的弹匣 (HVAR)，驾束制导
-        // ★ 加空弹匣守卫（原实现无守卫，配船无导弹时越界 UB）
-        if (fcOrders.launchNuke && !m_missileMags.empty()) {
+        // 核拦截弹 — 驾束制导，从 beam-riding 发射器的弹药架
+        auto* brSlot = m_hardware.slotWithBeamRiding();
+        if (fcOrders.launchNuke && brSlot) {
             sf::Vector2f toTarget = fcOrders.nukeAimPoint - position;
             float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
-            auto& asmMag = m_missileMags[0];
-            if (len2 > 0.001f && asmMag.canSpend(1)) {
+            auto& mag = brSlot->mag;
+            if (len2 > 0.001f && mag.canSpend(1)) {
                 LaunchCommand lc;
                 lc.aimSource       = m_fireControl.nukeAimSource();  // ★ 驾束制导
                 lc.guidance        = GuidanceMode::PP;
-                lc.navGain         = 1.f;
+                lc.navGain         = m_hardware.combat.nuke.navGain;
                 lc.fuze            = FuzeMode::Proximity;
-                lc.proxDist        = 300.f;
-                lc.contactStandoff = 10.f;
+                lc.proxDist        = m_hardware.combat.nuke.proxDist;
+                lc.contactStandoff = m_hardware.combat.nuke.contactStandoff;
 
-                const MissileAmmoType& ammo = asmMag.getAmmoType();
+                const MissileAmmoType& ammo = mag.getAmmoType();
                 missiles.emplace_back(position, velocity, 0,
                                        nullptr, ammo, lc);
-                asmMag.spend(1);
+                mag.spend(1);
                 totalLaunched++;
             }
         }
@@ -208,8 +181,8 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     }
 
     // ── 拦截弹 FIFO 消费（每帧冷却到就发射）──
-    if (m_launchers.size() > 1)
-        m_launchers[1].update(dt, position, velocity, missiles);
+    if (kinSlot)
+        kinSlot->launcher.update(dt, position, velocity, missiles);
 
     // ── 反应堆 ──
     if (cmd.reactor.active) {
@@ -256,7 +229,7 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
 }
 
 // ============================================================
-// 主炮执行
+// 主炮执行（所有存活炮齐射）
 // ============================================================
 
 TelemetrySnapshot::Feedback ShipPlayer::executeGun(const ShipCommand::FireGun& fg, float dt,
@@ -264,43 +237,44 @@ TelemetrySnapshot::Feedback ShipPlayer::executeGun(const ShipCommand::FireGun& f
     sf::Vector2f aimDir = fg.aimPoint - position;
     float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
 
+    bool fired = false;
     if (len > 0.001f) {
         aimDir /= len;
-        if (mainGun.tryFire(dt, position, velocity, aimDir, bullets, bulletId)) {
-            SoundEffectPlayer::getInstance().play("shoot", 20.f, 4.f);
+        for (auto& g : m_hardware.guns) {
+            // Gun::tryFire 内部检查 isAlive()（含模块摧毁）
+            if (g.tryFire(dt, position, velocity, aimDir, bullets, bulletId))
+                fired = true;
         }
+    }
+    if (fired) {
+        SoundEffectPlayer::getInstance().play("shoot", 20.f, 4.f);
     }
     return {"GUN", "FIRED"};
 }
 
 // ============================================================
-// launchFromLauncher — 从指定发射器 idx 连续发射 count 发
+// launchFromLauncher — 从指定发射槽连续发射 count 发（按槽位 profile）
 // ============================================================
 
-int ShipPlayer::launchFromLauncher(int idx, float dt, Body* target,
-                                    GuidanceMode guidance, FuzeMode fuze,
-                                    float proxDist, float contactStandoff,
-                                    bool isInterceptor, int count,
-                                    std::list<Missile>& missiles)
+int ShipPlayer::launchFromLauncher(ShipHardware::MissileSlot& slot, float dt,
+                                   Body* target, int count,
+                                   std::list<Missile>& missiles)
 {
     if (!target || target->isDead()) return 0;
-    if (idx < 0 || idx >= static_cast<int>(m_launchers.size())) return 0;
-
-    auto& launcher = m_launchers[idx];
-    if (!launcher.isAlive()) return 0;
+    if (!slot.launcher.isAlive()) return 0;
 
     LaunchCommand lc;
     lc.target          = target;
-    lc.guidance        = guidance;
-    lc.navGain         = (guidance == GuidanceMode::PP) ? 1.f : 5.f;
-    lc.fuze            = fuze;
-    lc.proxDist        = proxDist;
-    lc.contactStandoff = contactStandoff;
-    lc.isInterceptor   = isInterceptor;
+    lc.guidance        = slot.profile.guidance;
+    lc.navGain         = slot.profile.navGain;
+    lc.fuze            = slot.profile.fuze;
+    lc.proxDist        = slot.profile.proxDist;
+    lc.contactStandoff = slot.profile.contactStandoff;
+    lc.isInterceptor   = slot.profile.isInterceptor;
 
     int launched = 0;
     for (int i = 0; i < count; ++i) {
-        if (launcher.tryLaunch(dt, position, velocity, target, lc, missiles)) {
+        if (slot.launcher.tryLaunch(dt, position, velocity, target, lc, missiles)) {
             launched++;
         } else {
             break;  // 冷却中或弹药不足，停止尝试
@@ -381,8 +355,8 @@ void ShipPlayer::updatePhysics(float dt) {
 
     syncVisuals();
 
-    // 尾焰位置（引擎内部自动管理 ExhaustState，这里只设位置）
-    int nid = armor.FindModule("Nozzle");
+    // 尾焰位置（由装配器记录的 Nozzle 模块身份，无字符串查找）
+    int nid = m_hardware.nozzleModuleId;
     sf::Vector2f nPos = (nid >= 0) ? armor.GetModuleWorldCenter(nid) : position;
     sf::Vector2f nDir(-std::cos(rad), -std::sin(rad));
     m_propulsion.setExhaustPosition(nPos, nDir);
@@ -427,10 +401,12 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.overloading          = t.overloading;
 
     int totalMissiles = 0;
-    for (const auto& mag : m_missileMags) totalMissiles += mag.getCount();
+    for (const auto& slot : m_hardware.missileSlots) totalMissiles += slot.mag.getCount();
     snap.missileCount    = totalMissiles;
-    snap.bulletCount     = mainGun.getAmmoCount();
-    snap.bulletSpeed_mps = mainGun.getBulletSpeed();
+
+    const Gun* gun = m_hardware.primaryGun();
+    snap.bulletCount     = gun ? gun->getAmmoCount() : 0;
+    snap.bulletSpeed_mps = gun ? gun->getBulletSpeed() : 0.f;
 
     snap.crewHP    = m_crewHP;
     snap.maxCrewHP = m_maxCrewHP;
@@ -472,7 +448,7 @@ void ShipPlayer::applyExhaustDamage(std::list<ShipEnemy>& enemies,
                                      std::list<Missile>& missiles, float deltaTime) {
     float rad = angle * 3.14159265f / 180.f;
     sf::Vector2f backDir(-std::cos(rad), -std::sin(rad));
-    int nid = armor.FindModule("Nozzle");
+    int nid = m_hardware.nozzleModuleId;
     if (nid < 0) return;
 
     sf::Vector2f nPos = armor.GetModuleWorldCenter(nid);
@@ -552,6 +528,7 @@ void ShipPlayer::applyExhaustDamage(std::list<ShipEnemy>& enemies,
 
             float projArea = plate.length * facing;
             // dmg computed but toughness channel removed; self-exhaust damage TBD
+            (void)projArea;
         }
     }
 }
@@ -561,9 +538,12 @@ void ShipPlayer::applyExhaustDamage(std::list<ShipEnemy>& enemies,
 // ============================================================
 
 bool ShipPlayer::isDead() const {
-    // 乘员舱被摧毁 → 立即死亡
-    int crewId = armor.FindModule("Crew");
-    if (crewId >= 0 && armor.IsModuleDestroyed(crewId)) return true;
+    // 乘员舱被摧毁 → 立即死亡（按 ModuleType 遍历，无字符串查找）
+    for (int i = 0; i < armor.GetModuleCount(); ++i) {
+        const auto* def = armor.GetModuleDef(i);
+        if (def && def->type == ModuleType::Crew && armor.IsModuleDestroyed(i))
+            return true;
+    }
 
     // 所有攻击模块被摧毁 → 死亡
     bool anyAttackAlive = false;
@@ -579,6 +559,6 @@ bool ShipPlayer::isDead() const {
 }
 
 float ShipPlayer::getBulletSpeed() const {
-    auto* ammo = mainGun.getAmmoTypePtr();
-    return ammo ? ammo->bulletSpeed : 1400.f;
+    const Gun* gun = m_hardware.primaryGun();
+    return gun ? gun->getBulletSpeed() : 1000.f;
 }

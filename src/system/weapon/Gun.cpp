@@ -36,7 +36,7 @@ bool Gun::tryFire(float dt,
     timer += dt;
 
     if (timer < cooldown) return false;
-    if (!m_alive) return false;
+    if (!isAlive()) return false;   // 绑定模块后含模块摧毁检查
 
     float lenSq = aimDir.x * aimDir.x + aimDir.y * aimDir.y;
     if (lenSq < 0.0001f) return false;
@@ -51,12 +51,15 @@ bool Gun::tryFire(float dt,
     sf::Color color   = ammo->color;
 
     sf::Vector2f bulletVel = aimDir * bulletSpeed + hostVel;
-    sf::Vector2f muzzlePos = hostPos + aimDir * muzzleDist;
+
+    // 炮口 = 挂架点 + 瞄准偏移。绑定模块后挂架点取模块中心 (不再从船中心发射)
+    sf::Vector2f mount = m_module.bound() ? m_module.center() : hostPos;
+    sf::Vector2f muzzlePos = mount + aimDir * muzzleDist;
     float shotAngle = std::atan2(aimDir.y, aimDir.x) * 180.f / 3.14159265f + 90.f;
 
     bullets.emplace_back(muzzlePos, bulletVel, bulletId++,
                          ammo->projMaterial, ammo->projRadius_m, ammo->projLength_m,
-                         ownerType, color, shotAngle);
+                         ownerType, color, shotAngle, 6.f, ammo->tracerWidth);
 
     m_slots[m_currentSlot].current -= perShot;
     timer = 0.f;

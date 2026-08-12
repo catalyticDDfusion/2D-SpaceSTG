@@ -1,6 +1,7 @@
 #pragma once
 #include "TrackStore.h"
 #include "FireBatch.h"
+#include "../shipyard/ShipConfig.h"   // CombatDef
 #include <SFML/System/Vector2.hpp>
 #include <vector>
 #include <unordered_map>
@@ -18,27 +19,16 @@ class MissileLauncher;
 //   3. 批次拦截：批次全灭才补发，全局批次数限制
 //   4. 对舰导弹 — 玩家手动锁定 + 按预设方案批量投送
 //   5. 核拦截弹 — 玩家手动指向方向
+// 交战规则来自 ShipConfig::combat（CombatDef），不再内置硬编码默认值。
 // ============================================================
 
 class FireControl {
 public:
-    // ── 交战规则配置 ──
-    struct Config {
-        float phi              = 0.2f;  // 威胁判定角度 (rad)
-        float ciwsMaxTime      = 4.f;   // CIWS 最大迎击时间 (s)
+    // ── 交战规则配置（来自 ShipConfig）──
+    CombatDef combat;
 
-        // 对舰导弹
-        int   asmSalvoCount    = 4;
+    explicit FireControl(int ownerType, const CombatDef& combat = CombatDef{});
 
-        // 批次拦截
-        int   maxBatchesPerShip  = 1;   // 单舰对单目标最大批次数
-        int   maxBatchesGlobal   = 2;   // 全阵营对单目标最大批次数
-        int   batchSize          = 2;   // 每批次拦截弹发数
-    };
-
-    Config cfg;
-
-    explicit FireControl(int ownerType);
     ~FireControl();
 
     /// 清空全局批次计数（新一局开始时调用，防跨会话泄漏压制拦截）

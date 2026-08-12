@@ -36,8 +36,9 @@ int FireControl::s_nextBatchId = 1;
 // 构造 / 析构
 // ============================================================
 
-FireControl::FireControl(int ownerType)
+FireControl::FireControl(int ownerType, const CombatDef& combat)
     : m_ownerType(ownerType)
+    , combat(combat)
 {
 }
 
@@ -81,7 +82,7 @@ void FireControl::triggerASM() {
     if (m_pendingASM.remaining > 0) return;
 
     m_pendingASM.target    = m_lockedShip;
-    m_pendingASM.remaining = cfg.asmSalvoCount;
+    m_pendingASM.remaining = combat.asmSalvoCount;
 }
 
 void FireControl::triggerNuke() {
@@ -118,7 +119,7 @@ FireControl::Orders FireControl::evaluate(
     Orders orders;
 
     // ── 1. 刷新航迹 ──
-    m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, cfg.phi);
+    m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, combat.phi);
     m_trackStore.removeDead();
     const auto& threats = m_trackStore.threatsByTTI();
 
@@ -162,8 +163,8 @@ Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
                                   sf::Vector2f hostPos) {
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;
-        if (t->sinTheta > cfg.phi * 0.5f) continue;
-        if (t->timeToClosest > cfg.ciwsMaxTime) continue;
+        if (t->sinTheta > combat.phi * 0.5f) continue;
+        if (t->timeToClosest > combat.ciwsMaxTime) continue;
 
         return t->ptr;
     }
@@ -189,15 +190,15 @@ void FireControl::assignBatches(
             continue;
 
         // 全局批次数是否已达上限？
-        if (globalBatchCount(targetId, m_ownerType) >= cfg.maxBatchesGlobal)
+        if (globalBatchCount(targetId, m_ownerType) >= combat.maxBatchesGlobal)
             continue;
 
         // 创建新批次
         int id = s_nextBatchId++;
-        m_batches.emplace(targetId, FireBatch(id, t->ptr, targetId, cfg.batchSize));
+        m_batches.emplace(targetId, FireBatch(id, t->ptr, targetId, combat.batchSize));
         incGlobalBatches(targetId, m_ownerType);
 
-        launcher.submitBatch(id, t->ptr, cfg.batchSize);
+        launcher.submitBatch(id, t->ptr, combat.batchSize);
     }
 }
 

@@ -15,6 +15,8 @@ public:
     int  addTank(FluidType type, float capacity_kg,
                  int priority = 0, float reserveFraction = 0.1f);
     void setTankAlive(int id, bool alive);
+    // 绑定储罐到模块: 模块被摧毁 → 罐停用 (active() 归零)
+    void bindTankModule(int id, ArmorSystem* armor, int moduleId);
     int  getTankCount() const { return static_cast<int>(m_tanks.size()); }
 
     // ---- 抽取（消费者唯一需要关心的接口）----

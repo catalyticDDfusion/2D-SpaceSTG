@@ -24,6 +24,13 @@ enum class ModuleType : uint8_t {
     Ammo         = 6,  // 弹药库 — 辅助，非直接致死
 };
 
+// ---- 模块健康状态 (受损 / 完全摧毁) ----
+enum class ModuleHealth : uint8_t {
+    HEALTHY   = 0,  // 完好
+    DAMAGED   = 1,  // 受损: 功能降级 (未来)
+    DESTROYED = 2,  // 完全摧毁: 功能停止
+};
+
 // ============================================================
 // ModuleDef — 内部模块定义
 // ============================================================
@@ -31,7 +38,7 @@ struct ModuleDef {
     std::string name;
     sf::Color   color      = sf::Color::White;
     ModuleType  type       = ModuleType::Structure;
-    bool        destroyed  = false;
+    ModuleHealth health    = ModuleHealth::HEALTHY;
     bool        canCookoff = false;  // 殉爆: 损坏后连带摧毁所有同模块甲片
 };
 

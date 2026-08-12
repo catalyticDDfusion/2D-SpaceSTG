@@ -26,9 +26,10 @@ void BloomRenderer::addBatched(sf::Vector2f worldPos, float brightness,
 }
 
 void BloomRenderer::addBatchedLine(sf::Vector2f from, sf::Vector2f to,
-                                    float brightness, sf::Color color) {
+                                    float brightness, sf::Color color,
+                                    float width) {
     if (brightness > 0.001f)
-        m_trails.push_back({from, to, brightness, color});
+        m_trails.push_back({from, to, brightness, color, width});
 }
 
 void BloomRenderer::clear() {
@@ -117,7 +118,8 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     sf::Vector2f vc = target.getView().getCenter();
 
     float viewZoom = computeViewZoom(target);
-    float spotR = std::max(batchRadius * std::pow(viewZoom, zoomPower), 2.f);
+    float zoomScale = std::pow(viewZoom, zoomPower);
+    float spotR = std::max(batchRadius * zoomScale, 2.f);
 
     // ---- Pass 1: 世界坐标画入 RT (viewport 重置→全 RT) ----
     sf::View rtView = target.getView();
@@ -163,8 +165,10 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
             float dx = x1 - x0, dy = y1 - y0;
             float len = std::hypot(dx, dy);
             if (len < 0.5f) { x1 = x0 + 0.5f; y1 = y0; len = 0.5f; dx = 0.5f; dy = 0.f; }
-            float nx = -dy / len * spotR;
-            float ny =  dx / len * spotR;
+            // ★ per-trail 半宽: 各弹种/弹射物自带宽度 × 缩放, 取代全局 spotR
+            float halfW = std::max(m_trails[i].width * zoomScale, 0.5f);
+            float nx = -dy / len * halfW;
+            float ny =  dx / len * halfW;
 
             float b  = m_trails[i].brightness * glowBrightness;
             uint8_t a = static_cast<uint8_t>(std::clamp(b * 255.f, 0.f, 255.f));

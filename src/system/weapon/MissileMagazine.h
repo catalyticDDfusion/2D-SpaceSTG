@@ -1,5 +1,6 @@
 #pragma once
 #include "MissileAmmoType.h"
+#include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
 
 // ============================================================
 // MissileMagazine — 导弹储存舱模块
@@ -28,12 +29,16 @@ public:
     const MissileAmmoType& getAmmoType() const { return m_ammoType; }
     int  getCount()    const { return m_count; }
     int  getCapacity() const { return m_capacity; }
-    bool isAlive()     const { return m_alive; }
+    bool isAlive()     const { return m_alive && !m_module.destroyed(); }
     void setAlive(bool a)    { m_alive = a; }
+
+    // ── 模块绑定 (弹药库挂架: 健康) ──
+    void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
 
 private:
     MissileAmmoType m_ammoType;
     int m_count    = 0;
     int m_capacity = 0;
     bool m_alive   = true;
+    ModuleLink m_module;   // 弹药库所属模块
 };

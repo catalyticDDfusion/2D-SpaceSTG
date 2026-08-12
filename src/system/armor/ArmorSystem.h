@@ -50,6 +50,7 @@ public:
     void BuildModules(const std::vector<ModuleSpec>& specs);
     void DestroyModule(int moduleId);
     bool IsModuleDestroyed(int moduleId) const;
+    bool IsModuleDamaged(int moduleId) const;
     const ModuleDef* GetModuleDef(int moduleId) const;
     int  FindModule(const char* name) const;
     sf::Vector2f GetModuleWorldCenter(int moduleId) const;

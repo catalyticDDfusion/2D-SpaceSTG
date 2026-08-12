@@ -3,6 +3,7 @@
 #include <vector>
 #include "Gun.h"
 #include "AmmoType.h"
+#include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
 
 class Missile;
 class Bullet;
@@ -30,8 +31,16 @@ public:
     Gun&       getGun()       { return gun; }
     const Gun& getGun() const { return gun; }
 
+    // ── 模块存活 (绑定模块后 = 内部炮存活 && 模块未摧毁) ──
+    bool isAlive() const { return gun.isAlive() && !m_module.destroyed(); }
+
+    // ── 模块绑定 (炮台挂架: 坐标 + 健康) ──
+    void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
+    bool isModuleBound() const { return m_module.bound(); }
+
 private:
-    Gun   gun;
+    Gun        gun;
+    ModuleLink m_module;   // 炮台所属模块 (未绑定 = 从 hostPos 射击)
     int   ownerType;
     float minClosingTime;
 };

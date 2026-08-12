@@ -8,60 +8,32 @@
 #include <cmath>
 #include <cstdlib>
 
+namespace {
+
+// ── EngineDef → Rocket::Config（敌舰基类在构造初始化列表中使用）──
+Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
+    Rocket::Config c;
+    if (const EngineDef* e = ShipHardware::FindEngine(cfg)) {
+        c.maxThrust_N         = e->maxThrust_N;
+        c.exhaustVelocity_mps = e->exhaustVelocity_mps;
+        c.propellantMass_kg   = e->propellantMass_kg;
+    }
+    return c;
+}
+
+}  // namespace
+
 // ============================================================
 // 构造
 // ============================================================
 
 ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
-    : Rocket(pos, vel, cfg.dryMass_kg, Rocket::Config{
-          .maxThrust_N         = cfg.engine.maxThrust_N,
-          .exhaustVelocity_mps = cfg.engine.exhaustVelocity_mps,
-          .propellantMass_kg   = cfg.engine.propellantMass_kg
-      })
-    , enemyGun(cfg.guns.empty() ? 0.5f : cfg.guns[0].cooldown_s, 0.f, 1,
-                cfg.guns.empty() ? std::vector<AmmoSlot>{} : cfg.guns[0].slots)
-    , ciws(cfg.hasCIWS ? cfg.ciwsAmmo : AmmoType{},
-           cfg.hasCIWS ? cfg.ciwsAmmoCapacity : 0,
-           cfg.ciwsCooldown_s, 1, cfg.ciwsClosingTime_s, 25.f)
-    , m_initialPropellant_kg(cfg.engine.propellantMass_kg)
-    , m_fireControl(1)   // ownerType = 1 (enemy side)
+    : Rocket(pos, vel, cfg.dryMass_kg, rocketConfigFromConfig(cfg))
+    , m_initialPropellant_kg(rocketConfigFromConfig(cfg).propellantMass_kg)
+    , m_fireControl(1, cfg.combat)   // ownerType = 1 (enemy side)
 {
-    // ── 导弹系统：每个 MissileDef 独立弹匣 + 发射器 ──
-    m_missileMags.reserve(cfg.missiles.size());
-    m_launchers.reserve(cfg.missiles.size());
-    for (const auto& mdef : cfg.missiles) {
-        m_missileMags.emplace_back();
-        if (mdef.ammo) {
-            m_missileMags.back().init(*mdef.ammo, mdef.capacity);
-        }
-        m_launchers.emplace_back(mdef.cooldown_s, 1);
-        m_launchers.back().setMagazine(&m_missileMags.back());
-    }
-
-    // ── 拦截弹发射器预设指令（发射器 1 = KINETIC_INTERCEPTOR）──
-    if (m_launchers.size() > 1) {
-        LaunchCommand base;
-        base.guidance        = GuidanceMode::ImprovedPN;
-        base.navGain         = 5.f;
-        base.fuze            = FuzeMode::Contact;
-        base.proxDist        = 50.f;
-        base.contactStandoff = 5.f;
-        base.isInterceptor   = true;
-        m_launchers[1].setBaseCmd(base);
-    }
-
-    // ── 装甲 ──
-    if (!cfg.armorLayers.empty()) {
-        armor.SetBlockWidth(cfg.blockWidth_m);
-        for (size_t li = 0; li < cfg.armorLayers.size(); ++li) {
-            const auto& layer = cfg.armorLayers[li];
-            armor.AddLayer(layer.name, layer.material, layer.thickness_m);
-            if (!layer.hullSections.empty())
-                armor.BuildHull(static_cast<int>(li), layer.hullSections);
-        }
-        if (!cfg.modules.empty())
-            armor.BuildModules(cfg.modules);
-    }
+    // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
+    ShipHardware::Build(m_hardware, armor, cfg, 1);
 
     // ── 角运动 ──
     setAngularMode(AngularMode::Simulated);
@@ -76,9 +48,6 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     enemyNavParams.tangentialFactor = 3.0f;
     enemyNavParams.orbitDirection   = (rand() % 2 == 0) ? 1.0f : -1.0f;
     enemyNavParams.linearDamping    = 0.005f;
-
-    // ── 能力 ──
-    m_capabilities = cfg.toCapabilities();
 }
 
 // ============================================================
@@ -95,9 +64,14 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
 
     // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向 ──
     if (cmd.thrustRequest > 0.f) {
-        float rad = angle * 3.14159265f / 180.f;
-        sf::Vector2f facingDir(std::cos(rad), std::sin(rad));
-        Rocket::thrust(dt, cmd.thrustRequest, facingDir);
+        // ★ 引擎模块被摧毁 → 停止推进（Rocket 基类不动，此处门控）
+        bool engineAlive = !m_hardware.hasEngine
+                         || !armor.IsModuleDestroyed(m_hardware.engineModuleId);
+        if (engineAlive) {
+            float rad = angle * 3.14159265f / 180.f;
+            sf::Vector2f facingDir(std::cos(rad), std::sin(rad));
+            Rocket::thrust(dt, cmd.thrustRequest, facingDir);
+        }
     }
 
     // ── 旋转：bang-bang 控制器，每帧根据 (误差, 当前角速度) 决定加速/减速 ──
@@ -143,15 +117,22 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
 
     // ── CIWS + 动能拦截器（目标由 FireControl 分配 → FIFO enqueue）──
     {
-        auto* kinLauncher = (m_launchers.size() > 1) ? &m_launchers[1] : nullptr;
+        auto* kinSlot = m_hardware.slotByMission(LauncherDef::Mission::Interceptor);
+        MissileLauncher* kinLauncher = kinSlot ? &kinSlot->launcher : nullptr;
         auto orders = m_fireControl.evaluate(dt, missiles, position, velocity,
                                               kinLauncher);
-        ciws.update(dt, position, velocity, orders.ciwsTarget, bullets, bulletId);
+        for (auto& ciws : m_hardware.ciws) {
+            if (!ciws.isAlive()) continue;   // 炮台模块被摧毁 → 跳过
+            ciws.update(dt, position, velocity, orders.ciwsTarget, bullets, bulletId);
+        }
     }
 
     // ── 拦截弹 FIFO 消费（每帧冷却到就发射）──
-    if (m_launchers.size() > 1)
-        m_launchers[1].update(dt, position, velocity, missiles);
+    {
+        auto* kinSlot = m_hardware.slotByMission(LauncherDef::Mission::Interceptor);
+        if (kinSlot)
+            kinSlot->launcher.update(dt, position, velocity, missiles);
+    }
 
     // ── 主炮 ──
     if (cmd.fireGun.active) {
@@ -170,23 +151,24 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
 
 TelemetrySnapshot::Feedback ShipEnemy::executeGun(const ShipCommand::FireGun& fg, float dt,
                                                     std::vector<Bullet>& bullets, int& bulletId) {
-    float bulletSpeed = enemyGun.getBulletSpeed();
     (void)fg;  // aimPoint 暂未使用，保留预判逻辑
 
-    // 使用 Nagv 做预判瞄准 (复用旧逻辑)
-    // 需要玩家数据，由外部通过 Bullet speed 参数传入
-    // 这里简化为: 如果有 aimPoint 就用它，否则跳过
+    bool fired = false;
     if (fg.active) {
         // 临时: 直接朝 aimPoint 射击
         sf::Vector2f aimDir = fg.aimPoint - position;
         float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
         if (len > 0.001f) {
             aimDir /= len;
-            enemyGun.tryFire(dt, position, velocity, aimDir, bullets, bulletId);
-            return {"GUN", "FIRED"};
+            for (auto& g : m_hardware.guns) {
+                // Gun::tryFire 内部检查 isAlive()（含模块摧毁）
+                if (g.tryFire(dt, position, velocity, aimDir, bullets, bulletId))
+                    fired = true;
+            }
         }
     }
-    return {"GUN", ""};
+    return fired ? TelemetrySnapshot::Feedback{"GUN", "FIRED"}
+                 : TelemetrySnapshot::Feedback{"GUN", ""};
 }
 
 TelemetrySnapshot::Feedback ShipEnemy::executeMissile(const ShipCommand::LaunchMissile& lm, float dt,
@@ -198,11 +180,12 @@ TelemetrySnapshot::Feedback ShipEnemy::executeMissile(const ShipCommand::LaunchM
 
     // 需要 const_cast 因为 MissileLauncher 期望非 const Body*
     LaunchCommand lc;
-    lc.target          = const_cast<ShipPlayer*>(player);  // target 在内部被设为 nullptr
+    lc.target = const_cast<ShipPlayer*>(player);
     (void)lm;  // 使用默认弹种参数
 
-    if (!m_launchers.empty() && m_launchers[0].tryLaunch(dt, position, velocity,
-                                     const_cast<ShipPlayer*>(player), lc, missiles)) {
+    auto* asmSlot = m_hardware.slotByMission(LauncherDef::Mission::AntiShip);
+    if (asmSlot && asmSlot->launcher.tryLaunch(dt, position, velocity,
+                                               const_cast<ShipPlayer*>(player), lc, missiles)) {
         return {"MISSILE", "LAUNCHED"};
     }
     return {"MISSILE", "COOLDOWN"};
@@ -235,9 +218,10 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     snap.velocity = velocity;
     snap.speed_mps = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
 
-    snap.bulletCount = enemyGun.getAmmoCount();
+    const Gun* gun = m_hardware.primaryGun();
+    snap.bulletCount = gun ? gun->getAmmoCount() : 0;
     int totalMissiles = 0;
-    for (const auto& mag : m_missileMags) totalMissiles += mag.getCount();
+    for (const auto& slot : m_hardware.missileSlots) totalMissiles += slot.mag.getCount();
     snap.missileCount = totalMissiles;
 
     return snap;
@@ -266,4 +250,9 @@ bool ShipEnemy::isDead() const {
         }
     }
     return !anyAttackAlive;
+}
+
+float ShipEnemy::getBulletSpeed() const {
+    const Gun* gun = m_hardware.primaryGun();
+    return gun ? gun->getBulletSpeed() : 1000.f;
 }

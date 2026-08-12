@@ -7,13 +7,14 @@ static constexpr float PI = 3.14159265f;
 Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
                const Material* projMat, float radius_m, float length_m,
                int ownerType, sf::Color color,
-               float initialAngle, float lifetime)
+               float initialAngle, float lifetime, float tracerWidth)
     : position(pos), prevPos(pos)
     , velocity(vel + sf::Vector2f(rand() % 30 - 15, rand() % 30 - 15))
     , m_color(color)
     , m_material(projMat)
     , m_length(length_m)
     , m_radius(radius_m)
+    , m_tracerWidth(tracerWidth)
     , Id(id), ownerType(ownerType)
     , mTime(lifetime)
 {
@@ -64,7 +65,7 @@ void Bullet::addBloom(BloomRenderer& bloom) const {
     if (!active) return;
     float base = (ownerType == 0) ? 2.0f : 0.7f;
     if (prevPos.x != 0.f || prevPos.y != 0.f)
-        bloom.addBatchedLine(prevPos, position, base, m_color);
+        bloom.addBatchedLine(prevPos, position, base, m_color, m_tracerWidth);
     else
         bloom.addBatched(position, base, m_color);
 }
