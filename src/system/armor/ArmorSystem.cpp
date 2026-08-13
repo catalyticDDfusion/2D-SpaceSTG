@@ -279,8 +279,8 @@ int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth
     if (angleStep < 0.001f) angleStep = 0.001f;
 
     int count = static_cast<int>(std::ceil(angularSpan / angleStep));
-    if (count < 8)  count = 8;
-    if (count > 720) count = 720;
+    if (count < 16)  count = 16;
+    if (count > 2048) count = 2048;
     return count;
 }
 

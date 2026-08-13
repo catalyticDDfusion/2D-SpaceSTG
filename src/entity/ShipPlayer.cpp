@@ -161,7 +161,6 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
             if (len2 > 0.001f && mag.canSpend(1)) {
                 LaunchCommand lc;
                 lc.aimSource       = m_fireControl.nukeAimSource();  // ★ 驾束制导
-                lc.guidance        = GuidanceMode::PP;
                 lc.navGain         = m_hardware.combat.nuke.navGain;
                 lc.fuze            = FuzeMode::Proximity;
                 lc.proxDist        = m_hardware.combat.nuke.proxDist;
@@ -265,7 +264,6 @@ int ShipPlayer::launchFromLauncher(ShipHardware::MissileSlot& slot, float dt,
 
     LaunchCommand lc;
     lc.target          = target;
-    lc.guidance        = slot.profile.guidance;
     lc.navGain         = slot.profile.navGain;
     lc.fuze            = slot.profile.fuze;
     lc.proxDist        = slot.profile.proxDist;

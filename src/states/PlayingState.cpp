@@ -240,8 +240,8 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             if (dist > 0.0001f) toPlayer /= dist;
             sf::Vector2f initVel = toPlayer * 50.f;
 
-            LaunchCommand testCmd{m_playerShip.get(), GuidanceMode::ImprovedPN,
-                                   5.f, FuzeMode::Contact, 200.f, 10.f};
+            LaunchCommand testCmd{m_playerShip.get(),
+                                   0.5f, FuzeMode::Contact, 200.f, 10.f};
             m_missiles.emplace_back(worldPos, initVel, 1,
                                      m_playerShip.get(), DebugEnemyASM(), testCmd);
             auto& missile = m_missiles.back();

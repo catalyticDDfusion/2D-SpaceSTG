@@ -34,14 +34,17 @@ void MissileLauncher::update(float dt,
                               sf::Vector2f hostPos, sf::Vector2f hostVel,
                               std::list<Missile>& missiles) {
     m_timer += dt;
+    if (m_queue.empty() && m_timer > m_cooldown) m_timer = m_cooldown;  // 空闲封顶，防静默后连发
     if (!isAlive() || !m_magazine) return;   // 绑定模块后含模块摧毁检查
 
     // 绑定模块后从发射器挂架位置发射
     if (m_module.bound()) hostPos = m_module.center();
 
+    const MissileAmmoType& ammo = m_magazine->getAmmoType();  // 弹种提前取出，canSpend/spend 一致
+
     while (m_timer >= m_cooldown && !m_queue.empty()) {
         // ★ 先检查弹药再出队：耗尽时保留队列等补弹（原实现先 pop 再丢命令）
-        if (!m_magazine->canSpend(1))
+        if (!m_magazine->canSpend(ammo.ammoPerShot))
             return;
 
         LaunchCommand cmd = m_queue.front();
@@ -59,8 +62,6 @@ void MissileLauncher::update(float dt,
                 continue;
             liveTarget = cmd.target;
         }
-
-        const MissileAmmoType& ammo = m_magazine->getAmmoType();
 
         missiles.emplace_back(hostPos, hostVel, m_ownerType,
                                liveTarget, ammo, cmd);
@@ -89,18 +90,16 @@ bool MissileLauncher::tryLaunch(float dt,
     if (!m_magazine) return false;
     if (!target) return false;
 
-    if (!m_magazine->canSpend(1)) return false;
+    const MissileAmmoType& ammo = m_magazine->getAmmoType();
+
+    if (!m_magazine->canSpend(ammo.ammoPerShot)) return false;
 
     // 绑定模块后从发射器挂架位置发射
     if (m_module.bound()) hostPos = m_module.center();
 
-    const MissileAmmoType& ammo = m_magazine->getAmmoType();
-
     // 合并发射指令：cmdOverrides 优先，fallback 到弹种默认
     LaunchCommand finalCmd;
     finalCmd.target          = target;
-    finalCmd.guidance        = cmdOverrides.target
-        ? cmdOverrides.guidance   : ammo.defaultGuidance;
     finalCmd.navGain         = cmdOverrides.target
         ? cmdOverrides.navGain    : ammo.defaultNavGain;
     finalCmd.fuze            = cmdOverrides.target

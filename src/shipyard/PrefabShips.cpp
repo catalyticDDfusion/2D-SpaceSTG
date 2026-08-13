@@ -9,11 +9,11 @@ namespace {
 // 反舰导弹: 核战斗部 10kt
 const MissileAmmoDef HVAR_SEED = {
     "HVAR",                                   // name
-    100.f, 200.f, 150000.f, 5000.f,           // 弹体
+    100.f, 200.f, 30000.f, 5000.f,            // 弹体
     { WarheadDef::Kind::Nuclear,
       &Materials::STEEL, 0.10f, 0.0204f,
       4.184e13f, 100.f },                     // 战斗部 (核)
-    GuidanceMode::ImprovedPN, 5.f,
+    0.5f,
     FuzeMode::Proximity, 200.f, 10.f,         // 默认发射指令
     &Materials::ALUMINUM, 0.005f, 2.0f, 0.2f,
     1, sf::Color::Yellow                      // 弹体装甲/弹药库
@@ -22,11 +22,11 @@ const MissileAmmoDef HVAR_SEED = {
 // 动能拦截弹: 钢质杆状战斗部
 const MissileAmmoDef KINETIC_INT_SEED = {
     "KINETIC_INT",                            // name
-    100.f, 200.f, 150000.f, 6000.f,           // 弹体
+    100.f, 200.f, 30000.f, 6000.f,            // 弹体
     { WarheadDef::Kind::Kinetic,
       &Materials::STEEL, 0.10f, 0.0204f,
       0.f, 0.f },                             // 战斗部 (动能)
-    GuidanceMode::ImprovedPN, 5.f,
+    0.5f,
     FuzeMode::Contact, 50.f, 5.f,             // 默认发射指令
     &Materials::ALUMINUM, 0.003f, 2.0f, 0.2f,
     1, sf::Color::Cyan                        // 弹体装甲/弹药库
@@ -138,7 +138,7 @@ ShipConfig PlayerStandard() {
             { "Launcher_ASM", ModuleShape::Rect, 0, -45, 10, 14, 0, S, 0.05f,
               sf::Color(255,200,120), ModuleType::Attack },
             { LauncherDef::Mission::AntiShip, 0.05f, true, "mag_asm",
-              { GuidanceMode::ImprovedPN, 5.f, FuzeMode::Proximity, 200.f, 10.f, false } }),
+              { 0.5f, FuzeMode::Proximity, 200.f, 10.f, false } }),
         ShipModule::Magazine("mag_asm",
             { "Mag_ASM", ModuleShape::Rect, 0, -15, 8, 10, 0, A, 0.02f,
               sf::Color(120,220,220), ModuleType::Ammo },
@@ -148,7 +148,7 @@ ShipConfig PlayerStandard() {
             { "Launcher_Int", ModuleShape::Rect, -24, 50, 8, 12, 0, S, 0.05f,
               sf::Color(120,200,255), ModuleType::Attack },
             { LauncherDef::Mission::Interceptor, 0.05f, false, "mag_int",
-              { GuidanceMode::ImprovedPN, 5.f, FuzeMode::Contact, 50.f, 5.f, true } }),
+              { 0.5f, FuzeMode::Contact, 50.f, 5.f, true } }),
         ShipModule::Magazine("mag_int",
             { "Mag_Int", ModuleShape::Rect, 24, 50, 8, 10, 0, A, 0.02f,
               sf::Color(160,180,255), ModuleType::Ammo },
@@ -227,7 +227,7 @@ ShipConfig EnemyStandard() {
             { "Launcher_ASM", ModuleShape::Rect, 0, -15, 6, 8, 0, S, 0.05f,
               sf::Color(255,200,120), ModuleType::Attack },
             { LauncherDef::Mission::AntiShip, 10.f, false, "mag_asm",
-              { GuidanceMode::ImprovedPN, 5.f, FuzeMode::Proximity, 200.f, 10.f, false } }),
+              { 0.5f, FuzeMode::Proximity, 200.f, 10.f, false } }),
         ShipModule::Magazine("mag_asm",
             { "Mag_ASM", ModuleShape::Rect, -15, 0, 5, 6, 0, A, 0.02f,
               sf::Color(120,220,220), ModuleType::Ammo },
@@ -237,7 +237,7 @@ ShipConfig EnemyStandard() {
             { "Launcher_Int", ModuleShape::Rect, 15, 0, 5, 6, 0, S, 0.05f,
               sf::Color(120,200,255), ModuleType::Attack },
             { LauncherDef::Mission::Interceptor, 0.3f, false, "mag_int",
-              { GuidanceMode::ImprovedPN, 5.f, FuzeMode::Contact, 50.f, 5.f, true } }),
+              { 0.5f, FuzeMode::Contact, 50.f, 5.f, true } }),
         ShipModule::Magazine("mag_int",
             { "Mag_Int", ModuleShape::Rect, 15, 22, 5, 6, 0, A, 0.02f,
               sf::Color(160,180,255), ModuleType::Ammo },

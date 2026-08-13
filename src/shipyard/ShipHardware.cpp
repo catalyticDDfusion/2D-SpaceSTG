@@ -26,7 +26,6 @@ std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
 // ── LaunchProfile → LaunchCommand（拦截弹 baseCmd 用）──
 LaunchCommand launchCommandFromProfile(const LauncherDef::LaunchProfile& p) {
     LaunchCommand c;
-    c.guidance        = p.guidance;
     c.navGain         = p.navGain;
     c.fuze            = p.fuze;
     c.proxDist        = p.proxDist;
@@ -183,7 +182,6 @@ MissileAmmoType ShipHardware::BuildMissileAmmo(const MissileAmmoDef& d,
     a.thrust_N            = d.thrust_N;
     a.exhaustVelocity_mps = d.exhaustVelocity_mps;
     a.warhead             = &warhead;
-    a.defaultGuidance     = d.defaultGuidance;
     a.defaultNavGain      = d.defaultNavGain;
     a.defaultFuze         = d.defaultFuze;
     a.defaultProxDist     = d.defaultProxDist;
