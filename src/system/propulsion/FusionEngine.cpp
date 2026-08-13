@@ -132,8 +132,10 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
         dUsed = runReactorSteps(reactor, dt);
         if (dUsed > deutRemain) dUsed = deutRemain;
     } else {
-        // ★ 燃料耗尽：继续步进反应堆让等离子体逃逸排空，推力自然衰减归零。
-        //   （原实现不步进 → 反应堆状态冻结，喷管每帧输出恒定满推力，空油箱无限加速）
+        // ★ 燃料耗尽 → 泄压排空等离子体，推力自然衰减归零。
+        //   DEPRESS: a=0 停注入（不再白嫖氘），逃逸用缓存的 a_esc_ref 继续排空。
+        if (reactor->mode != ReactorMode::DEPRESS && reactor->mode != ReactorMode::SHUTDOWN)
+            reactor->reacterCtrlTrigger(3);
         runReactorSteps(reactor, dt);
         dUsed = 0.f;
     }

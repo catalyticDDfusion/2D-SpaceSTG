@@ -2,7 +2,7 @@
 #include "../system/armor/Material.h"      // Material, Materials
 #include "../system/armor/ArmorPlate.h"    // ModuleSpec, HullSection, ModuleShape, ModuleType
 #include "../system/weapon/AmmoType.h"     // AmmoType, AmmoSlot
-#include "../system/weapon/MissileAmmoType.h" // GuidanceMode, FuzeMode
+#include "../system/weapon/MissileAmmoType.h" // FuzeMode
 #include "../system/fluid/Tank.h"          // FluidType
 #include <vector>
 
@@ -48,8 +48,7 @@ struct LauncherDef {
     const char* magazineModuleId = nullptr;  // ★ 指向本舰 Magazine 模块 id
 
     struct LaunchProfile {          // 发射预设（替代 executeCommand/setBaseCmd 硬编码）
-        GuidanceMode guidance        = GuidanceMode::ImprovedPN;
-        float        navGain         = 5.f;
+        float        navGain         = 0.5f;
         FuzeMode     fuze            = FuzeMode::Proximity;
         float        proxDist        = 200.f;
         float        contactStandoff = 10.f;
@@ -115,15 +114,14 @@ struct MissileAmmoDef {
     // 弹体
     float dryMass_kg        = 100.f;
     float propellantMass_kg = 200.f;
-    float thrust_N          = 150000.f;
+    float thrust_N          = 30000.f;
     float exhaustVelocity_mps = 5000.f;
 
     // 战斗部（内嵌定义 → 装配器实例化）
     WarheadDef warhead;
 
     // 默认发射指令（LauncherDef.profile 可覆盖）
-    GuidanceMode defaultGuidance = GuidanceMode::ImprovedPN;
-    float        defaultNavGain  = 5.f;
+    float        defaultNavGain  = 0.5f;
     FuzeMode     defaultFuze     = FuzeMode::Proximity;
     float        defaultProxDist = 200.f;
     float        defaultStandoff = 10.f;

@@ -7,15 +7,6 @@ class Warhead;
 class Body;
 
 // ============================================================
-// 制导模式
-// ============================================================
-enum class GuidanceMode : uint8_t {
-    PP = 0,         // 纯追逐
-    PN = 1,         // 比例导引
-    ImprovedPN = 2, // 改进PN (拦截航线)
-};
-
-// ============================================================
 // 引信模式
 // ============================================================
 enum class FuzeMode : uint8_t {
@@ -28,8 +19,7 @@ enum class FuzeMode : uint8_t {
 // ============================================================
 struct LaunchCommand {
     Body*        target          = nullptr;
-    GuidanceMode guidance        = GuidanceMode::ImprovedPN;
-    float        navGain         = 5.f;
+    float        navGain         = 0.5f;
     FuzeMode     fuze            = FuzeMode::Proximity;
     float        proxDist        = 200.f;
     float        contactStandoff = 10.f;
@@ -56,8 +46,7 @@ struct MissileAmmoType {
     const Warhead* warhead    = nullptr;
 
     // ---- 默认发射指令 ----
-    GuidanceMode defaultGuidance   = GuidanceMode::ImprovedPN;
-    float        defaultNavGain    = 5.f;
+    float        defaultNavGain    = 0.5f;
     FuzeMode     defaultFuze       = FuzeMode::Proximity;
     float        defaultProxDist   = 200.f;
     float        defaultStandoff   = 10.f;

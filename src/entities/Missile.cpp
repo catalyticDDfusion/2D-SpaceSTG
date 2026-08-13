@@ -32,8 +32,6 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , ownerType(ownerType)
     , m_warhead(ammo.warhead ? ammo.warhead : &s_defaultNuke)
     , m_target(target)
-    , m_guidance(cmd.guidance)
-    , m_navGain(cmd.navGain)
     , m_fuze(cmd.fuze)
     , m_proxFuseDist(cmd.proxDist)
     , m_contactStandoff(cmd.contactStandoff)
@@ -50,7 +48,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     shape.setPosition(position);
 
     m_prevPos = pos;
-    nagvF = rand() % 100 / 100.f * 0.4f + 0.2f;
+    m_navGain = 0.95f * cmd.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
 
     // ── 装甲：等腰三角形甲片 (尺寸来自弹种配置) ──
     float hl = ammo.bodyLength * 0.5f;  // 半长
@@ -82,7 +80,7 @@ void Missile::update(float deltaTime) {
         sf::Vector2f thrustDir(0.f, 0.f);
 
         if (hasTarget) {
-            thrustDir = missileAi(position, velocity, targetPos, targetVel, nagvF);
+            thrustDir = missileAi(position, velocity, targetPos, targetVel, m_navGain);
         } else {
             // ★ 驾束制导：每帧从动态源读取当前鼠标位置
             if (m_aimSource)
@@ -93,7 +91,7 @@ void Missile::update(float deltaTime) {
 
         float dirLen2 = thrustDir.x * thrustDir.x + thrustDir.y * thrustDir.y;
         if (dirLen2 > 0.0001f) {
-            auto result = thrust(deltaTime, 0.2f, thrustDir);
+            auto result = thrust(deltaTime, 1.0f, thrustDir);
 
             if (result.active && m_exhaust) {
                 sf::Vector2f dir = thrustDir / std::sqrt(dirLen2);

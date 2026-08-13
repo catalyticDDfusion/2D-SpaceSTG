@@ -27,15 +27,13 @@ private:
 
 public:
     int ownerType;
-    float nagvF;
     const Warhead* m_warhead = nullptr;
 
     // 制导 & 引信
     Body*        m_target         = nullptr;
     bool         m_targetDied     = false;  // cleanup 置位 → Missile::update 3s 自毁
     int          m_batchId        = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
-    GuidanceMode m_guidance       = GuidanceMode::ImprovedPN;
-    float        m_navGain        = 5.f;
+    float        m_navGain        = 0.5f;
     FuzeMode     m_fuze           = FuzeMode::Proximity;
     float        m_proxFuseDist   = 200.f;
     float        m_contactStandoff = 10.f;
