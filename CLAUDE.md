@@ -38,7 +38,8 @@ space_stg/
 │   └── EnemyCmd.h / .cpp          # ★ AI指令：读TelemetrySnapshot+战场状态→产出ShipCommand
 ├── src/shipyard/                  # 舰船配置与工厂
 │   ├── ShipConfig.h               # ★ 舰船配置（纯数据）：引擎/武器/装甲/传感器/乘员/碰撞箱
-│   └── PrefabShips.h / .cpp       # 预制舰船库：PlayerStandard() / EnemyStandard()
+│   ├── ShipConfigIO.h / .cpp      # ★ 舰船配置文本读写：save/load + exportPrefabs（data/ships/*.txt 为唯一数据源）
+│   └── ShipHardware.h / .cpp      # ★ 装配器：ShipConfig → 运行时子系统（Gun/Ciws/Launcher/Tank/Engine...）
 ├── src/states/                    # 游戏状态（策略模式）
 │   ├── PlayingState.h / .cpp      # ★ 游戏本体：持有ShipPlayer/Enemy/Bullet/Missile/UI/系统
 │   ├── MainMenuState.h / .cpp     # 主菜单状态
@@ -51,7 +52,7 @@ space_stg/
 │   │   ├── ArmorFragmentation.h/.cpp # ★ crater/spall/ejecta/等离子体 物理模型 (移植自 addon/new.cpp)
 │   │   └── ArmorSystem.h / .cpp   # ★ 装甲系统：层管理/甲片/模块/射线求交/范围伤害/crater切削
 │   ├── fluid/                     # 流体子系统
-│   │   ├── Tank.h                 # 储罐：FluidType(Deut/H2O/Coolant)+优先级+reserve
+│   │   ├── Tank.h                 # 储罐：FluidType(Deut/H2O)+优先级+reserve
 │   │   └── FluidSystem.h / .cpp   # ★ 全舰流体分配：draw/reload/多罐优先级排序
 │   ├── propulsion/                # 推进子系统
 │   │   ├── FusionEngine.h / .cpp  # ★ 聚变引擎：封装Reacter+Nozzle+独立氘/水质量流率
@@ -111,6 +112,7 @@ space_stg/
 │   ├── lib/                       # 静态库(.a)
 │   └── bin/                       # 运行时DLL
 ├── assets/                        # 资源目录: 纹理/音效 + 4 个 GLSL shader
+├── data/ships/                    # ★ 舰船配置数据源（*.txt，ShipConfigIO 读写；编辑器/手写均可）
 ├── output/                        # 编译产物 + arial.ttf + sfml dll
 └── CMakeLists.txt                 # 构建：C++17, GLOB_RECURSE src/*.cpp, 链接5个sfml模块
 ```
@@ -168,7 +170,7 @@ struct ShipCommand {
 ### 舰船配置到能力推导
 
 ```
-ShipConfig (PrefabShips::PlayerStandard())
+ShipConfig (data/ships/*.txt → ShipConfigIO::load)
     │
     ├──▶ ShipPlayer/ShipEnemy 构造函数 — 组装子系统
     │
@@ -309,7 +311,7 @@ ArmorSystem (一艘船的全部防护)
 
 ```
 FluidSystem (全舰流体分配)
-  ├── Tank[] — 多储罐（Deut/H2O/Coolant）
+  ├── Tank[] — 多储罐（Deut/H2O）
   │   ├── priority (0=优先消耗, 1=常规, 2=应急)
   │   ├── reserve (应急保留量)
   │   └── isAlive (模块损伤标记)
@@ -529,7 +531,7 @@ cmake --build . -j 8               # 编译
 - [x] **Cmd/Entity分层** — 输入/AI→ShipCommand→Entity→TelemetrySnapshot单向数据流
 - [x] **状态机重写** — 栈式StateMachine+延迟执行+透明状态(Paused/Settings浮层)
 - [x] **UI组件化** — Instrument(只读)/Control(只写)/Panel(布局)/CommandQueue
-- [x] **ShipConfig配置化** — 舰船由纯数据配置组装，PrefabShips工厂
+- [x] **ShipConfig配置化** — 舰船由纯数据配置组装；data/ships/*.txt 为唯一数据源（ShipConfigIO 读写，PrefabShips 已删除）
 - [x] **系统子目录重组** — armor/fluid/propulsion/weapon/子系统独立目录+世界系统移至world/
 - [x] **拦截弹正反馈** — TrackStore 剔除拦截弹（isInterceptor），防止双方互射
 - [x] **批次拦截体系** — FireBatch 批次管理，全灭才补发，全局批次计数

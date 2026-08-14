@@ -1,5 +1,6 @@
 #pragma once
 #include "../armor/Material.h"
+#include "warhead/WarheadDef.h"
 #include <SFML/Graphics/Color.hpp>
 #include <cstdint>
 
@@ -31,7 +32,11 @@ struct LaunchCommand {
 };
 
 // ============================================================
-// MissileAmmoType — 导弹弹种定义
+// MissileAmmoType — 导弹弹种定义（唯一弹种结构）
+// ============================================================
+// 弹种 + 战斗部定义"放一起"：warheadDef 是配置层（序列化/编辑器用），
+// warhead 是装配器注入的运行时实例（ShipHardware::makeWarhead）。
+// 取代旧的 MissileAmmoDef/MissileAmmoType 双份平行结构。
 // ============================================================
 struct MissileAmmoType {
     const char* name          = "HVAR";
@@ -43,7 +48,8 @@ struct MissileAmmoType {
     float exhaustVelocity_mps = 5000.f;
 
     // ---- 战斗部 ----
-    const Warhead* warhead    = nullptr;
+    WarheadDef     warheadDef;            // 配置定义（内嵌）
+    const Warhead* warhead     = nullptr; // 运行时实例（装配器注入）
 
     // ---- 默认发射指令 ----
     float        defaultNavGain    = 0.5f;

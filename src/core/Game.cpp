@@ -3,6 +3,7 @@
 #include "MainMenuState.h"
 #include "PausedState.h"
 #include "SettingsState.h"
+#include "EditorState.h"
 #include "../world/music.h"
 #include "Utility.h"
 
@@ -22,8 +23,22 @@ Game::~Game() = default;
 // 状态机初始化
 // ============================================================
 
-void Game::initStateMachine() {
-    // --- 创建主菜单状态 ---
+// 舰船编辑器：独立状态，测试时 replace 到 PlayingState（auto 判定玩家/敌舰）
+void Game::buildEditor() {
+    auto editor = std::make_unique<EditorState>();
+    editor->setWindow(&m_window);
+    editor->setOnBack([this]() { buildMainMenu(); });
+    editor->setOnTest([this](ShipConfigIO::ShipDocument player,
+                             ShipConfigIO::ShipDocument enemy) {
+        auto playing = std::make_unique<PlayingState>(std::move(player), std::move(enemy));
+        playing->setWindow(&m_window);
+        m_fsm.replace(std::move(playing));
+    });
+    m_fsm.replace(std::move(editor));
+}
+
+// 创建主菜单状态并接好全部回调
+void Game::buildMainMenu() {
     auto mainMenu = std::make_unique<MainMenuState>();
     mainMenu->setWindow(&m_window);
     mainMenu->setOnStartGame([this]() {
@@ -42,8 +57,12 @@ void Game::initStateMachine() {
     mainMenu->setOnExitGame([this]() {
         m_window.close();
     });
-
+    mainMenu->setOnEditor([this]() { buildEditor(); });
     m_fsm.replace(std::move(mainMenu));
+}
+
+void Game::initStateMachine() {
+    buildMainMenu();
 
     // 启动背景音乐
     MusicPlayer::getInstance().play("assets/bgm.ogg", true);

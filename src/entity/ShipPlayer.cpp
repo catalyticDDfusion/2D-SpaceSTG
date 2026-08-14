@@ -7,6 +7,7 @@
 #include "../world/effects.h"
 #include "../world/AreaDamage.h"
 #include "../world/FireControl.h"
+#include "../world/ShipRenderer.h"
 #include <cmath>
 #include <algorithm>
 
@@ -15,7 +16,7 @@
 // ============================================================
 
 ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
-    : Body(pos, vel, cfg.dryMass_kg, 0.f, 0.f)
+    : Body(pos, vel, ShipDryMassKg(cfg), 0.f, 0.f)
     , m_fireControl(0, cfg.combat)   // ownerType = 0 (player side)
 {
     // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
@@ -421,7 +422,8 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
 
 void ShipPlayer::draw(sf::RenderWindow& window) {
     m_propulsion.drawExhaust(window);
-    armor.Draw(window);
+    if (ShipRenderer::isWireframe()) armor.Draw(window);
+    else ShipRenderer::draw(window, armor);
 }
 
 void ShipPlayer::drawExhaustSplashes(sf::RenderWindow& window,

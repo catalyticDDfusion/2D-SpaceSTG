@@ -61,10 +61,6 @@ struct ShipHardware {
     // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);
 
-    // 弹种转换（MissileAmmoDef + 战斗部实例 → MissileAmmoType）
-    static MissileAmmoType BuildMissileAmmo(const MissileAmmoDef& def,
-                                            const Warhead& warhead);
-
     // 引擎模块查找（敌舰 Rocket 基类初始化用）
     static const EngineDef* FindEngine(const ShipConfig& cfg);
 

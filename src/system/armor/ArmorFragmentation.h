@@ -26,6 +26,8 @@ struct Output {
 
     // Spall (仅未穿透时产生)
     bool  hasSpall        = false;
+    float spallDepth_m    = 0.f;        // 层裂 scab 厚度 (出口面崩落深度)
+    float spallRadius_m   = 0.f;        // 崩落半径
     float spallMass_kg    = 0.f;
     float spallVelocity_mps = 0.f;
     int   spallCount      = 0;

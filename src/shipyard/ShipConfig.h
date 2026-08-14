@@ -57,9 +57,6 @@ struct LauncherDef {
     LaunchProfile profile;
 };
 
-// ── 弹药架 ──
-struct MissileAmmoDef;   // 前置声明（本文件下方定义）
-
 // ── 近防炮台 ──
 struct CiwsDef {
     float cooldown_s    = 0.03f;
@@ -92,53 +89,17 @@ struct EngineDef {
     float propellantMass_kg   = 0.f;
 };
 
-// ── 战斗部定义（配置层参数；装配时实例化为 Warhead 对象）──
-struct WarheadDef {
-    enum class Kind { Kinetic, Nuclear };
-    Kind kind = Kind::Kinetic;
+// 反应堆容积 (m³) = 以模块半宽(正方形半边长)为半径的球体积 —— 硬件推导
+// ShipHardware::Build 装配时覆盖 reactorVolume_m3，取代预制数值。
+inline float ReactorVolumeM3(float halfWidth) {
+    const float PI = 3.14159265f;
+    const float r  = halfWidth;
+    return (4.f/3.f)*PI*r*r*r;
+}
 
-    // Kinetic（→ KineticWarhead: 材料+半径+长度 → 质量推导）
-    const Material* material = &Materials::STEEL;
-    float radius_m = 0.10f;
-    float length_m = 0.02f;
-
-    // Nuclear（→ NuclearWarhead: 能量 + 等离子体质量）
-    float yield_J      = 4.184e13f;   // 10 kt TNT
-    float plasmaMass_kg = 100.f;
-};
-
-// ── 配置侧弹种（= MissileAmmoType 字段 + 内嵌战斗部定义）──
-struct MissileAmmoDef {
-    const char* name = "HVAR";
-
-    // 弹体
-    float dryMass_kg        = 100.f;
-    float propellantMass_kg = 200.f;
-    float thrust_N          = 30000.f;
-    float exhaustVelocity_mps = 5000.f;
-
-    // 战斗部（内嵌定义 → 装配器实例化）
-    WarheadDef warhead;
-
-    // 默认发射指令（LauncherDef.profile 可覆盖）
-    float        defaultNavGain  = 0.5f;
-    FuzeMode     defaultFuze     = FuzeMode::Proximity;
-    float        defaultProxDist = 200.f;
-    float        defaultStandoff = 10.f;
-
-    // 弹体装甲
-    const Material* bodyScheme    = &Materials::ALUMINUM;
-    float           bodyThickness = 0.005f;
-    float           bodyLength    = 2.0f;
-    float           bodyWidth     = 0.2f;
-
-    // 弹药库
-    int        ammoPerShot = 1;
-    sf::Color  color       = sf::Color::Yellow;
-};
-
+// ── 弹药架（弹种 + 战斗部内嵌，唯一弹种结构 MissileAmmoType，见 MissileAmmoType.h）──
 struct MagazineDef {
-    MissileAmmoDef ammo;
+    MissileAmmoType ammo;
     int capacity = 0;
 };
 
@@ -234,7 +195,9 @@ struct ShipConfig {
     BaseClass baseClass = BaseClass::Rocket;
 
     // ── 运动参数 ──
-    float dryMass_kg         = 80.f;
+    // ★ 干质量改为推导: 干质量 = 模块 + 装甲 + 结构 (ShipDryMassKg)
+    //    模块/装甲由几何推导, 本字段只存"结构残余"(手填, 当前 0)
+    float structureMass_kg   = 0.f;
     float maxAngularVel_dps  = 240.f;
     float angularAccel_dps2  = 360.f;
 
@@ -274,3 +237,26 @@ struct ShipConfig {
     bool forceNoRadar = false;
     bool forceNoECM   = false;
 };
+
+// ════════════════════════════════════════════════════════════
+// 干质量推导: 干质量 = 模块 + 装甲 + 结构
+//   - 装甲: Σ(层: 各段面面积×厚度×层材料密度)  [几何推导]
+//   - 模块: Σ(模块面面积×厚度×材料密度)        [待实现 → 当前不计]
+//   - 结构: structureMass_kg (配置字段, 残余)   [手填 → 当前 0]
+// ════════════════════════════════════════════════════════════
+inline float ArmorMassKg(const ShipConfig& cfg) {
+    float m = 0.f;
+    for (const auto& l : cfg.layers) {
+        const float rho = (l.material && l.material->density > 0.f)
+                              ? l.material->density : 7800.f;
+        for (const auto& s : l.hullSections) {
+            const float area = (s.wStart + s.wEnd) * 0.5f * (s.yEnd - s.yStart);  // 梯形面面积 (w=全宽)
+            m += area * l.thickness_m * rho;
+        }
+    }
+    return m;
+}
+
+inline float ShipDryMassKg(const ShipConfig& cfg) {
+    return cfg.structureMass_kg + ArmorMassKg(cfg);   // + 模块质量 (待实现)
+}

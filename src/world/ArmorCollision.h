@@ -170,9 +170,17 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
 
             auto fragResult = ArmorFrag::Compute(fi);
 
-            // ── crater 切削 (唯一伤害途径) ──
-            rh.armor->ApplyImpactCrater(rh.idx,
-                fragResult.craterRadius_m, fragResult.craterDepth_m, rh.lp);
+            // 弹丸世界来向 (归一化, 用于入口/出口面判定)
+            sf::Vector2f inDir = bullet.GetVelocity();
+            float inLen2 = inDir.x * inDir.x + inDir.y * inDir.y;
+            sf::Vector2f incomingDir = (inLen2 > 0.0001f)
+                                     ? inDir / std::sqrt(inLen2)
+                                     : sf::Vector2f(1.f, 0.f);
+
+            // ── 弹丸命中: 按来向分入口/出口面, 入口挖坑 + 出口崩落 ──
+            rh.armor->ApplyImpact(rh.idx, rh.lp, incomingDir,
+                fragResult.craterRadius_m, fragResult.craterDepth_m,
+                fragResult.spallRadius_m, fragResult.spallDepth_m);
 
             HitInfo info;
             info.armor            = rh.armor;
@@ -189,12 +197,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             info.plateThickness_m = plate.originalThickness_m;
             info.ownerType        = bullet.getOwnerType();
             info.impactSpeed_mps  = rs;
-            {
-                sf::Vector2f dir = bullet.GetVelocity();
-                float len2 = dir.x * dir.x + dir.y * dir.y;
-                info.incomingDir = (len2 > 0.0001f) ? dir / std::sqrt(len2)
-                                                    : sf::Vector2f(1.f, 0.f);
-            }
+            info.incomingDir      = incomingDir;
             info.fragOutput = fragResult;
 
             if (plate.moduleId >= 0 && plate.IsDestroyed()) {

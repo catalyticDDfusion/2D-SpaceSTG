@@ -28,6 +28,15 @@ MainMenuPage::MainMenuPage()
         sf::Color(40, 40, 40, 240)
     );
 
+    // 编辑器按钮
+    editorButton.setSize(sf::Vector2f(280.f, 60.f));
+    editorButton.setText("Ship Editor");
+    editorButton.setColors(
+        sf::Color(40, 60, 80, 200),
+        sf::Color(60, 100, 120, 220),
+        sf::Color(20, 30, 50, 240)
+    );
+
     // 退出按钮
     exitButton.setSize(sf::Vector2f(280.f, 60.f));
     exitButton.setText("Exit");
@@ -71,6 +80,13 @@ void MainMenuPage::setOnSettings(std::function<void()> callback) {
     });
 }
 
+void MainMenuPage::setOnEditor(std::function<void()> callback) {
+    onEditor = std::move(callback);
+    editorButton.setCallback([this]() {
+        if (onEditor) onEditor();
+    });
+}
+
 // 供 Game 调用，根据窗口大小布局元素
 void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
     // 固定逻辑分辨率为 1600x1200，保证配合 Viewport 不变形
@@ -89,14 +105,16 @@ void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
                                         static_cast<float>(winSize.y)));
 
     // 按钮垂直排列
-    startButton.setPosition(sf::Vector2f(cx - 140.f, cy - 60.f));
-    settingsButton.setPosition(sf::Vector2f(cx - 140.f, cy + 30.f));
-    exitButton.setPosition(sf::Vector2f(cx - 140.f, cy + 120.f));
+    startButton.setPosition(sf::Vector2f(cx - 140.f, cy - 90.f));
+    settingsButton.setPosition(sf::Vector2f(cx - 140.f, cy - 15.f));
+    editorButton.setPosition(sf::Vector2f(cx - 140.f, cy + 60.f));
+    exitButton.setPosition(sf::Vector2f(cx - 140.f, cy + 135.f));
 }
 
 void MainMenuPage::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     startButton.handleEvent(event, window);
     settingsButton.handleEvent(event, window);
+    editorButton.handleEvent(event, window);
     exitButton.handleEvent(event, window);
 }
 
@@ -110,6 +128,7 @@ void MainMenuPage::render(sf::RenderWindow& window) {
     window.draw(titleText);
     startButton.render(window);
     settingsButton.render(window);
+    editorButton.render(window);
     exitButton.render(window);
     mouseCrosshair.drawAt(window, 1.f);
 }
