@@ -88,6 +88,8 @@ static void computeSpall(const Input& in, float craterRadius,
     int   nFrag = (mSpall > mFrag) ? static_cast<int>(std::round(mSpall / mFrag)) : 1;
 
     out.hasSpall        = true;
+    out.spallDepth_m    = hSpall;
+    out.spallRadius_m   = rSpall;
     out.spallMass_kg    = mSpall;
     out.spallVelocity_mps = vSpall;
     out.spallCount      = nFrag;

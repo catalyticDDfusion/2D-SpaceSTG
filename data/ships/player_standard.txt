@@ -1,0 +1,459 @@
+# Standard Cruiser (player_standard) — Space STG 舰船配置
+# 由 ShipConfigIO::save 生成；可手写编辑或由编辑器导出。
+prefabId = player_standard
+name = "Standard Cruiser"
+baseClass = Body
+structureMass = 0
+maxAngularVel = 240
+angularAccel = 360
+blockWidth = 0.00999999978
+colliderW = 9
+colliderH = 19
+hasCrew = true
+crewHP = 100
+canTrackTarget = false
+radarRange = 0
+hasECM = false
+hasDecoy = false
+canRepair = false
+forceNoRadar = false
+forceNoECM = false
+
+[layer]
+name = 惠盾
+material = Steel
+thickness = 0.0199999996
+reflective = true
+[layer.section]
+yStart = -35
+yEnd = -27
+wStart = 0
+wEnd = 7
+segments = 5
+[layer.section]
+yStart = -27
+yEnd = -10
+wStart = 7
+wEnd = 10
+segments = 6
+[layer.section]
+yStart = -10
+yEnd = 12
+wStart = 10
+wEnd = 10
+segments = 9
+[layer.section]
+yStart = 12
+yEnd = 17
+wStart = 10
+wEnd = 13
+segments = 5
+[layer.section]
+yStart = 17
+yEnd = 27
+wStart = 13
+wEnd = 13
+segments = 4
+[layer.section]
+yStart = 27
+yEnd = 34
+wStart = 13
+wEnd = 9
+segments = 2
+
+[layer]
+name = 主装甲
+material = Steel
+thickness = 0.100000001
+reflective = true
+[layer.section]
+yStart = -33
+yEnd = -26
+wStart = 0
+wEnd = 6
+segments = 5
+[layer.section]
+yStart = -26
+yEnd = -9
+wStart = 6
+wEnd = 8
+segments = 6
+[layer.section]
+yStart = -9
+yEnd = 11
+wStart = 8
+wEnd = 8
+segments = 9
+[layer.section]
+yStart = 11
+yEnd = 17
+wStart = 8
+wEnd = 11
+segments = 5
+[layer.section]
+yStart = 17
+yEnd = 26
+wStart = 11
+wEnd = 11
+segments = 4
+[layer.section]
+yStart = 26
+yEnd = 33
+wStart = 11
+wEnd = 7
+segments = 2
+
+[module]
+id = main_gun
+name = MainGun
+role = Gun
+shape = Rect
+cx = 0
+cy = -23
+hw = 2
+hh = 3
+bottomHW = 0
+material = Steel
+thickness = 0.0599999987
+color = 255,160,40
+type = Attack
+canCookoff = false
+
+[module.gun]
+cooldown = 0.0500000007
+muzzleDist = 0
+
+[module.gun.slot]
+name = AP
+material = Steel
+radius = 0.0399999991
+length = 0.0254999995
+speed = 20000
+color = 255,240,100
+ammoPerShot = 1
+tracerWidth = 8
+capacity = 10000
+
+[module]
+id = ciws_l
+name = CIWS_L
+role = Ciws
+shape = Rect
+cx = -3
+cy = 18
+hw = 1
+hh = 1
+bottomHW = 0
+material = Aluminum
+thickness = 0.0199999996
+color = 100,255,100
+type = Attack
+canCookoff = false
+
+[module.ciws]
+cooldown = 0.00999999978
+closingTime = 4
+muzzleDist = 25
+capacity = 5000
+name = CIWS
+material = Steel
+radius = 0.00999999978
+length = 0.203999996
+speed = 2000
+color = 255,255,0
+ammoPerShot = 1
+tracerWidth = 4
+
+[module]
+id = ciws_r
+name = CIWS_R
+role = Ciws
+shape = Rect
+cx = 3
+cy = 18
+hw = 1
+hh = 1
+bottomHW = 0
+material = Aluminum
+thickness = 0.0199999996
+color = 100,255,100
+type = Attack
+canCookoff = false
+
+[module.ciws]
+cooldown = 0.00999999978
+closingTime = 4
+muzzleDist = 25
+capacity = 5000
+name = CIWS
+material = Steel
+radius = 0.00999999978
+length = 0.203999996
+speed = 2000
+color = 255,255,0
+ammoPerShot = 1
+tracerWidth = 4
+
+[module]
+id = crew
+name = Crew
+role = Hull
+shape = Rect
+cx = 0
+cy = -16
+hw = 2
+hh = 4
+bottomHW = 0
+material = Titanium
+thickness = 0.0799999982
+color = 80,180,255
+type = Crew
+canCookoff = false
+
+[module]
+id = deut_tank
+name = DeutTank
+role = Tank
+shape = Rect
+cx = 0
+cy = 13
+hw = 2
+hh = 2
+bottomHW = 0
+material = Steel
+thickness = 0.00499999989
+color = 80,220,220
+type = PowerStorage
+canCookoff = false
+
+[module.tank]
+fluid = Deut
+capacity = 6702
+priority = 0
+reserveFraction = 0.100000001
+
+[module]
+id = h2o_tank
+name = H2OTank
+role = Tank
+shape = Rect
+cx = 0
+cy = -4
+hw = 3
+hh = 7
+bottomHW = 0
+material = Aluminum
+thickness = 0.00300000003
+color = 200,200,220
+type = Propulsion
+canCookoff = false
+
+[module.tank]
+fluid = H2O
+capacity = 339292
+priority = 0
+reserveFraction = 0.100000001
+
+[module]
+id = reactor
+name = Reactor
+role = Engine
+shape = Rect
+cx = 0
+cy = 24
+hw = 5
+hh = 5
+bottomHW = 0
+material = Titanium
+thickness = 0.100000001
+color = 200,100,200
+type = PowerGen
+canCookoff = false
+
+[module.engine]
+type = Fusion
+reactorVolume = 268
+expansionRatio = 50
+maxThrust = 0
+exhaustVelocity = 0
+propellantMass = 0
+
+[module]
+id = nozzle
+name = Nozzle
+role = Nozzle
+shape = Trap
+cx = 0
+cy = 31
+hw = 1
+hh = 2
+bottomHW = 2
+material = Steel
+thickness = 0.0299999993
+color = 160,160,160
+type = Propulsion
+canCookoff = false
+
+[module]
+id = launcher_asm
+name = Launcher_ASM
+role = Launcher
+shape = Rect
+cx = 0
+cy = -8
+hw = 2
+hh = 3
+bottomHW = 0
+material = Steel
+thickness = 0.0500000007
+color = 255,200,120
+type = Attack
+canCookoff = false
+
+[module.launcher]
+mission = AntiShip
+cooldown = 0.0500000007
+canBeamRiding = true
+magazineModuleId = mag_asm
+
+[module.launcher.profile]
+navGain = 0.5
+fuze = Proximity
+proxDist = 200
+contactStandoff = 10
+isInterceptor = false
+
+[module]
+id = mag_asm
+name = Mag_ASM
+role = Magazine
+shape = Rect
+cx = 0
+cy = -3
+hw = 1
+hh = 2
+bottomHW = 0
+material = Aluminum
+thickness = 0.0199999996
+color = 120,220,220
+type = Ammo
+canCookoff = false
+
+[module.magazine]
+capacity = 12
+
+[module.magazine.ammo]
+name = HVAR
+dryMass = 100
+propellantMass = 200
+thrust = 30000
+exhaustVelocity = 5000
+defaultNavGain = 0.5
+defaultFuze = Proximity
+defaultProxDist = 200
+defaultStandoff = 10
+bodyMaterial = Aluminum
+bodyThickness = 0.00499999989
+bodyLength = 2
+bodyWidth = 0.200000003
+ammoPerShot = 1
+color = 255,255,0
+
+[module.magazine.ammo.warhead]
+kind = Nuclear
+material = Steel
+radius = 0.100000001
+length = 0.0204000007
+yield = 4.18399985e+13
+plasmaMass = 100
+
+[module]
+id = launcher_int
+name = Launcher_Int
+role = Launcher
+shape = Rect
+cx = -4
+cy = 9
+hw = 1
+hh = 2
+bottomHW = 0
+material = Steel
+thickness = 0.0500000007
+color = 120,200,255
+type = Attack
+canCookoff = false
+
+[module.launcher]
+mission = Interceptor
+cooldown = 0.0500000007
+canBeamRiding = false
+magazineModuleId = mag_int
+
+[module.launcher.profile]
+navGain = 0.5
+fuze = Contact
+proxDist = 50
+contactStandoff = 5
+isInterceptor = true
+
+[module]
+id = mag_int
+name = Mag_Int
+role = Magazine
+shape = Rect
+cx = 4
+cy = 9
+hw = 1
+hh = 2
+bottomHW = 0
+material = Aluminum
+thickness = 0.0199999996
+color = 160,180,255
+type = Ammo
+canCookoff = false
+
+[module.magazine]
+capacity = 24
+
+[module.magazine.ammo]
+name = KINETIC_INT
+dryMass = 100
+propellantMass = 200
+thrust = 30000
+exhaustVelocity = 6000
+defaultNavGain = 0.5
+defaultFuze = Contact
+defaultProxDist = 50
+defaultStandoff = 5
+bodyMaterial = Aluminum
+bodyThickness = 0.00300000003
+bodyLength = 2
+bodyWidth = 0.200000003
+ammoPerShot = 1
+color = 0,255,255
+
+[module.magazine.ammo.warhead]
+kind = Kinetic
+material = Steel
+radius = 0.100000001
+length = 0.0204000007
+yield = 0
+plasmaMass = 0
+
+[combat]
+phi = 0.200000003
+ciwsMaxTime = 4
+asmSalvoCount = 4
+maxBatchesPerShip = 1
+maxBatchesGlobal = 2
+batchSize = 2
+
+[combat.nuke]
+proxDist = 300
+contactStandoff = 10
+navGain = 1
+
+[control]
+throttleMin = 0.25
+throttleMax = 4
+afterburnerMax = 1

@@ -23,6 +23,7 @@ public:
     void setOnStartGame(std::function<void()> cb)  { m_mainMenu.setOnStartGame(std::move(cb)); }
     void setOnSettings(std::function<void()> cb)    { m_mainMenu.setOnSettings(std::move(cb)); }
     void setOnExitGame(std::function<void()> cb)    { m_mainMenu.setOnExitGame(std::move(cb)); }
+    void setOnEditor(std::function<void()> cb)      { m_mainMenu.setOnEditor(std::move(cb)); }
 
     void setWindow(sf::RenderWindow* w) { m_window = w; }
 

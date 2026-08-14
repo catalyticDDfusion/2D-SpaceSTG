@@ -13,7 +13,7 @@
 #include "../world/effects.h"
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
-#include "../shipyard/PrefabShips.h"
+#include "../shipyard/ShipConfigIO.h"
 #include <SFML/System/Clock.hpp>
 #include <list>
 #include <vector>
@@ -27,6 +27,8 @@
 class PlayingState : public IGameState {
 public:
     PlayingState();
+    // 外部舰船配置（编辑器测试用）：跳过 data/ships 文件加载，直接用传入文档
+    PlayingState(ShipConfigIO::ShipDocument player, ShipConfigIO::ShipDocument enemy);
 
     void handleEvent(const sf::Event& event, sf::RenderWindow& window) override;
     void update(float deltaTime) override;
@@ -60,6 +62,11 @@ private:
     GameUI m_ui;
     int m_bulletId = 0;
     std::mt19937 m_rng{42};               // 破片生成 RNG (固定种子可复现)
+
+    // ── 外部舰船配置（编辑器测试）──
+    bool m_useExternalCfg = false;
+    ShipConfigIO::ShipDocument m_externalPlayer;
+    ShipConfigIO::ShipDocument m_externalEnemy;
 
     // ── Cmd 层 ──
     PlayerCmd m_playerCmd;

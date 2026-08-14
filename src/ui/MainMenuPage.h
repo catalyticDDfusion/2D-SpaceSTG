@@ -18,6 +18,7 @@ public:
     void setOnStartGame(std::function<void()> callback);
     void setOnExitGame(std::function<void()> callback);
     void setOnSettings(std::function<void()> callback);
+    void setOnEditor(std::function<void()> callback);
 
     // 根据窗口大小重新布局元素
     void layoutForWindow(const sf::RenderWindow& window);
@@ -26,6 +27,7 @@ private:
     sf::Text titleText;
     Button startButton;
     Button settingsButton;
+    Button editorButton;
     Button exitButton;
     MouseCrosshair mouseCrosshair; // 鼠标指示
     sf::RectangleShape backgroundDim;
@@ -33,4 +35,5 @@ private:
     std::function<void()> onStartGame;
     std::function<void()> onExitGame;
     std::function<void()> onSettings;
+    std::function<void()> onEditor;
 };

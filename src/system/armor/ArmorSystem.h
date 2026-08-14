@@ -80,10 +80,14 @@ public:
     void AccumulateDamage(int plateIdx, float energy_J);
     void FlushFrameImpulse();
 
-    // ---- 甲块 crater 切削 (crater 参数由 ArmorFrag::Compute 提供) ----
-    void ApplyImpactCrater(int plateIdx,
-                           float craterRadius_m, float craterDepth_m,
-                           sf::Vector2f localHitPoint);
+    // ---- 单次弹丸命中 (crater/spall 参数由 ArmorFrag::Compute 提供) ----
+    // 依据弹丸来向(worldIncomingDir)区分入口/出口面:
+    //   入口面累加 crater(挖坑), 出口面累加 spall(崩落)。
+    void ApplyImpact(int plateIdx,
+                     sf::Vector2f localHitPoint,
+                     sf::Vector2f worldIncomingDir,
+                     float craterRadius_m, float craterDepth_m,
+                     float spallRadius_m, float spallDepth_m);
 
     // ---- 自适应射线数 ----
     int ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const;

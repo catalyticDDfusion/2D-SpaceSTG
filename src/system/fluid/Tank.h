@@ -8,8 +8,36 @@
 enum class FluidType : uint8_t {
     Deut,     // 氘 (聚变燃料)
     H2O,      // 水 (推进剂/加力冷却)
-    Coolant,  // 冷却剂 (未来: 主动冷却)
 };
+
+// ============================================================
+// 流体密度 + 储罐容积 —— 硬件定义容量
+// ============================================================
+// 储罐容量 = 胶囊体积(模块宽×长) × 密度，取代预制数值。
+// ShipHardware::Build 装配时按模块几何推导；编辑器同样用它显示只读容量。
+// ============================================================
+
+inline float FluidDensityKgM3(FluidType t) {
+    switch (t) {
+    case FluidType::Deut:    return 200.f;    // 液态氘（~200 kg/m³）
+    case FluidType::H2O:     return 1000.f;   // 液态水
+    }
+    return 1000.f;
+}
+
+// 胶囊体积 (m³)：两头半球(直径=宽 width) + 中间圆柱(长 length − 宽)。
+// V = (w/2)³·4π/3 + (l−w)·π·(w/2)² ；矮罐 (l<w) 按纯球处理
+inline float CapsuleVolumeM3(float width, float length) {
+    const float PI = 3.14159265f;
+    const float r  = width * 0.5f;
+    if (length < width) length = width;
+    return r*r*r*(4.f/3.f)*PI + (length - width)*PI*r*r;
+}
+
+// 储罐容量 (kg) = 胶囊体积 × 密度。模块几何 hw/hh 为半宽半高。
+inline float TankCapacityKg(float halfWidth, float halfHeight, FluidType fluid) {
+    return CapsuleVolumeM3(halfWidth*2.f, halfHeight*2.f) * FluidDensityKgM3(fluid);
+}
 
 // 前向声明
 class Tank;

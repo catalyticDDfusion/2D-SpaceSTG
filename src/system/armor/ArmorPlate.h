@@ -46,8 +46,16 @@ struct ModuleDef {
 // BlockInfo — 甲块 (来自 addon/new.cpp 的 armorBlock)
 // ============================================================
 struct BlockInfo {
-    float thickness_m;   // 当前剩余厚度 (m)
+    // 正/背面累计扣除厚度 (m)。两几何面由甲片法线定义;
+    // 弹丸来向决定角色: 入口面=挖坑(crater), 出口面=崩落(spall)。
+    float frontErosion_m = 0.f;
+    float backErosion_m  = 0.f;
     bool  destroyed = false;
+
+    // 剩余厚度 = 原始板厚 − 两面累计扣除 (总厚度 − 两侧)
+    float remaining_m(float originalThickness) const {
+        return originalThickness - frontErosion_m - backErosion_m;
+    }
 };
 
 // ============================================================
@@ -76,7 +84,7 @@ struct ArmorPlate {
         return false;
     }
 
-    // ── 查询命中点处甲块当前厚度 (来自 addon/new.cpp 的 getBlockThickness) ──
+    // ── 查询命中点处甲块当前剩余厚度 = 原始板厚 − 正/背面扣除 (来自 addon/new.cpp 的 getBlockThickness) ──
     float GetBlockThicknessAt(sf::Vector2f localPoint) const {
         if (blocks.empty()) return originalThickness_m;
         sf::Vector2f segDir = localB - localA;
@@ -88,7 +96,7 @@ struct ArmorPlate {
         int idx = static_cast<int>(std::floor(hitDist / blockWidth_m));
         if (idx < 0) idx = 0;
         if (idx >= static_cast<int>(blocks.size())) idx = static_cast<int>(blocks.size()) - 1;
-        return blocks[idx].thickness_m;
+        return blocks[idx].remaining_m(originalThickness_m);
     }
 };
 

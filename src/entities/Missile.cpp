@@ -6,6 +6,7 @@
 #include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../world/music.h"
 #include "../world/SimpleExhaustRenderer.h"
+#include "../world/ShipRenderer.h"
 #include <cmath>
 
 #include "../world/Nagv.h"
@@ -146,7 +147,8 @@ void Missile::update(float deltaTime) {
 }
 
 void Missile::draw(sf::RenderWindow& window) const {
-    m_armor.Draw(window);
+    if (ShipRenderer::isWireframe()) m_armor.Draw(window);
+    else ShipRenderer::draw(window, m_armor);
 }
 
 // ============================================================

@@ -5,6 +5,7 @@
 #include "../world/Nagv.h"
 #include "../world/effects.h"
 #include "../world/SimpleExhaustRenderer.h"
+#include "../world/ShipRenderer.h"
 #include <cmath>
 #include <cstdlib>
 
@@ -28,7 +29,7 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
 // ============================================================
 
 ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
-    : Rocket(pos, vel, cfg.dryMass_kg, rocketConfigFromConfig(cfg))
+    : Rocket(pos, vel, ShipDryMassKg(cfg), rocketConfigFromConfig(cfg))
     , m_initialPropellant_kg(rocketConfigFromConfig(cfg).propellantMass_kg)
     , m_fireControl(1, cfg.combat)   // ownerType = 1 (enemy side)
 {
@@ -232,7 +233,8 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
 // ============================================================
 
 void ShipEnemy::draw(sf::RenderWindow& window) {
-    armor.Draw(window);
+    if (ShipRenderer::isWireframe()) armor.Draw(window);
+    else ShipRenderer::draw(window, armor);
 }
 
 // ============================================================

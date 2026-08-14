@@ -15,8 +15,9 @@
 #include "../system/weapon/warhead/Warhead.h"
 #include "../system/weapon/warhead/KineticWarhead.h"
 #include "../system/weapon/warhead/NuclearWarhead.h"
-#include "../shipyard/PrefabShips.h"
+#include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
+#include "../world/ShipRenderer.h"
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -28,12 +29,13 @@ namespace {
 const MissileAmmoType& DebugEnemyASM() {
     static const NuclearWarhead warhead(4.184e13f, 100.f);
     static const MissileAmmoType ammo = [] {
-        MissileAmmoDef def;
-        def.name = "HVAR(debug)";
-        def.warhead = { WarheadDef::Kind::Nuclear,
-                        &Materials::STEEL, 0.10f, 0.0204f,
-                        4.184e13f, 100.f };
-        return ShipHardware::BuildMissileAmmo(def, warhead);
+        MissileAmmoType def;
+        def.name       = "HVAR(debug)";
+        def.warheadDef = { WarheadDef::Kind::Nuclear,
+                           &Materials::STEEL, 0.10f, 0.0204f,
+                           4.184e13f, 100.f };
+        def.warhead    = &warhead;   // 注入运行时战斗部实例
+        return def;
     }();
     return ammo;
 }
@@ -45,6 +47,12 @@ const MissileAmmoType& DebugEnemyASM() {
 // ============================================================
 
 PlayingState::PlayingState() = default;
+
+PlayingState::PlayingState(ShipConfigIO::ShipDocument player, ShipConfigIO::ShipDocument enemy)
+    : m_useExternalCfg(true),
+      m_externalPlayer(std::move(player)),
+      m_externalEnemy(std::move(enemy))
+{}
 
 float PlayingState::getDist(sf::Vector2f a, sf::Vector2f b) {
     float dx = a.x - b.x;
@@ -70,9 +78,32 @@ void PlayingState::initWorld() {
     // ★ 新一局清空全局批次计数（防跨会话泄漏的计数压制拦截）
     FireControl::resetGlobalBatches();
 
-    auto playerCfg = PrefabShips::PlayerStandard();
+    // ★ 玩家/敌舰配置：编辑器测试用传入文档，否则从 data/ships/*.txt 加载
+    ShipConfigIO::ShipDocument playerDoc, enemyDoc;
+    if (m_useExternalCfg) {
+        playerDoc = std::move(m_externalPlayer);
+        enemyDoc  = std::move(m_externalEnemy);
+    } else {
+        std::string ioErr;
+
+        std::string pPlayer = ShipConfigIO::findShipFile("player_standard");
+        if (pPlayer.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
+        else if (!ShipConfigIO::load(playerDoc, pPlayer, &ioErr)) ioErr = pPlayer + ": " + ioErr;
+        if (!ioErr.empty()) {
+            std::cerr << "[ShipConfigIO] 玩家舰船加载失败: " << ioErr << "\n";
+            ioErr.clear();
+        }
+        std::string pEnemy = ShipConfigIO::findShipFile("enemy_standard");
+        if (pEnemy.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
+        else if (!ShipConfigIO::load(enemyDoc, pEnemy, &ioErr)) ioErr = pEnemy + ": " + ioErr;
+        if (!ioErr.empty()) {
+            std::cerr << "[ShipConfigIO] 敌舰加载失败: " << ioErr << "\n";
+            ioErr.clear();
+        }
+    }
+
     m_playerShip = std::make_unique<ShipPlayer>(
-        playerCfg,
+        playerDoc.cfg,
         sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f));
 
     m_playerShip->setBloom(&m_bloom);
@@ -80,16 +111,12 @@ void PlayingState::initWorld() {
 
     // 绑定 PlayerCmd 能力 + 操控手感（来自配置）
     m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
-    m_playerCmd.setControl(playerCfg.control);
-
-    // 设置敌人模板
-    auto enemyCfg = PrefabShips::EnemyStandard();
-    m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyCfg));
+    m_playerCmd.setControl(playerDoc.cfg.control);
+    m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyDoc.cfg));
 
     m_enemies.clear();
     // 测试用：生成 1 条敌舰，0.5km 外
-    m_enemies.emplace_back(enemyCfg, sf::Vector2f(1300.f, 400.f), sf::Vector2f(0.f, 0.f));
-    // m_enemies.emplace_back(enemyCfg, sf::Vector2f(10000.f, 1000.f), sf::Vector2f(0.f, 0.f));
+    m_enemies.emplace_back(enemyDoc.cfg, sf::Vector2f(1300.f, 400.f), sf::Vector2f(0.f, 0.f));
     m_bullets.clear();
     m_fragments.clear();
     m_missiles.clear();
@@ -202,6 +229,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_fsm->push(std::move(paused));
             return;
         }
+
+        // F9 → 舰船渲染 / 旧线框调试 切换
+        if (key->code == sf::Keyboard::Key::F9)
+            ShipRenderer::toggleWireframe();
     }
 
     // 窗口拉伸

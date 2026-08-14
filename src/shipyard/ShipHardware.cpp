@@ -95,11 +95,12 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             assert(magIdx >= 0 && cfg.modules[magIdx].role == ModuleRole::Magazine);
             const auto& magDef = cfg.modules[magIdx].magazine;
 
-            auto wh = makeWarhead(magDef.ammo.warhead);
+            auto wh = makeWarhead(magDef.ammo.warheadDef);
             const Warhead* whp = wh.get();
             out.warheads.push_back(std::move(wh));   // 指向堆上战斗部，地址稳定
 
-            MissileAmmoType ammo = BuildMissileAmmo(magDef.ammo, *whp);
+            MissileAmmoType ammo = magDef.ammo;   // 弹种整体拷贝（唯一结构，含 warheadDef）
+            ammo.warhead = whp;                   // 注入运行时战斗部实例
 
             out.missileSlots.emplace_back();
             auto& slot = out.missileSlots.back();    // 预留后地址稳定
@@ -116,14 +117,18 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             slot.launcher.setBaseCmd(launchCommandFromProfile(m.launcher.profile));
             break;
         }
-        case ModuleRole::Tank:
-            out.tankSlots.push_back({ m.tank, i });
+        case ModuleRole::Tank: {
+            TankSlot slot{ m.tank, i };
+            slot.def.capacity_kg = TankCapacityKg(m.geom.hw, m.geom.hh, slot.def.fluid);  // ★ 硬件推导: 胶囊体积×密度
+            out.tankSlots.push_back(slot);
             break;
+        }
         case ModuleRole::Engine:
             assert(!out.hasEngine);   // ★ 引擎 ≤1（当前单推进）
             out.hasEngine      = true;
             out.engineModuleId = i;
             out.engine         = m.engine;
+            out.engine.reactorVolume_m3 = ReactorVolumeM3(m.geom.hw);  // ★ 硬件推导: 半球宽为半径的球体积
             break;
         case ModuleRole::Nozzle:
             out.nozzleModuleId = i;
@@ -167,32 +172,6 @@ ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
     caps.canRepair      = cfg.canRepair;
     caps.maxAccel_gees  = 0.f;   // 由引擎运行时计算
     return caps;
-}
-
-// ============================================================
-// BuildMissileAmmo — MissileAmmoDef + 战斗部实例 → MissileAmmoType
-// ============================================================
-
-MissileAmmoType ShipHardware::BuildMissileAmmo(const MissileAmmoDef& d,
-                                               const Warhead& warhead) {
-    MissileAmmoType a;
-    a.name                = d.name;
-    a.dryMass_kg          = d.dryMass_kg;
-    a.propellantMass_kg   = d.propellantMass_kg;
-    a.thrust_N            = d.thrust_N;
-    a.exhaustVelocity_mps = d.exhaustVelocity_mps;
-    a.warhead             = &warhead;
-    a.defaultNavGain      = d.defaultNavGain;
-    a.defaultFuze         = d.defaultFuze;
-    a.defaultProxDist     = d.defaultProxDist;
-    a.defaultStandoff     = d.defaultStandoff;
-    a.bodyScheme          = d.bodyScheme;
-    a.bodyThickness       = d.bodyThickness;
-    a.bodyLength          = d.bodyLength;
-    a.bodyWidth           = d.bodyWidth;
-    a.ammoPerShot         = d.ammoPerShot;
-    a.color               = d.color;
-    return a;
 }
 
 // ============================================================

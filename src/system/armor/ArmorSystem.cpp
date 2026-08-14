@@ -1,6 +1,7 @@
 #include "ArmorSystem.h"
 #include "../../world/ArmorCollision.h"  // LineSegmentIntersect
 #include <cmath>
+#include <algorithm>
 
 // ============================================================
 // 内部: 甲片物理参数初始化
@@ -10,16 +11,12 @@ void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness)
     float dx = p.localB.x - p.localA.x, dy = p.localB.y - p.localA.y;
     p.length = std::sqrt(dx * dx + dy * dy);
 
-    // ── 甲块分配 ──
+    // ── 甲块分配 (BlockInfo 默认构造: frontErosion=backErosion=0, destroyed=false) ──
     p.blockWidth_m = m_blockWidth;
     p.originalThickness_m = thickness;
     int blockCount = static_cast<int>(std::ceil(p.length / m_blockWidth));
     if (blockCount < 1) blockCount = 1;
     p.blocks.resize(static_cast<size_t>(blockCount));
-    for (auto& b : p.blocks) {
-        b.thickness_m = thickness;
-        b.destroyed   = false;
-    }
 }
 
 // ============================================================
@@ -299,32 +296,31 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J) {
 
     if (energy_J <= 0.f) return;
 
-    // ── 热辐射均匀剥蚀所有甲块 ──
+    // ── 热辐射均匀剥蚀所有甲块 (两面各剥一半, 保持总扣除不变; 面感知热源留待扩展) ──
     float energyPerMeter = p.material->eFail * p.material->density * p.length * 1e6f;
     if (energyPerMeter > 0.f) {
         float removed = energy_J / energyPerMeter;
+        float half    = removed * 0.5f;
         for (auto& blk : p.blocks) {
             if (blk.destroyed) continue;
-            blk.thickness_m -= removed;
-            if (blk.thickness_m <= 0.f) {
-                blk.thickness_m = 0.f;
-                blk.destroyed   = true;
-            }
+            blk.frontErosion_m += half;
+            blk.backErosion_m  += half;
+            // 总厚度 − 两侧 ≤ 0 → 甲块归零
+            if (blk.remaining_m(p.originalThickness_m) <= 0.f)
+                blk.destroyed = true;
         }
     }
 }
 
 // ============================================================
-// 甲块 crater 切削 — crater 参数由 ArmorFrag::Compute 统一提供
+// 甲块面轮廓切削 — crater/spall 参数由 ArmorFrag::Compute 统一提供
 // ============================================================
-void ArmorSystem::ApplyImpactCrater(int plateIdx,
-                                     float craterRadius_m, float craterDepth_m,
-                                     sf::Vector2f localHitPoint) {
-    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
-    auto& plate = m_plates[plateIdx];
-    if (plate.IsDestroyed()) return;
+// 在指定几何面写一个轮廓扣除 (crater 抛物线 / spall 圆盘)。
+// toFront=true → frontErosion_m, false → backErosion_m。
+static void applyFaceProfile(ArmorPlate& plate, sf::Vector2f localHitPoint,
+                             float radius_m, float depth_m, bool toFront) {
     if (plate.blocks.empty()) return;
-    if (craterRadius_m <= 0.f || craterDepth_m <= 0.f) return;
+    if (radius_m <= 0.f || depth_m <= 0.f) return;
 
     // ── 命中点映射到甲片上的距离 ──
     sf::Vector2f segDir = plate.localB - plate.localA;
@@ -334,24 +330,53 @@ void ArmorSystem::ApplyImpactCrater(int plateIdx,
                   (localHitPoint.y - plate.localA.y) * segDir.y) / segLen2;
     float hitDist = std::clamp(tHit, 0.f, 1.f) * plate.length;
 
-    // ── 抛物线轮廓切削甲块 ──
+    // ── 抛物线轮廓切削指定面的甲块 ──
     int nBlocks = static_cast<int>(plate.blocks.size());
     for (int i = 0; i < nBlocks; ++i) {
         float blockCenter = (static_cast<float>(i) + 0.5f) * plate.blockWidth_m;
         float dist = std::abs(blockCenter - hitDist);
-        if (dist > craterRadius_m) continue;
+        if (dist > radius_m) continue;
 
-        float removal = craterDepth_m * (1.f - dist * dist / (craterRadius_m * craterRadius_m));
+        float removal = depth_m * (1.f - dist * dist / (radius_m * radius_m));
         if (removal <= 0.f) continue;
 
         auto& blk = plate.blocks[i];
         if (blk.destroyed) continue;
-        blk.thickness_m -= removal;
-        if (blk.thickness_m <= 0.f) {
-            blk.thickness_m = 0.f;
-            blk.destroyed   = true;
-        }
+        float& erosion = toFront ? blk.frontErosion_m : blk.backErosion_m;
+        erosion += removal;
+        // 总厚度 − 两侧 ≤ 0 → 甲块归零
+        if (blk.remaining_m(plate.originalThickness_m) <= 0.f)
+            blk.destroyed = true;
     }
+}
+
+void ArmorSystem::ApplyImpact(int plateIdx,
+                              sf::Vector2f localHitPoint,
+                              sf::Vector2f worldIncomingDir,
+                              float craterRadius_m, float craterDepth_m,
+                              float spallRadius_m, float spallDepth_m) {
+    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
+    auto& plate = m_plates[plateIdx];
+    if (plate.IsDestroyed()) return;
+    if (plate.blocks.empty()) return;
+    if (plate.length <= 1e-6f) return;
+
+    // ── 甲片法线 (+n = front 侧, 与渲染器带宽约定一致) ──
+    sf::Vector2f n = plate.localB - plate.localA;
+    n = sf::Vector2f(n.y, -n.x);
+    float nLen = std::sqrt(n.x * n.x + n.y * n.y);
+    if (nLen <= 1e-6f) return;
+    n /= nLen;
+
+    // ── 世界来向 → 甲片局部方向 (平移在线性部分抵消, 只剩旋转) ──
+    sf::Vector2f localDir = WorldToLocal(GetPosition() + worldIncomingDir)
+                          - WorldToLocal(GetPosition());
+
+    // ── 入口面 = 弹丸来向一侧: 入口面挖坑, 出口面崩落 ──
+    bool fromFront = (localDir.x * n.x + localDir.y * n.y) > 0.f;
+
+    applyFaceProfile(plate, localHitPoint, craterRadius_m, craterDepth_m, fromFront);
+    applyFaceProfile(plate, localHitPoint, spallRadius_m,  spallDepth_m,  !fromFront);
 }
 
 void ArmorSystem::FlushFrameImpulse() {
@@ -424,8 +449,9 @@ void ArmorSystem::Draw(sf::RenderWindow& window) const {
 void ArmorSystem::Reset() {
     for (auto& p : m_plates) {
         for (auto& b : p.blocks) {
-            b.thickness_m = p.originalThickness_m;
-            b.destroyed   = false;
+            b.frontErosion_m = 0.f;
+            b.backErosion_m  = 0.f;
+            b.destroyed      = false;
         }
     }
     for (auto& m : m_modules) m.health = ModuleHealth::HEALTHY;
