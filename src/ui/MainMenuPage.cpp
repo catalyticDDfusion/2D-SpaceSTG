@@ -19,6 +19,15 @@ MainMenuPage::MainMenuPage()
         sf::Color(20, 40, 20, 240)
     );
 
+    // 编辑器按钮（点击后进入舰船编辑器）
+    editorButton.setSize(sf::Vector2f(280.f, 60.f));
+    editorButton.setText("Ship Editor");
+    editorButton.setColors(
+        sf::Color(30, 60, 90, 200),
+        sf::Color(45, 90, 130, 220),
+        sf::Color(18, 36, 55, 240)
+    );
+
     // 设置按钮（预留，点击后回调由 Game 注入）
     settingsButton.setSize(sf::Vector2f(280.f, 60.f));
     settingsButton.setText("Settings");
@@ -26,15 +35,6 @@ MainMenuPage::MainMenuPage()
         sf::Color(60, 60, 60, 200),
         sf::Color(100, 100, 100, 220),
         sf::Color(40, 40, 40, 240)
-    );
-
-    // 编辑器按钮
-    editorButton.setSize(sf::Vector2f(280.f, 60.f));
-    editorButton.setText("Ship Editor");
-    editorButton.setColors(
-        sf::Color(40, 60, 80, 200),
-        sf::Color(60, 100, 120, 220),
-        sf::Color(20, 30, 50, 240)
     );
 
     // 退出按钮
@@ -106,15 +106,15 @@ void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
 
     // 按钮垂直排列
     startButton.setPosition(sf::Vector2f(cx - 140.f, cy - 90.f));
-    settingsButton.setPosition(sf::Vector2f(cx - 140.f, cy - 15.f));
-    editorButton.setPosition(sf::Vector2f(cx - 140.f, cy + 60.f));
+    editorButton.setPosition(sf::Vector2f(cx - 140.f, cy - 15.f));
+    settingsButton.setPosition(sf::Vector2f(cx - 140.f, cy + 60.f));
     exitButton.setPosition(sf::Vector2f(cx - 140.f, cy + 135.f));
 }
 
 void MainMenuPage::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     startButton.handleEvent(event, window);
-    settingsButton.handleEvent(event, window);
     editorButton.handleEvent(event, window);
+    settingsButton.handleEvent(event, window);
     exitButton.handleEvent(event, window);
 }
 
@@ -127,8 +127,8 @@ void MainMenuPage::render(sf::RenderWindow& window) {
     window.draw(backgroundDim);
     window.draw(titleText);
     startButton.render(window);
-    settingsButton.render(window);
     editorButton.render(window);
+    settingsButton.render(window);
     exitButton.render(window);
     mouseCrosshair.drawAt(window, 1.f);
 }

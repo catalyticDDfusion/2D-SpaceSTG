@@ -26,8 +26,8 @@ public:
 private:
     sf::Text titleText;
     Button startButton;
-    Button settingsButton;
     Button editorButton;
+    Button settingsButton;
     Button exitButton;
     MouseCrosshair mouseCrosshair; // 鼠标指示
     sf::RectangleShape backgroundDim;

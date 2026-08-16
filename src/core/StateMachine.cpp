@@ -21,7 +21,9 @@ void StateMachine::replace(std::unique_ptr<IGameState> state,
 }
 
 void StateMachine::push(std::unique_ptr<IGameState> state) {
-    assert(state->isTransparent() && "push() only supports transparent states");
+    // ★ C5：允许 push 不透明状态（编辑器 → 测试 PlayingState，pop 后回到编辑器）。
+    //   透明浮层（Paused/Settings）仍是主流用法，但 update/render 对栈顶不透明
+    //   状态本就正确（只更新栈顶、从栈顶起渲染），无需 assert 限制。
     state->setStateMachine(this);
     PendingAction a;
     a.action = Action::Push;

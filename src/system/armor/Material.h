@@ -55,3 +55,8 @@ namespace Materials {
     };
 
 } // namespace Materials
+
+// 材料指针 → 显示名：表内材料直接返回其 name；未知/空指针回退 "Steel"
+inline const char* materialNameStr(const Material* m) {
+    return (m && m->name) ? m->name : "Steel";
+}

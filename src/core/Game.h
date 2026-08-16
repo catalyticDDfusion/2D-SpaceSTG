@@ -23,8 +23,6 @@ private:
 
     // 初始化状态机（创建状态 + 连接回调）
     void initStateMachine();
-    // 创建主菜单状态并接好全部回调（编辑器 Back 也要复用）
+    // 创建主菜单状态并接好全部回调
     void buildMainMenu();
-    // 创建舰船编辑器（Back→主菜单，Test→PlayingState）
-    void buildEditor();
 };

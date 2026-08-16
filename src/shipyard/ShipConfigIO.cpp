@@ -1,11 +1,16 @@
 #include "ShipConfigIO.h"
+#include "ValueParse.h"
 #include <fstream>
-#include <sstream>
-#include <cstdio>
 #include <cstring>
-#include <charconv>
 #include <filesystem>
-#include <iostream>
+
+// ════════════════════════════════════════════════════════════
+// 格式版本（D3）：save 写出 version = N，load 接受任意 ≤ 当前版本。
+// 字段改名/新增需要旧文件迁移时，在此递增并按版本分支处理。
+// ════════════════════════════════════════════════════════════
+namespace {
+constexpr int kFormatVersion = 2;
+}
 
 // ============================================================
 // 舰船 txt 格式 (data/ships/<prefabId>.txt)
@@ -27,7 +32,7 @@
 // 节表（详见 ShipConfig.h 各 struct）：
 //   [layer] / [layer.section]
 //   [module] / [module.gun] / [module.gun.slot]
-//   [module.launcher] / [module.launcher.profile]
+//   [module.launcher]
 //   [module.magazine] / [module.magazine.ammo] / [module.magazine.ammo.warhead]
 //   [module.ciws] / [module.tank] / [module.engine]
 //   [combat] / [combat.nuke] / [control]
@@ -42,7 +47,7 @@ namespace {
 struct EnumEntry { const char* name; int value; };
 
 const EnumEntry kBaseClass[]   = { {"Body",0}, {"Rocket",1} };
-const EnumEntry kShape[]       = { {"Rect",0}, {"Trap",1} };
+const EnumEntry kShape[]       = { {"Rect",0}, {"Trap",1}, {"Oct",2} };
 const EnumEntry kModuleType[]  = { {"Structure",0}, {"Attack",1}, {"PowerGen",2},
                                    {"PowerStorage",3}, {"Crew",4}, {"Propulsion",5},
                                    {"Ammo",6} };
@@ -59,227 +64,16 @@ bool enumFrom(const EnumEntry (&t)[N], const std::string& s, int& out) {
     for (const auto& e : t) if (s == e.name) { out = e.value; return true; }
     return false;
 }
-template <size_t N>
-const char* enumName(const EnumEntry (&t)[N], int v) {
-    for (const auto& e : t) if (e.value == v) return e.name;
-    return nullptr;
-}
 
 // ════════════════════════════════════════════════════════════
-// 值解析辅助
+// 值解析辅助 — 全部来自 ValueParse.h（D2：与编辑器共用，杜绝精度分叉）
 // ════════════════════════════════════════════════════════════
-
-std::string trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return "";
-    size_t b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
-bool parseFloat(const std::string& s, float& out) {
-    float f = 0.f;
-    auto res = std::from_chars(s.data(), s.data() + s.size(), f);
-    if (res.ec != std::errc() || res.ptr != s.data() + s.size()) return false;
-    out = f;
-    return true;
-}
-
-bool parseInt(const std::string& s, int& out) {
-    int i = 0;
-    auto res = std::from_chars(s.data(), s.data() + s.size(), i);
-    if (res.ec != std::errc() || res.ptr != s.data() + s.size()) return false;
-    out = i;
-    return true;
-}
-
-bool parseBool(const std::string& s, bool& out) {
-    if (s == "true"  || s == "1") { out = true;  return true; }
-    if (s == "false" || s == "0") { out = false; return true; }
-    return false;
-}
-
-// 裸 token 或 "带引号字符串"（支持 \" \\ 转义）→ 解码为普通字符串
-bool parseString(const std::string& in, std::string& out) {
-    if (in.size() >= 2 && in.front() == '"') {
-        std::string r;
-        for (size_t i = 1; i < in.size(); ++i) {
-            if (in[i] == '\\' && i + 1 < in.size()) { r += in[i + 1]; ++i; }
-            else if (in[i] == '"') {
-                if (i != in.size() - 1) return false;  // 引号必须在末尾
-                break;
-            }
-            else r += in[i];
-        }
-        out = r;
-        return true;
-    }
-    out = in;   // 裸 token
-    return true;
-}
-
-bool parseColor(const std::string& s, sf::Color& out) {
-    int r = 0, g = 0, b = 0;
-    if (std::sscanf(s.c_str(), "%d,%d,%d", &r, &g, &b) != 3) return false;
-    out = sf::Color(static_cast<uint8_t>(r), static_cast<uint8_t>(g),
-                    static_cast<uint8_t>(b));
-    return true;
-}
-
-// ════════════════════════════════════════════════════════════
-// 写辅助（确定性格式）
-// ════════════════════════════════════════════════════════════
-
-void wNum(std::ostream& o, const char* k, float v) {
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%.9g", static_cast<double>(v));
-    o << k << " = " << buf << "\n";
-}
-void wInt(std::ostream& o, const char* k, int v) { o << k << " = " << v << "\n"; }
-void wBool(std::ostream& o, const char* k, bool v) { o << k << " = " << (v ? "true" : "false") << "\n"; }
-void wStr(std::ostream& o, const char* k, const char* v) {
-    o << k << " = ";
-    if (!v || !*v) { o << "\"\"\n"; return; }
-    std::string s(v);
-    bool needQuote = s.find_first_of(" \"") != std::string::npos || s.empty();
-    if (needQuote) {
-        o << '"';
-        for (char c : s) {
-            if (c == '"' || c == '\\') o << '\\';
-            o << c;
-        }
-        o << '"';
-    } else {
-        o << s;
-    }
-    o << "\n";
-}
-void wColor(std::ostream& o, const char* k, const sf::Color& c) {
-    o << k << " = " << static_cast<int>(c.r) << "," << static_cast<int>(c.g)
-      << "," << static_cast<int>(c.b) << "\n";
-}
-
-// AmmoType（弹种）字段块——[module.gun.slot] 与 [module.ciws] 共用
-void writeAmmoType(std::ostream& o, const AmmoType& a) {
-    wStr(o, "name", a.name);
-    wStr(o, "material", a.projMaterial ? a.projMaterial->name : "Steel");
-    wNum(o, "radius", a.projRadius_m);
-    wNum(o, "length", a.projLength_m);
-    wNum(o, "speed", a.bulletSpeed);
-    wColor(o, "color", a.color);
-    wInt(o, "ammoPerShot", a.ammoPerShot);
-    wNum(o, "tracerWidth", a.tracerWidth);
-}
-
-void writeMissileAmmo(std::ostream& o, const MissileAmmoType& a) {
-    o << "\n[module.magazine.ammo]\n";
-    wStr(o, "name", a.name);
-    wNum(o, "dryMass", a.dryMass_kg);
-    wNum(o, "propellantMass", a.propellantMass_kg);
-    wNum(o, "thrust", a.thrust_N);
-    wNum(o, "exhaustVelocity", a.exhaustVelocity_mps);
-    wNum(o, "defaultNavGain", a.defaultNavGain);
-    o << "defaultFuze = " << enumName(kFuze, static_cast<int>(a.defaultFuze)) << "\n";
-    wNum(o, "defaultProxDist", a.defaultProxDist);
-    wNum(o, "defaultStandoff", a.defaultStandoff);
-    wStr(o, "bodyMaterial", a.bodyScheme ? a.bodyScheme->name : "Aluminum");
-    wNum(o, "bodyThickness", a.bodyThickness);
-    wNum(o, "bodyLength", a.bodyLength);
-    wNum(o, "bodyWidth", a.bodyWidth);
-    wInt(o, "ammoPerShot", a.ammoPerShot);
-    wColor(o, "color", a.color);
-
-    o << "\n[module.magazine.ammo.warhead]\n";
-    const WarheadDef& w = a.warheadDef;
-    o << "kind = " << enumName(kWarheadKind, static_cast<int>(w.kind)) << "\n";
-    wStr(o, "material", w.material ? w.material->name : "Steel");
-    wNum(o, "radius", w.radius_m);
-    wNum(o, "length", w.length_m);
-    wNum(o, "yield", w.yield_J);
-    wNum(o, "plasmaMass", w.plasmaMass_kg);
-}
-
-void writeModule(std::ostream& o, const ShipModule& m) {
-    const ModuleSpec& g = m.geom;
-
-    o << "\n[module]\n";
-    wStr(o, "id", m.id);
-    wStr(o, "name", g.name);
-    o << "role = " << enumName(kRole, static_cast<int>(m.role)) << "\n";
-    o << "shape = " << enumName(kShape, static_cast<int>(g.shape)) << "\n";
-    wNum(o, "cx", g.cx);
-    wNum(o, "cy", g.cy);
-    wNum(o, "hw", g.hw);
-    wNum(o, "hh", g.hh);
-    wNum(o, "bottomHW", g.bottomHW);
-    wStr(o, "material", g.material ? g.material->name : "Steel");
-    wNum(o, "thickness", g.thickness);
-    wColor(o, "color", g.color);
-    o << "type = " << enumName(kModuleType, static_cast<int>(g.type)) << "\n";
-    wBool(o, "canCookoff", m.canCookoff);
-
-    switch (m.role) {
-    case ModuleRole::Gun: {
-        o << "\n[module.gun]\n";
-        wNum(o, "cooldown", m.gun.cooldown_s);
-        wNum(o, "muzzleDist", m.gun.muzzleDist_m);
-        for (const auto& s : m.gun.slots) {
-            o << "\n[module.gun.slot]\n";
-            writeAmmoType(o, s.ammo);
-            wInt(o, "capacity", s.capacity);
-        }
-        break;
-    }
-    case ModuleRole::Launcher: {
-        o << "\n[module.launcher]\n";
-        o << "mission = " << enumName(kMission, static_cast<int>(m.launcher.mission)) << "\n";
-        wNum(o, "cooldown", m.launcher.cooldown_s);
-        wBool(o, "canBeamRiding", m.launcher.canBeamRiding);
-        wStr(o, "magazineModuleId", m.launcher.magazineModuleId);
-        o << "\n[module.launcher.profile]\n";
-        wNum(o, "navGain", m.launcher.profile.navGain);
-        o << "fuze = " << enumName(kFuze, static_cast<int>(m.launcher.profile.fuze)) << "\n";
-        wNum(o, "proxDist", m.launcher.profile.proxDist);
-        wNum(o, "contactStandoff", m.launcher.profile.contactStandoff);
-        wBool(o, "isInterceptor", m.launcher.profile.isInterceptor);
-        break;
-    }
-    case ModuleRole::Magazine: {
-        o << "\n[module.magazine]\n";
-        wInt(o, "capacity", m.magazine.capacity);
-        writeMissileAmmo(o, m.magazine.ammo);
-        break;
-    }
-    case ModuleRole::Ciws: {
-        o << "\n[module.ciws]\n";
-        wNum(o, "cooldown", m.ciws.cooldown_s);
-        wNum(o, "closingTime", m.ciws.closingTime_s);
-        wNum(o, "muzzleDist", m.ciws.muzzleDist_m);
-        wInt(o, "capacity", m.ciws.capacity);
-        writeAmmoType(o, m.ciws.ammo);
-        break;
-    }
-    case ModuleRole::Tank: {
-        o << "\n[module.tank]\n";
-        o << "fluid = " << enumName(kFluid, static_cast<int>(m.tank.fluid)) << "\n";
-        wNum(o, "capacity", m.tank.capacity_kg);
-        wInt(o, "priority", m.tank.priority);
-        wNum(o, "reserveFraction", m.tank.reserveFraction);
-        break;
-    }
-    case ModuleRole::Engine: {
-        o << "\n[module.engine]\n";
-        o << "type = " << enumName(kEngineType, static_cast<int>(m.engine.type)) << "\n";
-        wNum(o, "reactorVolume", m.engine.reactorVolume_m3);
-        wNum(o, "expansionRatio", m.engine.expansionRatio);
-        wNum(o, "maxThrust", m.engine.maxThrust_N);
-        wNum(o, "exhaustVelocity", m.engine.exhaustVelocity_mps);
-        wNum(o, "propellantMass", m.engine.propellantMass_kg);
-        break;
-    }
-    default:
-        break;  // Hull / Nozzle：无载荷
-    }
-}
+using ValueParse::trim;
+using ValueParse::parseFloat;
+using ValueParse::parseInt;
+using ValueParse::parseBool;
+using ValueParse::parseString;
+using ValueParse::parseColor;
 
 // ════════════════════════════════════════════════════════════
 // 读状态
@@ -289,7 +83,7 @@ struct ParseCtx {
     enum class Sub {
         Top, Layer, LayerSection,
         Module, ModuleGun, ModuleGunSlot,
-        ModuleLauncher, ModuleLauncherProfile,
+        ModuleLauncher,
         ModuleMagazine, ModuleMagazineAmmo, ModuleMagazineWarhead,
         ModuleCiws, ModuleTank, ModuleEngine,
         Combat, CombatNuke, Control
@@ -350,6 +144,14 @@ bool setM(ParseCtx& c, const Material*& dst, const std::string& v) {
 
 bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     ShipConfig& s = c.doc->cfg;
+    if (k == "version") {
+        // 格式版本（D3）：接受并忽略。未来做字段迁移时在此按版本分支。
+        int ver; if (!parseInt(v, ver)) return c.fail("bad version: '" + v + "'");
+        if (ver > kFormatVersion)
+            return c.fail("file format version " + v + " is newer than supported "
+                          + std::to_string(kFormatVersion));
+        return true;
+    }
     if (k == "prefabId")       return setS(c, s.prefabId, v);
     if (k == "name")           return setS(c, s.name, v);
     if (k == "baseClass")      { int e; if (!setE(c, e, kBaseClass, v)) return false; s.baseClass = (ShipConfig::BaseClass)e; return true; }
@@ -373,7 +175,6 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
 
 bool applyLayer(ParseCtx& c, const std::string& k, const std::string& v) {
     HullLayerDef& L = *c.layer;
-    if (k == "name")       return setS(c, L.name, v);
     if (k == "material")   return setM(c, L.material, v);
     if (k == "thickness")  return setF(c, L.thickness_m, v);
     if (k == "reflective") return setB(c, L.isReflective, v);
@@ -434,25 +235,15 @@ bool applyModuleGunSlot(ParseCtx& c, const std::string& k, const std::string& v)
 
 bool applyModuleLauncher(ParseCtx& c, const std::string& k, const std::string& v) {
     LauncherDef& l = c.mod->launcher;
-    if (k == "mission")          { int e; if (!setE(c, e, kMission, v)) return false; l.mission = (LauncherDef::Mission)e; return true; }
-    if (k == "cooldown")         return setF(c, l.cooldown_s, v);
-    if (k == "canBeamRiding")    return setB(c, l.canBeamRiding, v);
-    if (k == "magazineModuleId") return setS(c, l.magazineModuleId, v);
+    if (k == "cooldown") return setF(c, l.cooldown_s, v);
     return c.fail("unknown [module.launcher] key: '" + k + "'");
 }
 
-bool applyModuleLauncherProfile(ParseCtx& c, const std::string& k, const std::string& v) {
-    LauncherDef::LaunchProfile& p = c.mod->launcher.profile;
-    if (k == "navGain")          return setF(c, p.navGain, v);
-    if (k == "fuze")             { int e; if (!setE(c, e, kFuze, v)) return false; p.fuze = (FuzeMode)e; return true; }
-    if (k == "proxDist")         return setF(c, p.proxDist, v);
-    if (k == "contactStandoff")  return setF(c, p.contactStandoff, v);
-    if (k == "isInterceptor")    return setB(c, p.isInterceptor, v);
-    return c.fail("unknown [module.launcher.profile] key: '" + k + "'");
-}
-
 bool applyModuleMagazine(ParseCtx& c, const std::string& k, const std::string& v) {
-    if (k == "capacity") return setI(c, c.mod->magazine.capacity, v);
+    MagazineDef& m = c.mod->magazine;
+    if (k == "mission")         { int e; if (!setE(c, e, kMission, v)) return false; m.mission = (MagazineDef::Mission)e; return true; }
+    if (k == "canBeamRiding")   return setB(c, m.canBeamRiding, v);
+    if (k == "capacity")        return setI(c, m.capacity, v);
     return c.fail("unknown [module.magazine] key: '" + k + "'");
 }
 
@@ -575,7 +366,6 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     if (name == "module.gun")                     { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleGun; return true; }
     if (name == "module.gun.slot")                { if (!c.mod) return c.fail("["+name+"] before [module]"); c.mod->gun.slots.emplace_back(); c.sub = ParseCtx::Sub::ModuleGunSlot; return true; }
     if (name == "module.launcher")                { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleLauncher; return true; }
-    if (name == "module.launcher.profile")        { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleLauncherProfile; return true; }
     if (name == "module.magazine")                { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleMagazine; return true; }
     if (name == "module.magazine.ammo")           { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleMagazineAmmo; return true; }
     if (name == "module.magazine.ammo.warhead")   { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleMagazineWarhead; return true; }
@@ -597,7 +387,6 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
     case ParseCtx::Sub::ModuleGun:               return applyModuleGun(c, k, v);
     case ParseCtx::Sub::ModuleGunSlot:           return applyModuleGunSlot(c, k, v);
     case ParseCtx::Sub::ModuleLauncher:          return applyModuleLauncher(c, k, v);
-    case ParseCtx::Sub::ModuleLauncherProfile:   return applyModuleLauncherProfile(c, k, v);
     case ParseCtx::Sub::ModuleMagazine:          return applyModuleMagazine(c, k, v);
     case ParseCtx::Sub::ModuleMagazineAmmo:      return applyModuleMagazineAmmo(c, k, v);
     case ParseCtx::Sub::ModuleMagazineWarhead:   return applyModuleMagazineWarhead(c, k, v);
@@ -612,300 +401,51 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
 }
 
 // ════════════════════════════════════════════════════════════
-// 种子舰船（exportPrefabs 用；txt 丢失时的工厂重置源）
+// 载荷-角色守恒检查（解析期跟踪）
 // ════════════════════════════════════════════════════════════
+// [module.gun] 等载荷节写在 role 不匹配的模块下时，Build 会忽略它，
+// 数据静默丢失。故 load 直接报错（带模块 id 定位）。
+// ============================================================
 
-const Material* S = &Materials::STEEL;
-const Material* T = &Materials::TITANIUM;
-const Material* A = &Materials::ALUMINUM;
-
-const MissileAmmoType HVAR_SEED = [] {
-    MissileAmmoType a;
-    a.name                = "HVAR";
-    a.dryMass_kg          = 100.f;
-    a.propellantMass_kg   = 200.f;
-    a.thrust_N            = 30000.f;
-    a.exhaustVelocity_mps = 5000.f;
-    a.warheadDef          = { WarheadDef::Kind::Nuclear,
-                              &Materials::STEEL, 0.10f, 0.0204f,
-                              4.184e13f, 100.f };
-    a.defaultNavGain      = 0.5f;
-    a.defaultFuze         = FuzeMode::Proximity;
-    a.defaultProxDist     = 200.f;
-    a.defaultStandoff     = 10.f;
-    a.bodyScheme          = &Materials::ALUMINUM;
-    a.bodyThickness       = 0.005f;
-    a.bodyLength          = 2.0f;
-    a.bodyWidth           = 0.2f;
-    a.ammoPerShot         = 1;
-    a.color               = sf::Color::Yellow;
-    return a;
-}();
-
-const MissileAmmoType KINETIC_INT_SEED = [] {
-    MissileAmmoType a;
-    a.name                = "KINETIC_INT";
-    a.dryMass_kg          = 100.f;
-    a.propellantMass_kg   = 200.f;
-    a.thrust_N            = 30000.f;
-    a.exhaustVelocity_mps = 6000.f;
-    a.warheadDef          = { WarheadDef::Kind::Kinetic,
-                              &Materials::STEEL, 0.10f, 0.0204f,
-                              0.f, 0.f };
-    a.defaultNavGain      = 0.5f;
-    a.defaultFuze         = FuzeMode::Contact;
-    a.defaultProxDist     = 50.f;
-    a.defaultStandoff     = 5.f;
-    a.bodyScheme          = &Materials::ALUMINUM;
-    a.bodyThickness       = 0.003f;
-    a.bodyLength          = 2.0f;
-    a.bodyWidth           = 0.2f;
-    a.ammoPerShot         = 1;
-    a.color               = sf::Color::Cyan;
-    return a;
-}();
-
-const AmmoType CIWS_AMMO = {
-    "CIWS", &Materials::STEEL, 0.01f, 0.204f,
-    2000.f, sf::Color::Yellow, 1, 4.f
+// 每模块见过的载荷节位标记（与 role 对照）
+enum PayloadSeen : unsigned {
+    PAY_GUN      = 1u << 0,
+    PAY_SLOT     = 1u << 1,   // [module.gun.slot]
+    PAY_LAUNCHER = 1u << 2,
+    PAY_MAGAZINE = 1u << 4,
+    PAY_AMMO     = 1u << 5,   // [module.magazine.ammo]
+    PAY_WARHEAD  = 1u << 6,   // [module.magazine.ammo.warhead]
+    PAY_CIWS     = 1u << 7,
+    PAY_TANK     = 1u << 8,
+    PAY_ENGINE   = 1u << 9,
 };
 
-ShipConfig buildPlayerStandard() {
-    ShipConfig cfg;
-    cfg.name            = "Standard Cruiser";
-    cfg.prefabId        = "player_standard";
-    cfg.baseClass       = ShipConfig::BaseClass::Body;
-    cfg.structureMass_kg = 0.f;
-    cfg.maxAngularVel_dps = 240.f;
-    cfg.angularAccel_dps2 = 360.f;
-    cfg.blockWidth_m    = 0.01f;
-    cfg.colliderW       = 9.f;
-    cfg.colliderH       = 19.f;
-
-    cfg.hasCrew = true;
-    cfg.crewHP  = 100.f;
-
-    cfg.layers = {
-        { "惠盾", S, 0.02f, true, {
-            {   -35,   -27,    0,    7,   5 },
-            {   -27,   -10,    7,   10,   6 },
-            {   -10,    12,   10,   10,   9 },
-            {    12,    17,   10,   13,   5 },
-            {    17,    27,   13,   13,   4 },
-            {    27,    34,   13,    9,   2 },
-        }},
-        { "主装甲", S, 0.1f, true, {
-            {   -33,   -26,    0,    6,   5 },
-            {   -26,    -9,    6,    8,   6 },
-            {    -9,    11,    8,    8,   9 },
-            {    11,    17,    8,   11,   5 },
-            {    17,    26,   11,   11,   4 },
-            {    26,    33,   11,    7,   2 },
-        }},
+bool checkPayloadRoles(const ShipConfig& cfg,
+                       const std::vector<unsigned>& seen, std::string& err) {
+    auto label = [](const ShipModule& m) -> std::string {
+        return "module '" + std::string(m.id && *m.id ? m.id : "?") + "'";
     };
-
-    cfg.modules = {
-        ShipModule::Gun("main_gun",
-            { "MainGun", ModuleShape::Rect, 0, -23, 2, 3, 0, S, 0.06f,
-              sf::Color(255,160,40), ModuleType::Attack },
-            { 0.05f, 0.f, {
-                { {"AP", S, 0.04f, 0.0255f, 20000.f, sf::Color{255,240,100}}, 10000 }
-            }}),
-
-        ShipModule::Ciws("ciws_l",
-            { "CIWS_L", ModuleShape::Rect, -3, 18, 1, 1, 0, A, 0.02f,
-              sf::Color(100,255,100), ModuleType::Attack },
-            { 0.01f, 4.f, 25.f, CIWS_AMMO, 5000 }),
-        ShipModule::Ciws("ciws_r",
-            { "CIWS_R", ModuleShape::Rect, 3, 18, 1, 1, 0, A, 0.02f,
-              sf::Color(100,255,100), ModuleType::Attack },
-            { 0.01f, 4.f, 25.f, CIWS_AMMO, 5000 }),
-
-        ShipModule::Hull("crew",
-            { "Crew", ModuleShape::Rect, 0, -16, 2, 4, 0, T, 0.08f,
-              sf::Color(80,180,255), ModuleType::Crew }),
-
-        ShipModule::Tank("deut_tank",
-            { "DeutTank", ModuleShape::Rect, 0, 13, 2, 2, 0, S, 0.005f,
-              sf::Color(80,220,220), ModuleType::PowerStorage },
-            { FluidType::Deut, 6702.f, 0, 0.1f }),
-        ShipModule::Tank("h2o_tank",
-            { "H2OTank", ModuleShape::Rect, 0, -4, 3, 7, 0, A, 0.003f,
-              sf::Color(200,200,220), ModuleType::Propulsion },
-            { FluidType::H2O, 339292.f, 0, 0.1f }),
-
-        ShipModule::Engine("reactor",
-            { "Reactor", ModuleShape::Rect, 0, 24, 4, 4, 0, T, 0.1f,
-              sf::Color(200,100,200), ModuleType::PowerGen },
-            { EngineDef::Type::Fusion, 268.f, 50.f, 0.f, 0.f, 0.f }),
-
-        ShipModule::Nozzle("nozzle",
-            { "Nozzle", ModuleShape::Trap, 0, 31, 1, 2, 2, S, 0.03f,
-              sf::Color(160,160,160), ModuleType::Propulsion }),
-
-        ShipModule::Launcher("launcher_asm",
-            { "Launcher_ASM", ModuleShape::Rect, 0, -8, 2, 3, 0, S, 0.05f,
-              sf::Color(255,200,120), ModuleType::Attack },
-            { LauncherDef::Mission::AntiShip, 0.05f, true, "mag_asm",
-              { 0.5f, FuzeMode::Proximity, 200.f, 10.f, false } }),
-        ShipModule::Magazine("mag_asm",
-            { "Mag_ASM", ModuleShape::Rect, 0, -3, 1, 2, 0, A, 0.02f,
-              sf::Color(120,220,220), ModuleType::Ammo },
-            { HVAR_SEED, 12 }),
-
-        ShipModule::Launcher("launcher_int",
-            { "Launcher_Int", ModuleShape::Rect, -4, 9, 1, 2, 0, S, 0.05f,
-              sf::Color(120,200,255), ModuleType::Attack },
-            { LauncherDef::Mission::Interceptor, 0.05f, false, "mag_int",
-              { 0.5f, FuzeMode::Contact, 50.f, 5.f, true } }),
-        ShipModule::Magazine("mag_int",
-            { "Mag_Int", ModuleShape::Rect, 4, 9, 1, 2, 0, A, 0.02f,
-              sf::Color(160,180,255), ModuleType::Ammo },
-            { KINETIC_INT_SEED, 24 }),
-    };
-
-    return cfg;
-}
-
-ShipConfig buildEnemyStandard() {
-    ShipConfig cfg;
-    cfg.name            = "Enemy Fighter";
-    cfg.prefabId        = "enemy_standard";
-    cfg.baseClass       = ShipConfig::BaseClass::Rocket;
-    cfg.structureMass_kg = 0.f;
-    cfg.maxAngularVel_dps = 240.f;
-    cfg.angularAccel_dps2 = 360.f;
-    cfg.blockWidth_m    = 0.1f;
-    cfg.colliderW       = 40.f;
-    cfg.colliderH       = 40.f;
-
-    cfg.layers = {
-        { "惠盾", S, 0.02f, false, {
-            { -54, -33,  0, 21, 4 },
-            { -33,  22, 21, 26, 5 },
-            {  22,  53, 26, 17, 3 },
-        }},
-        { "主装甲", S, 0.1f, false, {
-            { -50, -30,  0, 18, 4 },
-            { -30,  20, 18, 22, 5 },
-            {  20,  50, 22, 14, 3 },
-        }},
-    };
-
-    cfg.modules = {
-        ShipModule::Gun("main_gun",
-            { "MainGun", ModuleShape::Rect, 0, -35, 5, 6, 0, S, 0.05f,
-              sf::Color(255,160,40), ModuleType::Attack },
-            { 0.05f, 0.f, {
-                { {"AP", S, 0.03f, 0.0453f, 3500.f, sf::Color::Red}, 9999 }
-            }}),
-
-        ShipModule::Ciws("ciws",
-            { "CIWS", ModuleShape::Rect, 18, 10, 5, 5, 0, A, 0.02f,
-              sf::Color(100,255,100), ModuleType::Attack },
-            { 0.03f, 2.f, 25.f, CIWS_AMMO, 9999 }),
-
-        ShipModule::Hull("propellant_tank",
-            { "PropellantTank", ModuleShape::Rect, 0, 20, 6, 8, 0, S, 0.005f,
-              sf::Color(80,220,220), ModuleType::PowerStorage }),
-
-        ShipModule::Nozzle("nozzle",
-            { "Nozzle", ModuleShape::Trap, 0, 47, 4, 6, 6, S, 0.03f,
-              sf::Color(160,160,160), ModuleType::Propulsion }),
-
-        ShipModule::Engine("engine",
-            { "Engine", ModuleShape::Rect, -15, 32, 6, 8, 0, T, 0.08f,
-              sf::Color(200,100,200), ModuleType::PowerGen },
-            { EngineDef::Type::Chemical, 0.f, 0.f,
-              16000000.f, 3000.f, 800000.f }),
-
-        ShipModule::Launcher("launcher_asm",
-            { "Launcher_ASM", ModuleShape::Rect, 0, -15, 6, 8, 0, S, 0.05f,
-              sf::Color(255,200,120), ModuleType::Attack },
-            { LauncherDef::Mission::AntiShip, 10.f, false, "mag_asm",
-              { 0.5f, FuzeMode::Proximity, 200.f, 10.f, false } }),
-        ShipModule::Magazine("mag_asm",
-            { "Mag_ASM", ModuleShape::Rect, -15, 0, 5, 6, 0, A, 0.02f,
-              sf::Color(120,220,220), ModuleType::Ammo },
-            { HVAR_SEED, 9999 }),
-
-        ShipModule::Launcher("launcher_int",
-            { "Launcher_Int", ModuleShape::Rect, 15, 0, 5, 6, 0, S, 0.05f,
-              sf::Color(120,200,255), ModuleType::Attack },
-            { LauncherDef::Mission::Interceptor, 0.3f, false, "mag_int",
-              { 0.5f, FuzeMode::Contact, 50.f, 5.f, true } }),
-        ShipModule::Magazine("mag_int",
-            { "Mag_Int", ModuleShape::Rect, 15, 22, 5, 6, 0, A, 0.02f,
-              sf::Color(160,180,255), ModuleType::Ammo },
-            { KINETIC_INT_SEED, 9999 }),
-    };
-
-    return cfg;
-}
-
-// ════════════════════════════════════════════════════════════
-// 流式读写核心（save/load 的文件包装 + cloneShip 的内存往返共用）
-// ════════════════════════════════════════════════════════════
-
-bool writeTo(std::ostream& o, const ShipConfig& cfg, std::string* err) {
-    (void)err;
-    o << "# " << (cfg.name ? cfg.name : "Unnamed")
-      << " (" << (cfg.prefabId ? cfg.prefabId : "?") << ") — Space STG 舰船配置\n";
-    o << "# 由 ShipConfigIO::save 生成；可手写编辑或由编辑器导出。\n";
-
-    wStr(o, "prefabId", cfg.prefabId);
-    wStr(o, "name", cfg.name);
-    o << "baseClass = " << enumName(kBaseClass, static_cast<int>(cfg.baseClass)) << "\n";
-    wNum(o, "structureMass", cfg.structureMass_kg);
-    wNum(o, "maxAngularVel", cfg.maxAngularVel_dps);
-    wNum(o, "angularAccel", cfg.angularAccel_dps2);
-    wNum(o, "blockWidth", cfg.blockWidth_m);
-    wNum(o, "colliderW", cfg.colliderW);
-    wNum(o, "colliderH", cfg.colliderH);
-    wBool(o, "hasCrew", cfg.hasCrew);
-    wNum(o, "crewHP", cfg.crewHP);
-    wBool(o, "canTrackTarget", cfg.canTrackTarget);
-    wNum(o, "radarRange", cfg.radarRange_m);
-    wBool(o, "hasECM", cfg.hasECM);
-    wBool(o, "hasDecoy", cfg.hasDecoy);
-    wBool(o, "canRepair", cfg.canRepair);
-    wBool(o, "forceNoRadar", cfg.forceNoRadar);
-    wBool(o, "forceNoECM", cfg.forceNoECM);
-
-    for (const auto& L : cfg.layers) {
-        o << "\n[layer]\n";
-        wStr(o, "name", L.name);
-        wStr(o, "material", L.material ? L.material->name : "Steel");
-        wNum(o, "thickness", L.thickness_m);
-        wBool(o, "reflective", L.isReflective);
-        for (const auto& s : L.hullSections) {
-            o << "[layer.section]\n";
-            wNum(o, "yStart", s.yStart);
-            wNum(o, "yEnd", s.yEnd);
-            wNum(o, "wStart", s.wStart);
-            wNum(o, "wEnd", s.wEnd);
-            wInt(o, "segments", s.segments);
+    for (size_t i = 0; i < cfg.modules.size() && i < seen.size(); ++i) {
+        // 该模块见过的载荷节 ↔ role 允许的载荷节
+        unsigned s = seen[i];
+        if (!s) continue;
+        unsigned allowed = 0;
+        switch (cfg.modules[i].role) {
+        case ModuleRole::Gun:      allowed = PAY_GUN | PAY_SLOT; break;
+        case ModuleRole::Launcher: allowed = PAY_LAUNCHER; break;
+        case ModuleRole::Magazine: allowed = PAY_MAGAZINE | PAY_AMMO | PAY_WARHEAD; break;
+        case ModuleRole::Ciws:     allowed = PAY_CIWS; break;
+        case ModuleRole::Tank:     allowed = PAY_TANK; break;
+        case ModuleRole::Engine:   allowed = PAY_ENGINE; break;
+        default: break;   // Hull / Nozzle 无载荷
+        }
+        if (s & ~allowed) {
+            err = label(cfg.modules[i]) + ": payload section does not match role "
+                + std::to_string(static_cast<int>(cfg.modules[i].role))
+                + " (data would be ignored by Build)";
+            return false;
         }
     }
-
-    for (const auto& m : cfg.modules) writeModule(o, m);
-
-    o << "\n[combat]\n";
-    wNum(o, "phi", cfg.combat.phi);
-    wNum(o, "ciwsMaxTime", cfg.combat.ciwsMaxTime);
-    wInt(o, "asmSalvoCount", cfg.combat.asmSalvoCount);
-    wInt(o, "maxBatchesPerShip", cfg.combat.maxBatchesPerShip);
-    wInt(o, "maxBatchesGlobal", cfg.combat.maxBatchesGlobal);
-    wInt(o, "batchSize", cfg.combat.batchSize);
-    o << "\n[combat.nuke]\n";
-    wNum(o, "proxDist", cfg.combat.nuke.proxDist);
-    wNum(o, "contactStandoff", cfg.combat.nuke.contactStandoff);
-    wNum(o, "navGain", cfg.combat.nuke.navGain);
-    o << "\n[control]\n";
-    wNum(o, "throttleMin", cfg.control.throttleMin);
-    wNum(o, "throttleMax", cfg.control.throttleMax);
-    wNum(o, "afterburnerMax", cfg.control.afterburnerMax);
-
     return true;
 }
 
@@ -916,6 +456,10 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
     ParseCtx ctx;
     ctx.doc = &out;
 
+    // 每模块载荷节跟踪（[module] 处 push，载荷节处 OR 位）
+    std::vector<unsigned> payloadSeen;
+    int curModule = -1;
+
     std::string line;
     while (std::getline(f, line)) {
         ++ctx.line;
@@ -925,7 +469,24 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
         if (t[0] == '[') {
             size_t close = t.find(']');
             if (close == std::string::npos) { ctx.fail("malformed section header: " + t); break; }
-            if (!handleSection(ctx, t.substr(1, close - 1))) break;
+            std::string name = t.substr(1, close - 1);
+            if (name == "module") {
+                payloadSeen.push_back(0u);
+                curModule = static_cast<int>(payloadSeen.size()) - 1;
+            } else if (curModule >= 0) {
+                unsigned bit = 0;
+                if      (name == "module.gun")                     bit = PAY_GUN;
+                else if (name == "module.gun.slot")                bit = PAY_SLOT;
+                else if (name == "module.launcher")                bit = PAY_LAUNCHER;
+                else if (name == "module.magazine")                bit = PAY_MAGAZINE;
+                else if (name == "module.magazine.ammo")           bit = PAY_AMMO;
+                else if (name == "module.magazine.ammo.warhead")   bit = PAY_WARHEAD;
+                else if (name == "module.ciws")                    bit = PAY_CIWS;
+                else if (name == "module.tank")                    bit = PAY_TANK;
+                else if (name == "module.engine")                  bit = PAY_ENGINE;
+                payloadSeen[static_cast<size_t>(curModule)] |= bit;
+            }
+            if (!handleSection(ctx, name)) break;
             continue;
         }
 
@@ -938,16 +499,14 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
     }
 
     if (!ctx.err.empty()) { if (err) *err = ctx.err; return false; }
-    return true;
-}
 
-// 枚举表 → 选项列表（编辑器下拉用）
-template <size_t N>
-ShipConfigIO::OptionList toOptions(const EnumEntry (&t)[N]) {
-    ShipConfigIO::OptionList v;
-    v.reserve(N);
-    for (const auto& e : t) v.emplace_back(e.name, e.value);
-    return v;
+    // 载荷-角色守恒（见 checkPayloadRoles 注释）
+    std::string roleErr;
+    if (!checkPayloadRoles(out.cfg, payloadSeen, roleErr)) {
+        if (err) *err = roleErr;
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -967,91 +526,240 @@ const Material* materialByName(const char* name) {
     return nullptr;
 }
 
-bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
-    std::ofstream o(path, std::ios::out | std::ios::trunc);
-    if (!o) { if (err) *err = "cannot open for write: " + path; return false; }
-    o.imbue(std::locale::classic());
-    return writeTo(o, cfg, err);
-}
-
 bool load(ShipDocument& out, const std::string& path, std::string* err) {
     std::ifstream f(path);
     if (!f) { if (err) *err = "cannot open: " + path; return false; }
     return readFrom(f, out, err);
 }
 
-std::string findShipDir() {
-    static const char* dirs[] = {
-        "data/ships/",
-        "assets/ships/",
-        "ships/",
-        "../data/ships/",
-        "../assets/ships/",
-    };
-    for (const char* d : dirs)
-        if (std::filesystem::is_directory(d)) return d;
-    return "data/ships/";
+// ════════════════════════════════════════════════════════════
+// save — cfg → txt（与 load 严格互逆）
+// ════════════════════════════════════════════════════════════
+// 材料名用 Material.h 的 materialNameStr()（表内材料直接取 name）。
+// ============================================================
+namespace {
+
+template <size_t N>
+std::string enumStr(const EnumEntry (&t)[N], int value) {
+    for (const auto& e : t) if (e.value == value) return e.name;
+    return "?";  // 越界值：load 会报错，save 侧先兜底
 }
 
-std::string findShipFile(const char* prefabId) {
-    static const char* dirs[] = {
-        "data/ships/",
-        "assets/ships/",
-        "ships/",
-        "../data/ships/",
-        "../assets/ships/",
+}  // namespace
+
+bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
+    std::ofstream f(path);
+    if (!f) { if (err) *err = "cannot open for write: " + path; return false; }
+
+    // 值格式化（float 用 %.9g 无损往返）
+    auto F = [](float v) { return ValueParse::formatFloat(v); };
+    auto I = [](int v) { return std::to_string(v); };
+    auto B = [](bool b) { return b ? std::string("true") : std::string("false"); };
+    // 字符串：始终带引号写出（支持空格），转义 \\ 与 \"
+    auto S = [](const char* s) {
+        std::string r = "\"";
+        if (s) for (const char* p = s; *p; ++p) {
+            if (*p == '\\' || *p == '"') r += '\\';
+            r += *p;
+        }
+        r += '"';
+        return r;
     };
-    for (const char* d : dirs) {
+    auto C = [](const sf::Color& c) {
+        return std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b);
+    };
+
+    f << "# Space STG ship config (written by ShipConfigIO::save)\n";
+    f << "version = " << kFormatVersion << "\n";
+
+    // ── 顶层标量 ──
+    f << "prefabId = "      << S(cfg.prefabId) << "\n";
+    f << "name = "          << S(cfg.name) << "\n";
+    f << "baseClass = "     << enumStr(kBaseClass, static_cast<int>(cfg.baseClass)) << "\n";
+    f << "structureMass = " << F(cfg.structureMass_kg) << "\n";
+    f << "maxAngularVel = " << F(cfg.maxAngularVel_dps) << "\n";
+    f << "angularAccel = "  << F(cfg.angularAccel_dps2) << "\n";
+    f << "blockWidth = "    << F(cfg.blockWidth_m) << "\n";
+    f << "colliderW = "     << F(cfg.colliderW) << "\n";
+    f << "colliderH = "     << F(cfg.colliderH) << "\n";
+    f << "hasCrew = "       << B(cfg.hasCrew) << "\n";
+    f << "crewHP = "        << F(cfg.crewHP) << "\n";
+    f << "canTrackTarget = "<< B(cfg.canTrackTarget) << "\n";
+    f << "radarRange = "    << F(cfg.radarRange_m) << "\n";
+    f << "hasECM = "        << B(cfg.hasECM) << "\n";
+    f << "hasDecoy = "      << B(cfg.hasDecoy) << "\n";
+    f << "canRepair = "     << B(cfg.canRepair) << "\n";
+    f << "forceNoRadar = "  << B(cfg.forceNoRadar) << "\n";
+    f << "forceNoECM = "    << B(cfg.forceNoECM) << "\n";
+
+    // ── 船壳层 + 段 ──
+    for (const auto& layer : cfg.layers) {
+        f << "[layer]\n";
+        f << "material = "   << materialNameStr(layer.material) << "\n";
+        f << "thickness = "  << F(layer.thickness_m) << "\n";
+        f << "reflective = " << B(layer.isReflective) << "\n";
+        for (const auto& s : layer.hullSections) {
+            f << "[layer.section]\n";
+            f << "yStart = "   << F(s.yStart) << "\n";
+            f << "yEnd = "     << F(s.yEnd) << "\n";
+            f << "wStart = "   << F(s.wStart) << "\n";
+            f << "wEnd = "     << F(s.wEnd) << "\n";
+            f << "segments = " << I(s.segments) << "\n";
+        }
+    }
+
+    // ── 模块（★ 只按 role 写出匹配的载荷节 → 保证 payload-role 守恒）──
+    for (const auto& m : cfg.modules) {
+        const ModuleSpec& g = m.geom;
+        f << "[module]\n";
+        f << "id = "          << S(m.id) << "\n";
+        f << "name = "        << S(g.name) << "\n";
+        f << "role = "        << enumStr(kRole, static_cast<int>(m.role)) << "\n";
+        f << "shape = "       << enumStr(kShape, static_cast<int>(g.shape)) << "\n";
+        f << "cx = "          << F(g.cx) << "\n";
+        f << "cy = "          << F(g.cy) << "\n";
+        f << "hw = "          << F(g.hw) << "\n";
+        f << "hh = "          << F(g.hh) << "\n";
+        f << "bottomHW = "    << F(g.bottomHW) << "\n";
+        f << "material = "    << materialNameStr(g.material) << "\n";
+        f << "thickness = "   << F(g.thickness) << "\n";
+        f << "color = "       << C(g.color) << "\n";
+        f << "type = "        << enumStr(kModuleType, static_cast<int>(g.type)) << "\n";
+        f << "canCookoff = "  << B(m.canCookoff) << "\n";
+
+        switch (m.role) {
+        case ModuleRole::Gun: {
+            f << "[module.gun]\n";
+            f << "cooldown = "   << F(m.gun.cooldown_s) << "\n";
+            f << "muzzleDist = " << F(m.gun.muzzleDist_m) << "\n";
+            for (const auto& slot : m.gun.slots) {
+                const AmmoType& a = slot.ammo;
+                f << "[module.gun.slot]\n";
+                f << "name = "        << S(a.name) << "\n";
+                f << "material = "    << materialNameStr(a.projMaterial) << "\n";
+                f << "radius = "      << F(a.projRadius_m) << "\n";
+                f << "length = "      << F(a.projLength_m) << "\n";
+                f << "speed = "       << F(a.bulletSpeed) << "\n";
+                f << "color = "       << C(a.color) << "\n";
+                f << "ammoPerShot = " << I(a.ammoPerShot) << "\n";
+                f << "tracerWidth = " << F(a.tracerWidth) << "\n";
+                f << "capacity = "    << I(slot.capacity) << "\n";
+            }
+            break;
+        }
+        case ModuleRole::Launcher: {
+            f << "[module.launcher]\n";
+            f << "cooldown = " << F(m.launcher.cooldown_s) << "\n";
+            break;
+        }
+        case ModuleRole::Magazine: {
+            f << "[module.magazine]\n";
+            f << "mission = "       << enumStr(kMission, static_cast<int>(m.magazine.mission)) << "\n";
+            f << "canBeamRiding = " << B(m.magazine.canBeamRiding) << "\n";
+            f << "capacity = " << I(m.magazine.capacity) << "\n";
+            const MissileAmmoType& a = m.magazine.ammo;
+            f << "[module.magazine.ammo]\n";
+            f << "name = "            << S(a.name) << "\n";
+            f << "dryMass = "         << F(a.dryMass_kg) << "\n";
+            f << "propellantMass = "  << F(a.propellantMass_kg) << "\n";
+            f << "thrust = "          << F(a.thrust_N) << "\n";
+            f << "exhaustVelocity = " << F(a.exhaustVelocity_mps) << "\n";
+            f << "defaultNavGain = "  << F(a.defaultNavGain) << "\n";
+            f << "defaultFuze = "     << enumStr(kFuze, static_cast<int>(a.defaultFuze)) << "\n";
+            f << "defaultProxDist = " << F(a.defaultProxDist) << "\n";
+            f << "defaultStandoff = " << F(a.defaultStandoff) << "\n";
+            f << "bodyMaterial = "    << materialNameStr(a.bodyScheme) << "\n";
+            f << "bodyThickness = "   << F(a.bodyThickness) << "\n";
+            f << "bodyLength = "      << F(a.bodyLength) << "\n";
+            f << "bodyWidth = "       << F(a.bodyWidth) << "\n";
+            f << "ammoPerShot = "     << I(a.ammoPerShot) << "\n";
+            f << "color = "           << C(a.color) << "\n";
+            const WarheadDef& w = a.warheadDef;
+            f << "[module.magazine.ammo.warhead]\n";
+            f << "kind = "       << enumStr(kWarheadKind, static_cast<int>(w.kind)) << "\n";
+            f << "material = "   << materialNameStr(w.material) << "\n";
+            f << "radius = "     << F(w.radius_m) << "\n";
+            f << "length = "     << F(w.length_m) << "\n";
+            f << "yield = "      << F(w.yield_J) << "\n";
+            f << "plasmaMass = " << F(w.plasmaMass_kg) << "\n";
+            break;
+        }
+        case ModuleRole::Ciws: {
+            const AmmoType& a = m.ciws.ammo;
+            f << "[module.ciws]\n";
+            f << "cooldown = "    << F(m.ciws.cooldown_s) << "\n";
+            f << "closingTime = " << F(m.ciws.closingTime_s) << "\n";
+            f << "muzzleDist = "  << F(m.ciws.muzzleDist_m) << "\n";
+            f << "capacity = "    << I(m.ciws.capacity) << "\n";
+            f << "name = "        << S(a.name) << "\n";
+            f << "material = "    << materialNameStr(a.projMaterial) << "\n";
+            f << "radius = "      << F(a.projRadius_m) << "\n";
+            f << "length = "      << F(a.projLength_m) << "\n";
+            f << "speed = "       << F(a.bulletSpeed) << "\n";
+            f << "color = "       << C(a.color) << "\n";
+            f << "ammoPerShot = " << I(a.ammoPerShot) << "\n";
+            f << "tracerWidth = " << F(a.tracerWidth) << "\n";
+            break;
+        }
+        case ModuleRole::Tank: {
+            f << "[module.tank]\n";
+            f << "fluid = "           << enumStr(kFluid, static_cast<int>(m.tank.fluid)) << "\n";
+            f << "capacity = "        << F(m.tank.capacity_kg) << "\n";
+            f << "priority = "        << I(m.tank.priority) << "\n";
+            f << "reserveFraction = " << F(m.tank.reserveFraction) << "\n";
+            break;
+        }
+        case ModuleRole::Engine: {
+            f << "[module.engine]\n";
+            f << "type = "            << enumStr(kEngineType, static_cast<int>(m.engine.type)) << "\n";
+            f << "reactorVolume = "   << F(m.engine.reactorVolume_m3) << "\n";
+            f << "expansionRatio = "  << F(m.engine.expansionRatio) << "\n";
+            f << "maxThrust = "       << F(m.engine.maxThrust_N) << "\n";
+            f << "exhaustVelocity = " << F(m.engine.exhaustVelocity_mps) << "\n";
+            f << "propellantMass = "  << F(m.engine.propellantMass_kg) << "\n";
+            break;
+        }
+        default:
+            break;  // Hull / Nozzle 无载荷
+        }
+    }
+
+    // ── 火控 / 操控 ──
+    f << "[combat]\n";
+    f << "phi = "               << F(cfg.combat.phi) << "\n";
+    f << "ciwsMaxTime = "       << F(cfg.combat.ciwsMaxTime) << "\n";
+    f << "asmSalvoCount = "     << I(cfg.combat.asmSalvoCount) << "\n";
+    f << "maxBatchesPerShip = " << I(cfg.combat.maxBatchesPerShip) << "\n";
+    f << "maxBatchesGlobal = "  << I(cfg.combat.maxBatchesGlobal) << "\n";
+    f << "batchSize = "         << I(cfg.combat.batchSize) << "\n";
+    f << "[combat.nuke]\n";
+    f << "proxDist = "        << F(cfg.combat.nuke.proxDist) << "\n";
+    f << "contactStandoff = " << F(cfg.combat.nuke.contactStandoff) << "\n";
+    f << "navGain = "         << F(cfg.combat.nuke.navGain) << "\n";
+
+    f << "[control]\n";
+    f << "throttleMin = "    << F(cfg.control.throttleMin) << "\n";
+    f << "throttleMax = "    << F(cfg.control.throttleMax) << "\n";
+    f << "afterburnerMax = " << F(cfg.control.afterburnerMax) << "\n";
+
+    return true;
+}
+
+// 候选舰船目录（findShipFile 搜索序）
+const char* const kShipDirs[] = {
+    "data/ships/",
+    "assets/ships/",
+    "ships/",
+    "../data/ships/",
+    "../assets/ships/",
+};
+
+std::string findShipFile(const char* prefabId) {
+    for (const char* d : kShipDirs) {
         std::string p = std::string(d) + prefabId + ".txt";
         if (std::filesystem::exists(p)) return p;
     }
     return "";
-}
-
-bool exportPrefabs(const std::string& dir, std::string* err) {
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    if (ec) { if (err) *err = "cannot create dir: " + dir + " (" + ec.message() + ")"; return false; }
-
-    bool ok = true;
-    std::string e;
-    ShipConfig p = buildPlayerStandard();
-    ShipConfig n = buildEnemyStandard();
-    if (!save(p, dir + "/player_standard.txt", &e)) { if (err) *err = e; ok = false; }
-    if (!save(n, dir + "/enemy_standard.txt", &e))  { if (err) *err = e; ok = false; }
-    return ok;
-}
-
-// ════════════════════════════════════════════════════════════
-// 编辑器扩展：选项表 + 字符串驻留 + 深拷贝
-// ════════════════════════════════════════════════════════════
-
-OptionList baseClassOptions()   { return toOptions(kBaseClass); }
-OptionList moduleRoleOptions()  { return toOptions(kRole); }
-OptionList moduleShapeOptions() { return toOptions(kShape); }
-OptionList moduleTypeOptions()  { return toOptions(kModuleType); }
-OptionList engineTypeOptions()  { return toOptions(kEngineType); }
-OptionList warheadKindOptions() { return toOptions(kWarheadKind); }
-OptionList fuzeOptions()        { return toOptions(kFuze); }
-OptionList fluidOptions()       { return toOptions(kFluid); }
-OptionList missionOptions()     { return toOptions(kMission); }
-
-std::vector<std::string> materialOptions() {
-    return { "Steel", "Tungsten", "Aluminum", "Titanium" };
-}
-
-const char* intern(ShipDocument& doc, const std::string& s) {
-    return doc.strings.emplace_back(s).c_str();
-}
-
-ShipDocument cloneShip(const ShipConfig& cfg) {
-    ShipDocument out;
-    std::stringstream ss;
-    writeTo(ss, cfg, nullptr);
-    ss.clear();
-    ss.seekg(0);
-    readFrom(ss, out, nullptr);
-    return out;
 }
 
 }  // namespace ShipConfigIO

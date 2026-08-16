@@ -11,7 +11,7 @@
 // ============================================================
 
 // ---- 模块形状 ----
-enum class ModuleShape { Rect, Trap };
+enum class ModuleShape { Rect, Trap, Oct };
 
 // ---- 模块类型 (死亡判定用) ----
 enum class ModuleType : uint8_t {

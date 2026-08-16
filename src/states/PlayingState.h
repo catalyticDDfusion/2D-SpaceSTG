@@ -27,8 +27,6 @@
 class PlayingState : public IGameState {
 public:
     PlayingState();
-    // 外部舰船配置（编辑器测试用）：跳过 data/ships 文件加载，直接用传入文档
-    PlayingState(ShipConfigIO::ShipDocument player, ShipConfigIO::ShipDocument enemy);
 
     void handleEvent(const sf::Event& event, sf::RenderWindow& window) override;
     void update(float deltaTime) override;
@@ -63,10 +61,11 @@ private:
     int m_bulletId = 0;
     std::mt19937 m_rng{42};               // 破片生成 RNG (固定种子可复现)
 
-    // ── 外部舰船配置（编辑器测试）──
-    bool m_useExternalCfg = false;
-    ShipConfigIO::ShipDocument m_externalPlayer;
-    ShipConfigIO::ShipDocument m_externalEnemy;
+    // ── 舰船配置文档（运行时持有）──
+    // doc 全程成员持有：cfg 的 const char* 指向 strings 池，
+    // 舰船存续期间 doc 必须存活（Gun/Ciws/Magazine/ArmorSystem 拷贝了这些指针）。
+    ShipConfigIO::ShipDocument m_playerCfgDoc;   // initWorld 落位的运行时文档
+    ShipConfigIO::ShipDocument m_enemyCfgDoc;
 
     // ── Cmd 层 ──
     PlayerCmd m_playerCmd;

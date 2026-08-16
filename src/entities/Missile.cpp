@@ -54,7 +54,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     // ── 装甲：等腰三角形甲片 (尺寸来自弹种配置) ──
     float hl = ammo.bodyLength * 0.5f;  // 半长
     float hw = ammo.bodyWidth  * 0.5f;  // 半宽
-    m_armor.AddLayer("MissileBody", ammo.bodyScheme, ammo.bodyThickness);
+    m_armor.AddLayer(ammo.bodyScheme, ammo.bodyThickness);
     m_armor.AddHullPlate(0, { 0.f, -hl }, {-hw, hl});   // 左刃
     m_armor.AddHullPlate(0, {-hw, hl}, { hw, hl});       // 后底
     m_armor.AddHullPlate(0, { hw, hl}, { 0.f, -hl});     // 右刃

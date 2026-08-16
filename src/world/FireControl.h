@@ -8,7 +8,7 @@
 
 class Body;
 class Missile;
-class MissileLauncher;
+struct ShipHardware;
 
 // ============================================================
 // FireControl — 火控总指挥（每舰一个实例）
@@ -59,11 +59,13 @@ public:
         sf::Vector2f  nukeAimPoint;
     };
 
-    // 主评估接口：刷新航迹 → 批次管理 → 返回 Orders
+    // 主评估接口：刷新航迹 → 批次管理 → 返回 Orders。
+    // ★ 拦截批次直接入 hw.interceptorQueue（高优先级队列），
+    //   由任意存活发射管自取发射（互为备份）。
     Orders evaluate(float dt,
                     const std::list<Missile>& allMissiles,
                     sf::Vector2f hostPos, sf::Vector2f hostVel,
-                    MissileLauncher* kineticLauncher);
+                    ShipHardware& hw);
 
     void reportASMLaunched(int count);
 
@@ -97,5 +99,5 @@ private:
                         sf::Vector2f hostPos);
     void assignBatches(const std::vector<SensorTrack*>& threats,
                        const std::list<Missile>& allMissiles,
-                       MissileLauncher& launcher);
+                       ShipHardware& hw);
 };

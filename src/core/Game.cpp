@@ -23,20 +23,6 @@ Game::~Game() = default;
 // 状态机初始化
 // ============================================================
 
-// 舰船编辑器：独立状态，测试时 replace 到 PlayingState（auto 判定玩家/敌舰）
-void Game::buildEditor() {
-    auto editor = std::make_unique<EditorState>();
-    editor->setWindow(&m_window);
-    editor->setOnBack([this]() { buildMainMenu(); });
-    editor->setOnTest([this](ShipConfigIO::ShipDocument player,
-                             ShipConfigIO::ShipDocument enemy) {
-        auto playing = std::make_unique<PlayingState>(std::move(player), std::move(enemy));
-        playing->setWindow(&m_window);
-        m_fsm.replace(std::move(playing));
-    });
-    m_fsm.replace(std::move(editor));
-}
-
 // 创建主菜单状态并接好全部回调
 void Game::buildMainMenu() {
     auto mainMenu = std::make_unique<MainMenuState>();
@@ -54,10 +40,17 @@ void Game::buildMainMenu() {
         });
         m_fsm.push(std::move(settings));
     });
+    mainMenu->setOnEditor([this]() {
+        auto editor = std::make_unique<EditorState>();
+        editor->layoutForWindow(m_window);
+        editor->setOnBack([this]() {
+            m_fsm.pop();
+        });
+        m_fsm.push(std::move(editor));
+    });
     mainMenu->setOnExitGame([this]() {
         m_window.close();
     });
-    mainMenu->setOnEditor([this]() { buildEditor(); });
     m_fsm.replace(std::move(mainMenu));
 }
 

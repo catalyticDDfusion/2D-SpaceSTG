@@ -3,11 +3,32 @@
 #include <SFML/System/Vector2.hpp>
 
 // ============================================================
-// Rocket — 推进物理基类（继承 Body）
+// Rocket — 化学/核热推进实体基类（继承 Body）
 // ============================================================
-// 简化模型：化学/核热推进，推力 + 排气速度 + 推进剂消耗。
-// 子类可重写 calcThrust / calcMassFlow 实现聚变、电推等。
+// 简化模型：推力 + 排气速度 + 推进剂消耗（F = ṁ·Ve）。
+// 只供"本身就是火箭"的实体继承（导弹、未来火箭弹等极简类）。
+// 舰船这类挂载推进器的实体不继承本类，改用顶层自由函数
+// ApplyRocketThrust 复用同一套物理公式，保证公式无漂移。
 // ============================================================
+
+// ── 共享推进例程（唯一物理公式实现）──
+// 对任意 Body 施加化学/核热火箭推力：
+//   thrustN = throttle × maxThrust_N
+//   mdot    = thrustN / Ve
+//   推进剂不足时: used = 剩余, F = (used/dt)·Ve（限幅）
+// propellant_kg 为 in/out 剩余推进剂；更新后同步 Body::fuelMass。
+// 返回本帧推力结果。Rocket::thrust 与挂载式推进器共用本函数。
+struct ThrustResult {
+    float thrustForce_N     = 0.f;   // 本帧实际推力 (N)
+    float massFlow_kgps     = 0.f;   // 质量流率 (kg/s)
+    float propellantUsed_kg = 0.f;   // 本帧消耗 (kg)
+    bool  active            = false; // 是否成功点火
+};
+
+ThrustResult ApplyRocketThrust(Body& body, float dt, float throttle,
+                               sf::Vector2f direction,
+                               float& propellant_kg,
+                               float maxThrust_N, float exhaustVelocity_mps);
 
 class Rocket : public Body {
 public:
@@ -18,31 +39,19 @@ public:
         float propellantMass_kg   = 0.f;   // 初始推进剂质量 (kg)
     };
 
-    // ---- 推力结果 ----
-    struct ThrustResult {
-        float thrustForce_N     = 0.f;   // 本帧实际推力 (N)
-        float massFlow_kgps     = 0.f;   // 质量流率 (kg/s)
-        float propellantUsed_kg = 0.f;   // 本帧消耗 (kg)
-        bool  active            = false; // 是否成功点火
-    };
-
     // ---- 构造 ----
     Rocket(sf::Vector2f pos, sf::Vector2f vel,
            float dryMass_kg, const Config& cfg);
 
     // ---- 点火 ----
     // throttle ∈ [0, 1], direction 推力方向（会自动归一化）
-    // 内部调用 applyForce，消耗推进剂，更新 Body::fuelMass
-    virtual ThrustResult thrust(float dt, float throttle, sf::Vector2f direction);
+    // 内部委托 ApplyRocketThrust，消耗推进剂并更新 Body::fuelMass
+    ThrustResult thrust(float dt, float throttle, sf::Vector2f direction);
 
     // ---- 查询 ----
     float getPropellantMass()    const;
     float getMaxThrust()         const;
     float getExhaustVelocity()   const;
-
-    // ---- 可重写：子类自定义推力曲线 ----
-    virtual float calcThrustForce(float throttle) const;
-    virtual float calcMassFlow(float thrustForce) const;
 
 protected:
     Config m_config;

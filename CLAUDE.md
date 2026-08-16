@@ -38,10 +38,10 @@ space_stg/
 │   └── EnemyCmd.h / .cpp          # ★ AI指令：读TelemetrySnapshot+战场状态→产出ShipCommand
 ├── src/shipyard/                  # 舰船配置与工厂
 │   ├── ShipConfig.h               # ★ 舰船配置（纯数据）：引擎/武器/装甲/传感器/乘员/碰撞箱
-│   ├── ShipConfigIO.h / .cpp      # ★ 舰船配置文本读写：save/load + exportPrefabs（data/ships/*.txt 为唯一数据源）
-│   └── ShipHardware.h / .cpp      # ★ 装配器：ShipConfig → 运行时子系统（Gun/Ciws/Launcher/Tank/Engine...）
+│   ├── ShipConfigIO.h / .cpp      # ★ 舰船配置文本读取：load（严格校验 payload-role 守恒；save 已移除，txt 手写维护）
+│   └── ShipHardware.h / .cpp      # ★ 装配器：ShipConfig → 运行时子系统（BuildArmorGeometry 共享）
 ├── src/states/                    # 游戏状态（策略模式）
-│   ├── PlayingState.h / .cpp      # ★ 游戏本体：持有ShipPlayer/Enemy/Bullet/Missile/UI/系统
+│   ├── PlayingState.h / .cpp      # ★ 游戏本体：持有ShipPlayer/Enemy/Bullet/Missile/UI/系统（cfg doc 成员持有防悬空）
 │   ├── MainMenuState.h / .cpp     # 主菜单状态
 │   ├── PausedState.h / .cpp       # 暂停浮层（透明状态，覆盖PlayingState）
 │   └── SettingsState.h / .cpp     # 设置页面（占位）
@@ -112,7 +112,7 @@ space_stg/
 │   ├── lib/                       # 静态库(.a)
 │   └── bin/                       # 运行时DLL
 ├── assets/                        # 资源目录: 纹理/音效 + 4 个 GLSL shader
-├── data/ships/                    # ★ 舰船配置数据源（*.txt，ShipConfigIO 读写；编辑器/手写均可）
+├── data/ships/                    # ★ 舰船配置数据源（*.txt，ShipConfigIO::load 读取；可手写编辑）
 ├── output/                        # 编译产物 + arial.ttf + sfml dll
 └── CMakeLists.txt                 # 构建：C++17, GLOB_RECURSE src/*.cpp, 链接5个sfml模块
 ```
@@ -185,16 +185,16 @@ ShipConfig (data/ships/*.txt → ShipConfigIO::load)
 
 ```
 Body (纯运动学: Euler积分 + 力/力矩累加 + AngularMode)
-├── Rocket (化学/核热推进: thrust()+propellant消耗)
-│   ├── ShipEnemy (执行层: executeCommand()+snapshot())
+├── Rocket (化学/核热推进: thrust()+propellant消耗，只供"本身就是火箭"的极简实体)
 │   └── Missile (PP+PN制导 + 核/动能战斗部 + Swept AABB碰撞)
+├── ShipEnemy (执行层: executeCommand()+snapshot()；挂 Body，复用 ApplyRocketThrust 共享推进例程)
 └── ShipPlayer (执行层: executeCommand()+snapshot(), 使用PropulsionSystem)
 ```
 
 **AngularMode:**
 - `None` — 无角运动（Missile）
-- `Direct` — AI直接写角度（ShipEnemy）
-- `Simulated` — 角加速度→角速度→角度（ShipPlayer，物理旋转）
+- `Direct` — 直接设角度（枚举保留，暂无实体选用）
+- `Simulated` — 角加速度→角速度→角度（Player/Enemy，物理旋转）
 
 ---
 
@@ -252,7 +252,7 @@ PropulsionSystem (统一推进接口，ShipPlayer使用)
   └── JetExhaust: 尾焰渲染（连续函数plume + Cauchy光晕）
 ```
 
-**ShipPlayer** 使用 `PropulsionSystem`（完整聚变引擎），**ShipEnemy** 继承 `Rocket`（简化化学/核热公式）。
+**ShipPlayer** 使用 `PropulsionSystem`（完整聚变引擎），**ShipEnemy** 挂 `Body` 复用 `ApplyRocketThrust`（共享化学/核热公式，Rocket 基类同源，无漂移）。
 
 ### 武器系统
 
@@ -509,7 +509,7 @@ cmake --build . -j 8               # 编译
 ## 已知问题 / 待完成
 
 - [ ] **assets/ 为空** — 资源文件实际分散在output/和build/中，需统一管理
-- [ ] **addon/fusion/** — 已通过FusionEngine接入ShipPlayer，ShipEnemy仍用简化Rocket公式
+- [ ] **addon/fusion/** — 已通过FusionEngine接入ShipPlayer，ShipEnemy用简化化学推进（ApplyRocketThrust 共享例程，非聚变）
 - [ ] **Enemy 纹理缺失** — ShipEnemy当前用矩形色块渲染，无纹理
 - [ ] **Settings 页面** — SettingsState存在但为占位实现
 - [ ] **子弹穿透后继续飞行** — exitLength 仅驱动逐板侵彻，弹丸穿出后仍在同一帧 Kill，未实现"打穿飞船继续飞"
@@ -531,7 +531,7 @@ cmake --build . -j 8               # 编译
 - [x] **Cmd/Entity分层** — 输入/AI→ShipCommand→Entity→TelemetrySnapshot单向数据流
 - [x] **状态机重写** — 栈式StateMachine+延迟执行+透明状态(Paused/Settings浮层)
 - [x] **UI组件化** — Instrument(只读)/Control(只写)/Panel(布局)/CommandQueue
-- [x] **ShipConfig配置化** — 舰船由纯数据配置组装；data/ships/*.txt 为唯一数据源（ShipConfigIO 读写，PrefabShips 已删除）
+- [x] **ShipConfig配置化** — 舰船由纯数据配置组装；data/ships/*.txt 为唯一数据源（ShipConfigIO 读取，PrefabShips/编辑器已删除）
 - [x] **系统子目录重组** — armor/fluid/propulsion/weapon/子系统独立目录+世界系统移至world/
 - [x] **拦截弹正反馈** — TrackStore 剔除拦截弹（isInterceptor），防止双方互射
 - [x] **批次拦截体系** — FireBatch 批次管理，全灭才补发，全局批次计数

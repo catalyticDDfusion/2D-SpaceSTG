@@ -20,8 +20,8 @@
 enum class ModuleRole {
     Hull,        // 纯结构件：只有装甲，无子系统
     Gun,         // 火炮       → 生成 Gun
-    Launcher,    // 发射管     → 生成 MissileLauncher（引用弹药架）
-    Magazine,    // 弹药架     → 生成 MissileMagazine（弹药 + 战斗部）
+    Launcher,    // 发射管     → 生成 MissileLauncher（通用管，自取共享队列）
+    Magazine,    // 弹药架     → 生成 MissileMagazine（弹药 + 战斗部 + 任务）
     Ciws,        // 近防炮台   → 生成 Ciws
     Tank,        // 流体储罐   → 生成 Tank 入 FluidSystem
     Engine,      // 引擎/反应堆 → PropulsionSystem 绑定（可摧毁）
@@ -39,22 +39,11 @@ struct GunDef {
     std::vector<AmmoSlot> slots;   // 弹种 + 容量
 };
 
-// ── 发射管 ──
+// ── 发射管（通用发射器：无任务/无弹架绑定，多管互为备份）──
+// 任务与弹药架归属在 Magazine 模块；发射请求进共享双优先级队列
+// （interceptorQueue 高优先 / asmQueue 低优先），任何存活管自取。
 struct LauncherDef {
-    enum class Mission { AntiShip, Interceptor };
-    Mission mission = Mission::AntiShip;
     float cooldown_s = 0.5f;
-    bool  canBeamRiding = false;    // 支持驾束核弹（V 键意图）
-    const char* magazineModuleId = nullptr;  // ★ 指向本舰 Magazine 模块 id
-
-    struct LaunchProfile {          // 发射预设（替代 executeCommand/setBaseCmd 硬编码）
-        float        navGain         = 0.5f;
-        FuzeMode     fuze            = FuzeMode::Proximity;
-        float        proxDist        = 200.f;
-        float        contactStandoff = 10.f;
-        bool         isInterceptor   = false;
-    };
-    LaunchProfile profile;
 };
 
 // ── 近防炮台 ──
@@ -97,8 +86,11 @@ inline float ReactorVolumeM3(float halfWidth) {
     return (4.f/3.f)*PI*r*r*r;
 }
 
-// ── 弹药架（弹种 + 战斗部内嵌，唯一弹种结构 MissileAmmoType，见 MissileAmmoType.h）──
+// ── 弹药架（弹种 + 战斗部内嵌 + 任务归属，唯一弹种结构 MissileAmmoType）──
 struct MagazineDef {
+    enum class Mission { AntiShip, Interceptor };
+    Mission mission      = Mission::AntiShip;  // 弹架任务（发射请求按任务找弹架）
+    bool    canBeamRiding = false;             // 弹架支持驾束核弹（V 键意图）
     MissileAmmoType ammo;
     int capacity = 0;
 };
@@ -176,7 +168,6 @@ struct ShipModule {
 // 船壳层（纯几何，无角色）
 // ════════════════════════════════════════════════════════════
 struct HullLayerDef {
-    const char* name;
     const Material* material;
     float thickness_m;
     bool isReflective = false;
@@ -244,16 +235,22 @@ struct ShipConfig {
 //   - 模块: Σ(模块面面积×厚度×材料密度)        [待实现 → 当前不计]
 //   - 结构: structureMass_kg (配置字段, 残余)   [手填 → 当前 0]
 // ════════════════════════════════════════════════════════════
+// 单层装甲质量 (kg)：Σ(段面面积×厚度×层材料密度)  [几何推导]
+inline float ArmorLayerMassKg(const HullLayerDef& l) {
+    const float rho = (l.material && l.material->density > 0.f)
+                          ? l.material->density : 7800.f;
+    float m = 0.f;
+    for (const auto& s : l.hullSections) {
+        const float area = (s.wStart + s.wEnd) * 0.5f * (s.yEnd - s.yStart);  // 梯形面面积 (w=全宽)
+        m += area * l.thickness_m * rho;
+    }
+    return m;
+}
+
 inline float ArmorMassKg(const ShipConfig& cfg) {
     float m = 0.f;
-    for (const auto& l : cfg.layers) {
-        const float rho = (l.material && l.material->density > 0.f)
-                              ? l.material->density : 7800.f;
-        for (const auto& s : l.hullSections) {
-            const float area = (s.wStart + s.wEnd) * 0.5f * (s.yEnd - s.yStart);  // 梯形面面积 (w=全宽)
-            m += area * l.thickness_m * rho;
-        }
-    }
+    for (const auto& l : cfg.layers)
+        m += ArmorLayerMassKg(l);
     return m;
 }
 

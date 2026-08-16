@@ -1,5 +1,5 @@
-# Enemy Fighter (enemy_standard) — Space STG 舰船配置
-# 由 ShipConfigIO::save 生成；可手写编辑或由编辑器导出。
+# Enemy Fighter (enemy_standard) — Space STG ship config
+# Hand-maintained; read by ShipConfigIO::load.
 prefabId = enemy_standard
 name = "Enemy Fighter"
 baseClass = Rocket
@@ -20,7 +20,6 @@ forceNoRadar = false
 forceNoECM = false
 
 [layer]
-name = 惠盾
 material = Steel
 thickness = 0.0199999996
 reflective = false
@@ -44,7 +43,6 @@ wEnd = 17
 segments = 3
 
 [layer]
-name = 主装甲
 material = Steel
 thickness = 0.100000001
 reflective = false
@@ -79,7 +77,7 @@ hh = 6
 bottomHW = 0
 material = Steel
 thickness = 0.0500000007
-color = 255,160,40
+color = 200,200,200
 type = Attack
 canCookoff = false
 
@@ -110,7 +108,7 @@ hh = 5
 bottomHW = 0
 material = Aluminum
 thickness = 0.0199999996
-color = 100,255,100
+color = 200,200,200
 type = Attack
 canCookoff = false
 
@@ -132,7 +130,7 @@ tracerWidth = 4
 id = propellant_tank
 name = PropellantTank
 role = Hull
-shape = Rect
+shape = Oct
 cx = 0
 cy = 20
 hw = 6
@@ -140,7 +138,7 @@ hh = 8
 bottomHW = 0
 material = Steel
 thickness = 0.00499999989
-color = 80,220,220
+color = 200,200,200
 type = PowerStorage
 canCookoff = false
 
@@ -156,7 +154,7 @@ hh = 6
 bottomHW = 6
 material = Steel
 thickness = 0.0299999993
-color = 160,160,160
+color = 200,200,200
 type = Propulsion
 canCookoff = false
 
@@ -164,7 +162,7 @@ canCookoff = false
 id = engine
 name = Engine
 role = Engine
-shape = Rect
+shape = Oct
 cx = -15
 cy = 32
 hw = 6
@@ -172,7 +170,7 @@ hh = 8
 bottomHW = 0
 material = Titanium
 thickness = 0.0799999982
-color = 200,100,200
+color = 200,200,200
 type = PowerGen
 canCookoff = false
 
@@ -196,22 +194,12 @@ hh = 8
 bottomHW = 0
 material = Steel
 thickness = 0.0500000007
-color = 255,200,120
+color = 200,200,200
 type = Attack
 canCookoff = false
 
 [module.launcher]
-mission = AntiShip
 cooldown = 10
-canBeamRiding = false
-magazineModuleId = mag_asm
-
-[module.launcher.profile]
-navGain = 0.5
-fuze = Proximity
-proxDist = 200
-contactStandoff = 10
-isInterceptor = false
 
 [module]
 id = mag_asm
@@ -225,11 +213,13 @@ hh = 6
 bottomHW = 0
 material = Aluminum
 thickness = 0.0199999996
-color = 120,220,220
+color = 200,200,200
 type = Ammo
 canCookoff = false
 
 [module.magazine]
+mission = AntiShip
+canBeamRiding = false
 capacity = 9999
 
 [module.magazine.ammo]
@@ -269,22 +259,12 @@ hh = 6
 bottomHW = 0
 material = Steel
 thickness = 0.0500000007
-color = 120,200,255
+color = 200,200,200
 type = Attack
 canCookoff = false
 
 [module.launcher]
-mission = Interceptor
 cooldown = 0.300000012
-canBeamRiding = false
-magazineModuleId = mag_int
-
-[module.launcher.profile]
-navGain = 0.5
-fuze = Contact
-proxDist = 50
-contactStandoff = 5
-isInterceptor = true
 
 [module]
 id = mag_int
@@ -298,11 +278,13 @@ hh = 6
 bottomHW = 0
 material = Aluminum
 thickness = 0.0199999996
-color = 160,180,255
+color = 200,200,200
 type = Ammo
 canCookoff = false
 
 [module.magazine]
+mission = Interceptor
+canBeamRiding = false
 capacity = 9999
 
 [module.magazine.ammo]

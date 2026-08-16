@@ -8,6 +8,8 @@
 #include "../system/weapon/warhead/Warhead.h"
 #include "../cmd/ShipCapabilities.h"
 #include <vector>
+#include <list>
+#include <deque>
 #include <memory>
 
 // ============================================================
@@ -15,23 +17,36 @@
 // ============================================================
 // ShipConfig → ShipHardware::Build() 生成全部子系统模块，
 // 每个武器/储罐绑定到自身装甲模块（可摧毁，isAlive 自动生效）。
+// 导弹系统：发射管与弹药架分离 —— 通用管（launchers）+ 任务弹架
+// （magazines）+ 共享双优先级队列。任何存活管自取队列发射，
+// 多管互为备份（任务不因单管被毁而瘫痪）。
 // 实体（ShipPlayer/ShipEnemy）持有它作为模块集合。
 // ============================================================
+
+class Missile;
 
 struct ShipHardware {
     // ── 武器模块（按装甲模块索引绑定）──
     std::vector<Gun>  guns;
     std::vector<Ciws> ciws;
 
-    // ── 导弹：每个 Launcher 模块 + 其 Magazine 模块 ──
-    struct MissileSlot {
+    // ── 导弹：通用发射管（role==Launcher，无任务/无弹架绑定）──
+    std::vector<MissileLauncher> launchers;
+
+    // ── 弹药架（role==Magazine：弹种 + 战斗部 + 任务归属）──
+    struct MagazineSlot {
         MissileMagazine mag;
-        MissileLauncher launcher{0.f, 0};   // Build 时重建（发射器无默认构造）
-        LauncherDef::Mission mission = LauncherDef::Mission::AntiShip;
-        LauncherDef::LaunchProfile profile;
+        MagazineDef::Mission mission = MagazineDef::Mission::AntiShip;
         bool canBeamRiding = false;
+        int  moduleId = -1;
     };
-    std::vector<MissileSlot> missileSlots;
+    std::vector<MagazineSlot> magazines;
+
+    // ── 共享双优先级发射队列（每舰一份，所有管自取）──
+    //   interceptorQueue 高优先（拦截请求，管先拉）
+    //   asmQueue         低优先（对舰齐射 / 驾束核弹）
+    std::deque<LaunchCommand> interceptorQueue;
+    std::deque<LaunchCommand> asmQueue;
 
     // ── 流体储罐（role==Tank → 实体用于组装 FluidSystem）──
     struct TankSlot { TankDef def; int moduleId = -1; };
@@ -53,10 +68,14 @@ struct ShipHardware {
     CombatDef        combat;
 
     // ════════════════════════════════════════════════════════
-    // 装配器：就地填充 out（不移动，保证 MissileSlot 内部自指针稳定）
+    // 装配器：就地填充 out（不移动）
     // ════════════════════════════════════════════════════════
     static void Build(ShipHardware& out, ArmorSystem& armor,
                       const ShipConfig& cfg, int ownerType);
+
+    // 装甲几何装配（层 + 段 + 模块）——Build 的前半段。
+    // 编辑器预览与 Build 共用，保证"所见 = 游戏所得"。
+    static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
 
     // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);
@@ -65,9 +84,11 @@ struct ShipHardware {
     static const EngineDef* FindEngine(const ShipConfig& cfg);
 
     // ── 查询 ──
-    MissileSlot* slotByMission(LauncherDef::Mission m);
-    const MissileSlot* slotByMission(LauncherDef::Mission m) const;
-    MissileSlot* slotWithBeamRiding();
-    const MissileSlot* slotWithBeamRiding() const;
+    const MissileMagazine* findMagazine(MagazineDef::Mission m) const;
+    const MissileMagazine* findBeamRidingMagazine() const;
     const Gun* primaryGun() const;
+
+    // ── 发射管每帧驱动：各管自取双队列（先拦截后对舰）发射 ──
+    void updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
+                         std::list<Missile>& missiles);
 };

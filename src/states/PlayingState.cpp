@@ -48,12 +48,6 @@ const MissileAmmoType& DebugEnemyASM() {
 
 PlayingState::PlayingState() = default;
 
-PlayingState::PlayingState(ShipConfigIO::ShipDocument player, ShipConfigIO::ShipDocument enemy)
-    : m_useExternalCfg(true),
-      m_externalPlayer(std::move(player)),
-      m_externalEnemy(std::move(enemy))
-{}
-
 float PlayingState::getDist(sf::Vector2f a, sf::Vector2f b) {
     float dx = a.x - b.x;
     float dy = a.y - b.y;
@@ -78,29 +72,29 @@ void PlayingState::initWorld() {
     // ★ 新一局清空全局批次计数（防跨会话泄漏的计数压制拦截）
     FireControl::resetGlobalBatches();
 
-    // ★ 玩家/敌舰配置：编辑器测试用传入文档，否则从 data/ships/*.txt 加载
-    ShipConfigIO::ShipDocument playerDoc, enemyDoc;
-    if (m_useExternalCfg) {
-        playerDoc = std::move(m_externalPlayer);
-        enemyDoc  = std::move(m_externalEnemy);
-    } else {
+    // ★ 玩家/敌舰配置：始终从 data/ships/*.txt 加载
+    // doc 为成员持有——cfg 内 const char*（层名/弹种名）指向 strings 池，
+    // 局部变量会在 initWorld 末尾销毁 → 悬空（A2）。
+    {
         std::string ioErr;
 
         std::string pPlayer = ShipConfigIO::findShipFile("player_standard");
         if (pPlayer.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
-        else if (!ShipConfigIO::load(playerDoc, pPlayer, &ioErr)) ioErr = pPlayer + ": " + ioErr;
+        else if (!ShipConfigIO::load(m_playerCfgDoc, pPlayer, &ioErr)) ioErr = pPlayer + ": " + ioErr;
         if (!ioErr.empty()) {
-            std::cerr << "[ShipConfigIO] 玩家舰船加载失败: " << ioErr << "\n";
+            std::cerr << "[ShipConfigIO] player ship load failed: " << ioErr << "\n";
             ioErr.clear();
         }
         std::string pEnemy = ShipConfigIO::findShipFile("enemy_standard");
         if (pEnemy.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
-        else if (!ShipConfigIO::load(enemyDoc, pEnemy, &ioErr)) ioErr = pEnemy + ": " + ioErr;
+        else if (!ShipConfigIO::load(m_enemyCfgDoc, pEnemy, &ioErr)) ioErr = pEnemy + ": " + ioErr;
         if (!ioErr.empty()) {
-            std::cerr << "[ShipConfigIO] 敌舰加载失败: " << ioErr << "\n";
+            std::cerr << "[ShipConfigIO] enemy ship load failed: " << ioErr << "\n";
             ioErr.clear();
         }
     }
+    const ShipConfigIO::ShipDocument& playerDoc = m_playerCfgDoc;
+    const ShipConfigIO::ShipDocument& enemyDoc  = m_enemyCfgDoc;
 
     m_playerShip = std::make_unique<ShipPlayer>(
         playerDoc.cfg,
@@ -115,8 +109,10 @@ void PlayingState::initWorld() {
     m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyDoc.cfg));
 
     m_enemies.clear();
-    // 测试用：生成 1 条敌舰，0.5km 外
-    m_enemies.emplace_back(enemyDoc.cfg, sf::Vector2f(1300.f, 400.f), sf::Vector2f(0.f, 0.f));
+    // 生成 1 条敌舰，初始间距固定 500m（玩家正右侧）
+    m_enemies.emplace_back(enemyDoc.cfg,
+                           m_playerShip->getPosition() + sf::Vector2f(500.f, 0.f),
+                           sf::Vector2f(0.f, 0.f));
     m_bullets.clear();
     m_fragments.clear();
     m_missiles.clear();
@@ -198,8 +194,8 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             paused->setOnReturnToMenu([fsm = m_fsm, win = m_window]() {
                 // 双 pop 会销毁 PlayingState，因此回调必须捕获常驻的
                 // StateMachine* 与 RenderWindow*，绝不能捕获 this（悬垂）。
-                fsm->pop();
-                fsm->pop();
+                fsm->pop();   // Paused
+                fsm->pop();   // Playing
                 auto menu = std::make_unique<MainMenuState>();
                 menu->setWindow(win);
                 menu->setOnStartGame([fsm, win]() {

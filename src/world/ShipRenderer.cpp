@@ -20,6 +20,7 @@ constexpr float BAND_GAIN_PXM = 25.f;      // 原始厚度(米) → 带宽(px) �
 constexpr int   SAMP        = 48;          // 体积填充 y 采样数
 constexpr sf::Color FILL_RGB(14, 20, 28);  // 体积填充色(近黑深钢蓝)
 constexpr float FILL_ALPHA  = 0.85f;       // 体积填充基准 alpha
+constexpr float MODULE_FILL_ALPHA = 0.1f;  // 模块填充 alpha(试验值)
 
 // 线框开关:必须在本匿名命名空间(每 TU 一份会不同步)。
 bool g_wireframe = false;
@@ -384,7 +385,8 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor) {
                 default: break;
             }
         }
-        sf::Color cc(toU8(col.r * k), toU8(col.g * k), toU8(col.b * k));
+        sf::Color cc(toU8(col.r * k), toU8(col.g * k), toU8(col.b * k),
+                     toU8(MODULE_FILL_ALPHA * 255.f));
 
         // 质心扇形三角填充(凸多边形:Rect/Trap 均凸)
         sf::Vector2f c(0.f, 0.f);
