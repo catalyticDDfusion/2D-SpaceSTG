@@ -23,14 +23,13 @@ struct RayHit {
 class ArmorSystem {
 public:
     struct LayerInfo {
-        const char*      name;
         const Material*  defaultMaterial;
         float            defaultThickness;
         bool             reflective = false;
     };
 
     // ---- 层管理 ----
-    int  AddLayer(const char* name, const Material* mat, float thickness);
+    int  AddLayer(const Material* mat, float thickness);
     void SetLayerReflective(int layerId, bool r);
     const LayerInfo& GetLayer(int id) const;
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
@@ -98,7 +97,8 @@ public:
     int  GetPlateCount() const { return static_cast<int>(m_plates.size()); }
 
     // ---- 状态 ----
-    void Reset();
+    void Reset();          // 损伤重置：只清甲块蚀损/摧毁 + 模块健康，保留几何
+    void ClearGeometry();  // 清空全部几何（层/甲片/模块），重建前调用
     void Draw(sf::RenderWindow& window) const;
 
     // ---- 回调：模块失能通知 ----

@@ -1,6 +1,7 @@
 #include "FireControl.h"
 #include "../entities/Missile.h"
-#include "../system/weapon/MissileLauncher.h"
+#include "../shipyard/ShipHardware.h"
+#include "../system/weapon/MissileMagazine.h"
 #include <cmath>
 #include <algorithm>
 
@@ -113,7 +114,7 @@ FireControl::Orders FireControl::evaluate(
     float dt,
     const std::list<Missile>& allMissiles,
     sf::Vector2f hostPos, sf::Vector2f hostVel,
-    MissileLauncher* kineticLauncher)
+    ShipHardware& hw)
 {
     (void)dt;
     Orders orders;
@@ -129,9 +130,8 @@ FireControl::Orders FireControl::evaluate(
     // ── 3. CIWS 分配 ──
     orders.ciwsTarget = assignCIWS(threats, hostPos);
 
-    // ── 4. 批次拦截器分配 ──
-    if (kineticLauncher)
-        assignBatches(threats, allMissiles, *kineticLauncher);
+    // ── 4. 批次拦截器分配（→ 共享拦截队列，发射管自取）──
+    assignBatches(threats, allMissiles, hw);
 
     // ── 5. 对舰导弹 ──
     if (m_pendingASM.remaining > 0) {
@@ -178,8 +178,21 @@ Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
 void FireControl::assignBatches(
     const std::vector<SensorTrack*>& threats,
     const std::list<Missile>& allMissiles,
-    MissileLauncher& launcher)
+    ShipHardware& hw)
 {
+    // 无拦截弹架 → 不创建批次（拦截能力不存在）
+    const MissileMagazine* mag = hw.findMagazine(MagazineDef::Mission::Interceptor);
+    if (!mag) return;
+
+    // 拦截请求预设 = 拦截弹种默认（KINETIC 引信/距离随弹种走）
+    const MissileAmmoType& ammo = mag->getAmmoType();
+    LaunchCommand base;
+    base.navGain         = ammo.defaultNavGain;
+    base.fuze            = ammo.defaultFuze;
+    base.proxDist        = ammo.defaultProxDist;
+    base.contactStandoff = ammo.defaultStandoff;
+    base.isInterceptor   = true;
+
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;
         unsigned long long targetId = t->ptr->getId();
@@ -198,7 +211,14 @@ void FireControl::assignBatches(
         m_batches.emplace(targetId, FireBatch(id, t->ptr, targetId, combat.batchSize));
         incGlobalBatches(targetId, m_ownerType);
 
-        launcher.submitBatch(id, t->ptr, combat.batchSize);
+        // 批次展开为 N 个请求入共享拦截队列（发射管自取）
+        for (int i = 0; i < combat.batchSize; ++i) {
+            LaunchCommand cmd = base;
+            cmd.target   = t->ptr;
+            cmd.targetId = targetId;   // ★ 记录稳定 ID，消费时校验存活
+            cmd.batchId  = id;
+            hw.interceptorQueue.push_back(std::move(cmd));
+        }
     }
 }
 

@@ -115,12 +115,9 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
         m_fireControl.triggerNuke();
     }
 
-    // ── ★ 火控评估：每帧调用一次，直接 enqueue 拦截弹 ──
-    //     拦截发射器按 Mission 解析（不再是 launcher[1] 索引约定）
-    auto* kinSlot = m_hardware.slotByMission(LauncherDef::Mission::Interceptor);
-    MissileLauncher* kinLauncher = kinSlot ? &kinSlot->launcher : nullptr;
+    // ── ★ 火控评估：每帧调用一次，拦截批次直接入 hw.interceptorQueue ──
     auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                            kinLauncher);
+                                           m_hardware);
 
     // ── CIWS（目标由 FireControl 分配, 所有存活炮台共享同一目标）──
     {
@@ -135,54 +132,52 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
         }
     }
 
-    // ── 导弹发射（ASM + 核拦截弹）──
+    // ── 导弹发射（ASM 齐射 / 驾束核弹 → 共享队列；发射管自取，互为备份）──
     {
-        int totalLaunched = 0;
+        int totalQueued = 0;
 
-        // 对舰导弹 — 从 ASM 发射器
-        auto* asmSlot = m_hardware.slotByMission(LauncherDef::Mission::AntiShip);
+        // 对舰齐射 — 全部入 asmQueue（管按冷却节奏自取，双管并行）
         if (fcOrders.launchASM && fcOrders.asmTarget && fcOrders.asmCount > 0) {
-            if (asmSlot) {
-                int n = launchFromLauncher(*asmSlot, dt, fcOrders.asmTarget,
-                                           fcOrders.asmCount, missiles);
-                m_fireControl.reportASMLaunched(n);
-                totalLaunched += n;
+            if (const MissileMagazine* mag = m_hardware.findMagazine(MagazineDef::Mission::AntiShip)) {
+                const MissileAmmoType& ammo = mag->getAmmoType();
+                for (int i = 0; i < fcOrders.asmCount; ++i) {
+                    LaunchCommand lc;
+                    lc.target          = fcOrders.asmTarget;
+                    lc.navGain         = ammo.defaultNavGain;
+                    lc.fuze            = ammo.defaultFuze;
+                    lc.proxDist        = ammo.defaultProxDist;
+                    lc.contactStandoff = ammo.defaultStandoff;
+                    m_hardware.asmQueue.push_back(lc);
+                }
+                m_fireControl.reportASMLaunched(fcOrders.asmCount);
+                totalQueued += fcOrders.asmCount;
             } else {
-                // 本舰无 ASM 发射器 → 丢弃批次（防 pending 泄漏）
+                // 本舰无对舰弹架 → 丢弃批次（防 pending 泄漏）
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
             }
         }
 
-        // 核拦截弹 — 驾束制导，从 beam-riding 发射器的弹药架
-        auto* brSlot = m_hardware.slotWithBeamRiding();
-        if (fcOrders.launchNuke && brSlot) {
-            sf::Vector2f toTarget = fcOrders.nukeAimPoint - position;
-            float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
-            auto& mag = brSlot->mag;
-            if (len2 > 0.001f && mag.canSpend(1)) {
+        // 驾束核弹 — 入 asmQueue（beam-riding 弹架）
+        if (fcOrders.launchNuke) {
+            if (m_hardware.findBeamRidingMagazine()) {
                 LaunchCommand lc;
                 lc.aimSource       = m_fireControl.nukeAimSource();  // ★ 驾束制导
                 lc.navGain         = m_hardware.combat.nuke.navGain;
                 lc.fuze            = FuzeMode::Proximity;
                 lc.proxDist        = m_hardware.combat.nuke.proxDist;
                 lc.contactStandoff = m_hardware.combat.nuke.contactStandoff;
-
-                const MissileAmmoType& ammo = mag.getAmmoType();
-                missiles.emplace_back(position, velocity, 0,
-                                       nullptr, ammo, lc);
-                mag.spend(1);
-                totalLaunched++;
+                m_hardware.asmQueue.push_back(lc);
+                totalQueued++;
             }
         }
 
-        if (totalLaunched > 0) {
+        if (totalQueued > 0) {
             results.push_back({"MISSILE", "LAUNCHED"});
         }
     }
 
-    // ── 拦截弹 FIFO 消费（每帧冷却到就发射）──
-    if (kinSlot)
-        kinSlot->launcher.update(dt, position, velocity, missiles);
+    // ── 发射管自取双队列（拦截优先；本帧评估入队的批次立即可发）──
+    m_hardware.updateLaunchers(dt, position, velocity, missiles);
 
     // ── 反应堆 ──
     if (cmd.reactor.active) {
@@ -250,37 +245,6 @@ TelemetrySnapshot::Feedback ShipPlayer::executeGun(const ShipCommand::FireGun& f
         SoundEffectPlayer::getInstance().play("shoot", 20.f, 4.f);
     }
     return {"GUN", "FIRED"};
-}
-
-// ============================================================
-// launchFromLauncher — 从指定发射槽连续发射 count 发（按槽位 profile）
-// ============================================================
-
-int ShipPlayer::launchFromLauncher(ShipHardware::MissileSlot& slot, float dt,
-                                   Body* target, int count,
-                                   std::list<Missile>& missiles)
-{
-    if (!target || target->isDead()) return 0;
-    if (!slot.launcher.isAlive()) return 0;
-
-    LaunchCommand lc;
-    lc.target          = target;
-    lc.navGain         = slot.profile.navGain;
-    lc.fuze            = slot.profile.fuze;
-    lc.proxDist        = slot.profile.proxDist;
-    lc.contactStandoff = slot.profile.contactStandoff;
-    lc.isInterceptor   = slot.profile.isInterceptor;
-
-    int launched = 0;
-    for (int i = 0; i < count; ++i) {
-        if (slot.launcher.tryLaunch(dt, position, velocity, target, lc, missiles)) {
-            launched++;
-        } else {
-            break;  // 冷却中或弹药不足，停止尝试
-        }
-    }
-
-    return launched;
 }
 
 // ============================================================
@@ -400,7 +364,7 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.overloading          = t.overloading;
 
     int totalMissiles = 0;
-    for (const auto& slot : m_hardware.missileSlots) totalMissiles += slot.mag.getCount();
+    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.getCount();
     snap.missileCount    = totalMissiles;
 
     const Gun* gun = m_hardware.primaryGun();

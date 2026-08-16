@@ -224,3 +224,216 @@ void slider::render(sf::RenderWindow& window, float var) {
     uppLim.draw(window);
     lowLim.draw(window);
 }
+
+//------------------- TextInput -------------------
+TextInput::TextInput()
+    : m_text(getSharedFont(), "", 24)
+    , m_caretText(getSharedFont(), "_", 24)
+{
+    // 测量字体度量（探针含完整大写/小写/下行字母，覆盖全部 ASCII 字形范围）
+    sf::Text probe(getSharedFont(), "Ag", 24);
+    sf::FloatRect plb = probe.getLocalBounds();
+    m_textTopOffset = plb.position.y;
+    m_textHeight    = plb.size.y;
+
+    m_text.setFillColor(m_textColor);
+    m_caretText.setFillColor(m_textColor);
+    m_box.setFillColor(m_fillColor);
+    m_box.setOutlineColor(m_borderColor);
+    m_box.setOutlineThickness(m_borderThickness);
+
+    updateTextGeometry();
+}
+
+void TextInput::setBorderThickness(float thickness) {
+    m_borderThickness = thickness;
+    m_box.setOutlineThickness(m_borderThickness);
+}
+
+void TextInput::setBorderColor(sf::Color color) {
+    m_borderColor = color;
+    m_box.setOutlineColor(m_borderColor);
+}
+
+void TextInput::setFillColor(sf::Color color) {
+    m_fillColor = color;
+    m_box.setFillColor(m_fillColor);
+}
+
+void TextInput::setTextColor(sf::Color color) {
+    m_textColor = color;
+    m_text.setFillColor(m_textColor);
+    m_caretText.setFillColor(m_textColor);
+}
+
+void TextInput::setCenter(const sf::Vector2f& center) {
+    m_center = center;
+    updateTextGeometry();
+}
+
+void TextInput::setSize(const sf::Vector2f& size) {
+    m_size = size;
+    updateTextGeometry();
+}
+
+void TextInput::setText(const std::string& str) {
+    m_buffer = str;
+    m_caret  = m_buffer.size();  // 预填时光标移末尾
+    m_text.setString(sf::String::fromUtf8(m_buffer.begin(), m_buffer.end()));
+    resetBlink();
+    updateTextGeometry();
+}
+
+std::string TextInput::getText() const {
+    return m_buffer;
+}
+
+void TextInput::setFocused(bool focused) {
+    if (m_focused == focused) return;
+    const bool wasFocused = m_focused;
+    m_focused = focused;
+    if (focused) {
+        resetBlink();
+    } else {
+        m_caretVisible = false;
+        if (wasFocused && m_onBlur) m_onBlur();   // 失焦回调（表单提交用）
+    }
+}
+
+void TextInput::setOnConfirm(std::function<void()> callback) {
+    m_onConfirm = std::move(callback);
+}
+
+void TextInput::setOnBlur(std::function<void()> callback) {
+    m_onBlur = std::move(callback);
+}
+
+bool TextInput::isMouseOver(const sf::RenderWindow& window) const {
+    sf::Vector2i mousePos = sf::Mouse::getPosition(window);
+    sf::Vector2f worldPos = window.mapPixelToCoords(mousePos);  // 适配 letterbox viewport
+    return worldPos.x >= m_center.x - m_size.x * 0.5f &&
+           worldPos.x <= m_center.x + m_size.x * 0.5f &&
+           worldPos.y >= m_center.y - m_size.y * 0.5f &&
+           worldPos.y <= m_center.y + m_size.y * 0.5f;
+}
+
+bool TextInput::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
+    // 鼠标点击：框内聚焦 / 框外失焦（焦点自管，多框并存时天然只激活一个）
+    if (event.is<sf::Event::MouseButtonPressed>()) {
+        const auto& mb = event.getIf<sf::Event::MouseButtonPressed>();
+        if (mb->button == sf::Mouse::Button::Left) {
+            const bool over = isMouseOver(window);
+            if (over && !m_focused) { setFocused(true);  return true; }
+            if (!over && m_focused) { setFocused(false); return true; }
+            return false;  // 未聚焦且点框外：与本框无关
+        }
+    }
+
+    // 键盘事件只在聚焦时处理
+    if (!m_focused) return false;
+
+    if (const auto* te = event.getIf<sf::Event::TextEntered>()) {
+        if (te->unicode < 0x20 || te->unicode > 0x7e) return false;  // 只收可打印 ASCII
+        insertChar(static_cast<char>(te->unicode));
+        return true;
+    }
+
+    if (const auto* kp = event.getIf<sf::Event::KeyPressed>()) {
+        switch (kp->code) {
+        case sf::Keyboard::Key::Left:
+            if (m_caret > 0) { --m_caret; resetBlink(); updateTextGeometry(); }
+            return true;
+        case sf::Keyboard::Key::Right:
+            if (m_caret < m_buffer.size()) { ++m_caret; resetBlink(); updateTextGeometry(); }
+            return true;
+        case sf::Keyboard::Key::Home:
+            if (m_caret != 0) { m_caret = 0; resetBlink(); updateTextGeometry(); }
+            return true;
+        case sf::Keyboard::Key::End:
+            if (m_caret != m_buffer.size()) { m_caret = m_buffer.size(); resetBlink(); updateTextGeometry(); }
+            return true;
+        case sf::Keyboard::Key::Backspace: eraseBeforeCaret(); return true;
+        case sf::Keyboard::Key::Delete:    eraseAtCaret();    return true;
+        case sf::Keyboard::Key::Enter:
+            if (m_onConfirm) m_onConfirm();
+            return true;
+        case sf::Keyboard::Key::Escape:
+            setFocused(false);
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    return false;
+}
+
+void TextInput::insertChar(char c) {
+    m_buffer.insert(m_buffer.begin() + static_cast<std::ptrdiff_t>(m_caret), c);
+    ++m_caret;
+    m_text.setString(sf::String::fromUtf8(m_buffer.begin(), m_buffer.end()));
+    resetBlink();
+    updateTextGeometry();
+}
+
+void TextInput::eraseBeforeCaret() {
+    if (m_caret == 0) return;
+    m_buffer.erase(m_caret - 1, 1);
+    --m_caret;
+    m_text.setString(sf::String::fromUtf8(m_buffer.begin(), m_buffer.end()));
+    resetBlink();
+    updateTextGeometry();
+}
+
+void TextInput::eraseAtCaret() {
+    if (m_caret >= m_buffer.size()) return;
+    m_buffer.erase(m_caret, 1);
+    m_text.setString(sf::String::fromUtf8(m_buffer.begin(), m_buffer.end()));
+    resetBlink();
+    updateTextGeometry();
+}
+
+void TextInput::resetBlink() {
+    m_blinkClock.restart();
+    m_caretVisible = true;
+}
+
+float TextInput::caretLocalX() const {
+    if (m_caret == 0) return 0.f;
+    // 光标在 cluster(caret-1) 字形右缘：position.x + advance（含字距，直接来自 shaping）
+    const auto& glyphs = m_text.getShapedGlyphs();
+    for (const auto& g : glyphs) {
+        if (g.cluster == m_caret - 1)
+            return g.position.x + g.glyph.advance;
+    }
+    return m_text.getLocalBounds().size.x;  // fallback：无字形则取文本宽
+}
+
+void TextInput::updateTextGeometry() {
+    // 框：中心定位（outline 向尺寸外扩 thickness/2）
+    m_box.setSize(m_size);
+    m_box.setOrigin(m_size * 0.5f);
+    m_box.setPosition(m_center);
+
+    // 内容文本：左内边距 + 垂直居中（垂直用常量字体度量，避免空文本时跳变）
+    const sf::FloatRect lb = m_text.getLocalBounds();
+    const float boxLeft    = m_center.x - m_size.x * 0.5f;
+    m_text.setPosition(sf::Vector2f(boxLeft + kPadX - lb.position.x,
+                                    m_center.y - m_textTopOffset - m_textHeight * 0.5f));
+
+    // 下划线光标：x = 文本起点 + 插入点偏移，左缘对齐插入点；y 与内容同基线（同字体字号）
+    m_caretText.setPosition(sf::Vector2f(m_text.getPosition().x + caretLocalX(),
+                                         m_text.getPosition().y));
+}
+
+void TextInput::render(sf::RenderWindow& window) {
+    window.draw(m_box);
+    window.draw(m_text);
+
+    if (m_focused) {
+        // 闪烁：500ms 可见 / 500ms 隐藏
+        m_caretVisible = (m_blinkClock.getElapsedTime().asMilliseconds() % 1000) < 500;
+        if (m_caretVisible)
+            window.draw(m_caretText);
+    }
+}

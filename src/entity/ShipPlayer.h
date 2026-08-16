@@ -95,10 +95,6 @@ private:
                                             std::vector<Bullet>& bullets, int& bulletId);
     TelemetrySnapshot::Feedback executeReactor(const ShipCommand::ReactorCmd& rc);
 
-    // 从指定发射槽连续发射 count 发（按槽位 profile 发射）
-    int launchFromLauncher(ShipHardware::MissileSlot& slot, float dt,
-                           Body* target, int count, std::list<Missile>& missiles);
-
     void syncVisuals();
 
     // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──

@@ -22,8 +22,8 @@ void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness)
 // ============================================================
 // 层管理
 // ============================================================
-int ArmorSystem::AddLayer(const char* name, const Material* mat, float thickness) {
-    m_layers.push_back({name, mat, thickness, false});
+int ArmorSystem::AddLayer(const Material* mat, float thickness) {
+    m_layers.push_back({mat, thickness, false});
     return static_cast<int>(m_layers.size()) - 1;
 }
 
@@ -33,7 +33,7 @@ void ArmorSystem::SetLayerReflective(int layerId, bool r) {
 }
 
 const ArmorSystem::LayerInfo& ArmorSystem::GetLayer(int id) const {
-    static LayerInfo dummy{"", &Materials::STEEL, 0.1f, false};
+    static LayerInfo dummy{&Materials::STEEL, 0.1f, false};
     if (id < 0 || id >= static_cast<int>(m_layers.size())) return dummy;
     return m_layers[id];
 }
@@ -118,6 +118,46 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
                 {cx - hw, cy - hh}, {cx + hw, cy - hh},
                 {cx + hw, cy + hh}, {cx - hw, cy + hh}
             }, m.material, m.thickness);
+        } else if (m.shape == ModuleShape::Oct) {
+            // 八边形(细分 8 片):
+            //   方形 (hw≈hh) → 正八边形(球), θ = 22.5°+45°k, 4 边水平/竖直。
+            //   长条 (hw≠hh) → 平头药丸: 两头各半个八边形盖子(平端朝外) + 中间矩形,
+            //     盖子半径 r 只由短边(宽度)决定, 与长度无关; 长度只拉长中段。
+            std::vector<sf::Vector2f> verts;
+            const float PI  = 3.14159265f;
+            const float H   = std::max(hw, hh);
+            const float r   = std::min(hw, hh);
+            // 半个正八边形的比例 (平端朝外): 端面半宽 = r·E, 切角高 = r·(1−E)。
+            // E = tan(22.5°) = √2−1 ≈ 0.4142 (正八边形水平边相对外接半径的占比)。
+            const float E   = 0.41421356f;
+            if (std::abs(hw - hh) < 1e-4f) {
+                verts.reserve(8);
+                for (int k = 0; k < 8; ++k) {
+                    float th = (22.5f + 45.f * k) * PI / 180.f;
+                    verts.emplace_back(hw * std::cos(th), hh * std::sin(th));
+                }
+            } else {
+                // 竖直平头药丸: 底盖(−H) → 右侧 → 顶盖(+H) → 左侧; 水平时转置。
+                const std::vector<sf::Vector2f> body = {
+                    {-r,         -H + r},
+                    {-r,         -H + r * (1.f - E)},
+                    {-r * E,     -H},
+                    { r * E,     -H},
+                    { r,         -H + r * (1.f - E)},
+                    { r,         -H + r},
+                    { r,          H - r},
+                    { r,          H - r * (1.f - E)},
+                    { r * E,      H},
+                    {-r * E,      H},
+                    {-r,          H - r * (1.f - E)},
+                    {-r,          H - r},
+                };
+                verts.reserve(body.size());
+                for (const auto& v : body)
+                    verts.emplace_back(hw > hh ? sf::Vector2f(v.y, v.x) : v);
+            }
+            for (auto& v : verts) { v.x += cx; v.y += cy; }
+            AddModulePlates(id, verts, m.material, m.thickness);
         } else {
             float bhw = (m.bottomHW > 0) ? m.bottomHW : hw;
             AddModulePlates(id, {
@@ -394,7 +434,7 @@ sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
     if (plate.IsDestroyed()) return sf::Color(30, 30, 30);
 
     // ── 模块保底色 ──
-    sf::Color base = sf::Color::Green;
+    sf::Color base = sf::Color(200, 200, 200);
     if (plate.moduleId >= 0 && plate.moduleId < static_cast<int>(m_modules.size()))
         base = m_modules[plate.moduleId].color;
 
@@ -426,7 +466,7 @@ sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
             static_cast<uint8_t>(base.g * f),
             static_cast<uint8_t>(base.b * f), base.a);
     }
-    if (blockRatio < 0.33f)          return sf::Color::Green;
+    if (blockRatio < 0.33f)          return sf::Color(200, 200, 200);
     else if (blockRatio < 0.66f)     return sf::Color::Yellow;
     else                              return sf::Color::Red;
 }
@@ -455,4 +495,10 @@ void ArmorSystem::Reset() {
         }
     }
     for (auto& m : m_modules) m.health = ModuleHealth::HEALTHY;
+}
+
+void ArmorSystem::ClearGeometry() {
+    m_plates.clear();
+    m_modules.clear();
+    m_layers.clear();
 }

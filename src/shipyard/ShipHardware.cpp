@@ -1,20 +1,12 @@
 #include "ShipHardware.h"
 #include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../system/weapon/warhead/KineticWarhead.h"
+#include "../world/music.h"
+#include "../entities/Missile.h"
 #include <cassert>
 #include <cstring>
 
 namespace {
-
-
-// ── 模块索引查找（按 id 交叉引用，仅配置期解析）──
-int findModuleIndex(const std::vector<ShipModule>& modules, const char* id) {
-    if (!id) return -1;
-    for (int i = 0; i < static_cast<int>(modules.size()); ++i)
-        if (modules[i].id && std::strcmp(modules[i].id, id) == 0)
-            return i;
-    return -1;
-}
 
 // ── WarheadDef → Warhead 实例 ──
 std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
@@ -23,38 +15,75 @@ std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
     return std::make_unique<KineticWarhead>(w.material, w.radius_m, w.length_m);
 }
 
-// ── LaunchProfile → LaunchCommand（拦截弹 baseCmd 用）──
-LaunchCommand launchCommandFromProfile(const LauncherDef::LaunchProfile& p) {
-    LaunchCommand c;
-    c.navGain         = p.navGain;
-    c.fuze            = p.fuze;
-    c.proxDist        = p.proxDist;
-    c.contactStandoff = p.contactStandoff;
-    c.isInterceptor   = p.isInterceptor;
-    return c;
+// ════════════════════════════════════════════════════════════
+// 发射管自取：尝试从 queue 拉一个请求发射
+// ════════════════════════════════════════════════════════════
+enum class PullResult { Served, Blocked, Empty, Discarded };
+//   Served    已发射（扣弹药，扣冷却）
+//   Blocked   队首请求有效但弹架不可用（弹药不足/弹架被毁）→ 保留请求，本管本帧停止
+//   Empty     队列空
+//   Discarded 队首请求目标已死 → 弹出丢弃，继续找下一个
+PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
+                    MagazineDef::Mission mission,
+                    MissileLauncher& tube, sf::Vector2f hostPos, sf::Vector2f hostVel,
+                    std::list<Missile>& missiles) {
+    if (queue.empty()) return PullResult::Empty;
+
+    // 按任务定位弹架
+    ShipHardware::MagazineSlot* magSlot = nullptr;
+    for (auto& s : hw.magazines)
+        if (s.mission == mission) { magSlot = &s; break; }
+    if (!magSlot) return PullResult::Blocked;   // 无此任务弹架 → 无法服务
+
+    MissileMagazine& mag = magSlot->mag;
+    const MissileAmmoType& ammo = mag.getAmmoType();
+
+    // 队首请求目标存活校验（稳定 ID），死亡 → 弹出丢弃。
+    // 无目标也无指向源（驾束 aimSource）→ 无效请求丢弃；
+    // 只有 aimSource 的请求（驾束核弹）→ 放行，靠动态指向源制导。
+    LaunchCommand& front = queue.front();
+    Body* liveTarget = nullptr;
+    if (front.targetId != 0) {
+        for (auto& m : missiles)
+            if (m.getId() == front.targetId && !m.isDead()) { liveTarget = &m; break; }
+        if (!liveTarget) { queue.pop_front(); return PullResult::Discarded; }
+    } else if (front.target) {
+        if (front.target->isDead()) { queue.pop_front(); return PullResult::Discarded; }
+        liveTarget = front.target;
+    } else if (!front.aimSource) {
+        queue.pop_front(); return PullResult::Discarded;
+    }
+
+    // 弹药不足/弹架被毁 → 保留请求等补弹
+    if (!mag.canSpend(ammo.ammoPerShot)) return PullResult::Blocked;
+
+    LaunchCommand cmd = queue.front();
+    queue.pop_front();
+
+    // 绑定模块后从发射管挂架位置发射
+    if (tube.isModuleBound()) hostPos = tube.moduleCenter();
+
+    missiles.emplace_back(hostPos, hostVel, tube.ownerType(),
+                          liveTarget, ammo, cmd);
+    mag.spend(ammo.ammoPerShot);
+
+    if (tube.ownerType() == 0) {
+        SoundEffectPlayer::getInstance().play("launch", 120.f, 1.f);
+    }
+    return PullResult::Served;
 }
 
 }  // namespace
 
 // ============================================================
-// Build — 配置 → 运行时硬件（装甲 + 子系统模块）
+// BuildArmorGeometry — 装甲几何装配（Build 前半段，编辑器预览共用）
 // ============================================================
 
-void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
-                         const ShipConfig& cfg, int ownerType) {
-    // ── 重置输出（就地清空，不做任何移动）──
-    out.guns.clear(); out.ciws.clear();
-    out.missileSlots.clear(); out.tankSlots.clear(); out.warheads.clear();
-    out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
-    out.engine = EngineDef{};
-    out.combat = cfg.combat;
-    out.installedCaps = DeriveInstalled(cfg);
-
-    // ── 装甲几何 ──
+void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg) {
     armor.SetBlockWidth(cfg.blockWidth_m);
     for (size_t li = 0; li < cfg.layers.size(); ++li) {
         const auto& layer = cfg.layers[li];
-        armor.AddLayer(layer.name, layer.material, layer.thickness_m);
+        armor.AddLayer(layer.material, layer.thickness_m);
         if (layer.isReflective)
             armor.SetLayerReflective(static_cast<int>(li), true);
         if (!layer.hullSections.empty())
@@ -65,13 +94,28 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     specs.reserve(cfg.modules.size());
     for (const auto& m : cfg.modules) specs.push_back(m.geom);
     if (!specs.empty()) armor.BuildModules(specs);
+}
+
+// ============================================================
+// Build — 配置 → 运行时硬件（装甲 + 子系统模块）
+// ============================================================
+
+void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
+                         const ShipConfig& cfg, int ownerType) {
+    // ── 重置输出（就地清空，不做任何移动）──
+    out.guns.clear(); out.ciws.clear();
+    out.launchers.clear(); out.magazines.clear();
+    out.interceptorQueue.clear(); out.asmQueue.clear();
+    out.tankSlots.clear(); out.warheads.clear();
+    out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
+    out.engine = EngineDef{};
+    out.combat = cfg.combat;
+    out.installedCaps = DeriveInstalled(cfg);
+
+    // ── 装甲几何 ──
+    BuildArmorGeometry(armor, cfg);
 
     // ── 子系统装配 ──
-    int nLauncher = 0;
-    for (const auto& m : cfg.modules)
-        if (m.role == ModuleRole::Launcher) ++nLauncher;
-    out.missileSlots.reserve(nLauncher);   // ★ 预留：保证槽位地址稳定（自指针）
-
     for (int i = 0; i < static_cast<int>(cfg.modules.size()); ++i) {
         const auto& m = cfg.modules[i];
 
@@ -90,31 +134,26 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             break;
         }
         case ModuleRole::Launcher: {
-            // ★ 结构性不变量：发射器必须指向本舰存在的弹药架模块
-            int magIdx = findModuleIndex(cfg.modules, m.launcher.magazineModuleId);
-            assert(magIdx >= 0 && cfg.modules[magIdx].role == ModuleRole::Magazine);
-            const auto& magDef = cfg.modules[magIdx].magazine;
-
-            auto wh = makeWarhead(magDef.ammo.warheadDef);
+            // 通用发射管：无任务/无弹架绑定，从共享队列自取
+            out.launchers.emplace_back(m.launcher.cooldown_s, ownerType);
+            out.launchers.back().bindModule(&armor, i);
+            break;
+        }
+        case ModuleRole::Magazine: {
+            MagazineSlot slot;
+            auto wh = makeWarhead(m.magazine.ammo.warheadDef);
             const Warhead* whp = wh.get();
             out.warheads.push_back(std::move(wh));   // 指向堆上战斗部，地址稳定
 
-            MissileAmmoType ammo = magDef.ammo;   // 弹种整体拷贝（唯一结构，含 warheadDef）
-            ammo.warhead = whp;                   // 注入运行时战斗部实例
+            MissileAmmoType ammo = m.magazine.ammo;   // 弹种整体拷贝（唯一结构，含 warheadDef）
+            ammo.warhead = whp;                       // 注入运行时战斗部实例
 
-            out.missileSlots.emplace_back();
-            auto& slot = out.missileSlots.back();    // 预留后地址稳定
-            slot.mission       = m.launcher.mission;
-            slot.profile       = m.launcher.profile;
-            slot.canBeamRiding = m.launcher.canBeamRiding;
-
-            slot.mag.init(ammo, magDef.capacity);
-            slot.mag.bindModule(&armor, magIdx);
-
-            slot.launcher = MissileLauncher(m.launcher.cooldown_s, ownerType);
-            slot.launcher.setMagazine(&slot.mag);
-            slot.launcher.bindModule(&armor, i);
-            slot.launcher.setBaseCmd(launchCommandFromProfile(m.launcher.profile));
+            slot.mag.init(ammo, m.magazine.capacity);
+            slot.mag.bindModule(&armor, i);
+            slot.mission      = m.magazine.mission;
+            slot.canBeamRiding = m.magazine.canBeamRiding;
+            slot.moduleId     = i;
+            out.magazines.push_back(std::move(slot));
             break;
         }
         case ModuleRole::Tank: {
@@ -188,28 +227,50 @@ const EngineDef* ShipHardware::FindEngine(const ShipConfig& cfg) {
 // 查询
 // ============================================================
 
-ShipHardware::MissileSlot* ShipHardware::slotByMission(LauncherDef::Mission m) {
-    for (auto& slot : missileSlots)
-        if (slot.mission == m) return &slot;
+const MissileMagazine* ShipHardware::findMagazine(MagazineDef::Mission m) const {
+    for (const auto& s : magazines)
+        if (s.mission == m) return &s.mag;
     return nullptr;
 }
 
-const ShipHardware::MissileSlot* ShipHardware::slotByMission(LauncherDef::Mission m) const {
-    return const_cast<ShipHardware*>(this)->slotByMission(m);
-}
-
-ShipHardware::MissileSlot* ShipHardware::slotWithBeamRiding() {
-    for (auto& slot : missileSlots)
-        if (slot.canBeamRiding) return &slot;
+const MissileMagazine* ShipHardware::findBeamRidingMagazine() const {
+    for (const auto& s : magazines)
+        if (s.canBeamRiding) return &s.mag;
     return nullptr;
-}
-
-const ShipHardware::MissileSlot* ShipHardware::slotWithBeamRiding() const {
-    return const_cast<ShipHardware*>(this)->slotWithBeamRiding();
 }
 
 const Gun* ShipHardware::primaryGun() const {
     for (const auto& g : guns)
         if (g.isAlive()) return &g;
     return guns.empty() ? nullptr : &guns[0];
+}
+
+// ============================================================
+// updateLaunchers — 每帧驱动所有发射管自取共享队列发射
+// ============================================================
+// 每根存活管：冷却到 → 先拉高优先拦截队列，空了/被堵再拉对舰队列。
+// 任意管可发射任意任务 → 多管互为备份（死一根 = 少一个消费者）。
+// 队列按任务固定映射弹架：interceptor→Interceptor, asm→AntiShip。
+// ============================================================
+
+void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
+                                   std::list<Missile>& missiles) {
+    for (auto& tube : launchers) {
+        tube.advance(dt);
+        if (!tube.isAlive()) continue;
+
+        while (tube.getTimer() >= tube.getCooldown()) {
+            PullResult r = pullFrom(*this, interceptorQueue, MagazineDef::Mission::Interceptor,
+                                    tube, hostPos, hostVel, missiles);
+            // 拦截队列空/队首被堵 → 转而对舰队列（不因拦截被堵而停摆对舰）
+            if (r == PullResult::Empty || r == PullResult::Blocked)
+                r = pullFrom(*this, asmQueue, MagazineDef::Mission::AntiShip,
+                             tube, hostPos, hostVel, missiles);
+
+            if (r == PullResult::Served) { tube.spendCooldown(); continue; }
+            if (r == PullResult::Discarded) continue;   // 弹出无效队首，继续找下一个
+            if (r == PullResult::Empty) tube.clampTimerIdle();  // 双队列全空 → 空闲封顶防静默连发
+            break;   // Blocked / Empty
+        }
+    }
 }

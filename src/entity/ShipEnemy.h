@@ -1,5 +1,5 @@
 #pragma once
-#include "Rocket.h"
+#include "Body.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
@@ -24,9 +24,12 @@ class SimpleExhaustRenderer;
 // AI 决策在 EnemyCmd 完成。
 // 子系统模块由 ShipHardware 装配器从 ShipConfig 生成，
 // 武器绑定装甲模块 → 可被摧毁。
+// ★ 推进: 不继承 Rocket（那是"本身就是火箭"的实体用的），
+//   直接挂 Body，复用顶层自由函数 ApplyRocketThrust 施加
+//   化学/核热推力（参数从引擎模块读），公式与 Rocket 无漂移。
 // ============================================================
 
-class ShipEnemy : public Rocket {
+class ShipEnemy : public Body {
 public:
     ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel);
 
@@ -74,9 +77,6 @@ public:
 private:
     TelemetrySnapshot::Feedback executeGun(const ShipCommand::FireGun& fg, float dt,
                                             std::vector<Bullet>& bullets, int& bulletId);
-    TelemetrySnapshot::Feedback executeMissile(const ShipCommand::LaunchMissile& lm, float dt,
-                                                std::list<Missile>& missiles,
-                                                const ShipPlayer* player);
 
     // ── 火控 ──
     FireControl m_fireControl;    // ★ 每个敌人一个火控
@@ -91,6 +91,11 @@ private:
 
     // ── 初始推进剂 (用于 snapshot) ──
     float m_initialPropellant_kg = 100.f;
+
+    // ── 推进参数 (从引擎模块读, ApplyRocketThrust 消费) ──
+    float m_maxThrust_N         = 0.f;   // 最大推力 (N)
+    float m_exhaustVelocity_mps = 0.f;   // 排气速度 (m/s)
+    float m_propellantMass_kg   = 0.f;   // 运行时剩余推进剂 (kg)
 
     // ── 硬件（装配器输出）──
     ShipHardware m_hardware;

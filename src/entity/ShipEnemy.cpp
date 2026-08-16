@@ -2,6 +2,7 @@
 #include "ShipPlayer.h"
 #include "Bullet.h"
 #include "Missile.h"
+#include "../entities/Rocket.h"       // ApplyRocketThrust 共享推进例程
 #include "../world/Nagv.h"
 #include "../world/effects.h"
 #include "../world/SimpleExhaustRenderer.h"
@@ -11,7 +12,7 @@
 
 namespace {
 
-// ── EngineDef → Rocket::Config（敌舰基类在构造初始化列表中使用）──
+// ── EngineDef → 推进参数（敌舰不从 Rocket 继承，自行存参数并调共享例程）──
 Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     Rocket::Config c;
     if (const EngineDef* e = ShipHardware::FindEngine(cfg)) {
@@ -29,10 +30,17 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
 // ============================================================
 
 ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
-    : Rocket(pos, vel, ShipDryMassKg(cfg), rocketConfigFromConfig(cfg))
+    : Body(pos, vel, ShipDryMassKg(cfg),
+           rocketConfigFromConfig(cfg).propellantMass_kg, 0.f)
     , m_initialPropellant_kg(rocketConfigFromConfig(cfg).propellantMass_kg)
     , m_fireControl(1, cfg.combat)   // ownerType = 1 (enemy side)
 {
+    // ── 推进参数：从引擎模块读 Chemical 三参数（推进剂初值已注入 Body::fuelMass）──
+    const Rocket::Config rc = rocketConfigFromConfig(cfg);
+    m_maxThrust_N         = rc.maxThrust_N;
+    m_exhaustVelocity_mps = rc.exhaustVelocity_mps;
+    m_propellantMass_kg   = rc.propellantMass_kg;
+
     // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
     ShipHardware::Build(m_hardware, armor, cfg, 1);
 
@@ -65,13 +73,15 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
 
     // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向 ──
     if (cmd.thrustRequest > 0.f) {
-        // ★ 引擎模块被摧毁 → 停止推进（Rocket 基类不动，此处门控）
+        // ★ 引擎模块被摧毁 → 停止推进（ApplyRocketThrust 无此门控，此处拦截）
         bool engineAlive = !m_hardware.hasEngine
                          || !armor.IsModuleDestroyed(m_hardware.engineModuleId);
         if (engineAlive) {
             float rad = angle * 3.14159265f / 180.f;
             sf::Vector2f facingDir(std::cos(rad), std::sin(rad));
-            Rocket::thrust(dt, cmd.thrustRequest, facingDir);
+            ApplyRocketThrust(*this, dt, cmd.thrustRequest, facingDir,
+                              m_propellantMass_kg,
+                              m_maxThrust_N, m_exhaustVelocity_mps);
         }
     }
 
@@ -116,24 +126,18 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
         }
     }
 
-    // ── CIWS + 动能拦截器（目标由 FireControl 分配 → FIFO enqueue）──
+    // ── CIWS + 动能拦截（目标由 FireControl 分配 → 拦截队列，发射管自取）──
     {
-        auto* kinSlot = m_hardware.slotByMission(LauncherDef::Mission::Interceptor);
-        MissileLauncher* kinLauncher = kinSlot ? &kinSlot->launcher : nullptr;
         auto orders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                              kinLauncher);
+                                             m_hardware);
         for (auto& ciws : m_hardware.ciws) {
             if (!ciws.isAlive()) continue;   // 炮台模块被摧毁 → 跳过
             ciws.update(dt, position, velocity, orders.ciwsTarget, bullets, bulletId);
         }
     }
 
-    // ── 拦截弹 FIFO 消费（每帧冷却到就发射）──
-    {
-        auto* kinSlot = m_hardware.slotByMission(LauncherDef::Mission::Interceptor);
-        if (kinSlot)
-            kinSlot->launcher.update(dt, position, velocity, missiles);
-    }
+    // ── 发射管自取双队列（拦截优先；所有管互为备份）──
+    m_hardware.updateLaunchers(dt, position, velocity, missiles);
 
     // ── 主炮 ──
     if (cmd.fireGun.active) {
@@ -142,9 +146,9 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
     }
 
     // ── 导弹 (测试期间禁用) ──
+    //     重新启用时：请求入 m_hardware.asmQueue，由存活发射管自取（与玩家同路径）
     // if (cmd.launchMissile.active) {
-    //     auto fb = executeMissile(cmd.launchMissile, dt, missiles, player);
-    //     if (!fb.result.empty()) results.push_back(fb);
+    //     ... enqueue ASM request ...
     // }
 
     return results;
@@ -172,32 +176,12 @@ TelemetrySnapshot::Feedback ShipEnemy::executeGun(const ShipCommand::FireGun& fg
                  : TelemetrySnapshot::Feedback{"GUN", ""};
 }
 
-TelemetrySnapshot::Feedback ShipEnemy::executeMissile(const ShipCommand::LaunchMissile& lm, float dt,
-                                                        std::list<Missile>& missiles,
-                                                        const ShipPlayer* player) {
-    if (!player || player->isDead()) {
-        return {"MISSILE", "NO_TARGET"};
-    }
-
-    // 需要 const_cast 因为 MissileLauncher 期望非 const Body*
-    LaunchCommand lc;
-    lc.target = const_cast<ShipPlayer*>(player);
-    (void)lm;  // 使用默认弹种参数
-
-    auto* asmSlot = m_hardware.slotByMission(LauncherDef::Mission::AntiShip);
-    if (asmSlot && asmSlot->launcher.tryLaunch(dt, position, velocity,
-                                               const_cast<ShipPlayer*>(player), lc, missiles)) {
-        return {"MISSILE", "LAUNCHED"};
-    }
-    return {"MISSILE", "COOLDOWN"};
-}
-
 // ============================================================
 // 物理更新
 // ============================================================
 
 void ShipEnemy::updatePhysics(float dt) {
-    Rocket::update(dt);
+    Body::update(dt);
     if (angularVelocity >  m_maxAngVel) angularVelocity =  m_maxAngVel;
     if (angularVelocity < -m_maxAngVel) angularVelocity = -m_maxAngVel;
     armor.SetPosition(position);
@@ -212,7 +196,7 @@ void ShipEnemy::updatePhysics(float dt) {
 TelemetrySnapshot ShipEnemy::snapshot() const {
     TelemetrySnapshot snap;
 
-    snap.propellant_kg    = fuelMass;   // Rocket 的推进剂
+    snap.propellant_kg    = fuelMass;   // 当前推进剂 (Body::fuelMass, ApplyRocketThrust 维护)
     snap.maxPropellant_kg = m_initialPropellant_kg;
 
     snap.position = position;
@@ -222,7 +206,7 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     const Gun* gun = m_hardware.primaryGun();
     snap.bulletCount = gun ? gun->getAmmoCount() : 0;
     int totalMissiles = 0;
-    for (const auto& slot : m_hardware.missileSlots) totalMissiles += slot.mag.getCount();
+    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.getCount();
     snap.missileCount = totalMissiles;
 
     return snap;
