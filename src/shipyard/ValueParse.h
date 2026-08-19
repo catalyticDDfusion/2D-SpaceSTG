@@ -76,11 +76,20 @@ inline bool parseColor(const std::string& s, sf::Color& out) {
     return true;
 }
 
-// %.9g：float 无损往返（save 侧与编辑器显示共用同一格式）
+// 编辑器文本框显示：三位小数四舍五入（%.3f），再去掉尾随 0 与尾随小数点
+//   （1000.000→1000, 12.114451→12.114, 1.10000000000005→1.1）。
+// 显示侧与保存侧共用同一格式 —— 编辑器初次显示、提交后重显示、以及
+// ShipConfigIO::save 写盘全部走这里，聚焦/失焦与往返都不漂移。
 inline std::string formatFloat(float v) {
     char buf[48];
-    std::snprintf(buf, sizeof buf, "%.9g", static_cast<double>(v));
-    return std::string(buf);
+    std::snprintf(buf, sizeof buf, "%.3f", static_cast<double>(v));
+    std::string s(buf);
+    if (!s.empty() && s.find('.') != std::string::npos) {
+        size_t n = s.find_last_not_of('0');
+        if (s[n] == '.') --n;              // "1.000" → "1"
+        s.erase(n + 1);
+    }
+    return s;
 }
 
 // 定点小数：p 位小数（编辑器显示用，如厚度显示到 3 位）

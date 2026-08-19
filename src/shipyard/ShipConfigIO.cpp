@@ -1,4 +1,5 @@
 #include "ShipConfigIO.h"
+#include "MissileRegistry.h"
 #include "ValueParse.h"
 #include <fstream>
 #include <cstring>
@@ -9,7 +10,8 @@
 // 字段改名/新增需要旧文件迁移时，在此递增并按版本分支处理。
 // ════════════════════════════════════════════════════════════
 namespace {
-constexpr int kFormatVersion = 2;
+constexpr int kFormatVersion = 5;   // v5: 模块新增 rotation(安装朝向, 0=舰首/顺时针); 旧文件缺省 0 兼容
+// v4: 段数改为程序推导(armorSegmentLen), 移除逐段 segments
 }
 
 // ============================================================
@@ -33,7 +35,7 @@ constexpr int kFormatVersion = 2;
 //   [layer] / [layer.section]
 //   [module] / [module.gun] / [module.gun.slot]
 //   [module.launcher]
-//   [module.magazine] / [module.magazine.ammo] / [module.magazine.ammo.warhead]
+//   [module.magazine] / [module.magazine.slot]
 //   [module.ciws] / [module.tank] / [module.engine]
 //   [combat] / [combat.nuke] / [control]
 // 顶层标量直接写在文件根部（无名节）。
@@ -84,7 +86,7 @@ struct ParseCtx {
         Top, Layer, LayerSection,
         Module, ModuleGun, ModuleGunSlot,
         ModuleLauncher,
-        ModuleMagazine, ModuleMagazineAmmo, ModuleMagazineWarhead,
+        ModuleMagazine, ModuleMagazineSlot,
         ModuleCiws, ModuleTank, ModuleEngine,
         Combat, CombatNuke, Control
     };
@@ -159,6 +161,7 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "maxAngularVel")  return setF(c, s.maxAngularVel_dps, v);
     if (k == "angularAccel")   return setF(c, s.angularAccel_dps2, v);
     if (k == "blockWidth")     return setF(c, s.blockWidth_m, v);
+    if (k == "armorSegmentLen") return setF(c, s.armorSegmentLen_m, v);
     if (k == "colliderW")      return setF(c, s.colliderW, v);
     if (k == "colliderH")      return setF(c, s.colliderH, v);
     if (k == "hasCrew")        return setB(c, s.hasCrew, v);
@@ -170,6 +173,12 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "canRepair")      return setB(c, s.canRepair, v);
     if (k == "forceNoRadar")   return setB(c, s.forceNoRadar, v);
     if (k == "forceNoECM")     return setB(c, s.forceNoECM, v);
+    // 反射层整船开关（对所有船壳层生效）：REF_on / REF_off
+    if (k == "reflective") {
+        if (v == "REF_on") { s.isReflective = true;  return true; }
+        if (v == "REF_off") { s.isReflective = false; return true; }
+        return c.fail("bad reflective value: '" + v + "' (REF_on / REF_off)");
+    }
     return c.fail("unknown top-level key: '" + k + "'");
 }
 
@@ -177,7 +186,7 @@ bool applyLayer(ParseCtx& c, const std::string& k, const std::string& v) {
     HullLayerDef& L = *c.layer;
     if (k == "material")   return setM(c, L.material, v);
     if (k == "thickness")  return setF(c, L.thickness_m, v);
-    if (k == "reflective") return setB(c, L.isReflective, v);
+    if (k == "reflective") return true;  // 兼容 v2 旧文件：逐层 reflective 已废弃，忽略（现为整船开关）
     return c.fail("unknown [layer] key: '" + k + "'");
 }
 
@@ -187,19 +196,20 @@ bool applySection(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "yEnd")     return setF(c, s.yEnd, v);
     if (k == "wStart")   return setF(c, s.wStart, v);
     if (k == "wEnd")     return setF(c, s.wEnd, v);
-    if (k == "segments") return setI(c, s.segments, v);
+    if (k == "segments") return true;  // 兼容 v3 旧文件：segments 已废弃（BuildHull 程序推导），忽略
     return c.fail("unknown [layer.section] key: '" + k + "'");
 }
 
 bool applyModule(ParseCtx& c, const std::string& k, const std::string& v) {
     ShipModule& m = *c.mod;
     ModuleSpec& g = m.geom;
-    if (k == "id")         return setS(c, m.id, v);
+    if (k == "id")         return true;  // 兼容旧文件：id 已废弃，忽略
     if (k == "name")       return setS(c, g.name, v);
     if (k == "role")       { int e; if (!setE(c, e, kRole, v)) return false; m.role = (ModuleRole)e; return true; }
     if (k == "shape")      { int e; if (!setE(c, e, kShape, v)) return false; g.shape = (ModuleShape)e; return true; }
     if (k == "cx")         return setF(c, g.cx, v);
     if (k == "cy")         return setF(c, g.cy, v);
+    if (k == "rotation")   return setF(c, g.rotation_deg, v);
     if (k == "hw")         return setF(c, g.hw, v);
     if (k == "hh")         return setF(c, g.hh, v);
     if (k == "bottomHW")   return setF(c, g.bottomHW, v);
@@ -243,39 +253,40 @@ bool applyModuleMagazine(ParseCtx& c, const std::string& k, const std::string& v
     MagazineDef& m = c.mod->magazine;
     if (k == "mission")         { int e; if (!setE(c, e, kMission, v)) return false; m.mission = (MagazineDef::Mission)e; return true; }
     if (k == "canBeamRiding")   return setB(c, m.canBeamRiding, v);
-    if (k == "capacity")        return setI(c, m.capacity, v);
     return c.fail("unknown [module.magazine] key: '" + k + "'");
 }
 
-bool applyModuleMagazineAmmo(ParseCtx& c, const std::string& k, const std::string& v) {
-    MissileAmmoType& a = c.mod->magazine.ammo;
-    if (k == "name")            return setS(c, a.name, v);
-    if (k == "dryMass")         return setF(c, a.dryMass_kg, v);
-    if (k == "propellantMass")  return setF(c, a.propellantMass_kg, v);
-    if (k == "thrust")          return setF(c, a.thrust_N, v);
-    if (k == "exhaustVelocity") return setF(c, a.exhaustVelocity_mps, v);
-    if (k == "defaultNavGain")  return setF(c, a.defaultNavGain, v);
-    if (k == "defaultFuze")     { int e; if (!setE(c, e, kFuze, v)) return false; a.defaultFuze = (FuzeMode)e; return true; }
-    if (k == "defaultProxDist") return setF(c, a.defaultProxDist, v);
-    if (k == "defaultStandoff") return setF(c, a.defaultStandoff, v);
-    if (k == "bodyMaterial")    return setM(c, a.bodyScheme, v);
-    if (k == "bodyThickness")   return setF(c, a.bodyThickness, v);
-    if (k == "bodyLength")      return setF(c, a.bodyLength, v);
-    if (k == "bodyWidth")       return setF(c, a.bodyWidth, v);
-    if (k == "ammoPerShot")     return setI(c, a.ammoPerShot, v);
-    if (k == "color")           return setC(c, a.color, v);
-    return c.fail("unknown [module.magazine.ammo] key: '" + k + "'");
-}
-
-bool applyModuleMagazineWarhead(ParseCtx& c, const std::string& k, const std::string& v) {
-    WarheadDef& w = c.mod->magazine.ammo.warheadDef;
-    if (k == "kind")        { int e; if (!setE(c, e, kWarheadKind, v)) return false; w.kind = (WarheadDef::Kind)e; return true; }
-    if (k == "material")    return setM(c, w.material, v);
-    if (k == "radius")      return setF(c, w.radius_m, v);
-    if (k == "length")      return setF(c, w.length_m, v);
-    if (k == "yield")       return setF(c, w.yield_J, v);
-    if (k == "plasmaMass")  return setF(c, w.plasmaMass_kg, v);
-    return c.fail("unknown [module.magazine.ammo.warhead] key: '" + k + "'");
+// [module.magazine.slot] — 弹架槽：引用全局导弹 id + 装 n 枚
+// 解析时从 MissileRegistry 解析出可选/拷贝；missileId 驻留舰船池。
+bool applyModuleMagazineSlot(ParseCtx& c, const std::string& k, const std::string& v) {
+    MagazineDef::Slot& s = c.mod->magazine.slots.back();
+    if (k == "missile") {
+        std::string id;
+        if (!parseString(v, id)) return c.fail("bad missile id: '" + v + "'");
+        const MissileAmmoType* def = MissileRegistry::get(id.c_str());
+        if (!def) return c.fail("unknown missile type id: '" + id + "'");
+        s.missileId = c.intern(id);
+        s.ammo      = *def;                        // 注册表解析拷贝（warhead = null，Build 注入）
+        // 槽引信默认回落弹种内置默认（可被下方 fuze/proxDist/contactStandoff 显式覆盖）
+        s.fuze           = def->defaultFuze;
+        s.proxDist       = def->defaultProxDist;
+        s.contactStandoff = def->defaultStandoff;
+        return true;
+    }
+    if (k == "count") {
+        int n; if (!parseInt(v, n)) return c.fail("bad count: '" + v + "'");
+        s.count = std::max(0, n);
+        return true;
+    }
+    if (k == "navGain") return setF(c, s.navGain, v);
+    if (k == "fuze") {
+        int e; if (!setE(c, e, kFuze, v)) return false;
+        s.fuze = static_cast<FuzeMode>(e);
+        return true;
+    }
+    if (k == "proxDist")        return setF(c, s.proxDist, v);
+    if (k == "contactStandoff") return setF(c, s.contactStandoff, v);
+    return c.fail("unknown [module.magazine.slot] key: '" + k + "'");
 }
 
 bool applyModuleCiws(ParseCtx& c, const std::string& k, const std::string& v) {
@@ -367,8 +378,7 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     if (name == "module.gun.slot")                { if (!c.mod) return c.fail("["+name+"] before [module]"); c.mod->gun.slots.emplace_back(); c.sub = ParseCtx::Sub::ModuleGunSlot; return true; }
     if (name == "module.launcher")                { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleLauncher; return true; }
     if (name == "module.magazine")                { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleMagazine; return true; }
-    if (name == "module.magazine.ammo")           { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleMagazineAmmo; return true; }
-    if (name == "module.magazine.ammo.warhead")   { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleMagazineWarhead; return true; }
+    if (name == "module.magazine.slot")           { if (!c.mod) return c.fail("["+name+"] before [module]"); c.mod->magazine.slots.emplace_back(); c.sub = ParseCtx::Sub::ModuleMagazineSlot; return true; }
     if (name == "module.ciws")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleCiws; return true; }
     if (name == "module.tank")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleTank; return true; }
     if (name == "module.engine")                  { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleEngine; return true; }
@@ -388,8 +398,7 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
     case ParseCtx::Sub::ModuleGunSlot:           return applyModuleGunSlot(c, k, v);
     case ParseCtx::Sub::ModuleLauncher:          return applyModuleLauncher(c, k, v);
     case ParseCtx::Sub::ModuleMagazine:          return applyModuleMagazine(c, k, v);
-    case ParseCtx::Sub::ModuleMagazineAmmo:      return applyModuleMagazineAmmo(c, k, v);
-    case ParseCtx::Sub::ModuleMagazineWarhead:   return applyModuleMagazineWarhead(c, k, v);
+    case ParseCtx::Sub::ModuleMagazineSlot:      return applyModuleMagazineSlot(c, k, v);
     case ParseCtx::Sub::ModuleCiws:              return applyModuleCiws(c, k, v);
     case ParseCtx::Sub::ModuleTank:              return applyModuleTank(c, k, v);
     case ParseCtx::Sub::ModuleEngine:            return applyModuleEngine(c, k, v);
@@ -413,17 +422,17 @@ enum PayloadSeen : unsigned {
     PAY_SLOT     = 1u << 1,   // [module.gun.slot]
     PAY_LAUNCHER = 1u << 2,
     PAY_MAGAZINE = 1u << 4,
-    PAY_AMMO     = 1u << 5,   // [module.magazine.ammo]
-    PAY_WARHEAD  = 1u << 6,   // [module.magazine.ammo.warhead]
-    PAY_CIWS     = 1u << 7,
-    PAY_TANK     = 1u << 8,
-    PAY_ENGINE   = 1u << 9,
+    PAY_MSLOT    = 1u << 5,   // [module.magazine.slot]（槽引用）
+    PAY_CIWS     = 1u << 8,
+    PAY_TANK     = 1u << 9,
+    PAY_ENGINE   = 1u << 10,
 };
 
 bool checkPayloadRoles(const ShipConfig& cfg,
                        const std::vector<unsigned>& seen, std::string& err) {
     auto label = [](const ShipModule& m) -> std::string {
-        return "module '" + std::string(m.id && *m.id ? m.id : "?") + "'";
+        const char* nm = m.geom.name;
+        return "module '" + std::string(nm && *nm ? nm : "?") + "'";
     };
     for (size_t i = 0; i < cfg.modules.size() && i < seen.size(); ++i) {
         // 该模块见过的载荷节 ↔ role 允许的载荷节
@@ -433,7 +442,7 @@ bool checkPayloadRoles(const ShipConfig& cfg,
         switch (cfg.modules[i].role) {
         case ModuleRole::Gun:      allowed = PAY_GUN | PAY_SLOT; break;
         case ModuleRole::Launcher: allowed = PAY_LAUNCHER; break;
-        case ModuleRole::Magazine: allowed = PAY_MAGAZINE | PAY_AMMO | PAY_WARHEAD; break;
+        case ModuleRole::Magazine: allowed = PAY_MAGAZINE | PAY_MSLOT; break;
         case ModuleRole::Ciws:     allowed = PAY_CIWS; break;
         case ModuleRole::Tank:     allowed = PAY_TANK; break;
         case ModuleRole::Engine:   allowed = PAY_ENGINE; break;
@@ -479,8 +488,7 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
                 else if (name == "module.gun.slot")                bit = PAY_SLOT;
                 else if (name == "module.launcher")                bit = PAY_LAUNCHER;
                 else if (name == "module.magazine")                bit = PAY_MAGAZINE;
-                else if (name == "module.magazine.ammo")           bit = PAY_AMMO;
-                else if (name == "module.magazine.ammo.warhead")   bit = PAY_WARHEAD;
+                else if (name == "module.magazine.slot")           bit = PAY_MSLOT;
                 else if (name == "module.ciws")                    bit = PAY_CIWS;
                 else if (name == "module.tank")                    bit = PAY_TANK;
                 else if (name == "module.engine")                  bit = PAY_ENGINE;
@@ -580,6 +588,7 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "maxAngularVel = " << F(cfg.maxAngularVel_dps) << "\n";
     f << "angularAccel = "  << F(cfg.angularAccel_dps2) << "\n";
     f << "blockWidth = "    << F(cfg.blockWidth_m) << "\n";
+    f << "armorSegmentLen = " << F(cfg.armorSegmentLen_m) << "\n";
     f << "colliderW = "     << F(cfg.colliderW) << "\n";
     f << "colliderH = "     << F(cfg.colliderH) << "\n";
     f << "hasCrew = "       << B(cfg.hasCrew) << "\n";
@@ -591,20 +600,20 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "canRepair = "     << B(cfg.canRepair) << "\n";
     f << "forceNoRadar = "  << B(cfg.forceNoRadar) << "\n";
     f << "forceNoECM = "    << B(cfg.forceNoECM) << "\n";
+    f << "reflective = "     << (cfg.isReflective ? "REF_on" : "REF_off") << "\n";
 
     // ── 船壳层 + 段 ──
     for (const auto& layer : cfg.layers) {
         f << "[layer]\n";
         f << "material = "   << materialNameStr(layer.material) << "\n";
         f << "thickness = "  << F(layer.thickness_m) << "\n";
-        f << "reflective = " << B(layer.isReflective) << "\n";
         for (const auto& s : layer.hullSections) {
             f << "[layer.section]\n";
             f << "yStart = "   << F(s.yStart) << "\n";
             f << "yEnd = "     << F(s.yEnd) << "\n";
             f << "wStart = "   << F(s.wStart) << "\n";
             f << "wEnd = "     << F(s.wEnd) << "\n";
-            f << "segments = " << I(s.segments) << "\n";
+            // segments 不落盘：程序按 armorSegmentLen 推导
         }
     }
 
@@ -612,12 +621,12 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     for (const auto& m : cfg.modules) {
         const ModuleSpec& g = m.geom;
         f << "[module]\n";
-        f << "id = "          << S(m.id) << "\n";
         f << "name = "        << S(g.name) << "\n";
         f << "role = "        << enumStr(kRole, static_cast<int>(m.role)) << "\n";
         f << "shape = "       << enumStr(kShape, static_cast<int>(g.shape)) << "\n";
         f << "cx = "          << F(g.cx) << "\n";
         f << "cy = "          << F(g.cy) << "\n";
+        f << "rotation = "    << F(g.rotation_deg) << "\n";
         f << "hw = "          << F(g.hw) << "\n";
         f << "hh = "          << F(g.hh) << "\n";
         f << "bottomHW = "    << F(g.bottomHW) << "\n";
@@ -656,32 +665,16 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             f << "[module.magazine]\n";
             f << "mission = "       << enumStr(kMission, static_cast<int>(m.magazine.mission)) << "\n";
             f << "canBeamRiding = " << B(m.magazine.canBeamRiding) << "\n";
-            f << "capacity = " << I(m.magazine.capacity) << "\n";
-            const MissileAmmoType& a = m.magazine.ammo;
-            f << "[module.magazine.ammo]\n";
-            f << "name = "            << S(a.name) << "\n";
-            f << "dryMass = "         << F(a.dryMass_kg) << "\n";
-            f << "propellantMass = "  << F(a.propellantMass_kg) << "\n";
-            f << "thrust = "          << F(a.thrust_N) << "\n";
-            f << "exhaustVelocity = " << F(a.exhaustVelocity_mps) << "\n";
-            f << "defaultNavGain = "  << F(a.defaultNavGain) << "\n";
-            f << "defaultFuze = "     << enumStr(kFuze, static_cast<int>(a.defaultFuze)) << "\n";
-            f << "defaultProxDist = " << F(a.defaultProxDist) << "\n";
-            f << "defaultStandoff = " << F(a.defaultStandoff) << "\n";
-            f << "bodyMaterial = "    << materialNameStr(a.bodyScheme) << "\n";
-            f << "bodyThickness = "   << F(a.bodyThickness) << "\n";
-            f << "bodyLength = "      << F(a.bodyLength) << "\n";
-            f << "bodyWidth = "       << F(a.bodyWidth) << "\n";
-            f << "ammoPerShot = "     << I(a.ammoPerShot) << "\n";
-            f << "color = "           << C(a.color) << "\n";
-            const WarheadDef& w = a.warheadDef;
-            f << "[module.magazine.ammo.warhead]\n";
-            f << "kind = "       << enumStr(kWarheadKind, static_cast<int>(w.kind)) << "\n";
-            f << "material = "   << materialNameStr(w.material) << "\n";
-            f << "radius = "     << F(w.radius_m) << "\n";
-            f << "length = "     << F(w.length_m) << "\n";
-            f << "yield = "      << F(w.yield_J) << "\n";
-            f << "plasmaMass = " << F(w.plasmaMass_kg) << "\n";
+            for (const auto& s : m.magazine.slots) {
+                // 槽引用全局弹种 id + 数量 + 槽级导引率
+                f << "[module.magazine.slot]\n";
+                f << "missile = " << S(s.missileId) << "\n";
+                f << "count = "  << I(s.count) << "\n";
+                f << "navGain = " << F(s.navGain) << "\n";
+                f << "fuze = "            << enumStr(kFuze, static_cast<int>(s.fuze)) << "\n";
+                f << "proxDist = "        << F(s.proxDist) << "\n";
+                f << "contactStandoff = " << F(s.contactStandoff) << "\n";
+            }
             break;
         }
         case ModuleRole::Ciws: {

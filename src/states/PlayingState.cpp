@@ -1,7 +1,6 @@
 #include "PlayingState.h"
 #include "PausedState.h"
-#include "MainMenuState.h"
-#include "SettingsState.h"
+#include "Game.h"
 #include "StateMachine.h"
 #include "WorldContext.h"
 #include "../world/music.h"
@@ -78,7 +77,7 @@ void PlayingState::initWorld() {
     {
         std::string ioErr;
 
-        std::string pPlayer = ShipConfigIO::findShipFile("player_standard");
+        std::string pPlayer = ShipConfigIO::findShipFile("playerRemake");
         if (pPlayer.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
         else if (!ShipConfigIO::load(m_playerCfgDoc, pPlayer, &ioErr)) ioErr = pPlayer + ": " + ioErr;
         if (!ioErr.empty()) {
@@ -196,23 +195,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
                 // StateMachine* 与 RenderWindow*，绝不能捕获 this（悬垂）。
                 fsm->pop();   // Paused
                 fsm->pop();   // Playing
-                auto menu = std::make_unique<MainMenuState>();
-                menu->setWindow(win);
-                menu->setOnStartGame([fsm, win]() {
-                    auto playing = std::make_unique<PlayingState>();
-                    playing->setWindow(win);
-                    fsm->replace(std::move(playing));
-                });
-                menu->setOnSettings([fsm, win]() {
-                    auto settings = std::make_unique<SettingsState>();
-                    settings->layoutForWindow(*win);
-                    settings->setOnBack([fsm]() { fsm->pop(); });
-                    fsm->push(std::move(settings));
-                });
-                menu->setOnExitGame([win]() {
-                    if (win) win->close();
-                });
-                fsm->replace(std::move(menu));
+                Game::buildMainMenu(*fsm, *win);   // 复用 Game 的装配（含 Ship Editor）
             });
             paused->layoutForWindow(window);
 

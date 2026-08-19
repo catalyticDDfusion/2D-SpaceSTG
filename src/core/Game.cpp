@@ -23,35 +23,35 @@ Game::~Game() = default;
 // 状态机初始化
 // ============================================================
 
-// 创建主菜单状态并接好全部回调
-void Game::buildMainMenu() {
+// 创建主菜单状态并接好全部回调（静态：主菜单启动与"暂停→回到主菜单"共用这份装配，
+// 避免两处各自手写接线导致遗漏（如 Ship Editor 按钮）。回调引用捕获常驻的
+// StateMachine 与 RenderWindow —— 它们都是 Game 的成员，生命周期 > 状态机栈内容。）
+void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
     auto mainMenu = std::make_unique<MainMenuState>();
-    mainMenu->setWindow(&m_window);
-    mainMenu->setOnStartGame([this]() {
+    mainMenu->setWindow(&window);
+    mainMenu->setOnStartGame([&fsm, &window]() {
         auto playing = std::make_unique<PlayingState>();
-        playing->setWindow(&m_window);
-        m_fsm.replace(std::move(playing));
+        playing->setWindow(&window);
+        fsm.replace(std::move(playing));
     });
-    mainMenu->setOnSettings([this]() {
+    mainMenu->setOnSettings([&fsm, &window]() {
         auto settings = std::make_unique<SettingsState>();
-        settings->layoutForWindow(m_window);
-        settings->setOnBack([this]() {
-            m_fsm.pop();
-        });
-        m_fsm.push(std::move(settings));
+        settings->layoutForWindow(window);
+        settings->setOnBack([&fsm]() { fsm.pop(); });
+        fsm.push(std::move(settings));
     });
-    mainMenu->setOnEditor([this]() {
+    mainMenu->setOnEditor([&fsm, &window]() {
         auto editor = std::make_unique<EditorState>();
-        editor->layoutForWindow(m_window);
-        editor->setOnBack([this]() {
-            m_fsm.pop();
-        });
-        m_fsm.push(std::move(editor));
+        editor->layoutForWindow(window);
+        editor->setOnBack([&fsm]() { fsm.pop(); });
+        fsm.push(std::move(editor));
     });
-    mainMenu->setOnExitGame([this]() {
-        m_window.close();
-    });
-    m_fsm.replace(std::move(mainMenu));
+    mainMenu->setOnExitGame([&window]() { window.close(); });
+    fsm.replace(std::move(mainMenu));
+}
+
+void Game::buildMainMenu() {
+    buildMainMenu(m_fsm, m_window);
 }
 
 void Game::initStateMachine() {

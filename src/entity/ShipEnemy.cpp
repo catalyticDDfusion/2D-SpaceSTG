@@ -206,7 +206,7 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     const Gun* gun = m_hardware.primaryGun();
     snap.bulletCount = gun ? gun->getAmmoCount() : 0;
     int totalMissiles = 0;
-    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.getCount();
+    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
     snap.missileCount = totalMissiles;
 
     return snap;

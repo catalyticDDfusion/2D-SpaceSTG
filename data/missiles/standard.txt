@@ -1,0 +1,55 @@
+# Space STG missile types — read by MissileRegistry (data/missiles/*.txt)
+# Each [missile] block defines one globally-referenced missile type by unique id.
+# Ship magazine slots reference these ids:  [module.magazine.slot] missile = <id>
+
+# ── HVAR 对舰核弹（驾束可用：被 beam-riding 弹架引用）──
+[missile]
+id = hv_ar
+name = "HVAR"
+dryMass = 100
+propellantMass = 200
+thrust = 30000
+exhaustVelocity = 5000
+defaultFuze = Proximity
+defaultProxDist = 200
+defaultStandoff = 10
+bodyMaterial = Aluminum
+bodyThickness = 0.00499999989
+bodyLength = 2
+bodyWidth = 0.200000003
+ammoPerShot = 1
+color = 255,255,0
+
+[missile.warhead]
+kind = Nuclear
+material = Steel
+radius = 0.100000001
+length = 0.0204000007
+yield = 4.18399985e+13
+plasmaMass = 100
+
+# ── KINETIC_INT 动能拦截弹 ──
+[missile]
+id = kinetic_int
+name = "KINETIC_INT"
+dryMass = 100
+propellantMass = 200
+thrust = 30000
+exhaustVelocity = 6000
+defaultFuze = Contact
+defaultProxDist = 50
+defaultStandoff = 5
+bodyMaterial = Aluminum
+bodyThickness = 0.00300000003
+bodyLength = 2
+bodyWidth = 0.200000003
+ammoPerShot = 1
+color = 0,255,255
+
+[missile.warhead]
+kind = Kinetic
+material = Steel
+radius = 0.100000001
+length = 0.0204000007
+yield = 0
+plasmaMass = 0

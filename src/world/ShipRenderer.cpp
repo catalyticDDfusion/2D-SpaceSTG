@@ -13,10 +13,7 @@
 namespace {
 
 // ── 视觉常量 ──
-constexpr int   N_SEG       = 16;          // 每甲片视觉分段数(玩家/敌舰统一)
-constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄甲下限 (≈1px 视觉)
-constexpr float BAND_MAX_PX = 12.0f;       // 甲带最大总带宽 (px) — 仅防远距荒谬, 不吞配置改动
-constexpr float BAND_GAIN_PXM = 25.f;      // 原始厚度(米) → 带宽(px) 增益 (主甲 0.1m ≈ 2.5px)
+constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄甲/远距仍可读的 1px 下限 (维持不变)
 constexpr int   SAMP        = 48;          // 体积填充 y 采样数
 constexpr sf::Color FILL_RGB(14, 20, 28);  // 体积填充色(近黑深钢蓝)
 constexpr float FILL_ALPHA  = 0.85f;       // 体积填充基准 alpha
@@ -39,16 +36,15 @@ sf::Color materialColor(const Material* m) {
     return sf::Color(150, 150, 160);
 }
 
-// 反射层高光:仅 hull 板(模块板 layerId 不可靠,ArmorSystem.cpp:99 设成最后一层)。
-sf::Color hullLayerTint(const ArmorSystem& armor, const ArmorPlate& p) {
-    sf::Color c = materialColor(p.material);
-    if (p.moduleId < 0 && p.layerId >= 0 && p.layerId < armor.GetLayerCount()
-        && armor.GetLayer(p.layerId).reflective) {
-        c.r = toU8(c.r * 1.15f + 12.f);
-        c.g = toU8(c.g * 1.15f +  4.f);
-        c.b = toU8(c.b * 1.15f + 12.f);
-    }
-    return c;
+// 选中层高亮(编辑器):黄绿混合 + 强提亮,与材料色、损伤红橙都显著区分。
+// 只作用于 hull 板;模块板 layerId 不可靠(ArmorSystem.cpp:99 设成最后一层),不参与。
+// 黄绿基色单一真源: ShipRenderer::highlightColor()。
+sf::Color highlightTint(const sf::Color& base) {
+    constexpr float kMix = 0.62f;              // 高亮占比(黄绿为主,仍透出材质色)
+    const sf::Color lime = ShipRenderer::highlightColor();
+    return sf::Color(toU8(base.r * (1.f - kMix) + lime.r * kMix),
+                     toU8(base.g * (1.f - kMix) + lime.g * kMix),
+                     toU8(base.b * (1.f - kMix) + lime.b * kMix));
 }
 
 // 模块 → 基色(GetModuleDef 空 → 回退中性灰)
@@ -84,237 +80,109 @@ void emitQuad(sf::VertexArray& va,
 }
 
 // ============================================================
-// 甲带 — 折线外边框 (名义宽度 + 颜色损伤)
-// 按 (layerId, moduleId) 分组 → 组内排成环 → 环上采样:
-//   带宽由原始厚度决定 (屏幕恒定饱和), 对称, 不随损伤变化;
-//   损伤只用颜色表达 (剩余越薄越红橙), 不做几何描边;
-//   毁块处断开成缺口; 转角用相邻板法线均值 → 平滑折线。
+// 甲带 — 每块板独立成带 (无环/无链/无拓扑重建)
+// 每块板 = 沿甲线段的一串四边形:
+//   ★ 带宽 = 厚度(m) × 缩放(px/m) 物理真实, 随缩放变化、无上限; 1px 下限保可读;
+//   ★ 外边缘 = 甲板线段本身, 全带宽压在船内 (enclosing 轮廓, 拐角锐利);
+//   块毁 → 该块留缺口; 损伤只用颜色表达 (剩余越薄越红橙), 不做几何描边。
+//   不再分组建链/转角均值 —— 块与块之间独立, 无邻居可配错 (根治方向错配类瑕疵)。
 // ============================================================
-
-struct RingSample {
-    sf::Vector2f pos;
-    sf::Vector2f n;
-    float frontOff = 0.f;
-    float backOff  = 0.f;
-    bool  destroyed = false;
-};
 
 static sf::Vector2f norm2(const sf::Vector2f& v) {
     float l = std::sqrt(v.x * v.x + v.y * v.y);
     return (l > 1e-9f) ? sf::Vector2f(v.x / l, v.y / l) : sf::Vector2f(0.f, 1.f);
 }
 
-// 单点采样: 读该位置甲块的毁坏状态 →
-//   带宽由原始厚度决定 (名义宽度, 屏幕恒定饱和), 不随损伤变化;
-//   损伤只通过颜色表达 (shadeDamage 红渐变), 不做几何描边。
-static void samplePlate(const ArmorPlate& p, float t, const sf::Vector2f& n,
-                        float pxPerMeter, RingSample& out) {
-    out.n = n;
-    out.pos = p.localA + (p.localB - p.localA) * t;
-
-    if (!p.blocks.empty() && p.blockWidth_m > 0.f) {
-        float s = t * p.length;
-        int idx = std::clamp(static_cast<int>(std::floor(s / p.blockWidth_m)),
-                             0, static_cast<int>(p.blocks.size()) - 1);
-        out.destroyed = p.blocks[idx].destroyed;
-    }
-    if (out.destroyed) { out.frontOff = 0.f; out.backOff = 0.f; return; }
-
-    // 名义带宽 (px) → 世界米 (半宽), 对称
-    float totalPx = std::clamp(p.originalThickness_m * BAND_GAIN_PXM,
-                               BAND_MIN_PX, BAND_MAX_PX);
-    float halfW = (totalPx * 0.5f) / pxPerMeter;
-    out.frontOff = halfW;
-    out.backOff  = halfW;
-}
-
-// ============================================================
-// 组内甲片 → 链分解 (环或条带)
-//   环:   全部顶点 2 度 → 任意起点走到闭合
-//   条带: 恰有两个 1 度端点 → 从一端出发走到另一端 (覆盖整条)
-// 断开的分量 → 多条链, 每条都返回 (兜底, 不丢孤儿板)
-// ============================================================
-struct Chain {
-    std::vector<int> order;
-    bool closed = false;
-};
-
-static void buildChains(const std::vector<ArmorPlate>& plates,
-                        const std::vector<int>& groupPlates,
-                        std::vector<Chain>& chains) {
-    const int n = static_cast<int>(groupPlates.size());
-    if (n == 0) return;
-    std::vector<bool> used(n, false);
-
-    auto near = [](const sf::Vector2f& a, const sf::Vector2f& b) {
-        return std::abs(a.x - b.x) < 1e-4f && std::abs(a.y - b.y) < 1e-4f;
-    };
-
-    // 顶点度数 (接触的板数); 1 度 = 条带端点
-    std::vector<sf::Vector2f> verts;
-    std::vector<int> deg;
-    auto vertIdx = [&](const sf::Vector2f& v) -> int {
-        for (int i = 0; i < static_cast<int>(verts.size()); ++i)
-            if (near(verts[i], v)) return i;
-        verts.push_back(v);
-        deg.push_back(0);
-        return static_cast<int>(verts.size()) - 1;
-    };
-    for (int i = 0; i < n; ++i) {
-        const auto& p = plates[groupPlates[i]];
-        ++deg[vertIdx(p.localA)];
-        ++deg[vertIdx(p.localB)];
-    }
-
-    // 从 startIdx 板出发走链; fromA=true → 从 localA 侧出发
-    auto walkFrom = [&](int startIdx, bool fromA, Chain& out) {
-        const auto& sp = plates[groupPlates[startIdx]];
-        out.order.clear();
-        out.order.push_back(groupPlates[startIdx]);
-        used[startIdx] = true;
-        sf::Vector2f cur = fromA ? sp.localB : sp.localA;
-        sf::Vector2f v0  = fromA ? sp.localA : sp.localB;
-        while (static_cast<int>(out.order.size()) < n) {
-            bool found = false;
-            for (int i = 0; i < n; ++i) {
-                if (used[i]) continue;
-                const auto& p = plates[groupPlates[i]];
-                if (near(p.localA, cur)) { out.order.push_back(groupPlates[i]); used[i] = true; cur = p.localB; found = true; break; }
-                if (near(p.localB, cur)) { out.order.push_back(groupPlates[i]); used[i] = true; cur = p.localA; found = true; break; }
-            }
-            if (!found) break;
-        }
-        out.closed = near(cur, v0);
-    };
-
-    while (true) {
-        // 起点: 优先含 1 度端点的板 (条带从端点出发), 否则第一个未用板 (环)
-        int startIdx = -1;
-        bool fromA = true;
-        for (int i = 0; i < n; ++i) {
-            if (used[i]) continue;
-            const auto& p = plates[groupPlates[i]];
-            if (deg[vertIdx(p.localA)] == 1) { startIdx = i; fromA = true;  break; }
-            if (deg[vertIdx(p.localB)] == 1) { startIdx = i; fromA = false; break; }
-            if (startIdx < 0) startIdx = i;   // 兜底: 环的任意起点
-        }
-        if (startIdx < 0) break;
-        Chain c;
-        walkFrom(startIdx, fromA, c);
-        if (!c.order.empty()) chains.push_back(std::move(c));
-    }
-}
-
-// 板内块区间聚合: 段毁比例 (缺口判定) + 平均剩余比例 (红色驱动)
-struct SegAgg {
-    float destroyedRatio = 0.f;   // 已毁块比例
-    float remainingFrac  = 1.f;   // 平均剩余厚度 / 原始厚度
-};
-static SegAgg aggregateSegment(const ArmorPlate& p, float s0, float s1) {
-    SegAgg a;
-    if (p.blocks.empty() || p.blockWidth_m <= 0.f) return a;
-    int k0 = static_cast<int>(std::floor(s0 / p.blockWidth_m));
-    int k1 = static_cast<int>(std::floor((s1 - 1e-6f) / p.blockWidth_m));
-    k1 = std::min(k1, static_cast<int>(p.blocks.size()) - 1);
-    if (k1 < k0) return a;
-    int dead = 0, cnt = k1 - k0 + 1;
-    float sum = 0.f;
-    for (int k = k0; k <= k1; ++k) {
-        if (p.blocks[k].destroyed) ++dead;
-        sum += std::max(0.f, p.blocks[k].remaining_m(p.originalThickness_m));
-    }
-    a.destroyedRatio = static_cast<float>(dead) / cnt;
-    if (p.originalThickness_m > 1e-6f)
-        a.remainingFrac = sum / (cnt * p.originalThickness_m);
-    return a;
-}
-
-void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMeter) {
+void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMeter,
+                  const std::vector<int>& highlightLayers,
+                  const std::vector<int>& highlightModules) {
     const auto& plates = armor.GetPlates();
 
-    // ── 分组: (layerId, moduleId) → plate 索引 ──
-    struct GroupKey { int layer; int module; };
-    std::vector<std::pair<GroupKey, std::vector<int>>> groups;
-    for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
-        GroupKey key{plates[i].layerId, plates[i].moduleId};
-        auto it = std::find_if(groups.begin(), groups.end(),
-            [&](const auto& g) { return g.first.layer == key.layer && g.first.module == key.module; });
-        if (it == groups.end()) groups.emplace_back(key, std::vector<int>{i});
-        else it->second.push_back(i);
-    }
+    // 高亮查找表（每层/每模块一次标记，板内 O(1) 判断，避免逐板线性查找）
+    const int layerCount = armor.GetLayerCount();
+    std::vector<char> hl(layerCount, 0);
+    for (int L : highlightLayers)
+        if (L >= 0 && L < layerCount) hl[L] = 1;
+    const int moduleCount = armor.GetModuleCount();
+    std::vector<char> hm(moduleCount, 0);
+    for (int M : highlightModules)
+        if (M >= 0 && M < moduleCount) hm[M] = 1;
 
-    for (const auto& g : groups) {
-        const GroupKey key = g.first;
-        const auto& groupPlates = g.second;
-
-        // 分解为链 (环或条带); 断开的分量多条, 每条都渲染
-        std::vector<Chain> chains;
-        buildChains(plates, groupPlates, chains);
-        if (chains.empty()) continue;
-
-        const bool moduleDead = (key.module >= 0) && armor.IsModuleDestroyed(key.module);
-
-        for (const auto& chain : chains) {
-            const auto& order = chain.order;
-            const bool closed = chain.closed;
-            if (order.empty()) continue;
-
-            // ── 每板法线 (供转角均值) ──
-            std::vector<sf::Vector2f> plateNormals(order.size());
-            for (size_t k = 0; k < order.size(); ++k) {
-                const auto& p = plates[order[k]];
-                sf::Vector2f d = p.localB - p.localA;
-                plateNormals[k] = norm2(sf::Vector2f(d.y, -d.x));
-            }
-
-            // ── 链上采样 (每板 N_SEG+1 点; 内部转角用相邻板法线均值 → 平滑,
-            //    链的两端点用本板法线 → 自然起止) ──
-            std::vector<RingSample> ringSamples;
-            ringSamples.reserve(order.size() * (N_SEG + 1));
-            for (size_t k = 0; k < order.size(); ++k) {
-                const auto& p = plates[order[k]];
-                const sf::Vector2f& nk    = plateNormals[k];
-                const sf::Vector2f& nPrev = plateNormals[(k + order.size() - 1) % order.size()];
-                const sf::Vector2f& nNext = plateNormals[(k + 1) % order.size()];
-                const bool firstInChain = (k == 0);
-                const bool lastInChain  = (k + 1 == order.size());
-                for (int i = 0; i <= N_SEG; ++i) {
-                    float t = static_cast<float>(i) / N_SEG;
-                    sf::Vector2f n = nk;
-                    if (i == 0 && (closed || !firstInChain))
-                        n = norm2(nPrev + nk);
-                    else if (i == N_SEG && (closed || !lastInChain))
-                        n = norm2(nk + nNext);
-                    RingSample s;
-                    samplePlate(p, t, n, pxPerMeter, s);
-                    ringSamples.push_back(s);
-                }
-            }
-
-            // ── 板内段 quad 发射 (端点块毁 → 缺口; 段毁比例 ≥1 → 缺口) ──
-            size_t base = 0;
-            for (size_t k = 0; k < order.size(); ++k) {
-                const auto& p = plates[order[k]];
-                sf::Color colBase = (key.module >= 0) ? moduleColor(armor, key.module)
-                                                      : hullLayerTint(armor, p);
-                const bool plateDead = p.IsDestroyed();
-                for (int i = 0; i < N_SEG; ++i) {
-                    const auto& a = ringSamples[base + i];
-                    const auto& b = ringSamples[base + i + 1];
-                    if (a.destroyed || b.destroyed) continue;   // 该处甲块已打穿 → 缺口
-                    SegAgg agg = aggregateSegment(p, p.length * i / N_SEG,
-                                                     p.length * (i + 1) / N_SEG);
-                    if (agg.destroyedRatio >= 1.f) continue;    // 整段毁 → 缺口
-                    bool burn = plateDead || moduleDead;
-                    sf::Color col = shadeDamage(colBase, agg.remainingFrac, burn);
-                    emitQuad(va,
-                             a.pos + a.n * a.frontOff, a.pos - a.n * a.backOff,
-                             b.pos - b.n * b.backOff, b.pos + b.n * b.frontOff,
-                             col);
-                }
-                base += N_SEG + 1;
-            }
+    // 层质心 / 模块质心: 一次遍历求和, 板内 O(1) 判外侧。
+    // (侧板 +n 朝内、封口板 +n 朝外, 统一用质心侧向定外; 凸轮廓正确)
+    std::vector<sf::Vector2f> layerC(layerCount), modC(moduleCount);
+    std::vector<int> layerN(layerCount, 0), modN(moduleCount, 0);
+    for (const auto& p : plates) {
+        if (p.moduleId >= 0 && p.moduleId < moduleCount) {
+            modC[p.moduleId] += p.localA + p.localB;
+            modN[p.moduleId] += 2;
+        } else if (p.layerId >= 0 && p.layerId < layerCount) {
+            layerC[p.layerId] += p.localA + p.localB;
+            layerN[p.layerId] += 2;
         }
+    }
+    for (int i = 0; i < layerCount; ++i)  if (layerN[i]) layerC[i] /= static_cast<float>(layerN[i]);
+    for (int i = 0; i < moduleCount; ++i) if (modN[i])   modC[i]  /= static_cast<float>(modN[i]);
+
+    for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
+        const ArmorPlate& p = plates[i];
+        if (p.length <= 1e-6f) continue;
+
+        // 单位法线 (+n = 声明方向法线) 与 指向船内/模块内部的法线
+        sf::Vector2f n = norm2(sf::Vector2f(p.localB.y - p.localA.y,
+                                            p.localA.x - p.localB.x));
+        const sf::Vector2f centroid =
+            (p.moduleId >= 0 && p.moduleId < moduleCount) ? modC[p.moduleId]
+          : (p.layerId   >= 0 && p.layerId   < layerCount) ? layerC[p.layerId]
+                                                           : sf::Vector2f(0.f, 0.f);
+        sf::Vector2f mid = (p.localA + p.localB) * 0.5f;
+        const bool nOutward = ((mid.x - centroid.x) * n.x + (mid.y - centroid.y) * n.y) > 0.f;
+        const sf::Vector2f nIn = nOutward ? -n : n;   // 指向内部 → 带宽全压向船内
+
+        // 带宽: 厚度×缩放物理真实, 1px 下限; 外缘=甲板线段本身
+        const float totalW = std::max(BAND_MIN_PX, p.originalThickness_m * pxPerMeter) / pxPerMeter;
+
+        // 基色 + 高亮 (外壳按层、模块按 moduleId)
+        sf::Color colBase = (p.moduleId >= 0) ? moduleColor(armor, p.moduleId)
+                                              : materialColor(p.material);
+        if (p.moduleId < 0 && p.layerId >= 0 && p.layerId < layerCount && hl[p.layerId])
+            colBase = highlightTint(colBase);        // 外壳层高亮
+        else if (p.moduleId >= 0 && p.moduleId < moduleCount && hm[p.moduleId])
+            colBase = highlightTint(colBase);        // 模块高亮
+        const bool burn = p.IsDestroyed()
+                       || (p.moduleId >= 0 && armor.IsModuleDestroyed(p.moduleId));
+
+        if (p.blocks.empty() || p.blockWidth_m <= 0.f) {
+            // 无甲块兜底: 整带一条
+            emitQuad(va, p.localA, p.localA + nIn * totalW,
+                        p.localB + nIn * totalW, p.localB, colBase);
+            continue;
+        }
+
+        // 按块切段 → 连续存活块合并成 run → 每 run 一个四边形。
+        // 块毁 → 缺口; 颜色按 run 内平均剩余厚度红渐变 (同原 shadeDamage)。
+        const int nb = static_cast<int>(p.blocks.size());
+        int runStart = -1;                 // run 内首个块 (含)
+        float runRem = 0.f;                // run 内剩余厚度和
+        auto flush = [&](int end) {        // [runStart, end) 块发射一个 quad
+            if (runStart < 0) return;
+            const float s0 = runStart * p.blockWidth_m;
+            const float s1 = (end >= nb) ? p.length : end * p.blockWidth_m;  // 末块截断到板长
+            const int  cnt = end - runStart;
+            const float rem = (cnt > 0 && p.originalThickness_m > 1e-6f)
+                              ? runRem / (cnt * p.originalThickness_m) : 1.f;
+            const sf::Vector2f a = p.localA + (p.localB - p.localA) * (s0 / p.length);
+            const sf::Vector2f b = p.localA + (p.localB - p.localA) * (s1 / p.length);
+            emitQuad(va, a, a + nIn * totalW, b + nIn * totalW, b,
+                     shadeDamage(colBase, rem, burn));
+            runStart = -1; runRem = 0.f;
+        };
+        for (int k = 0; k < nb; ++k) {
+            if (p.blocks[k].destroyed) { flush(k); continue; }   // 块毁 → 缺口
+            if (runStart < 0) runStart = k;
+            runRem += std::max(0.f, p.blocks[k].remaining_m(p.originalThickness_m));
+        }
+        flush(nb);
     }
 }
 
@@ -368,12 +236,18 @@ bool rebuildModulePolygon(const ArmorSystem& armor, int moduleId,
     return std::abs(area2) > 1e-6f;
 }
 
-void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor) {
+void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
+                      const std::vector<int>& highlightModules) {
     std::vector<sf::Vector2f> poly;
-    for (int m = 0; m < armor.GetModuleCount(); ++m) {
+    const int moduleCount = armor.GetModuleCount();
+    std::vector<char> hm(moduleCount, 0);
+    for (int M : highlightModules)
+        if (M >= 0 && M < moduleCount) hm[M] = 1;
+    for (int m = 0; m < moduleCount; ++m) {
         if (!rebuildModulePolygon(armor, m, poly)) continue;
         const auto* def = armor.GetModuleDef(m);
         sf::Color col = def ? def->color : sf::Color(150, 150, 160);
+        if (m < moduleCount && hm[m]) col = highlightTint(col);   // 选中模块 → 黄绿提亮（换色，复用填充）
         float k = 1.f;
         if (def) {
             switch (def->health) {
@@ -485,7 +359,11 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
 // ============================================================
 namespace ShipRenderer {
 
-void draw(sf::RenderTarget& target, const ArmorSystem& armor) {
+sf::Color highlightColor() { return sf::Color(168, 226, 60); }
+
+void draw(sf::RenderTarget& target, const ArmorSystem& armor,
+          const std::vector<int>& highlightLayers,
+          const std::vector<int>& highlightModules) {
     // 世界→像素比例(不依赖 getTransform,避免 viewport 语义坑)
     const auto& view = target.getView();
     float pxPerMeter = (static_cast<float>(target.getSize().x) * view.getViewport().size.x)
@@ -496,8 +374,8 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor) {
     sf::VertexArray bands(sf::PrimitiveType::Triangles);   // 甲带
 
     buildVolumeFill(fills, armor);
-    buildModuleFills(fills, armor);
-    buildRibbons(bands, armor, pxPerMeter);
+    buildModuleFills(fills, armor, highlightModules);
+    buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules);
 
     // 本地 → 世界(统一过 armor 变换)
     for (sf::Vertex& v : fills) v.position = armor.LocalToWorld(v.position);

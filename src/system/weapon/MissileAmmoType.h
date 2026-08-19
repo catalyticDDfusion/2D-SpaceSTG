@@ -2,6 +2,7 @@
 #include "../armor/Material.h"
 #include "warhead/WarheadDef.h"
 #include <SFML/Graphics/Color.hpp>
+#include <SFML/System/Vector2.hpp>
 #include <cstdint>
 
 class Warhead;
@@ -28,6 +29,7 @@ struct LaunchCommand {
     int          batchId         = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
     sf::Vector2f             aimPoint;   // 静态飞行方向点
     const sf::Vector2f*      aimSource = nullptr;  // ★ 动态指向源（驾束制导）
+    const char*  missileId   = nullptr;   // ★ 要发射的弹种 id（nullptr = 发射时挑第一个可发射槽）
     unsigned long long targetId  = 0;   // ★ 目标稳定 ID（防队列/批次持有悬空指针；放末尾不破坏聚合初始化顺序）
 };
 
@@ -39,7 +41,8 @@ struct LaunchCommand {
 // 取代旧的 MissileAmmoDef/MissileAmmoType 双份平行结构。
 // ============================================================
 struct MissileAmmoType {
-    const char* name          = "HVAR";
+    const char* id          = "hv_ar";  // ★ 全局唯一导弹类型 id（独立文件 data/missiles/*.txt）
+    const char* name        = "HVAR";
 
     // ---- 弹体 ----
     float dryMass_kg          = 10.f;
@@ -51,8 +54,7 @@ struct MissileAmmoType {
     WarheadDef     warheadDef;            // 配置定义（内嵌）
     const Warhead* warhead     = nullptr; // 运行时实例（装配器注入）
 
-    // ---- 默认发射指令 ----
-    float        defaultNavGain    = 0.5f;
+    // ---- 默认发射指令（引信/炸距随弹种走；导引率 navGain 在舰船弹架槽定义，动态可调）----
     FuzeMode     defaultFuze       = FuzeMode::Proximity;
     float        defaultProxDist   = 200.f;
     float        defaultStandoff   = 10.f;

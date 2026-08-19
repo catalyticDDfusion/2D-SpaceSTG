@@ -138,30 +138,37 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
 
         // 对舰齐射 — 全部入 asmQueue（管按冷却节奏自取，双管并行）
         if (fcOrders.launchASM && fcOrders.asmTarget && fcOrders.asmCount > 0) {
-            if (const MissileMagazine* mag = m_hardware.findMagazine(MagazineDef::Mission::AntiShip)) {
-                const MissileAmmoType& ammo = mag->getAmmoType();
+            MissileMagazine* mag = nullptr;
+            const int slotIdx = m_hardware.findSlotByRole(true, 1, &mag);   // 反舰 → 优先核战斗部槽
+            const MissileAmmoType* ammo = mag ? mag->getSlotAmmo(slotIdx) : nullptr;
+            if (ammo) {
+                const float navGain = mag->getSlotNavGain(slotIdx);   // ★ 导引率随槽（下单时快照）
+                const FuzeMode fuze = mag->getSlotFuze(slotIdx);      // ★ 引信模式随槽
                 for (int i = 0; i < fcOrders.asmCount; ++i) {
                     LaunchCommand lc;
                     lc.target          = fcOrders.asmTarget;
-                    lc.navGain         = ammo.defaultNavGain;
-                    lc.fuze            = ammo.defaultFuze;
-                    lc.proxDist        = ammo.defaultProxDist;
-                    lc.contactStandoff = ammo.defaultStandoff;
+                    lc.missileId       = ammo->id;
+                    lc.navGain         = navGain;
+                    lc.fuze            = fuze;
+                    lc.proxDist        = mag->getSlotProxDist(slotIdx);
+                    lc.contactStandoff = mag->getSlotContactStandoff(slotIdx);
                     m_hardware.asmQueue.push_back(lc);
                 }
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
                 totalQueued += fcOrders.asmCount;
             } else {
-                // 本舰无对舰弹架 → 丢弃批次（防 pending 泄漏）
+                // 本舰无反舰备弹 → 丢弃批次（防 pending 泄漏）
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
             }
         }
 
         // 驾束核弹 — 入 asmQueue（beam-riding 弹架）
         if (fcOrders.launchNuke) {
-            if (m_hardware.findBeamRidingMagazine()) {
+            if (const MissileMagazine* mag = m_hardware.findBeamRidingMagazine()) {
+                const MissileAmmoType* ammo = mag->getSlotAmmo(0);   // 驾束弹架第一个槽的弹种
                 LaunchCommand lc;
                 lc.aimSource       = m_fireControl.nukeAimSource();  // ★ 驾束制导
+                lc.missileId       = ammo ? ammo->id : nullptr;
                 lc.navGain         = m_hardware.combat.nuke.navGain;
                 lc.fuze            = FuzeMode::Proximity;
                 lc.proxDist        = m_hardware.combat.nuke.proxDist;
@@ -364,7 +371,7 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.overloading          = t.overloading;
 
     int totalMissiles = 0;
-    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.getCount();
+    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
     snap.missileCount    = totalMissiles;
 
     const Gun* gun = m_hardware.primaryGun();

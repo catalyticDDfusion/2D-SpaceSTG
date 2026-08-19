@@ -105,14 +105,20 @@ struct ArmorPlate {
 // ============================================================
 struct HullSection {
     float yStart, yEnd;       // 纵向范围 (船头=负)
-    float wStart, wEnd;       // 半宽范围
-    int   segments;           // 该段多边形边数
+    float wStart, wEnd;       // 全宽范围 (BuildHull 取半宽 ±w/2 生成左右侧缘板)
+    // segments 不配置：BuildHull 按 armorSegmentLen（玩家 1m / 敌人 10m）向上取整推导。
+    //   零高段（yStart==yEnd）= 横向截面：生成一条水平甲片（跨度 ±max(wStart,wEnd)/2，
+    //   按 armorSegmentLen 细分），用于表达平头/平尾/水平切面，不再是两根零长侧腿。
+    //   尖头由侧腿随宽度收敛到 0 自然成形，无需零高段。尾部默认不封口（喷管/排气/尾焰需开口）。
 };
 
 struct ModuleSpec {
     const char* name;
     ModuleShape shape;
-    float cx, cy;             // 中心 (本地坐标)
+    float cx, cy;             // 中心 (本地坐标) — 也是旋转枢轴
+    float rotation_deg = 0.f; // 安装朝向: 取舰首(-y)为 0°、顺时针为正。
+                              //   绕模块自身中心(cx,cy)刚体旋转整个形状;
+                              //   0 = 不旋转 (= 现有数据逐点一致, 中心不漂移)。★ 除法线外, 角点原地转, 形状不变形。
     float hw, hh;             // 半宽, 半高 (或梯形顶部半宽/半高)
     float bottomHW = 0;       // 梯形底部半宽 (Rect=0)
     const Material* material = &Materials::STEEL;  // 模块专用材料
