@@ -180,18 +180,21 @@ void FireControl::assignBatches(
     const std::list<Missile>& allMissiles,
     ShipHardware& hw)
 {
-    // 无拦截弹架 → 不创建批次（拦截能力不存在）
-    const MissileMagazine* mag = hw.findMagazine(MagazineDef::Mission::Interceptor);
+    // 无反舰备弹 → 不创建批次（拦截能力不存在）
+    MissileMagazine* mag = nullptr;
+    const int slotIdx = hw.findSlotByRole(false, 1, &mag);   // 拦截 → 优先动能战斗部槽
     if (!mag) return;
+    const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
+    if (!ammo) return;   // 拦截备弹无 → 不创建批次
 
-    // 拦截请求预设 = 拦截弹种默认（KINETIC 引信/距离随弹种走）
-    const MissileAmmoType& ammo = mag->getAmmoType();
+    // 拦截请求预设 = 拦截弹种默认引信/距离 + 槽级导引率
     LaunchCommand base;
-    base.navGain         = ammo.defaultNavGain;
-    base.fuze            = ammo.defaultFuze;
-    base.proxDist        = ammo.defaultProxDist;
-    base.contactStandoff = ammo.defaultStandoff;
-    base.isInterceptor   = true;
+    base.missileId      = ammo->id;
+    base.navGain        = mag->getSlotNavGain(slotIdx);   // ★ 导引率随槽
+    base.fuze           = mag->getSlotFuze(slotIdx);      // ★ 引信模式随槽
+    base.proxDist       = mag->getSlotProxDist(slotIdx);
+    base.contactStandoff = mag->getSlotContactStandoff(slotIdx);
+    base.isInterceptor  = true;
 
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;

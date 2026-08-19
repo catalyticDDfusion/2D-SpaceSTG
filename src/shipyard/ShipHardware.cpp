@@ -20,23 +20,13 @@ std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
 // ════════════════════════════════════════════════════════════
 enum class PullResult { Served, Blocked, Empty, Discarded };
 //   Served    已发射（扣弹药，扣冷却）
-//   Blocked   队首请求有效但弹架不可用（弹药不足/弹架被毁）→ 保留请求，本管本帧停止
+//   Blocked   队首请求有效但弹架不可用（弹药不足/弹架被毁/无对应备弹）→ 保留请求，本管本帧停止
 //   Empty     队列空
 //   Discarded 队首请求目标已死 → 弹出丢弃，继续找下一个
 PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
-                    MagazineDef::Mission mission,
                     MissileLauncher& tube, sf::Vector2f hostPos, sf::Vector2f hostVel,
                     std::list<Missile>& missiles) {
     if (queue.empty()) return PullResult::Empty;
-
-    // 按任务定位弹架
-    ShipHardware::MagazineSlot* magSlot = nullptr;
-    for (auto& s : hw.magazines)
-        if (s.mission == mission) { magSlot = &s; break; }
-    if (!magSlot) return PullResult::Blocked;   // 无此任务弹架 → 无法服务
-
-    MissileMagazine& mag = magSlot->mag;
-    const MissileAmmoType& ammo = mag.getAmmoType();
 
     // 队首请求目标存活校验（稳定 ID），死亡 → 弹出丢弃。
     // 无目标也无指向源（驾束 aimSource）→ 无效请求丢弃；
@@ -54,8 +44,21 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
         queue.pop_front(); return PullResult::Discarded;
     }
 
+    // 定位本次要发射的槽：按弹种 id 精确；未指定 → 按角色（isInterceptor）跨弹架选。
+    // ★ 不再按弹架 mission 路由 —— 通用载荷（一弹架混装反舰/拦截）也可发任意备弹。
+    MissileMagazine* mag = nullptr;
+    int slotIdx;
+    if (front.missileId)
+        slotIdx = hw.findSlotByMissileId(front.missileId, 1, &mag);
+    else
+        slotIdx = hw.findSlotByRole(!front.isInterceptor, 1, &mag);
+    if (slotIdx < 0 || !mag) return PullResult::Blocked;   // 无可用备弹 → 保留请求等补弹/装填
+
+    const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
+    const int need = ammo ? ammo->ammoPerShot : 1;
+
     // 弹药不足/弹架被毁 → 保留请求等补弹
-    if (!mag.canSpend(ammo.ammoPerShot)) return PullResult::Blocked;
+    if (!mag->canSpendAt(slotIdx, need)) return PullResult::Blocked;
 
     LaunchCommand cmd = queue.front();
     queue.pop_front();
@@ -64,8 +67,8 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     if (tube.isModuleBound()) hostPos = tube.moduleCenter();
 
     missiles.emplace_back(hostPos, hostVel, tube.ownerType(),
-                          liveTarget, ammo, cmd);
-    mag.spend(ammo.ammoPerShot);
+                          liveTarget, *ammo, cmd);
+    mag->spendAt(slotIdx, need);
 
     if (tube.ownerType() == 0) {
         SoundEffectPlayer::getInstance().play("launch", 120.f, 1.f);
@@ -81,14 +84,17 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
 
 void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg) {
     armor.SetBlockWidth(cfg.blockWidth_m);
+    armor.SetSegmentLen(cfg.armorSegmentLen_m);
+    // ★ 装配不变量: 装甲层 id = cfg.layers 下标 (按序 AddLayer, 无过滤/重排)。
+    //   编辑器选中层高亮(m_selLayers 存 cfg 下标)与运行时装甲板 layerId 依赖此一一对应。
     for (size_t li = 0; li < cfg.layers.size(); ++li) {
         const auto& layer = cfg.layers[li];
         armor.AddLayer(layer.material, layer.thickness_m);
-        if (layer.isReflective)
-            armor.SetLayerReflective(static_cast<int>(li), true);
         if (!layer.hullSections.empty())
             armor.BuildHull(static_cast<int>(li), layer.hullSections);
     }
+    // 整船反射开关（船级，非逐层）：对所有装甲统一热辐射免疫
+    armor.SetReflective(cfg.isReflective);
     // 模块几何：顺序 = cfg.modules 顺序 → 装甲模块索引与配置下标对齐
     std::vector<ModuleSpec> specs;
     specs.reserve(cfg.modules.size());
@@ -141,18 +147,22 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         }
         case ModuleRole::Magazine: {
             MagazineSlot slot;
-            auto wh = makeWarhead(m.magazine.ammo.warheadDef);
-            const Warhead* whp = wh.get();
-            out.warheads.push_back(std::move(wh));   // 指向堆上战斗部，地址稳定
-
-            MissileAmmoType ammo = m.magazine.ammo;   // 弹种整体拷贝（唯一结构，含 warheadDef）
-            ammo.warhead = whp;                       // 注入运行时战斗部实例
-
-            slot.mag.init(ammo, m.magazine.capacity);
-            slot.mag.bindModule(&armor, i);
             slot.mission      = m.magazine.mission;
             slot.canBeamRiding = m.magazine.canBeamRiding;
             slot.moduleId     = i;
+
+            // 逐槽装配：从配置槽拷贝弹种 → 注入运行时战斗部 → addSlot
+            for (const auto& cs : m.magazine.slots) {
+                auto wh = makeWarhead(cs.ammo.warheadDef);
+                const Warhead* whp = wh.get();
+                out.warheads.push_back(std::move(wh));   // 指向堆上战斗部，地址稳定
+
+                MissileAmmoType resolved = cs.ammo;      // 弹种拷贝（含 id/warheadDef，id 驻留注册表池）
+                resolved.warhead = whp;                  // 注入运行时战斗部实例
+                slot.mag.addSlot(resolved, cs.count, cs.navGain, cs.fuze,
+                                 cs.proxDist, cs.contactStandoff);   // 槽级导引率 + 引信
+            }
+            slot.mag.bindModule(&armor, i);
             out.magazines.push_back(std::move(slot));
             break;
         }
@@ -227,16 +237,42 @@ const EngineDef* ShipHardware::FindEngine(const ShipConfig& cfg) {
 // 查询
 // ============================================================
 
-const MissileMagazine* ShipHardware::findMagazine(MagazineDef::Mission m) const {
-    for (const auto& s : magazines)
-        if (s.mission == m) return &s.mag;
-    return nullptr;
-}
-
 const MissileMagazine* ShipHardware::findBeamRidingMagazine() const {
     for (const auto& s : magazines)
         if (s.canBeamRiding) return &s.mag;
     return nullptr;
+}
+
+// 跨所有弹架按弹种 id 定位"余量≥need"的槽。
+// ★ 路由依据是弹种 id，与弹架 mission 无关 → 通用载荷（一弹架混装反舰/拦截）天然成立。
+int ShipHardware::findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag) {
+    for (auto& ms : magazines) {
+        const int idx = ms.mag.slotByMissileId(missileId);
+        if (idx >= 0 && ms.mag.canSpendAt(idx, need)) {
+            if (outMag) *outMag = &ms.mag;
+            return idx;
+        }
+    }
+    return -1;
+}
+
+// 跨所有弹架按角色挑槽：反舰(true)优先核战斗部、拦截(false)优先动能战斗部。
+// 无角色匹配 → -1（下单方据此丢弃/跳过，不拿错误弹种硬发）。
+int ShipHardware::findSlotByRole(bool antiShip, int need, MissileMagazine** outMag) {
+    for (auto& ms : magazines) {
+        MissileMagazine& mag = ms.mag;
+        for (int i = 0; i < mag.getSlotCount(); ++i) {
+            if (!mag.canSpendAt(i, need)) continue;
+            const MissileAmmoType* a = mag.getSlotAmmo(i);
+            if (!a) continue;
+            const bool isNuclear = (a->warheadDef.kind == WarheadDef::Kind::Nuclear);
+            if (isNuclear == antiShip) {
+                if (outMag) *outMag = &mag;
+                return i;
+            }
+        }
+    }
+    return -1;
 }
 
 const Gun* ShipHardware::primaryGun() const {
@@ -250,7 +286,7 @@ const Gun* ShipHardware::primaryGun() const {
 // ============================================================
 // 每根存活管：冷却到 → 先拉高优先拦截队列，空了/被堵再拉对舰队列。
 // 任意管可发射任意任务 → 多管互为备份（死一根 = 少一个消费者）。
-// 队列按任务固定映射弹架：interceptor→Interceptor, asm→AntiShip。
+// 队列只分优先级（拦截高 / 对舰低）；弹架定位由订单的弹种 id / 角色决定，不再按 mission。
 // ============================================================
 
 void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
@@ -260,12 +296,10 @@ void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f 
         if (!tube.isAlive()) continue;
 
         while (tube.getTimer() >= tube.getCooldown()) {
-            PullResult r = pullFrom(*this, interceptorQueue, MagazineDef::Mission::Interceptor,
-                                    tube, hostPos, hostVel, missiles);
+            PullResult r = pullFrom(*this, interceptorQueue, tube, hostPos, hostVel, missiles);
             // 拦截队列空/队首被堵 → 转而对舰队列（不因拦截被堵而停摆对舰）
             if (r == PullResult::Empty || r == PullResult::Blocked)
-                r = pullFrom(*this, asmQueue, MagazineDef::Mission::AntiShip,
-                             tube, hostPos, hostVel, missiles);
+                r = pullFrom(*this, asmQueue, tube, hostPos, hostVel, missiles);
 
             if (r == PullResult::Served) { tube.spendCooldown(); continue; }
             if (r == PullResult::Discarded) continue;   // 弹出无效队首，继续找下一个

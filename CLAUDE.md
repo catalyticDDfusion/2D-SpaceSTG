@@ -294,6 +294,8 @@ ArmorSystem (一艘船的全部防护)
   └── 世界变换: SetPosition/SetRotation/Move + WorldToLocal/LocalToWorld
 ```
 
+**零高段截面**（BuildHull 自动）: `yStart==yEnd` 的 section = 横向截面（平头/平尾/水平切面），生成一条水平甲片, 跨度 ±max(wStart,wEnd)/2, 按 armorSegmentLen 细分; 不再是两根零长侧腿。尖头由侧腿随宽度收敛到 0 自然成形。尾部默认不封口（喷管/排气/尾焰需开口）。
+
 **甲块损伤模型**（韧性/冲量通道已移除，全部走厚度）:
 - **局部厚度** — `blocks[].thickness_m`: 动能 crater（Holsapple π-定理）经 `ApplyImpactCrater` 抛物线轮廓切削, 单块 ≤0 → 死, >75% 块死 → 甲片死 (`IsDestroyed`)
 - **命中点厚度** — `GetBlockThicknessAt(localPoint)` 把命中点映射到甲块索引取当前厚度

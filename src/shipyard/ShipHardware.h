@@ -84,7 +84,12 @@ struct ShipHardware {
     static const EngineDef* FindEngine(const ShipConfig& cfg);
 
     // ── 查询 ──
-    const MissileMagazine* findMagazine(MagazineDef::Mission m) const;
+    // 在所有弹架中按弹种 id 找"余量≥need"的槽（outMag 接收所在弹架，返回槽索引，-1 无）。
+    // 路由依据是弹种 id，不再按弹架 mission 过滤 → 通用载荷（一个弹架混装反舰/拦截）天然成立。
+    int findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag);
+    // 在所有弹架中按角色挑槽：反舰(true)优先核战斗部、拦截(false)优先动能战斗部。
+    // 无角色匹配 → -1（下单方据此丢弃/跳过）。
+    int findSlotByRole(bool antiShip, int need, MissileMagazine** outMag);
     const MissileMagazine* findBeamRidingMagazine() const;
     const Gun* primaryGun() const;
 

@@ -23,17 +23,12 @@ void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness)
 // 层管理
 // ============================================================
 int ArmorSystem::AddLayer(const Material* mat, float thickness) {
-    m_layers.push_back({mat, thickness, false});
+    m_layers.push_back({mat, thickness});
     return static_cast<int>(m_layers.size()) - 1;
 }
 
-void ArmorSystem::SetLayerReflective(int layerId, bool r) {
-    if (layerId >= 0 && layerId < static_cast<int>(m_layers.size()))
-        m_layers[layerId].reflective = r;
-}
-
 const ArmorSystem::LayerInfo& ArmorSystem::GetLayer(int id) const {
-    static LayerInfo dummy{&Materials::STEEL, 0.1f, false};
+    static LayerInfo dummy{&Materials::STEEL, 0.1f};
     if (id < 0 || id >= static_cast<int>(m_layers.size())) return dummy;
     return m_layers[id];
 }
@@ -67,10 +62,32 @@ void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& section
         return w0 + t * (w1 - w0);
     };
 
+    // ★ 零高段（yStart==yEnd）= 横向截面（cap）：平头/平尾/水平切面的唯一表达。
+    //   它不走侧腿逻辑（零高段的侧腿会塌成零向量），而是直接生成一条水平甲片：
+    //   跨度 ±max(wStart,wEnd)/2（max 消掉 start/end 顺序歧义），按 armorSegmentLen 细分
+    //   （与侧板同粒度）。全宽 ≤0（退化）→ 跳过。
+    auto addCap = [&](const HullSection& s) {
+        float fullW = std::max(s.wStart, s.wEnd);
+        if (fullW <= 0.f) return;
+        const int segs = std::max(1, static_cast<int>(std::ceil(fullW / m_segmentLen)));
+        float hw = fullW * 0.5f;
+        for (int i = 0; i < segs; ++i) {
+            float x0 = -hw + fullW * i / segs;
+            float x1 = -hw + fullW * (i + 1) / segs;
+            AddHullPlate(layerId, {x0, s.yStart}, {x1, s.yStart});   // 横向甲片：左→右铺满边界宽度
+        }
+    };
+
     for (const auto& s : sections) {
-        for (int i = 0; i < s.segments; ++i) {
-            float y0 = s.yStart + (s.yEnd - s.yStart) * i / s.segments;
-            float y1 = s.yStart + (s.yEnd - s.yStart) * (i + 1) / s.segments;
+        // 零高段 → 横向截面，不生成侧腿
+        if (s.yEnd <= s.yStart) { addCap(s); continue; }
+
+        // ★ 段数不配置：按段长向上取整推导（segments ≈ ceil(段纵向跨度 / armorSegmentLen)，
+        //   玩家 1m / 敌人 10m → 每片甲板约固定长度，块数与尺寸无关）。
+        const int segs = std::max(1, static_cast<int>(std::ceil((s.yEnd - s.yStart) / m_segmentLen)));
+        for (int i = 0; i < segs; ++i) {
+            float y0 = s.yStart + (s.yEnd - s.yStart) * i / segs;
+            float y1 = s.yStart + (s.yEnd - s.yStart) * (i + 1) / segs;
             float w0 = sample(y0, s.yStart, s.yEnd, s.wStart, s.wEnd);
             float w1 = sample(y1, s.yStart, s.yEnd, s.wStart, s.wEnd);
             float hw0 = w0 * 0.5f, hw1 = w1 * 0.5f;
@@ -112,12 +129,26 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
     for (const auto& m : specs) {
         int id = AddModule(m.name, m.color, false, m.type);
         float cx = m.cx, cy = m.cy, hw = m.hw, hh = m.hh;
+        float rotRad = m.rotation_deg * 3.14159265f / 180.f;
+        float cosR = std::cos(rotRad), sinR = std::sin(rotRad);
+
+        // ★ 刚体旋转(绕模块自身中心 cx,cy):
+        //   对每个角点应用 偏移 = Rot(rotation_deg) · (localPivot − center)，再加回 center。
+        //   rotation_deg = 0 → cosR=1,sinR=0 → 变换为恒等 → 与未加旋转前逐点一致(中心不漂移、形状不变形)。
+        auto place = [&](std::vector<sf::Vector2f> verts) {
+            for (auto& v : verts) {
+                float dx = v.x - cx, dy = v.y - cy;
+                v.x = cx + dx * cosR - dy * sinR;
+                v.y = cy + dx * sinR + dy * cosR;
+            }
+            AddModulePlates(id, verts, m.material, m.thickness);
+        };
 
         if (m.shape == ModuleShape::Rect) {
-            AddModulePlates(id, {
+            place({
                 {cx - hw, cy - hh}, {cx + hw, cy - hh},
                 {cx + hw, cy + hh}, {cx - hw, cy + hh}
-            }, m.material, m.thickness);
+            });
         } else if (m.shape == ModuleShape::Oct) {
             // 八边形(细分 8 片):
             //   方形 (hw≈hh) → 正八边形(球), θ = 22.5°+45°k, 4 边水平/竖直。
@@ -156,14 +187,16 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
                 for (const auto& v : body)
                     verts.emplace_back(hw > hh ? sf::Vector2f(v.y, v.x) : v);
             }
+            // Oct 顶点绕原点(0,0)生成(未含安装偏移); 补平移 cx,cy 与 Rect/Trap 统一
+            // (place 的 bound = 绕 center 旋转"已含偏移"的顶点, 否则减 center 会抵消掉平移)。
             for (auto& v : verts) { v.x += cx; v.y += cy; }
-            AddModulePlates(id, verts, m.material, m.thickness);
+            place(std::move(verts));
         } else {
             float bhw = (m.bottomHW > 0) ? m.bottomHW : hw;
-            AddModulePlates(id, {
+            place({
                 {cx - hw,  cy - hh}, {cx + hw,  cy - hh},
                 {cx + bhw, cy + hh}, {cx - bhw, cy + hh}
-            }, m.material, m.thickness);
+            });
         }
     }
 }
@@ -329,9 +362,8 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J) {
     auto& p = m_plates[idx];
     if (p.IsDestroyed()) return;
 
-    // 反射层免疫热辐射
-    if (p.layerId >= 0 && p.layerId < static_cast<int>(m_layers.size())
-        && m_layers[p.layerId].reflective)
+    // 反射层免疫热辐射（整船开关）
+    if (m_reflective)
         return;
 
     if (energy_J <= 0.f) return;
@@ -501,4 +533,5 @@ void ArmorSystem::ClearGeometry() {
     m_plates.clear();
     m_modules.clear();
     m_layers.clear();
+    m_reflective = false;
 }

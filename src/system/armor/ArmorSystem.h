@@ -25,12 +25,11 @@ public:
     struct LayerInfo {
         const Material*  defaultMaterial;
         float            defaultThickness;
-        bool             reflective = false;
     };
 
     // ---- 层管理 ----
     int  AddLayer(const Material* mat, float thickness);
-    void SetLayerReflective(int layerId, bool r);
+    void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射免疫，船级）
     const LayerInfo& GetLayer(int id) const;
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
 
@@ -75,6 +74,10 @@ public:
     void  SetBlockWidth(float w) { m_blockWidth = w; }
     float GetBlockWidth() const   { return m_blockWidth; }
 
+    // ---- 船壳段长 (玩家 1m / 敌人 10m)：BuildHull 按段长把段切片成多边形边数 ----
+    void  SetSegmentLen(float l) { m_segmentLen = l; }
+    float GetSegmentLen() const  { return m_segmentLen; }
+
     // ---- 范围伤害 (热辐射均匀剥蚀甲块) ----
     void AccumulateDamage(int plateIdx, float energy_J);
     void FlushFrameImpulse();
@@ -117,6 +120,8 @@ private:
     std::vector<ModuleDef>  m_modules;
     std::vector<LayerInfo>  m_layers;
     float m_blockWidth = 0.1f;   // 默认 0.1m (Enemy), Player 覆盖为 0.01m
+    float m_segmentLen = 10.f;   // 默认 10m (Enemy), Player 覆盖为 1m
+    bool  m_reflective = false;  // 整船反射开关（热辐射免疫）
     sf::Vector2f m_pos;
     float        m_rot = 0.f;
     sf::Vector2f m_vel;

@@ -86,13 +86,24 @@ inline float ReactorVolumeM3(float halfWidth) {
     return (4.f/3.f)*PI*r*r*r;
 }
 
-// ── 弹药架（弹种 + 战斗部内嵌 + 任务归属，唯一弹种结构 MissileAmmoType）──
+// ── 弹药架（多槽混装：每槽 = 弹种引用 + 数量；任务归属）──
+// 弹种定义独立在 data/missiles/*.txt（全局 id），弹架只"选哪种弹 + 装几枚"。
 struct MagazineDef {
     enum class Mission { AntiShip, Interceptor };
     Mission mission      = Mission::AntiShip;  // 弹架任务（发射请求按任务找弹架）
     bool    canBeamRiding = false;             // 弹架支持驾束核弹（V 键意图）
-    MissileAmmoType ammo;
-    int capacity = 0;
+
+    // 弹架槽：引用一个全局弹种 id，装 count 枚；导引率/引信随槽可调（下单时快照进 LaunchCommand）
+    struct Slot {
+        const char*     missileId = nullptr;  // 引用的全局导弹 id（驻留舰船池）
+        MissileAmmoType ammo;                 // 注册表解析拷贝（含 id/warheadDef；warhead 运行时注入）
+        int             count = 0;            // 装几枚
+        float           navGain = 0.5f;       // ★ 导引率（发射时填入 LaunchCommand；随槽动态可调）
+        FuzeMode        fuze = FuzeMode::Proximity;   // ★ 引信模式（近炸/碰炸）
+        float           proxDist = 200.f;             // ★ 近炸炸高（仅 fuze==Proximity 生效）
+        float           contactStandoff = 10.f;       // ★ 碰炸炸距
+    };
+    std::vector<Slot> slots;
 };
 
 // ── 火控 / 交战规则 ──
@@ -124,8 +135,7 @@ struct ControlDef {
 // 配置侧模块记录（几何 + 健康 + 角色载荷）
 // ════════════════════════════════════════════════════════════
 struct ShipModule {
-    const char* id   = nullptr;    // ★ 稳定标识：仅用于 config 内交叉引用，装配时一次解析
-    ModuleSpec  geom;              // 几何 + 显示名 + ModuleType（死亡语义，原样）
+    ModuleSpec  geom;              // 几何 + 显示名（功能标签）+ ModuleType（死亡语义，原样）
 
     bool canCookoff = false;
 
@@ -138,29 +148,29 @@ struct ShipModule {
     EngineDef    engine;    // role==Engine
 
     // ── 静态工厂（数据表达辅助，非游戏逻辑）──
-    static ShipModule Hull(const char* id, ModuleSpec geom) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Hull; return m;
+    static ShipModule Hull(ModuleSpec geom) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Hull; return m;
     }
-    static ShipModule Gun(const char* id, ModuleSpec geom, const GunDef& g) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Gun; m.gun = g; return m;
+    static ShipModule Gun(ModuleSpec geom, const GunDef& g) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Gun; m.gun = g; return m;
     }
-    static ShipModule Launcher(const char* id, ModuleSpec geom, const LauncherDef& l) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Launcher; m.launcher = l; return m;
+    static ShipModule Launcher(ModuleSpec geom, const LauncherDef& l) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Launcher; m.launcher = l; return m;
     }
-    static ShipModule Magazine(const char* id, ModuleSpec geom, const MagazineDef& mag) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Magazine; m.magazine = mag; return m;
+    static ShipModule Magazine(ModuleSpec geom, const MagazineDef& mag) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Magazine; m.magazine = mag; return m;
     }
-    static ShipModule Ciws(const char* id, ModuleSpec geom, const CiwsDef& c) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Ciws; m.ciws = c; return m;
+    static ShipModule Ciws(ModuleSpec geom, const CiwsDef& c) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Ciws; m.ciws = c; return m;
     }
-    static ShipModule Tank(const char* id, ModuleSpec geom, const TankDef& t) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Tank; m.tank = t; return m;
+    static ShipModule Tank(ModuleSpec geom, const TankDef& t) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Tank; m.tank = t; return m;
     }
-    static ShipModule Engine(const char* id, ModuleSpec geom, const EngineDef& e) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Engine; m.engine = e; return m;
+    static ShipModule Engine(ModuleSpec geom, const EngineDef& e) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Engine; m.engine = e; return m;
     }
-    static ShipModule Nozzle(const char* id, ModuleSpec geom) {
-        ShipModule m; m.id = id; m.geom = geom; m.role = ModuleRole::Nozzle; return m;
+    static ShipModule Nozzle(ModuleSpec geom) {
+        ShipModule m; m.geom = geom; m.role = ModuleRole::Nozzle; return m;
     }
 };
 
@@ -170,7 +180,6 @@ struct ShipModule {
 struct HullLayerDef {
     const Material* material;
     float thickness_m;
-    bool isReflective = false;
     std::vector<HullSection> hullSections;
 };
 
@@ -198,6 +207,12 @@ struct ShipConfig {
 
     // ── 甲块宽度（Player 0.01m, Enemy 0.1m）──
     float blockWidth_m = 0.1f;
+
+    // ── 船壳段长（Player 1m, Enemy 10m）：段按此向上取整切片成多边形边数 ──
+    float armorSegmentLen_m = 10.f;
+
+    // ── 反射层开关（整船：REF_on/REF_off；对所有船壳层生效 → 装甲热辐射免疫）──
+    bool isReflective = false;
 
     // ── 船壳层（纯几何）──
     std::vector<HullLayerDef> layers;
