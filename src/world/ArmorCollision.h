@@ -200,7 +200,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             info.incomingDir      = incomingDir;
             info.fragOutput = fragResult;
 
-            if (plate.moduleId >= 0 && plate.IsDestroyed()) {
+            if (plate.moduleId >= 0 && rh.armor->IsPlateFatalToModule(rh.idx)) {
                 rh.armor->DestroyModule(plate.moduleId);
                 info.moduleDestroyed = true;
             }

@@ -224,7 +224,11 @@ bool applyModule(ParseCtx& c, const std::string& k, const std::string& v) {
 bool applyModuleGun(ParseCtx& c, const std::string& k, const std::string& v) {
     GunDef& g = c.mod->gun;
     if (k == "cooldown")   return setF(c, g.cooldown_s, v);
-    if (k == "muzzleDist") return setF(c, g.muzzleDist_m, v);
+    if (k == "rotSpeed")       return setF(c, g.rotSpeed_dps, v);
+    if (k == "barrelLength")   return setF(c, g.barrelLength_m, v);
+    if (k == "barrelRadius")   return setF(c, g.barrelRadius_m, v);
+    if (k == "firingArcStart") return setF(c, g.firingArcStart_deg, v);
+    if (k == "firingArcEnd")   return setF(c, g.firingArcEnd_deg, v);
     return c.fail("unknown [module.gun] key: '" + k + "'");
 }
 
@@ -294,7 +298,11 @@ bool applyModuleCiws(ParseCtx& c, const std::string& k, const std::string& v) {
     AmmoType& a = ci.ammo;
     if (k == "cooldown")    return setF(c, ci.cooldown_s, v);
     if (k == "closingTime") return setF(c, ci.closingTime_s, v);
-    if (k == "muzzleDist")  return setF(c, ci.muzzleDist_m, v);
+    if (k == "rotSpeed")        return setF(c, ci.rotSpeed_dps, v);
+    if (k == "barrelLength")    return setF(c, ci.barrelLength_m, v);
+    if (k == "barrelRadius")    return setF(c, ci.barrelRadius_m, v);
+    if (k == "firingArcStart")  return setF(c, ci.firingArcStart_deg, v);
+    if (k == "firingArcEnd")    return setF(c, ci.firingArcEnd_deg, v);
     if (k == "capacity")    return setI(c, ci.capacity, v);
     if (k == "name")        return setS(c, a.name, v);
     if (k == "material")    return setM(c, a.projMaterial, v);
@@ -323,7 +331,6 @@ bool applyModuleEngine(ParseCtx& c, const std::string& k, const std::string& v) 
     if (k == "expansionRatio") return setF(c, e.expansionRatio, v);
     if (k == "maxThrust")      return setF(c, e.maxThrust_N, v);
     if (k == "exhaustVelocity")return setF(c, e.exhaustVelocity_mps, v);
-    if (k == "propellantMass") return setF(c, e.propellantMass_kg, v);
     return c.fail("unknown [module.engine] key: '" + k + "'");
 }
 
@@ -640,7 +647,11 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
         case ModuleRole::Gun: {
             f << "[module.gun]\n";
             f << "cooldown = "   << F(m.gun.cooldown_s) << "\n";
-            f << "muzzleDist = " << F(m.gun.muzzleDist_m) << "\n";
+            f << "rotSpeed = "       << F(m.gun.rotSpeed_dps) << "\n";
+            f << "barrelLength = "   << F(m.gun.barrelLength_m) << "\n";
+            f << "barrelRadius = "   << F(m.gun.barrelRadius_m) << "\n";
+            f << "firingArcStart = " << F(m.gun.firingArcStart_deg) << "\n";
+            f << "firingArcEnd = "   << F(m.gun.firingArcEnd_deg) << "\n";
             for (const auto& slot : m.gun.slots) {
                 const AmmoType& a = slot.ammo;
                 f << "[module.gun.slot]\n";
@@ -682,7 +693,11 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             f << "[module.ciws]\n";
             f << "cooldown = "    << F(m.ciws.cooldown_s) << "\n";
             f << "closingTime = " << F(m.ciws.closingTime_s) << "\n";
-            f << "muzzleDist = "  << F(m.ciws.muzzleDist_m) << "\n";
+            f << "rotSpeed = "        << F(m.ciws.rotSpeed_dps) << "\n";
+            f << "barrelLength = "    << F(m.ciws.barrelLength_m) << "\n";
+            f << "barrelRadius = "    << F(m.ciws.barrelRadius_m) << "\n";
+            f << "firingArcStart = "  << F(m.ciws.firingArcStart_deg) << "\n";
+            f << "firingArcEnd = "    << F(m.ciws.firingArcEnd_deg) << "\n";
             f << "capacity = "    << I(m.ciws.capacity) << "\n";
             f << "name = "        << S(a.name) << "\n";
             f << "material = "    << materialNameStr(a.projMaterial) << "\n";
@@ -709,7 +724,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             f << "expansionRatio = "  << F(m.engine.expansionRatio) << "\n";
             f << "maxThrust = "       << F(m.engine.maxThrust_N) << "\n";
             f << "exhaustVelocity = " << F(m.engine.exhaustVelocity_mps) << "\n";
-            f << "propellantMass = "  << F(m.engine.propellantMass_kg) << "\n";
             break;
         }
         default:

@@ -45,7 +45,8 @@ public:
     void updatePhysics(float dt);
 
     // ── 渲染 ──
-    void draw(sf::RenderWindow& window);
+    void draw(sf::RenderWindow& window);             // 只画船体（不透明填充+甲带）
+    void drawExhaust(sf::RenderWindow& window);      // 尾焰单独画（PlayingState 在特效层调用，置于船体之上）
     void drawExhaustSplashes(sf::RenderWindow& window,
                              const std::list<ShipEnemy>& enemies) const;
 
@@ -91,11 +92,15 @@ private:
     // ── 内部执行方法 ──
     TelemetrySnapshot::Feedback executeThrust(const ShipCommand& cmd, float dt);
     TelemetrySnapshot::Feedback executeRotation(const ShipCommand& cmd, float dt);
+    void updateGunBarrels(float dt, sf::Vector2f aimPoint);   // 每帧常跑: 炮管预转 (跟随鼠标)
     TelemetrySnapshot::Feedback executeGun(const ShipCommand::FireGun& fg, float dt,
                                             std::vector<Bullet>& bullets, int& bulletId);
     TelemetrySnapshot::Feedback executeReactor(const ShipCommand::ReactorCmd& rc);
 
     void syncVisuals();
+
+    // 喷管尾缘世界锚点 (原点 + 外法向); 有 Nozzle 模块 → true, 否则 false (调用方回退)
+    bool computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
 
     // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
     ShipHardware  m_hardware;

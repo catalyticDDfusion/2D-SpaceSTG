@@ -80,10 +80,13 @@ static void ApplyRay(ArmorSystem& armor, const Ray& ray,
         if (plate.IsDestroyed()) {
             E_remain -= absorbed;
             if (plate.moduleId >= 0) {
-                armor.DestroyModule(plate.moduleId);
                 auto* def = armor.GetModuleDef(plate.moduleId);
-                if (def) std::cout << "[AREA] Module destroyed: "
-                                   << def->name << std::endl;
+                // ★ 只在模块首次被摧毁时打印（DestroyModule 幂等，重复命中同模块只打一次）
+                if (def && !armor.IsModuleDestroyed(plate.moduleId)) {
+                    armor.DestroyModule(plate.moduleId);
+                    std::cout << "[AREA] Module destroyed: "
+                              << def->name << std::endl;
+                }
             }
         } else {
             E_remain = 0.f;

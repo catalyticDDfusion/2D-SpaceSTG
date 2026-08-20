@@ -451,10 +451,19 @@ void ArmorSystem::ApplyImpact(int plateIdx,
     applyFaceProfile(plate, localHitPoint, spallRadius_m,  spallDepth_m,  !fromFront);
 }
 
+// 单甲片击穿是否足以摧毁所属模块 (按模块类型阈值 ModuleBreachThreshold; 非模块甲片 → false)
+bool ArmorSystem::IsPlateFatalToModule(int plateIdx) const {
+    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return false;
+    const auto& plate = m_plates[plateIdx];
+    if (plate.moduleId < 0 || plate.blocks.empty()) return false;
+    float thresh = ModuleBreachThreshold(m_modules[plate.moduleId].type);
+    return plate.DestroyedRatio() > thresh;
+}
+
 void ArmorSystem::FlushFrameImpulse() {
     // 检查是否有甲片在热剥蚀后死亡，触发模块失能
     for (int i = 0; i < static_cast<int>(m_plates.size()); ++i) {
-        if (m_plates[i].IsDestroyed() && m_plates[i].moduleId >= 0)
+        if (m_plates[i].moduleId >= 0 && IsPlateFatalToModule(i))
             OnPlateDestroyed(i);
     }
 }
@@ -463,7 +472,7 @@ void ArmorSystem::FlushFrameImpulse() {
 // 渲染
 // ============================================================
 sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
-    if (plate.IsDestroyed()) return sf::Color(30, 30, 30);
+    if (plate.IsDestroyed()) return sf::Color(0, 0, 0, 0);   // ★ 甲片整体摧毁(>75%块) → 透明 (alpha=0)
 
     // ── 模块保底色 ──
     sf::Color base = sf::Color(200, 200, 200);
@@ -471,13 +480,7 @@ sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
         base = m_modules[plate.moduleId].color;
 
     // ── 甲块损伤率着色 (blockRatio 0→1: 亮色→暗色) ──
-    float blockRatio = 0.f;
-    if (!plate.blocks.empty()) {
-        int destroyed = 0;
-        for (const auto& b : plate.blocks)
-            if (b.destroyed) ++destroyed;
-        blockRatio = static_cast<float>(destroyed) / plate.blocks.size();
-    }
+    float blockRatio = plate.DestroyedRatio();
 
     float f = 1.0f - 0.65f * blockRatio;
     if (blockRatio > 0.5f) {

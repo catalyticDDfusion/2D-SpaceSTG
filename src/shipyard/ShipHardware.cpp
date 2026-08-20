@@ -5,6 +5,8 @@
 #include "../entities/Missile.h"
 #include <cassert>
 #include <cstring>
+#include <algorithm>   // std::min (Nozzle 尾缘半宽推导)
+#include <cmath>       // std::cos/sin (Nozzle 尾缘锚点旋转)
 
 namespace {
 
@@ -127,14 +129,30 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
 
         switch (m.role) {
         case ModuleRole::Gun: {
-            Gun g(m.gun.cooldown_s, m.gun.muzzleDist_m, ownerType, m.gun.slots);
+            Gun g(m.gun.cooldown_s, ownerType, m.gun.slots);
+            Gun::BarrelDef bd;
+            bd.mountRotation_deg = m.geom.rotation_deg;      // 射界零点 = 炮台安装朝向
+            bd.rotSpeed_dps      = m.gun.rotSpeed_dps;
+            bd.length_m          = m.gun.barrelLength_m;
+            bd.radius_m          = m.gun.barrelRadius_m;
+            bd.arcStart_deg      = m.gun.firingArcStart_deg;
+            bd.arcEnd_deg        = m.gun.firingArcEnd_deg;
+            g.configureBarrel(bd);
             g.bindModule(&armor, i);
             out.guns.push_back(g);
             break;
         }
         case ModuleRole::Ciws: {
             Ciws c(m.ciws.ammo, m.ciws.capacity, m.ciws.cooldown_s,
-                   ownerType, m.ciws.closingTime_s, m.ciws.muzzleDist_m);
+                   ownerType, m.ciws.closingTime_s);
+            Gun::BarrelDef bd;
+            bd.mountRotation_deg = m.geom.rotation_deg;      // 射界零点 = 炮台安装朝向
+            bd.rotSpeed_dps      = m.ciws.rotSpeed_dps;
+            bd.length_m          = m.ciws.barrelLength_m;
+            bd.radius_m          = m.ciws.barrelRadius_m;
+            bd.arcStart_deg      = m.ciws.firingArcStart_deg;
+            bd.arcEnd_deg        = m.ciws.firingArcEnd_deg;
+            c.configureBarrel(bd);
             c.bindModule(&armor, i);
             out.ciws.push_back(c);
             break;
@@ -179,9 +197,24 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             out.engine         = m.engine;
             out.engine.reactorVolume_m3 = ReactorVolumeM3(m.geom.hw);  // ★ 硬件推导: 半球宽为半径的球体积
             break;
-        case ModuleRole::Nozzle:
+        case ModuleRole::Nozzle: {
             out.nozzleModuleId = i;
+            const ModuleSpec& g = m.geom;
+            float rotRad = g.rotation_deg * 3.14159265f / 180.f;
+            float cosR = std::cos(rotRad), sinR = std::sin(rotRad);
+            // 尾缘 = 模块局部 +y 边 (舰尾向); 中心绕模块中心旋转, 轴向 Rot(rotRad)·(0,1)
+            out.nozzleTailLocal = { g.cx - g.hh * sinR, g.cy + g.hh * cosR };
+            out.nozzleTailAxis  = { -sinR, cosR };
+            // 尾缘半宽: Trap→底部 bottomHW, Rect→hw, Oct→平头端面 r·E
+            float w = 0.f;
+            switch (g.shape) {
+                case ModuleShape::Rect: w = g.hw; break;
+                case ModuleShape::Trap: w = (g.bottomHW > 0.f) ? g.bottomHW : g.hw; break;
+                case ModuleShape::Oct:  w = std::min(g.hw, g.hh) * 0.41421356f; break;  // 平头端面
+            }
+            out.nozzleTailHalfWidth = w;
             break;
+        }
         default:   // Hull / 未知角色：仅装甲几何，无子系统
             break;
         }

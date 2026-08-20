@@ -58,7 +58,11 @@ struct ShipHardware {
     int  engineModuleId = -1;
 
     // ── 尾焰锚点（role==Nozzle）──
+    // 装配期从模块几何推导尾缘锚点（静态）; 无 Nozzle 模块 → 实体回退船中心。
     int nozzleModuleId = -1;
+    sf::Vector2f nozzleTailLocal{0.f, 0.f};  // 尾缘中心 (装甲局部坐标)
+    sf::Vector2f nozzleTailAxis{0.f, 1.f};   // 尾缘外法向单位 (装甲局部坐标)
+    float        nozzleTailHalfWidth = 0.f;  // 尾缘半宽 (几何宽度/2)
 
     // ── 战斗部实例（由 WarheadDef 装配，随硬件存活）──
     std::vector<std::unique_ptr<Warhead>> warheads;

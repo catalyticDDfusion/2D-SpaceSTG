@@ -24,6 +24,23 @@ enum class ModuleType : uint8_t {
     Ammo         = 6,  // 弹药库 — 辅助，非直接致死
 };
 
+// ── 脆弱结构破甲阈值 (单一真源): 内部脆弱体破甲即失效 ──
+// 储罐/反应堆/喷管/导弹等脆弱结构, 单甲片击穿超此比例 → 失效(5%)。
+inline float FragileBreachThreshold() { return 0.05f; }
+
+// ── 模块脆弱度: 单甲片击穿比例超过此阈值 → 摧毁所属模块 ──
+// 储罐/反应堆/喷管内部脆弱, 破甲即失效(5%); 火炮等实体结构保持甲片级阈值(75%)。
+inline float ModuleBreachThreshold(ModuleType type) {
+    switch (type) {
+        case ModuleType::PowerStorage:   // 储罐
+        case ModuleType::PowerGen:       // 反应堆
+        case ModuleType::Propulsion:     // 喷管
+            return FragileBreachThreshold();
+        default:                          // Attack 火炮/CIWS/发射管, Ammo, Crew, Structure…
+            return 0.75f;
+    }
+}
+
 // ---- 模块健康状态 (受损 / 完全摧毁) ----
 enum class ModuleHealth : uint8_t {
     HEALTHY   = 0,  // 完好
@@ -73,15 +90,19 @@ struct ArmorPlate {
     float blockWidth_m      = 0.f;          // 甲块宽度 (m)
     float originalThickness_m = 0.f;        // 原始板厚 (m), 用于 crater 深度判断
 
+    // ── destroyed 块占比 (0..1): 提取供 IsDestroyed / GetPlateColor / 模块阈值共用 ──
+    float DestroyedRatio() const {
+        if (blocks.empty()) return 0.f;
+        int n = 0;
+        for (const auto& b : blocks)
+            if (b.destroyed) ++n;
+        return static_cast<float>(n) / static_cast<float>(blocks.size());
+    }
+
+    // ── 甲片摧毁阈值 (>75% 块): 超过 → 整板 alpha=0 且不参与碰撞 ──
+    //   (与旧 `n > blocks*3/4` 逐位等价)
     bool IsDestroyed() const {
-        if (!blocks.empty()) {
-            int n = 0;
-            for (const auto& b : blocks)
-                if (b.destroyed) ++n;
-            // >75% 甲块损伤(向下取整) → 甲片判定为死
-            if (n > static_cast<int>(blocks.size()) * 3 / 4) return true;
-        }
-        return false;
+        return DestroyedRatio() > 0.75f;
     }
 
     // ── 查询命中点处甲块当前剩余厚度 = 原始板厚 − 正/背面扣除 (来自 addon/new.cpp 的 getBlockThickness) ──

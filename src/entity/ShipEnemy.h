@@ -1,6 +1,7 @@
 #pragma once
 #include "Body.h"
 #include "../system/armor/ArmorSystem.h"
+#include "../system/fluid/FluidSystem.h"
 #include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
 #include "../ui/core/TelemetrySnapshot.h"
@@ -25,8 +26,8 @@ class SimpleExhaustRenderer;
 // 子系统模块由 ShipHardware 装配器从 ShipConfig 生成，
 // 武器绑定装甲模块 → 可被摧毁。
 // ★ 推进: 不继承 Rocket（那是"本身就是火箭"的实体用的），
-//   直接挂 Body，复用顶层自由函数 ApplyRocketThrust 施加
-//   化学/核热推力（参数从引擎模块读），公式与 Rocket 无漂移。
+//   直接挂 Body，化学/核热推力从储罐抽取反应质量(H2O)施加，
+//   质量流率 = 油门×maxThrust/Ve，公式与 Rocket 无漂移。
 // ============================================================
 
 class ShipEnemy : public Body {
@@ -59,6 +60,7 @@ public:
 
     // ── 公开子系统 ──
     ArmorSystem armor;
+    FluidSystem m_fluid;    // ★ 全舰流体：推进反应质量(H2O)从储罐抽取
 
     // ── 火控 ──
     FireControl& fireControl() { return m_fireControl; }
@@ -89,14 +91,13 @@ private:
     ParticleSystem* m_particles = nullptr;
     SimpleExhaustRenderer* m_exhaust = nullptr;
 
-    // ── 初始推进剂 (用于 snapshot) ──
-    float m_initialPropellant_kg = 100.f;
-
-    // ── 推进参数 (从引擎模块读, ApplyRocketThrust 消费) ──
+    // ── 推进参数 (从引擎模块读) ──
     float m_maxThrust_N         = 0.f;   // 最大推力 (N)
     float m_exhaustVelocity_mps = 0.f;   // 排气速度 (m/s)
-    float m_propellantMass_kg   = 0.f;   // 运行时剩余推进剂 (kg)
 
     // ── 硬件（装配器输出）──
     ShipHardware m_hardware;
+
+    // 化学推进: 从储罐抽 H2O 反应质量, 按火箭方程施加推力
+    void applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir);
 };

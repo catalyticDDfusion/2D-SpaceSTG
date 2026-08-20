@@ -35,7 +35,15 @@ enum class ModuleRole {
 // ── 炮 ──
 struct GunDef {
     float cooldown_s   = 0.5f;
-    float muzzleDist_m = 0.f;
+
+    // ── 炮塔/炮管参数 ──
+    // 射界零点 = 炮台安装朝向（模块 rotation_deg），rotation=0 → 以船头为基准。
+    float rotSpeed_dps        = 0.f;  // 旋转速度 (度/秒); 0 = 固定炮（只随船转,不主动追）
+    float barrelLength_m      = 0.f;  // 炮管长度 (m) = 弹丸出膛的炮口偏移（视觉与出生点共用）
+    float barrelRadius_m      = 0.f;  // 炮管半径/半宽 (m)
+    float firingArcStart_deg  = 0.f;  // 射界起点 (相对炮台朝向, 度)
+    float firingArcEnd_deg    = 0.f;  // 射界终点 (相对炮台朝向, 度)
+
     std::vector<AmmoSlot> slots;   // 弹种 + 容量
 };
 
@@ -50,9 +58,16 @@ struct LauncherDef {
 struct CiwsDef {
     float cooldown_s    = 0.03f;
     float closingTime_s = 4.f;
-    float muzzleDist_m  = 25.f;
     AmmoType ammo;
     int capacity = 0;
+
+    // ── 炮塔/炮管参数（同主炮 GunDef）──
+    // 射界零点 = 炮台安装朝向（模块 rotation_deg）
+    float rotSpeed_dps        = 0.f;  // 旋转速度 (度/秒); 0 = 固定炮
+    float barrelLength_m      = 0.f;  // 炮管长度 (m)
+    float barrelRadius_m      = 0.f;  // 炮管半径/半宽 (m)
+    float firingArcStart_deg  = 0.f;  // 射界起点 (相对炮台朝向, 度)
+    float firingArcEnd_deg    = 0.f;  // 射界终点 (相对炮台朝向, 度)
 };
 
 // ── 流体储罐 ──
@@ -72,10 +87,9 @@ struct EngineDef {
     float reactorVolume_m3  = 0.f;
     float expansionRatio    = 0.f;
 
-    // Chemical（Rocket::Config 消费）
+    // Chemical（推进剂由储罐提供，不在此声明）
     float maxThrust_N         = 0.f;
     float exhaustVelocity_mps = 0.f;
-    float propellantMass_kg   = 0.f;
 };
 
 // 反应堆容积 (m³) = 以模块半宽(正方形半边长)为半径的球体积 —— 硬件推导

@@ -49,6 +49,8 @@ public:
     void DestroyModule(int moduleId);
     bool IsModuleDestroyed(int moduleId) const;
     bool IsModuleDamaged(int moduleId) const;
+    // 单甲片击穿是否足以摧毁所属模块 (按模块类型阈值 ModuleBreachThreshold; 非模块甲片 → false)
+    bool IsPlateFatalToModule(int plateIdx) const;
     const ModuleDef* GetModuleDef(int moduleId) const;
     int  FindModule(const char* name) const;
     sf::Vector2f GetModuleWorldCenter(int moduleId) const;

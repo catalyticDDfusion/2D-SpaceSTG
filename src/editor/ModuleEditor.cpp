@@ -119,7 +119,11 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
     switch (M.role) {
     case ModuleRole::Gun: {
         addModInput("cooldown",  mi, ModField::GunCooldown, -1);
-        addModInput("muzzleDist", mi, ModField::GunMuzzleDist, -1);
+        addModInput("rotSpeed",       mi, ModField::GunRotSpeed, -1);
+        addModInput("barrelLength",   mi, ModField::GunBarrelLength, -1);
+        addModInput("barrelRadius",   mi, ModField::GunBarrelRadius, -1);
+        addModInput("firingArcStart", mi, ModField::GunFiringArcStart, -1);
+        addModInput("firingArcEnd",   mi, ModField::GunFiringArcEnd, -1);
         for (int s = 0; s < static_cast<int>(M.gun.slots.size()); ++s) {
             const std::string p = "s" + std::to_string(s);
             addModInput((p + " name").c_str(),    mi, ModField::GunSlotName, s);
@@ -160,7 +164,6 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
     case ModuleRole::Ciws:
         addModInput("cooldown",    mi, ModField::CiwsCooldown, -1);
         addModInput("closingTime", mi, ModField::CiwsClosingTime, -1);
-        addModInput("muzzleDist",  mi, ModField::CiwsMuzzleDist, -1);
         addModInput("capacity",    mi, ModField::CiwsCapacity, -1);
         addModEnum ("material",    mi, ModField::CiwsMat, -1);
         addModInput("radius",      mi, ModField::CiwsRadius, -1);
@@ -169,6 +172,11 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
         addModInput("color",       mi, ModField::CiwsColor, -1);
         addModInput("perShot",     mi, ModField::CiwsPerShot, -1);
         addModInput("tracerWidth", mi, ModField::CiwsTracerWidth, -1);
+        addModInput("rotSpeed",       mi, ModField::CiwsRotSpeed, -1);
+        addModInput("barrelLength",   mi, ModField::CiwsBarrelLength, -1);
+        addModInput("barrelRadius",   mi, ModField::CiwsBarrelRadius, -1);
+        addModInput("firingArcStart", mi, ModField::CiwsFiringArcStart, -1);
+        addModInput("firingArcEnd",   mi, ModField::CiwsFiringArcEnd, -1);
         break;
     case ModuleRole::Tank:
         addModEnum ("fluid",     mi, ModField::TankFluid, -1);
@@ -184,7 +192,6 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
         addModInput("expansionRatio", mi, ModField::EngineExpansionRatio, -1);
         addModInput("maxThrust",     mi, ModField::EngineMaxThrust, -1);
         addModInput("exhaustVelocity", mi, ModField::EngineVe, -1);
-        addModInput("propellantMass", mi, ModField::EnginePropMass, -1);
         // 容积为推导量：只读
         addModReadOnly("reactorVol",
                        ValueParse::formatFloat(ReactorVolumeM3(M.geom.hw)) + " m3");

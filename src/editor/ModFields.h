@@ -20,7 +20,8 @@ enum class ModField : uint8_t {
     // 通用（所有角色）
     Name, Role, Shape, Cx, Cy, Rotation, Hw, Hh, BottomHW, Material, Thickness, Color, Type, CanCookoff,
     // Gun
-    GunCooldown, GunMuzzleDist,
+    GunCooldown,
+    GunRotSpeed, GunBarrelLength, GunBarrelRadius, GunFiringArcStart, GunFiringArcEnd,
     GunSlotName, GunSlotMaterial, GunSlotRadius, GunSlotLength, GunSlotSpeed,
     GunSlotColor, GunSlotAmmoPerShot, GunSlotTracerWidth, GunSlotCapacity,
     // Launcher
@@ -30,12 +31,13 @@ enum class ModField : uint8_t {
     MagSlotMissile, MagSlotCount, MagSlotNavGain,   // 槽级：弹种 id 下拉 + 数量 + 导引率 (extra=槽)
     MagSlotFuze, MagSlotProxDist, MagSlotContactStandoff,  // 槽级：引信模式 + 近炸炸高 + 碰炸炸距 (extra=槽)
     // Ciws
-    CiwsCooldown, CiwsClosingTime, CiwsMuzzleDist, CiwsCapacity,
+    CiwsCooldown, CiwsClosingTime, CiwsCapacity,
     CiwsMat, CiwsRadius, CiwsLength, CiwsSpeed, CiwsColor, CiwsPerShot, CiwsTracerWidth,
+    CiwsRotSpeed, CiwsBarrelLength, CiwsBarrelRadius, CiwsFiringArcStart, CiwsFiringArcEnd,
     // Tank
     TankFluid, TankPriority, TankReserveFraction,
     // Engine
-    EngineType, EngineExpansionRatio, EngineMaxThrust, EngineVe, EnginePropMass,
+    EngineType, EngineExpansionRatio, EngineMaxThrust, EngineVe,
 };
 struct ModFieldKey {
     int      module = -1;

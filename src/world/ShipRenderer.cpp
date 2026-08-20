@@ -1,4 +1,5 @@
 #include "ShipRenderer.h"
+#include "ShipPalette.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../system/armor/Material.h"
 #include <SFML/Graphics.hpp>
@@ -15,9 +16,7 @@ namespace {
 // ── 视觉常量 ──
 constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄甲/远距仍可读的 1px 下限 (维持不变)
 constexpr int   SAMP        = 48;          // 体积填充 y 采样数
-constexpr sf::Color FILL_RGB(14, 20, 28);  // 体积填充色(近黑深钢蓝)
-constexpr float FILL_ALPHA  = 0.85f;       // 体积填充基准 alpha
-constexpr float MODULE_FILL_ALPHA = 0.1f;  // 模块填充 alpha(试验值)
+// 颜色全部取自 ShipPalette（统一配色单一真源）。填充不透明（alpha=255）。
 
 // 线框开关:必须在本匿名命名空间(每 TU 一份会不同步)。
 bool g_wireframe = false;
@@ -29,11 +28,11 @@ uint8_t toU8(float v) {
 
 // 材料 → 基色(指针比较;Materials::* 为 inline constexpr,跨 TU 同址)
 sf::Color materialColor(const Material* m) {
-    if (m == &Materials::STEEL)    return sf::Color(132, 141, 158);  // 冷钢蓝灰
-    if (m == &Materials::TUNGSTEN) return sf::Color( 96, 100, 118);  // 深蓝灰
-    if (m == &Materials::ALUMINUM) return sf::Color(186, 192, 204);  // 亮银
-    if (m == &Materials::TITANIUM) return sf::Color(176, 166, 150);  // 暖钛灰
-    return sf::Color(150, 150, 160);
+    if (m == &Materials::STEEL)    return ShipPalette::steel;
+    if (m == &Materials::TUNGSTEN) return ShipPalette::tungsten;
+    if (m == &Materials::ALUMINUM) return ShipPalette::aluminum;
+    if (m == &Materials::TITANIUM) return ShipPalette::titanium;
+    return ShipPalette::materialFallback;
 }
 
 // 选中层高亮(编辑器):黄绿混合 + 强提亮,与材料色、损伤红橙都显著区分。
@@ -50,18 +49,18 @@ sf::Color highlightTint(const sf::Color& base) {
 // 模块 → 基色(GetModuleDef 空 → 回退中性灰)
 sf::Color moduleColor(const ArmorSystem& armor, int moduleId) {
     const auto* def = armor.GetModuleDef(moduleId);
-    return def ? def->color : sf::Color(150, 150, 160);
+    return def ? def->color : ShipPalette::moduleFallback;
 }
 
 // 损伤配色: 剩余越薄越红橙 (取代旧的黑焦痕)。
 //   remainingFrac ∈ [0,1] 段内平均剩余比例; burn = 板死/模块死 → 红顶。
 sf::Color shadeDamage(const sf::Color& base, float remainingFrac, bool burn) {
-    // 1.25 斜率: 轻伤即开始泛红, 重伤接近满红; 烧灼红橙 (255,80,40)
+    // 1.25 斜率: 轻伤即开始泛红, 重伤接近满红; 烧灼红橙 (ShipPalette::burn)
     float t = std::clamp((1.f - remainingFrac) * 1.25f, 0.f, 1.f) * 0.9f;
     if (burn) t = std::max(t, 0.9f);
-    float r = base.r * (1.f - t) + 255.f * t;
-    float g = base.g * (1.f - t) +  80.f * t;
-    float b = base.b * (1.f - t) +  40.f * t;
+    float r = base.r * (1.f - t) + ShipPalette::burn.r * t;
+    float g = base.g * (1.f - t) + ShipPalette::burn.g * t;
+    float b = base.b * (1.f - t) + ShipPalette::burn.b * t;
     return sf::Color(toU8(r), toU8(g), toU8(b));
 }
 
@@ -127,6 +126,7 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
     for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
         const ArmorPlate& p = plates[i];
         if (p.length <= 1e-6f) continue;
+        if (p.IsDestroyed()) continue;   // ★ 甲片整体摧毁(>75%块) → 整板不绘 (alpha=0, 露出底层填充)
 
         // 单位法线 (+n = 声明方向法线) 与 指向船内/模块内部的法线
         sf::Vector2f n = norm2(sf::Vector2f(p.localB.y - p.localA.y,
@@ -246,21 +246,25 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
     for (int m = 0; m < moduleCount; ++m) {
         if (!rebuildModulePolygon(armor, m, poly)) continue;
         const auto* def = armor.GetModuleDef(m);
-        sf::Color col = def ? def->color : sf::Color(150, 150, 160);
+        // 模块填充统一深灰（调色板），不再是数据模块色 —— 与甲带(moduleColor)区分开
+        sf::Color col = ShipPalette::moduleFill;
         if (m < moduleCount && hm[m]) col = highlightTint(col);   // 选中模块 → 黄绿提亮（换色，复用填充）
         float k = 1.f;
         if (def) {
             switch (def->health) {
                 case ModuleHealth::DAMAGED:   k = 0.55f; break;
                 case ModuleHealth::DESTROYED:
-                    k = 0.15f;
-                    col = sf::Color(col.r * 0.15f + 30, col.g * 0.15f, col.b * 0.15f);
+                    // 深灰底上再加 0.4 会成黑窟窿 → 混入 burn 色(烧毁残骸) + 压暗，与健康深灰显著区分
+                    col = sf::Color(toU8(col.r * 0.45f + ShipPalette::burn.r * 0.55f),
+                                    toU8(col.g * 0.45f + ShipPalette::burn.g * 0.55f),
+                                    toU8(col.b * 0.45f + ShipPalette::burn.b * 0.55f));
+                    k = 0.5f;
                     break;
                 default: break;
             }
         }
-        sf::Color cc(toU8(col.r * k), toU8(col.g * k), toU8(col.b * k),
-                     toU8(MODULE_FILL_ALPHA * 255.f));
+        // 模块填充不透明 (alpha=255)
+        sf::Color cc(toU8(col.r * k), toU8(col.g * k), toU8(col.b * k), 255);
 
         // 质心扇形三角填充(凸多边形:Rect/Trap 均凸)
         sf::Vector2f c(0.f, 0.f);
@@ -320,13 +324,15 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
     }
     if (y1 - y0 < 1e-6f) return;
 
-    // 包络层块毁比例 → 体积 alpha 损伤键控
+    // 包络层块毁比例 → 体积填充 RGB 损伤键控 (不透明, 原 alpha 衰减因子 0.6 保留)
     int tot = 0, dead = 0;
     for (const auto* p : lps)
         for (const auto& b : p->blocks) { ++tot; if (b.destroyed) ++dead; }
     float outerRatio = tot > 0 ? static_cast<float>(dead) / tot : 0.f;
-    sf::Color fillCol(FILL_RGB.r, FILL_RGB.g, FILL_RGB.b,
-                      toU8(FILL_ALPHA * (1.f - 0.6f * outerRatio) * 255.f));
+    const float k = 1.f - 0.6f * outerRatio;
+    sf::Color fillCol(toU8(ShipPalette::hullFill.r * k),
+                      toU8(ShipPalette::hullFill.g * k),
+                      toU8(ShipPalette::hullFill.b * k), 255);
 
     // y 采样 → 左右轮廓 → 横向 quad 堆
     sf::Vector2f prevL, prevR;
@@ -352,6 +358,44 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
     }
 }
 
+// ============================================================
+// 炮管 — 纯视觉迷你模块 (无碰撞)
+// 矩形: 根部 root 沿 dir 伸出 length_m, 半宽 halfWidth_m; 根部枢转。
+// 填充 = moduleFill (模块内部同色); 轮廓 = 模块配色 4 条薄带 (1.5px 下限, 同模块视觉)。
+// 世界坐标直接发射, 不经过 armor 变换 (root 来自 GetModuleWorldCenter)。
+// ============================================================
+void buildBarrels(sf::VertexArray& va, const ArmorSystem& armor,
+                  const std::vector<BarrelRenderInfo>& barrels,
+                  float pxPerMeter) {
+    const float outlineW = BAND_MIN_PX / pxPerMeter;   // 1.5px 轮廓带宽 (物理单位)
+    const float w2 = outlineW * 0.5f;
+    for (const auto& b : barrels) {
+        if (!b.alive) continue;
+        if (b.length_m <= 1e-4f || b.halfWidth_m <= 0.f) continue;
+        if (b.moduleId >= 0 && armor.IsModuleDestroyed(b.moduleId)) continue;  // 双保险
+
+        sf::Vector2f dir = norm2(b.dir);
+        const sf::Vector2f n(-dir.y, dir.x);
+        const sf::Vector2f tip   = b.root + dir * b.length_m;
+        const sf::Vector2f rootA = b.root + n * b.halfWidth_m;
+        const sf::Vector2f rootB = b.root - n * b.halfWidth_m;
+        const sf::Vector2f tipA  = tip   + n * b.halfWidth_m;
+        const sf::Vector2f tipB  = tip   - n * b.halfWidth_m;
+
+        // 内部填充 (模块填充色)
+        emitQuad(va, rootA, tipA, tipB, rootB, ShipPalette::moduleFill);
+
+        // 轮廓 4 条薄带 (模块配色; 同模块 1.5px 视觉)
+        const sf::Color col   = moduleColor(armor, b.moduleId);
+        const sf::Vector2f nw = n * w2;
+        const sf::Vector2f dw = dir * w2;
+        emitQuad(va, rootA - nw, tipA - nw, tipA + nw, rootA + nw, col);   // 上长边
+        emitQuad(va, rootB - nw, tipB - nw, tipB + nw, rootB + nw, col);   // 下长边
+        emitQuad(va, rootB - dw, rootA - dw, rootA + dw, rootB + dw, col); // 封底(根部)
+        emitQuad(va, tipB - dw, tipA - dw, tipA + dw, tipB + dw, col);     // 炮口(tip)
+    }
+}
+
 }  // namespace
 
 // ============================================================
@@ -359,30 +403,38 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
 // ============================================================
 namespace ShipRenderer {
 
-sf::Color highlightColor() { return sf::Color(168, 226, 60); }
+sf::Color highlightColor() { return ShipPalette::highlight; }
 
 void draw(sf::RenderTarget& target, const ArmorSystem& armor,
           const std::vector<int>& highlightLayers,
-          const std::vector<int>& highlightModules) {
+          const std::vector<int>& highlightModules,
+          const std::vector<BarrelRenderInfo>& barrels) {
     // 世界→像素比例(不依赖 getTransform,避免 viewport 语义坑)
     const auto& view = target.getView();
     float pxPerMeter = (static_cast<float>(target.getSize().x) * view.getViewport().size.x)
                        / view.getSize().x;
     if (!(pxPerMeter > 0.f) || pxPerMeter > 1e6f) pxPerMeter = 1.f;
 
-    sf::VertexArray fills(sf::PrimitiveType::Triangles);   // 体积 + 模块
-    sf::VertexArray bands(sf::PrimitiveType::Triangles);   // 甲带
+    sf::VertexArray vol(sf::PrimitiveType::Triangles);        // 体积填充 (最底)
+    sf::VertexArray barrelVA(sf::PrimitiveType::Triangles);   // 炮管 (体积之上, 模块之下)
+    sf::VertexArray modFills(sf::PrimitiveType::Triangles);   // 模块填充 (盖住炮管根部)
+    sf::VertexArray bands(sf::PrimitiveType::Triangles);      // 甲带 (轮廓最上)
 
-    buildVolumeFill(fills, armor);
-    buildModuleFills(fills, armor, highlightModules);
+    buildVolumeFill(vol, armor);
+    buildBarrels(barrelVA, armor, barrels, pxPerMeter);
+    buildModuleFills(modFills, armor, highlightModules);
     buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules);
 
-    // 本地 → 世界(统一过 armor 变换)
-    for (sf::Vertex& v : fills) v.position = armor.LocalToWorld(v.position);
-    for (sf::Vertex& v : bands) v.position = armor.LocalToWorld(v.position);
+    // 本地 → 世界(统一过 armor 变换; 炮管已是世界坐标, 不变换)
+    for (sf::Vertex& v : vol)      v.position = armor.LocalToWorld(v.position);
+    for (sf::Vertex& v : modFills) v.position = armor.LocalToWorld(v.position);
+    for (sf::Vertex& v : bands)    v.position = armor.LocalToWorld(v.position);
 
-    // 层序:体积/模块(半透明垫底) → 甲带。顺序错会看到填充盖住甲带。
-    target.draw(fills);
+    // 层序:体积(垫底) → 炮管 → 模块填充 → 甲带。模块填充盖住炮管根部
+    // (炮管装在模块下方); 甲带(外轮廓)最上。
+    target.draw(vol);
+    target.draw(barrelVA);
+    target.draw(modFills);
     target.draw(bands);
 }
 
