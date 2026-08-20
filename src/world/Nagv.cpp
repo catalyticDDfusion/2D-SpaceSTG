@@ -139,15 +139,27 @@ sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f toP) {
 
 // 预瞄狙击
 sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float projV) {
+    sf::Vector2f hitDx = predictiveInterceptVector(fromP, fromV, toP, toV, projV);
+    float len = std::sqrt(hitDx.x * hitDx.x + hitDx.y * hitDx.y);
+    if (len > 0.f) {
+        return hitDx / len;
+    }
+    return sf::Vector2f(0.f, 0.f);
+}
+
+// 真实预测命中点 (世界坐标): 返回 fromP → 拦截点 的向量, 供炮塔瞄准真实目标。
+// 无正解（弹速不够/追不上）→ 返回 (0,0)。
+sf::Vector2f predictiveInterceptVector(sf::Vector2f fromP, sf::Vector2f fromV,
+                                       sf::Vector2f toP, sf::Vector2f toV, float projV) {
     sf::Vector2f dx = toP - fromP;
     sf::Vector2f v0 = toV - fromV;
-    
+
     float a = (v0.x * v0.x + v0.y * v0.y) - (projV * projV);
     float b = 2.f * (dx.x * v0.x + dx.y * v0.y);
     float c = dx.x * dx.x + dx.y * dx.y;
-    
+
     float t = -1.f;
-    
+
     if (std::abs(a) < 1e-6f) {
         if (std::abs(b) > 1e-6f) {
             t = -c / b;
@@ -158,7 +170,7 @@ sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vect
             float sqrt_delta = std::sqrt(delta);
             float t1 = (-b - sqrt_delta) / (2.f * a);
             float t2 = (-b + sqrt_delta) / (2.f * a);
-            
+
             if (t1 > 0.f && t2 > 0.f) {
                 t = std::min(t1, t2);
             } else if (t1 > 0.f) {
@@ -168,18 +180,20 @@ sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vect
             }
         }
     }
-    
+
     // 如果无正解（即子弹速度不够或追不上），退回(0,0)
     if (t <= 0.f) {
         return sf::Vector2f(0.f, 0.f);
     }
-    
-    // 根据预期相遇时间 t 计算修正后的瞄准向量
-    sf::Vector2f hitDx = dx + v0 * t;
-    float len = std::sqrt(hitDx.x * hitDx.x + hitDx.y * hitDx.y);
-    if (len > 0.f) {
-        return hitDx / len;
-    }
 
-    return sf::Vector2f(0.f, 0.f);
+    // 根据预期相遇时间 t 计算修正后的瞄准向量 (真实拦截偏移)
+    return dx + v0 * t;
+}
+
+// 真实预测命中点 (世界坐标)。失败 → (0,0)。
+sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
+                                      sf::Vector2f toP, sf::Vector2f toV, float projV) {
+    sf::Vector2f hitDx = predictiveInterceptVector(fromP, fromV, toP, toV, projV);
+    if (hitDx.x == 0.f && hitDx.y == 0.f) return sf::Vector2f(0.f, 0.f);
+    return fromP + hitDx;
 }

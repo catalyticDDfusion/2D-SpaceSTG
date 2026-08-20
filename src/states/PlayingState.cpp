@@ -17,6 +17,7 @@
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
 #include "../world/ShipRenderer.h"
+#include "../world/RenderLayer.h"
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -223,7 +224,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
         if (mw->wheel == sf::Mouse::Wheel::Vertical) {
             m_currentZoom *= (mw->delta > 0) ? 0.9f : 1.1f;
-            if (m_currentZoom < 0.2f) m_currentZoom = 0.2f;
+            if (m_currentZoom < 0.05f) m_currentZoom = 0.05f;
             if (m_currentZoom > 20.0f) m_currentZoom = 20.0f;
         }
     }
@@ -307,6 +308,7 @@ void PlayingState::update(float deltaTime) {
 
     // 枪瞄准点：复用预计算的世界坐标
     playerCmd.fireGun.aimPoint = m_mouseWorld;
+    playerCmd.aimPoint         = m_mouseWorld;   // ★ 常开瞄准点同样用世界坐标 (驱动炮管预转)
 
     // 3. ShipPlayer 执行命令
     auto results = m_playerShip->executeCommand(
@@ -807,24 +809,25 @@ void PlayingState::cleanupDeadEntities() {
 void PlayingState::render(sf::RenderWindow& window) {
     window.setView(m_gameView);
 
-    for (const auto& bullet  : m_bullets)    bullet.draw(window);
-    for (const auto& frag    : m_fragments)  frag.draw(window);
-    for (const auto& exp     : m_explosions) exp.draw(window);
-    m_particles.draw(window);
-    m_playerShip->draw(window);
+    // ══ RenderLayer::ShipBody — 船体（不透明填充+甲带），在玩法元素背面 ══
+    m_playerShip->draw(window);                      // 玩家船（尾焰已拆出，见 WorldEffect）
 
     m_enemyAimBox.beginHitFrame();
     for (auto& enemy : m_enemies) {
         enemy.draw(window);
         m_enemyAimBox.update(enemy.getPosition(), enemy.getVelocity(), &enemy);
-        m_enemyAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
-        // 记录屏幕坐标供点击命中检测
+        // 记录屏幕坐标供点击命中检测（Targeting 层绘制时使用缓存）
         m_enemyAimBox.feedHitTarget(
             sf::Vector2f(window.mapCoordsToPixel(enemy.getPosition())));
-        // 若此敌舰为锁定目标，叠加锁定标记
-        if (m_playerShip->fireControl().lockedShip() == &enemy)
-            m_enemyAimBox.drawLockMarker(window, m_currentZoom);
     }
+
+    // ══ RenderLayer::WorldEffect — 子弹/碎片/爆炸/粒子/尾焰/导弹（船体之上）══
+    for (const auto& bullet  : m_bullets)    bullet.draw(window);
+    for (const auto& frag    : m_fragments)  frag.draw(window);
+    for (const auto& exp     : m_explosions) exp.draw(window);
+    m_particles.draw(window);
+
+    m_playerShip->drawExhaust(window);               // 玩家尾焰置于船体之上
 
     m_impingement.draw(window);
     m_impingement.clear();
@@ -832,8 +835,20 @@ void PlayingState::render(sf::RenderWindow& window) {
     m_simpleExhaust.drawBatch(window);
     m_simpleExhaust.clear();
 
-    for (auto& m : m_missiles) {
+    for (auto& m : m_missiles) {                     // 导弹本体（瞄准框绘制在 Targeting 层）
         m.draw(window);
+    }
+
+    // ══ RenderLayer::Targeting — 瞄准框/锁定标记/己方位置/准星（世界最上层）══
+    // ★ AimBox::draw 用单目标 targetPos/targetVel（update 设置，非命中缓存），
+    //   因此每帧绘制前必须重设目标，否则所有框会叠在最后遍历的敌人/导弹上。
+    for (auto& enemy : m_enemies) {
+        m_enemyAimBox.update(enemy.getPosition(), enemy.getVelocity(), &enemy);
+        if (m_playerShip->fireControl().lockedShip() == &enemy)
+            m_enemyAimBox.drawLockMarker(window, m_currentZoom);
+        m_enemyAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+    }
+    for (auto& m : m_missiles) {
         if (m.ownerType == 1) {
             m_missileAimBox.update(m.getPosition(), m.getVelocity());
             m_missileAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
@@ -842,10 +857,10 @@ void PlayingState::render(sf::RenderWindow& window) {
             m_myMissileAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
         }
     }
-
     m_myPosAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
     m_mouseCrosshair.drawAt(window, m_currentZoom);
 
+    // ══ RenderLayer::Bloom — 批量光晕（additive，最后叠加）══
     for (const auto& bullet : m_bullets)
         bullet.addBloom(m_bloom);
     for (const auto& frag : m_fragments)
@@ -853,6 +868,7 @@ void PlayingState::render(sf::RenderWindow& window) {
     m_bloom.drawBatched(window);
     m_bloom.clear();
 
+    // ══ RenderLayer::UI ══
     window.setView(m_uiView);
     m_ui.render(window);
 }

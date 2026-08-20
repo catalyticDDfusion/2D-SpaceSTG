@@ -194,9 +194,10 @@ bool Missile::isDead() const {
     if (m_destroyed) return true;
     // 燃料耗尽后 5 秒自毁
     if (getPropellantMass() <= 0.f && selfDestructTimer >= 5.0f) return true;
-    // 任意一片甲片被摧毁（子弹/尾焰命中）
+    // 任意一片甲片破甲超过脆弱阈值(5%, 与储罐同源) → 命中即失效。
+    // 导弹很脆弱: 局部击穿即引爆, 不再按 75% 甲片级阈值耐活。
     for (const auto& plate : m_armor.GetPlates()) {
-        if (plate.IsDestroyed()) return true;
+        if (plate.DestroyedRatio() > FragileBreachThreshold()) return true;
     }
     return false;
 }

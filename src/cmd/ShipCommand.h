@@ -20,6 +20,10 @@ struct ShipCommand {
     float turnRequest = 0.f;            // -1..1, 左/右转请求
     sf::Vector2f aimDirection;          // 船头指向目标 (世界坐标, 非归一化表示"指向这里")
 
+    // ── 常开瞄准点（★ 仅玩家: 跟随鼠标指针, 每帧必填, 与开火解耦）──
+    // 炮管据此每帧预转; 敌人/CIWS 无此通道(复用各自现成目标)。
+    sf::Vector2f aimPoint;              // 世界坐标瞄准点
+
     // ── 主炮 ──
     struct FireGun {
         bool active = false;

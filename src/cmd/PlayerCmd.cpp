@@ -107,6 +107,8 @@ void PlayerCmd::buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in) {
         static_cast<float>(in.mousePixel.x),
         static_cast<float>(in.mousePixel.y)
     );
+    // ★ 常开瞄准点 aimPoint 不在此填: PlayingState 每帧用世界坐标 m_mouseWorld 覆盖
+    //   (与 fireGun.aimPoint 同源), 避免把屏幕像素误当世界坐标 → 炮管跟踪偏移/不对称。
 }
 
 // ============================================================

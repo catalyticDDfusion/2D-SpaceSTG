@@ -265,7 +265,11 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::CanCookoff: return M->canCookoff ? "true" : "false";
     // ── Gun ──
     case ModField::GunCooldown:   return ValueParse::formatFloat(M->gun.cooldown_s);
-    case ModField::GunMuzzleDist: return ValueParse::formatFloat(M->gun.muzzleDist_m);
+    case ModField::GunRotSpeed:       return ValueParse::formatFloat(M->gun.rotSpeed_dps);
+    case ModField::GunBarrelLength:   return ValueParse::formatFloat(M->gun.barrelLength_m);
+    case ModField::GunBarrelRadius:   return ValueParse::formatFloat(M->gun.barrelRadius_m);
+    case ModField::GunFiringArcStart: return ValueParse::formatFloat(M->gun.firingArcStart_deg);
+    case ModField::GunFiringArcEnd:   return ValueParse::formatFloat(M->gun.firingArcEnd_deg);
     case ModField::GunSlotName:
     case ModField::GunSlotMaterial:
     case ModField::GunSlotRadius:
@@ -316,7 +320,6 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     // ── Ciws ──
     case ModField::CiwsCooldown:   return ValueParse::formatFloat(M->ciws.cooldown_s);
     case ModField::CiwsClosingTime: return ValueParse::formatFloat(M->ciws.closingTime_s);
-    case ModField::CiwsMuzzleDist: return ValueParse::formatFloat(M->ciws.muzzleDist_m);
     case ModField::CiwsCapacity:   return std::to_string(M->ciws.capacity);
     case ModField::CiwsMat:        return materialNameStr(M->ciws.ammo.projMaterial);
     case ModField::CiwsRadius:     return ValueParse::formatFloat(M->ciws.ammo.projRadius_m);
@@ -325,6 +328,11 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::CiwsColor:      return colorStr(M->ciws.ammo.color);
     case ModField::CiwsPerShot:    return std::to_string(M->ciws.ammo.ammoPerShot);
     case ModField::CiwsTracerWidth: return ValueParse::formatFloat(M->ciws.ammo.tracerWidth);
+    case ModField::CiwsRotSpeed:       return ValueParse::formatFloat(M->ciws.rotSpeed_dps);
+    case ModField::CiwsBarrelLength:   return ValueParse::formatFloat(M->ciws.barrelLength_m);
+    case ModField::CiwsBarrelRadius:   return ValueParse::formatFloat(M->ciws.barrelRadius_m);
+    case ModField::CiwsFiringArcStart: return ValueParse::formatFloat(M->ciws.firingArcStart_deg);
+    case ModField::CiwsFiringArcEnd:   return ValueParse::formatFloat(M->ciws.firingArcEnd_deg);
     // ── Tank ──
     case ModField::TankFluid:          return eName(M->tank.fluid, kFluids, kFluidNames);
     case ModField::TankPriority:       return std::to_string(M->tank.priority);
@@ -334,7 +342,6 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::EngineExpansionRatio: return ValueParse::formatFloat(M->engine.expansionRatio);
     case ModField::EngineMaxThrust:    return ValueParse::formatFloat(M->engine.maxThrust_N);
     case ModField::EngineVe:           return ValueParse::formatFloat(M->engine.exhaustVelocity_mps);
-    case ModField::EnginePropMass:     return ValueParse::formatFloat(M->engine.propellantMass_kg);
     }
     return "";
 }
@@ -361,7 +368,11 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::Color:     return P.c(M->geom.color);
     // ── Gun ──
     case ModField::GunCooldown:   return P.f(M->gun.cooldown_s, "cooldown", true);
-    case ModField::GunMuzzleDist: return P.f(M->gun.muzzleDist_m, "muzzleDist", false);
+    case ModField::GunRotSpeed:       return P.f(M->gun.rotSpeed_dps, "rotSpeed", true);
+    case ModField::GunBarrelLength:   return P.f(M->gun.barrelLength_m, "barrelLength", true);
+    case ModField::GunBarrelRadius:   return P.f(M->gun.barrelRadius_m, "barrelRadius", true);
+    case ModField::GunFiringArcStart: return P.f(M->gun.firingArcStart_deg, "firingArcStart", false);
+    case ModField::GunFiringArcEnd:   return P.f(M->gun.firingArcEnd_deg, "firingArcEnd", false);
     case ModField::GunSlotName:
     case ModField::GunSlotRadius:
     case ModField::GunSlotLength:
@@ -406,7 +417,6 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     // ── Ciws ──
     case ModField::CiwsCooldown:   return P.f(M->ciws.cooldown_s, "cooldown", true);
     case ModField::CiwsClosingTime: return P.f(M->ciws.closingTime_s, "closingTime", true);
-    case ModField::CiwsMuzzleDist: return P.f(M->ciws.muzzleDist_m, "muzzleDist", false);
     case ModField::CiwsCapacity:   return P.i(M->ciws.capacity, "capacity", 0);
     case ModField::CiwsRadius:     return P.f(M->ciws.ammo.projRadius_m, "radius", true);
     case ModField::CiwsLength:     return P.f(M->ciws.ammo.projLength_m, "length", true);
@@ -414,6 +424,11 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::CiwsColor:      return P.c(M->ciws.ammo.color);
     case ModField::CiwsPerShot:    return P.i(M->ciws.ammo.ammoPerShot, "ammoPerShot", 1);
     case ModField::CiwsTracerWidth: return P.f(M->ciws.ammo.tracerWidth, "tracerWidth", true);
+    case ModField::CiwsRotSpeed:       return P.f(M->ciws.rotSpeed_dps, "rotSpeed", true);
+    case ModField::CiwsBarrelLength:   return P.f(M->ciws.barrelLength_m, "barrelLength", true);
+    case ModField::CiwsBarrelRadius:   return P.f(M->ciws.barrelRadius_m, "barrelRadius", true);
+    case ModField::CiwsFiringArcStart: return P.f(M->ciws.firingArcStart_deg, "firingArcStart", false);
+    case ModField::CiwsFiringArcEnd:   return P.f(M->ciws.firingArcEnd_deg, "firingArcEnd", false);
     // ── Tank ──
     case ModField::TankPriority:       return P.i(M->tank.priority, "priority", 0);
     case ModField::TankReserveFraction: return P.f(M->tank.reserveFraction, "reserveFraction", false);
@@ -421,7 +436,6 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::EngineExpansionRatio: return P.f(M->engine.expansionRatio, "expansionRatio", true);
     case ModField::EngineMaxThrust:    return P.f(M->engine.maxThrust_N, "maxThrust", true);
     case ModField::EngineVe:           return P.f(M->engine.exhaustVelocity_mps, "exhaustVelocity", true);
-    case ModField::EnginePropMass:     return P.f(M->engine.propellantMass_kg, "propellantMass", true);
     // 枚举/材料/布尔：由 cycle/toggle 按钮处理
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:

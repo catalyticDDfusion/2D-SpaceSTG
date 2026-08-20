@@ -6,8 +6,8 @@
 #include <cmath>
 
 Ciws::Ciws(const AmmoType& ammo, int capacity, float cooldown,
-           int owner, float closingTime, float muzzleDist)
-    : gun(cooldown, muzzleDist, owner)
+           int owner, float closingTime)
+    : gun(cooldown, owner)
     , ownerType(owner)
     , minClosingTime(closingTime)
 {
@@ -15,8 +15,8 @@ Ciws::Ciws(const AmmoType& ammo, int capacity, float cooldown,
 }
 
 void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
-                   Missile* target, std::vector<Bullet>& bullets,
-                   int& bulletId) {
+                  float shipWorldAngleRad, Missile* target,
+                  std::vector<Bullet>& bullets, int& bulletId) {
     // —— 由 FireControl 指定目标，不再内部扫描 ——
     if (!target || target->isDead()) return;
     if (!isAlive()) return;   // 绑定模块后含模块摧毁检查
@@ -38,7 +38,7 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
     float closingTime = dist / std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
     if (closingTime >= minClosingTime) return;
 
-    // —— 预判瞄准 ——
+    // —— 预判瞄准（精确拦截点方向；CIWS 门控只影响何时开火，不影响命中率）——
     sf::Vector2f aimDir = perpPropUnitVector(
         hostPos, hostVel,
         target->getPosition(), target->getVelocity(),
@@ -46,8 +46,15 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
 
     if (aimDir.x == 0.f && aimDir.y == 0.f) return;
 
-    // —— 开火 ——
-    if (gun.tryFire(deltaTime, hostPos, hostVel, aimDir, bullets, bulletId)) {
+    // —— 炮塔步进（射界随船头转 → 各向异性）；门控通过才开火 ——
+    // 开火沿炮管实际世界指向（与主炮一致）；炮管在跟踪精确拦截点, 门控宽只是早开火,
+    // 命中率由旋转速度决定（能及时对准拦截点）。
+    float targetAng = std::atan2(aimDir.y, aimDir.x);
+    if (!gun.trackTurret(deltaTime, shipWorldAngleRad, targetAng)) return;  // ±15° 门控
+
+    // —— 开火：沿炮口实际世界指向（跟踪已使炮口对准拦截点）——
+    sf::Vector2f fireDir = gun.barrelWorldDir(shipWorldAngleRad);
+    if (gun.tryFire(deltaTime, hostPos, hostVel, fireDir, bullets, bulletId)) {
         if (ownerType == 0) {
             SoundEffectPlayer::getInstance().play("shoot", 20.f, 1.f);
         }

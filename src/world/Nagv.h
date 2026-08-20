@@ -48,3 +48,9 @@ NagvOutput enemyAI(sf::Vector2f playerP, sf::Vector2f playerV, sf::Vector2f enem
 sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f toP);
 //预瞄狙击
 sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float projV);
+// 真实预测拦截向量 (fromP → 拦截点); 无正解 → (0,0)
+sf::Vector2f predictiveInterceptVector(sf::Vector2f fromP, sf::Vector2f fromV,
+                                       sf::Vector2f toP, sf::Vector2f toV, float projV);
+// 真实预测命中点 (世界坐标); 无正解 → (0,0)
+sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
+                                      sf::Vector2f toP, sf::Vector2f toV, float projV);

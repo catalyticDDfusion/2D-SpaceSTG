@@ -12,13 +12,13 @@
 
 namespace {
 
-// ── EngineDef → 推进参数（敌舰不从 Rocket 继承，自行存参数并调共享例程）──
+// ── EngineDef → 推进参数（敌舰不从 Rocket 继承，自行存参数并调共享推进例程）──
+// 推进剂不再由引擎声明，改从储罐抽取；此处只取推力/排气速度。
 Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     Rocket::Config c;
     if (const EngineDef* e = ShipHardware::FindEngine(cfg)) {
         c.maxThrust_N         = e->maxThrust_N;
         c.exhaustVelocity_mps = e->exhaustVelocity_mps;
-        c.propellantMass_kg   = e->propellantMass_kg;
     }
     return c;
 }
@@ -30,19 +30,24 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
 // ============================================================
 
 ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
-    : Body(pos, vel, ShipDryMassKg(cfg),
-           rocketConfigFromConfig(cfg).propellantMass_kg, 0.f)
-    , m_initialPropellant_kg(rocketConfigFromConfig(cfg).propellantMass_kg)
+    : Body(pos, vel, ShipDryMassKg(cfg), 0.f, 0.f)   // 推进剂由储罐提供, Body 初始 fuel 0
     , m_fireControl(1, cfg.combat)   // ownerType = 1 (enemy side)
 {
-    // ── 推进参数：从引擎模块读 Chemical 三参数（推进剂初值已注入 Body::fuelMass）──
+    // ── 推进参数：从引擎模块读 Chemical 二参数（推力/排气速度）──
     const Rocket::Config rc = rocketConfigFromConfig(cfg);
     m_maxThrust_N         = rc.maxThrust_N;
     m_exhaustVelocity_mps = rc.exhaustVelocity_mps;
-    m_propellantMass_kg   = rc.propellantMass_kg;
 
     // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
     ShipHardware::Build(m_hardware, armor, cfg, 1);
+
+    // ── 流体系统：从 Tank 模块装配（与玩家一致），推进反应质量(H2O)从储罐抽取 ──
+    for (const auto& ts : m_hardware.tankSlots) {
+        int id = m_fluid.addTank(ts.def.fluid, ts.def.capacity_kg,
+                                 ts.def.priority, ts.def.reserveFraction);
+        m_fluid.bindTankModule(id, &armor, ts.moduleId);
+    }
+    fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
 
     // ── 角运动 ──
     setAngularMode(AngularMode::Simulated);
@@ -71,17 +76,15 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
                            const ShipPlayer* player) {
     std::vector<TelemetrySnapshot::Feedback> results;
 
-    // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向 ──
+    // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向；反应质量从储罐抽取 ──
     if (cmd.thrustRequest > 0.f) {
-        // ★ 引擎模块被摧毁 → 停止推进（ApplyRocketThrust 无此门控，此处拦截）
+        // ★ 引擎模块被摧毁 → 停止推进
         bool engineAlive = !m_hardware.hasEngine
                          || !armor.IsModuleDestroyed(m_hardware.engineModuleId);
         if (engineAlive) {
             float rad = angle * 3.14159265f / 180.f;
             sf::Vector2f facingDir(std::cos(rad), std::sin(rad));
-            ApplyRocketThrust(*this, dt, cmd.thrustRequest, facingDir,
-                              m_propellantMass_kg,
-                              m_maxThrust_N, m_exhaustVelocity_mps);
+            applyThrustFromFluid(dt, cmd.thrustRequest, facingDir);
         }
     }
 
@@ -130,9 +133,10 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
     {
         auto orders = m_fireControl.evaluate(dt, missiles, position, velocity,
                                              m_hardware);
+        float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角 → CIWS 炮塔跟踪
         for (auto& ciws : m_hardware.ciws) {
             if (!ciws.isAlive()) continue;   // 炮台模块被摧毁 → 跳过
-            ciws.update(dt, position, velocity, orders.ciwsTarget, bullets, bulletId);
+            ciws.update(dt, position, velocity, shipAng, orders.ciwsTarget, bullets, bulletId);
         }
     }
 
@@ -156,19 +160,25 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
 
 TelemetrySnapshot::Feedback ShipEnemy::executeGun(const ShipCommand::FireGun& fg, float dt,
                                                     std::vector<Bullet>& bullets, int& bulletId) {
-    (void)fg;  // aimPoint 暂未使用，保留预判逻辑
-
     bool fired = false;
     if (fg.active) {
-        // 临时: 直接朝 aimPoint 射击
-        sf::Vector2f aimDir = fg.aimPoint - position;
-        float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
-        if (len > 0.001f) {
-            aimDir /= len;
-            for (auto& g : m_hardware.guns) {
-                // Gun::tryFire 内部检查 isAlive()（含模块摧毁）
-                if (g.tryFire(dt, position, velocity, aimDir, bullets, bulletId))
-                    fired = true;
+        const float rad = angle * 3.14159265f / 180.f;   // 船头世界角
+        for (auto& g : m_hardware.guns) {
+            // 瞄准方向从炮台挂架原点指向目标（而非舰船中心）。
+            // 未绑定模块 → mountPoint 回退 ship 中心, 行为不变。
+            sf::Vector2f origin = g.mountPoint(position);
+            sf::Vector2f aimDir = fg.aimPoint - origin;
+            float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
+            if (len > 0.001f) {
+                float targetAng = std::atan2(aimDir.y, aimDir.x);
+                // 敌人无常开通道: 开火期间就地步进炮管, ±15° 内开火
+                if (g.trackTurret(dt, rad, targetAng)) {
+                    // 开火方向 = 炮口实际世界指向 (与炮管视觉一致)
+                    aimDir = g.barrelWorldDir(rad);
+                    // Gun::tryFire 内部检查 isAlive()（含模块摧毁）
+                    if (g.tryFire(dt, position, velocity, aimDir, bullets, bulletId))
+                        fired = true;
+                }
             }
         }
     }
@@ -190,14 +200,38 @@ void ShipEnemy::updatePhysics(float dt) {
 }
 
 // ============================================================
+// 化学推进（从储罐抽 H2O 反应质量）
+// ============================================================
+// 质量流率 mdot = 油门 × maxThrust / Ve（火箭方程 F = mdot·Ve）。
+// 实际能抽到多少抽多少（储罐耗尽 → 抽 0 → 无推力），推力按实际流率反推。
+void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir) {
+    float len2 = dir.x * dir.x + dir.y * dir.y;
+    if (len2 < 1e-12f || m_maxThrust_N <= 0.f || m_exhaustVelocity_mps <= 0.f)
+        return;
+    sf::Vector2f d = (std::abs(len2 - 1.f) < 1e-6f) ? dir : dir / std::sqrt(len2);
+
+    // 目标质量流率 → 本帧需求
+    float mdot  = throttle * m_maxThrust_N / m_exhaustVelocity_mps;
+    float drawn = m_fluid.draw(FluidType::H2O, mdot * dt);   // 实际抽到的反应质量
+    if (drawn <= 0.f) return;
+
+    // 按实际流率反推推力并施加
+    float thrustN = (drawn / dt) * m_exhaustVelocity_mps;
+    applyForce(d * thrustN);
+
+    fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
+}
+
+// ============================================================
 // snapshot
 // ============================================================
 
 TelemetrySnapshot ShipEnemy::snapshot() const {
     TelemetrySnapshot snap;
 
-    snap.propellant_kg    = fuelMass;   // 当前推进剂 (Body::fuelMass, ApplyRocketThrust 维护)
-    snap.maxPropellant_kg = m_initialPropellant_kg;
+    // 推进剂 = 储罐 H2O（反应质量）
+    snap.propellant_kg    = m_fluid.getTotal(FluidType::H2O);
+    snap.maxPropellant_kg = m_fluid.getCapacity(FluidType::H2O);
 
     snap.position = position;
     snap.velocity = velocity;
@@ -217,8 +251,33 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
 // ============================================================
 
 void ShipEnemy::draw(sf::RenderWindow& window) {
-    if (ShipRenderer::isWireframe()) armor.Draw(window);
-    else ShipRenderer::draw(window, armor);
+    if (ShipRenderer::isWireframe()) { armor.Draw(window); return; }
+
+    // ── 炮管 (纯视觉, 无碰撞): 主炮 + CIWS, 根部=炮台挂架点 ──
+    std::vector<BarrelRenderInfo> barrels;
+    const float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角
+    for (const auto& g : m_hardware.guns) {
+        BarrelRenderInfo b;
+        b.root        = g.mountPoint(position);
+        b.dir         = g.barrelWorldDir(shipAng);
+        b.length_m    = g.barrel().length_m;
+        b.halfWidth_m = g.barrel().radius_m;
+        b.moduleId    = g.boundModuleId();
+        b.alive       = g.isAlive();
+        barrels.push_back(b);
+    }
+    for (const auto& c : m_hardware.ciws) {
+        BarrelRenderInfo b;
+        b.root        = c.mountCenter(position);   // CIWS 内部 Gun 未绑模块 → 根取 CIWS 模块中心
+        b.dir         = c.getGun().barrelWorldDir(shipAng);
+        b.length_m    = c.getGun().barrel().length_m;
+        b.halfWidth_m = c.getGun().barrel().radius_m;
+        b.moduleId    = c.boundModuleId();
+        b.alive       = c.isAlive();
+        barrels.push_back(b);
+    }
+
+    ShipRenderer::draw(window, armor, {}, {}, barrels);
 }
 
 // ============================================================

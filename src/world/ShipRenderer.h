@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <SFML/Graphics/Color.hpp>
+#include <SFML/System/Vector2.hpp>
 
 // ============================================================
 // ShipRenderer — 舰船程序化渲染器
@@ -21,6 +22,18 @@
 class ArmorSystem;
 namespace sf { class RenderTarget; }
 
+// 炮管渲染描述 (POD; 世界坐标; 根部枢转, 非几何中心)。
+// 矩形: 根部 root 沿 dir 伸出 length_m, 半宽 halfWidth_m。纯视觉, 无碰撞。
+// 由实体层从 Gun/Ciws 运行时状态组装 (mountPoint/barrelWorldDir/barrel()/模块健康)。
+struct BarrelRenderInfo {
+    sf::Vector2f root;          // 根部世界坐标 (炮台挂架点)
+    sf::Vector2f dir;           // 炮管世界单位向量 (指向炮口)
+    float        length_m    = 0.f;
+    float        halfWidth_m = 0.f;
+    int          moduleId    = -1;   // 所属模块 id → 模块配色; -1 = 未绑定回退
+    bool         alive       = false;
+};
+
 namespace ShipRenderer {
     // 绘制一艘舰船(世界坐标已由 armor.LocalToWorld 应用)。
     // 接受 RenderTarget(RenderWindow / RenderTexture 均可,便于离屏验证)。
@@ -29,9 +42,12 @@ namespace ShipRenderer {
     //   (见 ShipHardware::BuildArmorGeometry 的按序 AddLayer 不变量)。
     // highlightModules: 要黄绿提亮的模块 id 集合(编辑器当前编辑模块;游戏内默认空)。
     //   模块板 layerId 不可靠,必须按 moduleId 高亮(与 cfg.modules 下标对齐)。
+    // barrels: 炮管列表(世界坐标)。层序: 体积 → 炮管 → 模块填充 → 甲带,
+    //   模块填充盖住炮管根部 (炮管装在模块下方)。
     void draw(sf::RenderTarget& target, const ArmorSystem& armor,
               const std::vector<int>& highlightLayers = {},
-              const std::vector<int>& highlightModules = {});
+              const std::vector<int>& highlightModules = {},
+              const std::vector<BarrelRenderInfo>& barrels = {});
 
     // 选中层高亮黄绿基色。唯一的颜色真源：甲带提亮(highlightTint)与编辑器行底色
     // 都从它派生，调色只改这一处。

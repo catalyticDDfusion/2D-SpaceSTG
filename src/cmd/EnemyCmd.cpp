@@ -103,14 +103,16 @@ void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                             float bulletSpeed_mps) {
     if (!m_defaultCaps.canFireGun) return;
 
-    // 预判瞄准 (复用 Nagv)
-    sf::Vector2f aimDir = perpPropUnitVector(
+    // 预判瞄准 (复用 Nagv): 瞄准真实预测命中点, 而非固定距离点。
+    // 这样 executeGun 里 aimDir = aimPoint - 炮台原点 才指向真实目标,
+    // 避免"固定 100m 假想点 + 炮台偏 35m"导致的系统性偏差。
+    sf::Vector2f aimPoint = predictiveInterceptPoint(
         self.position, self.velocity,
         playerPos, playerVel, bulletSpeed_mps);
 
-    if (aimDir.x != 0.f || aimDir.y != 0.f) {
+    if (aimPoint.x != 0.f || aimPoint.y != 0.f) {
         cmd.fireGun.active = true;
-        cmd.fireGun.aimPoint = self.position + aimDir * 100.f;  // 沿瞄准方向远点
+        cmd.fireGun.aimPoint = aimPoint;
     }
 }
 
