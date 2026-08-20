@@ -1,0 +1,396 @@
+# Space STG ship config (written by ShipConfigIO::save)
+version = 5
+prefabId = "enemy_standard"
+name = "Enemy Fighter"
+baseClass = Rocket
+structureMass = 0
+maxAngularVel = 240
+angularAccel = 360
+blockWidth = 0.1
+armorSegmentLen = 10
+colliderW = 40
+colliderH = 40
+hasCrew = false
+crewHP = 100
+canTrackTarget = false
+radarRange = 0
+hasECM = false
+hasDecoy = false
+canRepair = false
+forceNoRadar = false
+forceNoECM = false
+reflective = REF_off
+[layer]
+material = Steel
+thickness = 0.02
+[layer.section]
+yStart = -100
+yEnd = -75
+wStart = 0
+wEnd = 20
+[layer.section]
+yStart = -75
+yEnd = -25
+wStart = 20
+wEnd = 30
+[layer.section]
+yStart = -25
+yEnd = 100
+wStart = 30
+wEnd = 30
+[layer]
+material = Steel
+thickness = 0.25
+[layer.section]
+yStart = -95
+yEnd = -75
+wStart = 0
+wEnd = 15
+[layer.section]
+yStart = -75
+yEnd = -25
+wStart = 15
+wEnd = 25
+[layer.section]
+yStart = -25
+yEnd = 100
+wStart = 25
+wEnd = 25
+[layer]
+material = Steel
+thickness = 0.05
+[layer.section]
+yStart = -93
+yEnd = -75
+wStart = 0
+wEnd = 13
+[layer.section]
+yStart = -75
+yEnd = -25
+wStart = 13
+wEnd = 23
+[layer.section]
+yStart = -25
+yEnd = 100
+wStart = 23
+wEnd = 23
+[module]
+name = "CIWS"
+role = Ciws
+shape = Trap
+cx = 14.5
+cy = -35
+rotation = 85
+hw = 2
+hh = 3
+bottomHW = 3
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.ciws]
+cooldown = 0.03
+closingTime = 2
+rotSpeed = 360
+barrelLength = 3
+barrelRadius = 0.5
+firingArcStart = -90
+firingArcEnd = 100
+capacity = 9999
+name = "CIWS"
+material = Steel
+radius = 0.01
+length = 0.1
+speed = 2000
+color = 255,255,0
+ammoPerShot = 1
+tracerWidth = 4
+[module]
+name = "PropellantTank"
+role = Tank
+shape = Oct
+cx = 0
+cy = 50
+rotation = 0
+hw = 10
+hh = 30
+bottomHW = 0
+material = Steel
+thickness = 0.005
+color = 200,200,200
+type = PowerStorage
+canCookoff = false
+[module.tank]
+fluid = H2O
+priority = 0
+[module]
+name = "Engine"
+role = Engine
+shape = Oct
+cx = 0
+cy = 85
+rotation = 0
+hw = 3
+hh = 3
+bottomHW = 0
+material = Titanium
+thickness = 0.08
+color = 200,200,200
+type = PowerGen
+canCookoff = false
+[module.engine]
+type = Chemical
+reactorVolume = 113.097
+expansionRatio = 0
+maxThrust = 48000000
+exhaustVelocity = 3000
+[module]
+name = "Launcher"
+role = Launcher
+shape = Rect
+cx = -13
+cy = -19
+rotation = 0
+hw = 1
+hh = 4
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.launcher]
+cooldown = 10
+[module]
+name = "Magazine"
+role = Magazine
+shape = Rect
+cx = 0
+cy = -15
+rotation = 0
+hw = 10
+hh = 8
+bottomHW = 0
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Ammo
+canCookoff = false
+[module.magazine]
+mission = AntiShip
+canBeamRiding = false
+[module.magazine.slot]
+missile = "hv_ar"
+count = 9999
+navGain = 0.5
+fuze = Proximity
+proxDist = 200
+contactStandoff = 10
+[module]
+name = "Launcher"
+role = Launcher
+shape = Rect
+cx = 13
+cy = -19
+rotation = 0
+hw = 1
+hh = 4
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.launcher]
+cooldown = 0.3
+[module]
+name = "NewModule"
+role = Nozzle
+shape = Trap
+cx = 0
+cy = 95
+rotation = 0
+hw = 1
+hh = 4
+bottomHW = 3
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module]
+name = "NewModule"
+role = Ciws
+shape = Trap
+cx = -14.5
+cy = -35
+rotation = -85
+hw = 2
+hh = 3
+bottomHW = 3
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module.ciws]
+cooldown = 0.03
+closingTime = 4
+rotSpeed = 360
+barrelLength = 3
+barrelRadius = 0.5
+firingArcStart = -100
+firingArcEnd = 90
+capacity = 0
+name = "AP"
+material = Steel
+radius = 0.01
+length = 0.1
+speed = 2000
+color = 0,255,0
+ammoPerShot = 1
+tracerWidth = 8
+[module]
+name = "NewModule"
+role = Gun
+shape = Trap
+cx = 16
+cy = 0
+rotation = 90
+hw = 3
+hh = 4
+bottomHW = 5
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module.gun]
+cooldown = 0.2
+rotSpeed = 60
+barrelLength = 16
+barrelRadius = 1
+firingArcStart = -95
+firingArcEnd = 90
+[module.gun.slot]
+name = "AP"
+material = Steel
+radius = 0.05
+length = 0.1
+speed = 8000
+color = 0,255,0
+ammoPerShot = 1
+tracerWidth = 8
+capacity = 10000
+[module]
+name = "NewModule"
+role = Gun
+shape = Trap
+cx = -16
+cy = 0
+rotation = -90
+hw = 3
+hh = 4
+bottomHW = 5
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module.gun]
+cooldown = 0.2
+rotSpeed = 60
+barrelLength = 16
+barrelRadius = 1
+firingArcStart = -90
+firingArcEnd = 95
+[module.gun.slot]
+name = "AP"
+material = Steel
+radius = 0.05
+length = 0.1
+speed = 8000
+color = 0,255,0
+ammoPerShot = 1
+tracerWidth = 8
+capacity = 10000
+[module]
+name = "NewModule"
+role = Ciws
+shape = Trap
+cx = 15
+cy = 15
+rotation = 90
+hw = 2
+hh = 3
+bottomHW = 3
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module.ciws]
+cooldown = 0.03
+closingTime = 4
+rotSpeed = 0
+barrelLength = 0
+barrelRadius = 0
+firingArcStart = 0
+firingArcEnd = 0
+capacity = 0
+name = "AP"
+material = Steel
+radius = 0.01
+length = 0.1
+speed = 2000
+color = 0,255,0
+ammoPerShot = 1
+tracerWidth = 8
+[module]
+name = "NewModule"
+role = Ciws
+shape = Trap
+cx = -15
+cy = 15
+rotation = -90
+hw = 2
+hh = 3
+bottomHW = 3
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module.ciws]
+cooldown = 0.03
+closingTime = 4
+rotSpeed = 0
+barrelLength = 0
+barrelRadius = 0
+firingArcStart = 0
+firingArcEnd = 0
+capacity = 0
+name = "AP"
+material = Steel
+radius = 0.01
+length = 0.1
+speed = 2000
+color = 0,255,0
+ammoPerShot = 1
+tracerWidth = 8
+[combat]
+phi = 0.2
+ciwsMaxTime = 4
+asmSalvoCount = 4
+maxBatchesPerShip = 1
+maxBatchesGlobal = 2
+batchSize = 2
+[combat.nuke]
+proxDist = 300
+contactStandoff = 10
+navGain = 1
+[control]
+throttleMin = 0.25
+throttleMax = 4
+afterburnerMax = 1

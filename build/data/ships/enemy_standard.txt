@@ -1,0 +1,275 @@
+# Space STG ship config (written by ShipConfigIO::save)
+version = 5
+prefabId = "enemy_standard"
+name = "Enemy Fighter"
+baseClass = Rocket
+structureMass = 0
+maxAngularVel = 240
+angularAccel = 360
+blockWidth = 0.1
+armorSegmentLen = 10
+colliderW = 40
+colliderH = 40
+hasCrew = false
+crewHP = 100
+canTrackTarget = false
+radarRange = 0
+hasECM = false
+hasDecoy = false
+canRepair = false
+forceNoRadar = false
+forceNoECM = false
+reflective = REF_off
+[layer]
+material = Steel
+thickness = 0.02
+[layer.section]
+yStart = -54
+yEnd = -33
+wStart = 0
+wEnd = 21
+[layer.section]
+yStart = -33
+yEnd = 22
+wStart = 21
+wEnd = 26
+[layer.section]
+yStart = 22
+yEnd = 53
+wStart = 26
+wEnd = 17
+[layer]
+material = Steel
+thickness = 0.1
+[layer.section]
+yStart = -50
+yEnd = -30
+wStart = 0
+wEnd = 18
+[layer.section]
+yStart = -30
+yEnd = 20
+wStart = 18
+wEnd = 22
+[layer.section]
+yStart = 20
+yEnd = 50
+wStart = 22
+wEnd = 14
+[module]
+name = "MainGun"
+role = Gun
+shape = Rect
+cx = 0
+cy = -35
+rotation = 0
+hw = 5
+hh = 6
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.gun]
+cooldown = 0.05
+rotSpeed = 120
+barrelLength = 8
+barrelRadius = 1.5
+firingArcStart = -150
+firingArcEnd = 150
+[module.gun.slot]
+name = "AP"
+material = Steel
+radius = 0.03
+length = 0.045
+speed = 3500
+color = 255,0,0
+ammoPerShot = 1
+tracerWidth = 8
+capacity = 9999
+[module]
+name = "CIWS"
+role = Ciws
+shape = Rect
+cx = 18
+cy = 10
+rotation = 0
+hw = 5
+hh = 5
+bottomHW = 0
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.ciws]
+cooldown = 0.03
+closingTime = 2
+rotSpeed = 360
+barrelLength = 3
+barrelRadius = 0.5
+firingArcStart = -90
+firingArcEnd = 90
+capacity = 9999
+name = "CIWS"
+material = Steel
+radius = 0.01
+length = 0.204
+speed = 2000
+color = 255,255,0
+ammoPerShot = 1
+tracerWidth = 4
+[module]
+name = "PropellantTank"
+role = Tank
+shape = Oct
+cx = 0
+cy = 20
+rotation = 0
+hw = 6
+hh = 8
+bottomHW = 0
+material = Steel
+thickness = 0.005
+color = 200,200,200
+type = PowerStorage
+canCookoff = false
+[module.tank]
+fluid = H2O
+priority = 0
+[module]
+name = "Nozzle"
+role = Nozzle
+shape = Trap
+cx = 0
+cy = 47
+rotation = 0
+hw = 4
+hh = 6
+bottomHW = 6
+material = Steel
+thickness = 0.03
+color = 200,200,200
+type = Propulsion
+canCookoff = false
+[module]
+name = "Engine"
+role = Engine
+shape = Oct
+cx = -15
+cy = 32
+rotation = 0
+hw = 6
+hh = 6
+bottomHW = 0
+material = Titanium
+thickness = 0.08
+color = 200,200,200
+type = PowerGen
+canCookoff = false
+[module.engine]
+type = Chemical
+reactorVolume = 904.779
+expansionRatio = 0
+maxThrust = 16000000
+exhaustVelocity = 3000
+[module]
+name = "Launcher"
+role = Launcher
+shape = Rect
+cx = 0
+cy = -15
+rotation = 0
+hw = 6
+hh = 8
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.launcher]
+cooldown = 10
+[module]
+name = "Magazine"
+role = Magazine
+shape = Rect
+cx = -15
+cy = 0
+rotation = 0
+hw = 5
+hh = 6
+bottomHW = 0
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Ammo
+canCookoff = false
+[module.magazine]
+mission = AntiShip
+canBeamRiding = false
+[module.magazine.slot]
+missile = "hv_ar"
+count = 9999
+navGain = 0.5
+fuze = Proximity
+proxDist = 200
+contactStandoff = 10
+[module]
+name = "Launcher"
+role = Launcher
+shape = Rect
+cx = 15
+cy = 0
+rotation = 0
+hw = 5
+hh = 6
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.launcher]
+cooldown = 0.3
+[module]
+name = "Magazine"
+role = Magazine
+shape = Rect
+cx = 15
+cy = 22
+rotation = 0
+hw = 5
+hh = 6
+bottomHW = 0
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Ammo
+canCookoff = false
+[module.magazine]
+mission = Interceptor
+canBeamRiding = false
+[module.magazine.slot]
+missile = "kinetic_int"
+count = 9999
+navGain = 0.5
+fuze = Contact
+proxDist = 50
+contactStandoff = 5
+[combat]
+phi = 0.2
+ciwsMaxTime = 4
+asmSalvoCount = 4
+maxBatchesPerShip = 1
+maxBatchesGlobal = 2
+batchSize = 2
+[combat.nuke]
+proxDist = 300
+contactStandoff = 10
+navGain = 1
+[control]
+throttleMin = 0.25
+throttleMax = 4
+afterburnerMax = 1

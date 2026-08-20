@@ -1,0 +1,354 @@
+# Space STG ship config (written by ShipConfigIO::save)
+version = 5
+prefabId = "player_standard"
+name = "Standard Cruiser"
+baseClass = Body
+structureMass = 0
+maxAngularVel = 240
+angularAccel = 360
+blockWidth = 0.01
+armorSegmentLen = 10
+colliderW = 9
+colliderH = 19
+hasCrew = true
+crewHP = 100
+canTrackTarget = false
+radarRange = 0
+hasECM = false
+hasDecoy = false
+canRepair = false
+forceNoRadar = false
+forceNoECM = false
+reflective = REF_on
+[layer]
+material = Steel
+thickness = 0.02
+[layer.section]
+yStart = -25
+yEnd = -25
+wStart = 0
+wEnd = 7
+[layer.section]
+yStart = -25
+yEnd = -10
+wStart = 7
+wEnd = 10
+[layer.section]
+yStart = -10
+yEnd = 12
+wStart = 10
+wEnd = 10
+[layer.section]
+yStart = 12
+yEnd = 17
+wStart = 10
+wEnd = 13
+[layer.section]
+yStart = 17
+yEnd = 27
+wStart = 13
+wEnd = 13
+[layer.section]
+yStart = 27
+yEnd = 34
+wStart = 13
+wEnd = 9
+[layer]
+material = Steel
+thickness = 0.1
+[layer.section]
+yStart = -24
+yEnd = -24
+wStart = 0
+wEnd = 5.5
+[layer.section]
+yStart = -24
+yEnd = -9
+wStart = 5.5
+wEnd = 8
+[layer.section]
+yStart = -9
+yEnd = 11
+wStart = 8
+wEnd = 8
+[layer.section]
+yStart = 11
+yEnd = 17
+wStart = 8
+wEnd = 11
+[layer.section]
+yStart = 17
+yEnd = 26
+wStart = 11
+wEnd = 11
+[layer.section]
+yStart = 26
+yEnd = 33
+wStart = 11
+wEnd = 7
+[module]
+name = "MainGun"
+role = Gun
+shape = Trap
+cx = 0
+cy = -27
+rotation = 0
+hw = 1.75
+hh = 2.5
+bottomHW = 2.5
+material = Steel
+thickness = 0.06
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.gun]
+cooldown = 0.05
+rotSpeed = 180
+barrelLength = 10
+barrelRadius = 0.2
+firingArcStart = -120
+firingArcEnd = 120
+[module.gun.slot]
+name = "AP"
+material = Steel
+radius = 0.04
+length = 0.025
+speed = 20000
+color = 255,240,100
+ammoPerShot = 1
+tracerWidth = 8
+capacity = 10000
+[module]
+name = "CIWS_L"
+role = Ciws
+shape = Trap
+cx = -7
+cy = 19
+rotation = 270
+hw = 1
+hh = 1.5
+bottomHW = 1.5
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.ciws]
+cooldown = 0.01
+closingTime = 4
+rotSpeed = 360
+barrelLength = 3
+barrelRadius = 0.2
+firingArcStart = -90
+firingArcEnd = 100
+capacity = 5000
+name = "CIWS"
+material = Steel
+radius = 0.01
+length = 0.204
+speed = 2000
+color = 255,255,0
+ammoPerShot = 1
+tracerWidth = 4
+[module]
+name = "CIWS_R"
+role = Ciws
+shape = Trap
+cx = 7
+cy = 19
+rotation = 90
+hw = 1
+hh = 1.5
+bottomHW = 1.5
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.ciws]
+cooldown = 0.01
+closingTime = 4
+rotSpeed = 360
+barrelLength = 3
+barrelRadius = 0.2
+firingArcStart = -100
+firingArcEnd = 90
+capacity = 5000
+name = "CIWS"
+material = Steel
+radius = 0.01
+length = 0.204
+speed = 2000
+color = 255,255,0
+ammoPerShot = 1
+tracerWidth = 4
+[module]
+name = "Crew"
+role = Hull
+shape = Rect
+cx = 0
+cy = -16
+rotation = 0
+hw = 3
+hh = 4
+bottomHW = 0
+material = Titanium
+thickness = 0.08
+color = 200,200,200
+type = Crew
+canCookoff = false
+[module]
+name = "DeutTank"
+role = Tank
+shape = Oct
+cx = 0
+cy = 16
+rotation = 0
+hw = 2
+hh = 2
+bottomHW = 0
+material = Steel
+thickness = 0.005
+color = 200,200,200
+type = PowerStorage
+canCookoff = false
+[module.tank]
+fluid = Deut
+capacity = 6702.064
+priority = 0
+reserveFraction = 0.1
+[module]
+name = "H2OTank"
+role = Tank
+shape = Oct
+cx = 0
+cy = -4
+rotation = 0
+hw = 3
+hh = 7
+bottomHW = 0
+material = Aluminum
+thickness = 0.003
+color = 200,200,200
+type = Propulsion
+canCookoff = false
+[module.tank]
+fluid = H2O
+capacity = 339292
+priority = 0
+reserveFraction = 0.1
+[module]
+name = "Reactor"
+role = Engine
+shape = Oct
+cx = 0
+cy = 25
+rotation = 0
+hw = 5
+hh = 5
+bottomHW = 0
+material = Titanium
+thickness = 0.1
+color = 200,200,200
+type = PowerGen
+canCookoff = false
+[module.engine]
+type = Fusion
+reactorVolume = 523.599
+expansionRatio = 50
+maxThrust = 0
+exhaustVelocity = 0
+[module]
+name = "Nozzle"
+role = Nozzle
+shape = Trap
+cx = 0
+cy = 32
+rotation = 0
+hw = 1
+hh = 2
+bottomHW = 2
+material = Steel
+thickness = 0.03
+color = 200,200,200
+type = Propulsion
+canCookoff = false
+[module]
+name = "Mag_Int"
+role = Magazine
+shape = Rect
+cx = 0
+cy = 8
+rotation = 0
+hw = 3
+hh = 3
+bottomHW = 0
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Ammo
+canCookoff = false
+[module.magazine]
+mission = Interceptor
+canBeamRiding = false
+[module.magazine.slot]
+missile = "kinetic_int"
+count = 48
+navGain = 0.5
+fuze = Contact
+proxDist = 50
+contactStandoff = 5
+[module.magazine.slot]
+missile = "hv_ar"
+count = 48
+navGain = 0.5
+fuze = Proximity
+proxDist = 200
+contactStandoff = 10
+[module]
+name = "NewModule"
+role = Launcher
+shape = Rect
+cx = 4.9
+cy = 8
+rotation = 0
+hw = 1
+hh = 3
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module.launcher]
+cooldown = 0.5
+[module]
+name = "NewModule"
+role = Hull
+shape = Rect
+cx = -4.9
+cy = 8
+rotation = 0
+hw = 1
+hh = 3
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[combat]
+phi = 0.2
+ciwsMaxTime = 4
+asmSalvoCount = 4
+maxBatchesPerShip = 1
+maxBatchesGlobal = 2
+batchSize = 2
+[combat.nuke]
+proxDist = 300
+contactStandoff = 10
+navGain = 1
+[control]
+throttleMin = 0.25
+throttleMax = 4
+afterburnerMax = 1
