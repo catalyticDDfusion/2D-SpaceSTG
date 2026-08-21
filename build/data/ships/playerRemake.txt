@@ -302,7 +302,7 @@ contactStandoff = 5
 missile = "hv_ar"
 count = 48
 navGain = 0.5
-fuze = Proximity
+fuze = Contact
 proxDist = 200
 contactStandoff = 10
 [module]

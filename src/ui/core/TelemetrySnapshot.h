@@ -35,13 +35,34 @@ struct TelemetrySnapshot {
     float reactorTemp_keV       = 0.f;
     float reactorPressure_MPa   = 0.f;
     float fusionPower_MW        = 0.f;
-    float waterFlow_kgs         = 0.f;
+    float waterFlow_kgs         = 0.f;   // 水 / 加力工质流率
+    float deutFlow_kgs          = 0.f;   // 氘流率
     bool  overloading           = false;
 
     // ── 弹药 ──
-    int missileCount = 0;
-    int bulletCount  = 0;
+    int missileCount = 0;                 // 全弹架导弹总数（保留兼容）
     float bulletSpeed_mps = 0.f;
+
+    // ── 炮塔弹药（多炮塔兼容：每门主炮/近防炮一门，含每槽弹量 + 炮塔存活）──
+    struct SlotStatus {
+        float ammo     = 0.f;   // 当前槽弹量
+        float capacity = 0.f;   // 槽容量（算填充比）
+    };
+    struct TurretStatus {
+        bool  alive = false;              // 炮塔存活（含模块摧毁判定）
+        std::vector<SlotStatus> slots;    // 每槽弹药（主炮可多槽；CIWS 单槽）
+    };
+    std::vector<TurretStatus> mainGuns;   // 每门主炮
+    std::vector<TurretStatus> ciwsGuns;   // 每门近防炮
+
+    // ── 导弹弹型（多槽混装：每槽一弹型，含余量 + 容量 + 类型标签）──
+    struct MissileTypeStatus {
+        const char* id       = "";        // 弹型 id（如 "hv_ar"）
+        const char* name     = "";        // 弹型名（如 "HVAR"）
+        int         count    = 0;         // 该弹型当前余量
+        int         capacity = 0;         // 该弹型装填量
+    };
+    std::vector<MissileTypeStatus> missiles;   // 每弹型一槽
 
     // ── 乘员 ──
     float crewHP    = 100.f;

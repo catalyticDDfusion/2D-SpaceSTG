@@ -6,89 +6,136 @@
 using namespace HUDLayout;
 
 // ============================================================
-// LabelGauge
+// ReactorParamsInstrument（左上角：消耗品 + 反应堆参数）
 // ============================================================
 
-LabelGauge::LabelGauge(const char* label, float x, float y)
-    : m_label(label)
+ReactorParamsInstrument::ReactorParamsInstrument(float x, float y)
+    : m_h2oSlider(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "H2O", "100%", "0%", 0,
+                  false, SLIDER_BAR, SLIDER_BACKING)
+    , m_deutSlider(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%", 0,
+                   false, SLIDER_BAR, SLIDER_BACKING)
+    , m_waterFlow(-1, 3, SLIDER_BAR_W, 16.f, "fH2O", false, SLIDER_BAR, SLIDER_BACKING)
+    , m_deutFlow(-4, 0, SLIDER_BAR_W, 16.f, "fDEUT",  false, SLIDER_BAR, SLIDER_BACKING)
+    , m_massFlow(-4, 3, SLIDER_BAR_W, 16.f, "flow",  false, SLIDER_BAR, SLIDER_BACKING)
+    , m_power(6, 12, SLIDER_BAR_W, 16.f, "PWR",    false, SLIDER_BAR, SLIDER_BACKING)
+    , m_pressure(5, 9, SLIDER_BAR_W, 16.f, "PRES", false, SLIDER_BAR, SLIDER_BACKING)
+    , m_kevSlider(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0", 0,
+                  false, SLIDER_BAR, SLIDER_BACKING)
 {
-    m_text.setPosition(sf::Vector2f(x, y));
+    m_kevSlider.setShowValue(false);   // 无数值读数，只留血条
+    // 左上角：自上而下位移排布（固定布局，不做动态适配）
+    float yy = y;
+    float dy = 70.f;
+    const float dx = x;
+    m_h2oSlider.setPosition(sf::Vector2f(dx, yy));              yy += dy;
+    m_deutSlider.setPosition(sf::Vector2f(dx, yy));             yy += dy;
+    m_waterFlow.setPosition(sf::Vector2f(dx, yy));              yy += dy;
+    m_deutFlow.setPosition(sf::Vector2f(dx, yy));               yy += dy;
+    m_massFlow.setPosition(sf::Vector2f(dx, yy));               yy += dy;
+    m_power.setPosition(sf::Vector2f(dx, yy));                  yy += dy;
+    m_pressure.setPosition(sf::Vector2f(dx, yy));               yy += dy;
+    m_kevSlider.setPosition(sf::Vector2f(dx, yy));
+}
+
+void ReactorParamsInstrument::bind(const TelemetrySnapshot& snap) {
+    // 储量（线性 0..100%）
+    m_h2oVal   = (snap.maxPropellant_kg > 0.001f)
+               ? (snap.propellant_kg / snap.maxPropellant_kg * 100.f) : 0.f;
+    m_deutVal  = (snap.maxFusionFuel_kg > 0.001f)
+               ? (snap.fusionFuel_kg / snap.maxFusionFuel_kg * 100.f) : 0.f;
+    m_h2oRaw_kg  = snap.propellant_kg;
+    m_deutRaw_kg = snap.fusionFuel_kg;
+
+    // 对数流率/功率/压强（LogBar 内部取 log10，传原始值）
+    // 功率/压强转基本单位(W/Pa)：Prefix 自动加 k/M/G 前缀，避免 MW 上再叠前缀
+    m_waterFlow_kgs = snap.waterFlow_kgs;
+    m_deutFlow_kgs  = snap.deutFlow_kgs;
+    m_massFlow_kgs  = snap.massFlow_kgs;
+    m_power_W       = snap.fusionPower_MW   * 1e6f;
+    m_pressure_Pa   = snap.reactorPressure_MPa * 1e6f;
+    m_tempKeV       = snap.reactorTemp_keV;
+    m_overloading   = snap.overloading;
+    // 过载警示：血条转危险红（无数值读数，靠颜色表达状态）
+    m_kevSlider.setBarColor(m_overloading ? TEXT_DANGER : SLIDER_BAR);
+}
+
+void ReactorParamsInstrument::render(sf::RenderWindow& window) {
+    m_h2oSlider.render(window, m_h2oVal, 0.f, m_h2oRaw_kg, "kg");
+    m_deutSlider.render(window, m_deutVal, 0.f, m_deutRaw_kg, "kg");
+    m_waterFlow.render(window, m_waterFlow_kgs, "kg/s");
+    m_deutFlow.render(window, m_deutFlow_kgs, "kg/s");
+    m_massFlow.render(window, m_massFlow_kgs, "kg/s");
+    m_power.render(window, m_power_W, "W", outputFormat::Style::Prefix);
+    m_pressure.render(window, m_pressure_Pa, "Pa", outputFormat::Style::Prefix);
+    m_kevSlider.render(window, m_tempKeV);   // 线性条，无值文本，过载色在 bind 中已设
 }
 
 // ============================================================
-// 具体仪表 format
+// AmmoPanel
 // ============================================================
 
-void FuelGauge::format(const TelemetrySnapshot& snap) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "Fuel: %d kg", (int)snap.propellant_kg);
-    m_text.setText(buf);
+AmmoPanel::AmmoPanel(float x, float y) : m_x(x), m_y(y) {}
+
+void AmmoPanel::addRow(const char* label, float ammo, float cap, bool alive) {
+    auto row = std::make_unique<Row>();
+    row->name.setText(label);
+    // 数值显示区：标准后缀法(Prefix)显示无单位剩余整数 + 存活标记
+    std::string v = outputFormat::numFormat(ammo, "", outputFormat::Style::Prefix);
+    if (!alive) v += " DOWN";
+    row->value.setText(v.c_str());
+    row->value.setColor(alive ? TEXT_NORMAL : TEXT_DANGER);
+    // 迷你填充条：0..capacity，衬底半透明，无指示三角
+    row->bar = std::make_unique<slider>(0.f, cap, 0.f, m_barW, m_barH, "", "", "", 0,
+                                        false, SLIDER_BAR, SLIDER_BACKING);
+    row->ammoVal = ammo;
+    m_rows.push_back(std::move(row));
 }
 
-void FusionFuelGauge::format(const TelemetrySnapshot& snap) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "Fusion Fuel: %d kg", (int)snap.fusionFuel_kg);
-    m_text.setText(buf);
+void AmmoPanel::bind(const TelemetrySnapshot& snap) {
+    m_rows.clear();   // 每帧按快照重建：行数随舰艇（炮塔/CIWS/弹型数）自动适配
+
+    int mgIdx = 0, ciIdx = 0;
+    for (const auto& g : snap.mainGuns) {
+        char lab[16];
+        if (g.slots.empty()) { addRow("MG", 0.f, 0.f, g.alive); continue; }
+        for (int i = 0; i < (int)g.slots.size(); ++i) {
+            snprintf(lab, sizeof(lab), "MG%d", mgIdx + 1);
+            const auto& s = g.slots[i];
+            addRow(lab, s.ammo, s.capacity, g.alive);
+            mgIdx++;
+        }
+    }
+    for (const auto& c : snap.ciwsGuns) {
+        char lab[16];
+        if (c.slots.empty()) { addRow("CIWS", 0.f, 0.f, c.alive); continue; }
+        for (int i = 0; i < (int)c.slots.size(); ++i) {
+            snprintf(lab, sizeof(lab), "CIWS%d", ciIdx + 1);
+            const auto& s = c.slots[i];
+            addRow(lab, s.ammo, s.capacity, c.alive);
+            ciIdx++;
+        }
+    }
+    for (const auto& m : snap.missiles) {
+        addRow(m.name && m.name[0] ? m.name : "MISSILE",
+               (float)m.count, (float)m.capacity, true);
+    }
+
+    // 位移排布：每行自顶向下
+    float y = m_y;
+    for (auto& r : m_rows) {
+        r->name.setPosition(sf::Vector2f(m_x, y));                          // 标题：血条起点左侧
+        r->bar->setPosition(sf::Vector2f(m_x + 145.f, y + 2.f));            // 血条
+        r->value.setPosition(sf::Vector2f(m_x + 145.f + m_barW + 8.f, y));  // 数值：血条尾端右侧
+        y += m_dy;
+    }
 }
 
-void ThrustInfoGauge::format(const TelemetrySnapshot& snap) {
-    char buf[128];
-    snprintf(buf, sizeof(buf), "Thr: %.0f%% | AB: %.0f%% | Flow: %.2f kg/s",
-             snap.throttle * 100.f, snap.afterburner * 100.f, snap.massFlow_kgs);
-    m_text.setText(buf);
-}
-
-void VeGauge::format(const TelemetrySnapshot& snap) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "Ve: %.0f m/s", snap.exhaustVel_mps);
-    m_text.setText(buf);
-}
-
-void ThrustGauge::format(const TelemetrySnapshot& snap) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "Thrust: %.0f N", snap.thrust_N);
-    m_text.setText(buf);
-}
-
-void DebugGauge::format(const TelemetrySnapshot& snap) {
-    char buf[128];
-    snprintf(buf, sizeof(buf), "Accel: %.2f g | Vel: %.0f m/s",
-             snap.accel_gees, snap.speed_mps);
-    m_text.setText(buf);
-}
-
-// ============================================================
-// ReactorStatusPanel
-// ============================================================
-
-ReactorStatusPanel::ReactorStatusPanel(float x, float y) {
-    m_modeText.setPosition(sf::Vector2f(x, y));
-    m_tempText.setPosition(sf::Vector2f(x, y + RIGHT_PANEL_DY));
-    m_fuelText.setPosition(sf::Vector2f(x, y + RIGHT_PANEL_DY * 2.f));
-}
-
-void ReactorStatusPanel::bind(const TelemetrySnapshot& snap) {
-    char buf[256];
-
-    snprintf(buf, sizeof(buf), "MODE: %s", snap.reactorMode);
-    m_modeText.setText(buf);
-
-    snprintf(buf, sizeof(buf), "T: %.1f keV  P: %.1f MPa  Pfus: %.1f MW  Water: %.1f kg/s",
-             snap.reactorTemp_keV, snap.reactorPressure_MPa,
-             snap.fusionPower_MW, snap.waterFlow_kgs);
-    m_tempText.setText(buf);
-
-    snprintf(buf, sizeof(buf), "Deut: %.0f/%.0f kg  H2O: %.0f/%.0f kg %s",
-             snap.fusionFuel_kg, snap.maxFusionFuel_kg,
-             snap.propellant_kg, snap.maxPropellant_kg,
-             snap.overloading ? "OVERLOAD!" : "");
-    m_fuelText.setText(buf);
-}
-
-void ReactorStatusPanel::render(sf::RenderWindow& window) {
-    m_modeText.draw(window);
-    m_tempText.draw(window);
-    m_fuelText.draw(window);
+void AmmoPanel::render(sf::RenderWindow& window) {
+    for (const auto& r : m_rows) {
+        r->name.draw(window);
+        r->value.draw(window);
+        if (r->bar) r->bar->render(window, r->ammoVal);
+    }
 }
 
 // ============================================================
@@ -96,38 +143,29 @@ void ReactorStatusPanel::render(sf::RenderWindow& window) {
 // ============================================================
 
 SliderBankInstrument::SliderBankInstrument()
-    : m_pwrSlider(25.f, 400.f, 100.f, 200.f, 40.f, "PWR", "400%", "25%", 0)
-    , m_abSlider(0.f, 100.f, 0.f, 200.f, 40.f, "AB", "100%", "0%", 0)
-    , m_accelSlider(0.f, 10.f, 0.f, 200.f, 40.f, "ACEL", "10g", "0g", 0)
-    , m_h2oSlider(0.f, 100.f, 0.f, 200.f, 40.f, "H2O", "100%", "0%", 0)
-    , m_deutSlider(0.f, 100.f, 100.f, 200.f, 40.f, "DEUT", "100%", "0%", 0)
+    : m_pwrSlider(25.f, 400.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "PWR", "400%", "25%", 0,
+                  true, SLIDER_BAR, SLIDER_BACKING, SLIDER_PENDING)
+    , m_abSlider(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "AB", "100%", "0%", 0,
+                 true, SLIDER_BAR, SLIDER_BACKING, SLIDER_PENDING)
+    , m_accelSlider(0.f, 10.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "ACEL", "10g", "0g", 0,
+                    false, SLIDER_BAR, SLIDER_BACKING)
 {
-    const float sX = SLIDER_BASE_X;
-    const float sY = SLIDER_BASE_Y;
-    const float sG = SLIDER_GAP;
-    m_pwrSlider.setPosition(sf::Vector2f(sX, sY));
-    m_abSlider.setPosition(sf::Vector2f(sX + sG, sY));
-    m_accelSlider.setPosition(sf::Vector2f(sX + sG * 2.f, sY));
-    m_h2oSlider.setPosition(sf::Vector2f(sX + sG * 3.f, sY));
-    m_deutSlider.setPosition(sf::Vector2f(sX + sG * 4.f, sY));
+    // 手动排布：左下角纵向堆叠（可微调位置）
+    m_pwrSlider.setPosition(sf::Vector2f(SLIDER_X0, SLIDER_PWR_Y));
+    m_abSlider.setPosition(sf::Vector2f(SLIDER_X0, SLIDER_AB_Y));
+    m_accelSlider.setPosition(sf::Vector2f(SLIDER_X0, SLIDER_ACEL_Y));
 }
 
 void SliderBankInstrument::bind(const TelemetrySnapshot& snap) {
     m_pwrVal   = snap.throttle * 100.f;
     m_abVal    = snap.afterburner * 100.f;
     m_accelVal = snap.accel_gees;
-    m_h2oVal   = (snap.maxPropellant_kg > 0.001f)
-               ? (snap.propellant_kg / snap.maxPropellant_kg * 100.f) : 0.f;
-    m_deutVal  = (snap.maxFusionFuel_kg > 0.001f)
-               ? (snap.fusionFuel_kg / snap.maxFusionFuel_kg * 100.f) : 0.f;
 }
 
 void SliderBankInstrument::render(sf::RenderWindow& window) {
-    m_pwrSlider.render(window, m_pwrVal);
-    m_abSlider.render(window, m_abVal);
-    m_accelSlider.render(window, m_accelVal);
-    m_h2oSlider.render(window, m_h2oVal);
-    m_deutSlider.render(window, m_deutVal);
+    m_pwrSlider.render(window, m_pwrVal);                                  // 无量纲，旧逻辑
+    m_abSlider.render(window, m_abVal);                                    // 无量纲，旧逻辑
+    m_accelSlider.render(window, m_accelVal, 0.f, m_accelVal, "g");        // 有量纲：加速度 g
 }
 
 // ============================================================
@@ -184,30 +222,18 @@ void ReactorButtonControl::render(sf::RenderWindow& window) {
 // ============================================================
 
 GameUI::GameUI() {
-    float rowY = LEFT_READOUT_Y0;
-    const float dy = LEFT_READOUT_DY;
-    const float lx = LEFT_READOUT_X;
+    // 左上角：消耗品 + 反应堆参数（固定布局）
+    m_reactorParams = std::make_unique<ReactorParamsInstrument>(LEFT_READOUT_X, LEFT_READOUT_Y0);
+    m_leftPanel.instruments().push_back(std::move(m_reactorParams));
 
-    m_fuelGauge       = std::make_unique<FuelGauge>(lx, rowY); rowY += dy;
-    m_fusionGauge     = std::make_unique<FusionFuelGauge>(lx, rowY); rowY += dy;
-    m_thrustInfoGauge = std::make_unique<ThrustInfoGauge>(lx, rowY); rowY += dy;
-    m_veGauge         = std::make_unique<VeGauge>(lx, rowY); rowY += dy;
-    m_thrustGauge     = std::make_unique<ThrustGauge>(lx, rowY); rowY += dy;
-    m_debugGauge      = std::make_unique<DebugGauge>(lx, rowY);
-
-    m_leftPanel.instruments().push_back(std::move(m_fuelGauge));
-    m_leftPanel.instruments().push_back(std::move(m_fusionGauge));
-    m_leftPanel.instruments().push_back(std::move(m_thrustInfoGauge));
-    m_leftPanel.instruments().push_back(std::move(m_veGauge));
-    m_leftPanel.instruments().push_back(std::move(m_thrustGauge));
-    m_leftPanel.instruments().push_back(std::move(m_debugGauge));
-
+    // 左下角：玩家控制运动学（加速度/加力/引擎功率）
     m_sliderBank = std::make_unique<SliderBankInstrument>();
     m_sliderPanel.instruments().push_back(std::move(m_sliderBank));
 
-    m_reactorStatus  = std::make_unique<ReactorStatusPanel>(RIGHT_PANEL_X, RIGHT_PANEL_Y0);
+    // 右上角：弹药面板（动态）+ 反应堆控制按钮
+    m_ammoPanel      = std::make_unique<AmmoPanel>(RIGHT_PANEL_X, RIGHT_PANEL_Y0);
     m_reactorButtons = std::make_unique<ReactorButtonControl>(BTN_X0, BTN_ROW_Y);
-    m_rightPanel.instruments().push_back(std::move(m_reactorStatus));
+    m_rightPanel.instruments().push_back(std::move(m_ammoPanel));
     m_rightPanel.controls().push_back(std::move(m_reactorButtons));
 
     m_fpsText.setPosition(sf::Vector2f(FPS_DISPLAY_X, FPS_DISPLAY_Y));
