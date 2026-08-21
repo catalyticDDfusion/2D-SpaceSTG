@@ -11,19 +11,31 @@
 namespace HUDLayout {
 
     // ── 左上角：状态读数 ──
-    constexpr float LEFT_READOUT_X  = 10.f;
-    constexpr float LEFT_READOUT_Y0 = 10.f;
+    constexpr float LEFT_READOUT_X  = 60.f;
+    constexpr float LEFT_READOUT_Y0 = 60.f;
     constexpr float LEFT_READOUT_DY = 20.f;   // 行高
 
-    // ── 左下角：滑条组 ──
-    constexpr float SLIDER_BASE_X = 60.f;
-    constexpr float SLIDER_BASE_Y = 960.f;
-    constexpr float SLIDER_GAP    = 80.f;
-    constexpr int   SLIDER_COUNT  = 5;
+    // ── 左下角：滑条组（横向半透明血条，手动排布可微调）──
+    constexpr float SLIDER_X0       = 60.f;    // 血条左上角 x
+    constexpr float SLIDER_BAR_W    = 240.f;   // 血条宽
+    constexpr float SLIDER_BAR_H    = 16.f;    // 血条高
+    constexpr float SLIDER_ROW_GAP  = 70.f;    // 纵向堆叠行距
+    // 各滑条手动位置（左下角，自上而下）
+    constexpr float SLIDER_PWR_Y  = 1040.f;
+    constexpr float SLIDER_AB_Y   = SLIDER_PWR_Y  - SLIDER_ROW_GAP;
+    constexpr float SLIDER_ACEL_Y = SLIDER_AB_Y   - SLIDER_ROW_GAP;
+    constexpr float SLIDER_H2O_Y  = SLIDER_ACEL_Y - SLIDER_ROW_GAP;
+    constexpr float SLIDER_DEUT_Y = SLIDER_H2O_Y  - SLIDER_ROW_GAP;
+
+    // ── 滑条颜色：不同 alpha 的白色 ──
+    inline const sf::Color SLIDER_BACKING(255, 255, 255, 30);   // 衬底（半透明）
+    inline const sf::Color SLIDER_BAR(255, 255, 255, 120);      // 血条
+    inline const sf::Color SLIDER_PENDING(255, 255, 255, -10);  // 待发/目标条（在血条之上）
+    inline const sf::Color SLIDER_TRI(255, 255, 255, 255);      // 指示三角
 
     // ── 右上角：反应堆状态 ──
     constexpr float RIGHT_PANEL_X  = 1000.f;
-    constexpr float RIGHT_PANEL_Y0 = 10.f;
+    constexpr float RIGHT_PANEL_Y0 = 60.f;
     constexpr float RIGHT_PANEL_DY = 20.f;
 
     // ── 右上角：反应堆按钮组 ──
@@ -38,9 +50,9 @@ namespace HUDLayout {
     constexpr unsigned int FONT_SIZE_LARGE  = 48;
     constexpr unsigned int FONT_SIZE_TITLE  = 64;
 
-    // ── 左上角：FPS 显示（紧接状态读数之后）──
-    constexpr float FPS_DISPLAY_X = LEFT_READOUT_X;
-    constexpr float FPS_DISPLAY_Y = LEFT_READOUT_Y0 + LEFT_READOUT_DY * 7.f;
+    // ── FPS 显示（右上角）──
+    constexpr float FPS_DISPLAY_X = 1500.f;
+    constexpr float FPS_DISPLAY_Y = 1150.f;
 
     // ── 颜色 ──
     inline const sf::Color TEXT_NORMAL(255, 255, 255, 255);

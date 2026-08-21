@@ -14,74 +14,35 @@
 // 具体 Instrument 实现
 // ============================================================
 
-// 单行标签仪表基类
-class LabelGauge : public Instrument {
-public:
-    LabelGauge(const char* label, float x, float y);
-    void bind(const TelemetrySnapshot& snap) override { format(snap); }
-    void render(sf::RenderWindow& window) override { m_text.draw(window); }
-
-    virtual void format(const TelemetrySnapshot& snap) = 0;
-
-protected:
-    TextRender m_text;
-    const char* m_label;
-};
-
-// 推进剂仪表
-class FuelGauge : public LabelGauge {
-public:
-    FuelGauge(float x, float y) : LabelGauge("Fuel", x, y) {}
-    void format(const TelemetrySnapshot& snap) override;
-};
-
-// 聚变燃料仪表
-class FusionFuelGauge : public LabelGauge {
-public:
-    FusionFuelGauge(float x, float y) : LabelGauge("Fusion", x, y) {}
-    void format(const TelemetrySnapshot& snap) override;
-};
-
-// 推力综合信息
-class ThrustInfoGauge : public LabelGauge {
-public:
-    ThrustInfoGauge(float x, float y) : LabelGauge("Thr", x, y) {}
-    void format(const TelemetrySnapshot& snap) override;
-};
-
-// Ve 仪表
-class VeGauge : public LabelGauge {
-public:
-    VeGauge(float x, float y) : LabelGauge("Ve", x, y) {}
-    void format(const TelemetrySnapshot& snap) override;
-};
-
-// 推力值
-class ThrustGauge : public LabelGauge {
-public:
-    ThrustGauge(float x, float y) : LabelGauge("Thrust", x, y) {}
-    void format(const TelemetrySnapshot& snap) override;
-};
-
-// 加速度/速度 (debug)
-class DebugGauge : public LabelGauge {
-public:
-    DebugGauge(float x, float y) : LabelGauge("Debug", x, y) {}
-    void format(const TelemetrySnapshot& snap) override;
-};
-
 // ============================================================
-// 反应堆状态面板 Instrument
+// 左上角：运动学消耗品 + 反应堆参数 Instrument
+// ============================================================
+// 内容：水/氘储量（滑条）、对数 水/氘质量流率、对数 合质量流率、
+//       对数 反应堆实际功率、对数 反应堆压强、反应堆温度。
+// 左半侧为固定布局（不做动态适配），自上而下堆叠。
 // ============================================================
 
-class ReactorStatusPanel : public Instrument {
+class ReactorParamsInstrument : public Instrument {
 public:
-    ReactorStatusPanel(float x, float y);
+    ReactorParamsInstrument(float x, float y);
     void bind(const TelemetrySnapshot& snap) override;
     void render(sf::RenderWindow& window) override;
 
 private:
-    TextRender m_modeText, m_tempText, m_fuelText;
+    // 储量（线性滑条，0..100%）
+    slider   m_h2oSlider, m_deutSlider;
+    float    m_h2oVal = 0.f, m_deutVal = 0.f;
+    float    m_h2oRaw_kg = 0.f, m_deutRaw_kg = 0.f;
+    // 对数条：水/氘/合流率、功率、压强
+    LogBar   m_waterFlow, m_deutFlow, m_massFlow;
+    LogBar   m_power, m_pressure;
+    // 反应堆温度：线性条 (0..40 keV)，无数值读数，过载变红
+    slider   m_kevSlider;
+    float    m_tempKeV = 0.f;
+    bool     m_overloading = false;
+    // LogBar 输入缓存（bind 写入，render 读取）——功率/压强转基本单位(W/Pa)，Prefix 自动换档
+    float    m_waterFlow_kgs = 0.f, m_deutFlow_kgs = 0.f, m_massFlow_kgs = 0.f;
+    float    m_power_W = 0.f, m_pressure_Pa = 0.f;
 };
 
 // ============================================================
@@ -95,8 +56,38 @@ public:
     void render(sf::RenderWindow& window) override;
 
 private:
-    slider m_pwrSlider, m_abSlider, m_accelSlider, m_h2oSlider, m_deutSlider;
-    float m_pwrVal = 100.f, m_abVal = 0.f, m_accelVal = 0.f, m_h2oVal = 0.f, m_deutVal = 100.f;
+    slider m_pwrSlider, m_abSlider, m_accelSlider;
+    float m_pwrVal = 100.f, m_abVal = 0.f, m_accelVal = 0.f;
+};
+
+// ============================================================
+// 弹药面板 Instrument (动态)
+// ============================================================
+// 多炮塔 + 多弹型自适应：行数由快照 vector 大小驱动（主炮+CIWS+导弹逐型）。
+// 每行 = 名称 + 数值(余量/容量) + 迷你填充条 + 存活标记。
+// ============================================================
+
+class AmmoPanel : public Instrument {
+public:
+    AmmoPanel(float x, float y);
+    void bind(const TelemetrySnapshot& snap) override;
+    void render(sf::RenderWindow& window) override;
+
+private:
+    struct Row {
+        TextRender name;                          // 标签："MG1" / "CIWS2" / 弹型名
+        TextRender value;                         // "余量/容量 [DOWN]"
+        std::unique_ptr<slider> bar;              // 迷你填充条 (0..capacity)
+        float ammoVal = 0.f;                      // 当前余量（bar 渲染用）
+    };
+
+    void addRow(const char* label, float ammo, float cap, bool alive);
+
+    std::vector<std::unique_ptr<Row>> m_rows;
+    float m_x, m_y;
+    static constexpr float m_dy    = 60.f;
+    static constexpr float m_barW  = 140.f;
+    static constexpr float m_barH  = 10.f;
 };
 
 // ============================================================
@@ -141,13 +132,8 @@ private:
 
     TextRender m_fpsText;
 
-    std::unique_ptr<FuelGauge>            m_fuelGauge;
-    std::unique_ptr<FusionFuelGauge>      m_fusionGauge;
-    std::unique_ptr<ThrustInfoGauge>      m_thrustInfoGauge;
-    std::unique_ptr<VeGauge>              m_veGauge;
-    std::unique_ptr<ThrustGauge>          m_thrustGauge;
-    std::unique_ptr<DebugGauge>           m_debugGauge;
-    std::unique_ptr<SliderBankInstrument> m_sliderBank;
-    std::unique_ptr<ReactorStatusPanel>   m_reactorStatus;
-    std::unique_ptr<ReactorButtonControl> m_reactorButtons;
+    std::unique_ptr<ReactorParamsInstrument> m_reactorParams;
+    std::unique_ptr<SliderBankInstrument>    m_sliderBank;
+    std::unique_ptr<AmmoPanel>               m_ammoPanel;
+    std::unique_ptr<ReactorButtonControl>    m_reactorButtons;
 };

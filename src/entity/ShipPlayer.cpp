@@ -401,14 +401,54 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.reactorPressure_MPa  = t.currentPressure * 1e-6f;
     snap.fusionPower_MW       = t.fusionPower * 1e-6f;
     snap.waterFlow_kgs        = t.waterFlow;
+    snap.deutFlow_kgs         = t.fusionFuelFlow;
     snap.overloading          = t.overloading;
 
     int totalMissiles = 0;
     for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
-    snap.missileCount    = totalMissiles;
+    snap.missileCount = totalMissiles;
+
+    // 导弹逐弹型：遍历各弹架各槽（多槽混装 → 一弹型一状态）
+    snap.missiles.clear();
+    for (const auto& slot : m_hardware.magazines) {
+        const MissileMagazine& mag = slot.mag;
+        for (int i = 0; i < mag.getSlotCount(); ++i) {
+            const MissileAmmoType* ammo = mag.getSlotAmmo(i);
+            TelemetrySnapshot::MissileTypeStatus ms;
+            ms.id       = ammo ? ammo->id   : "";
+            ms.name     = ammo ? ammo->name : "";
+            ms.count    = mag.getSlotCount(i);
+            ms.capacity = mag.getSlotCapacity(i);
+            snap.missiles.push_back(std::move(ms));
+        }
+    }
+
+    // 多炮塔：每门主炮/近防炮 → TurretStatus（存活 + 每槽弹量）
+    for (const auto& g : m_hardware.guns) {
+        TelemetrySnapshot::TurretStatus ts;
+        ts.alive = g.isAlive();
+        for (int i = 0; i < g.getSlotCount(); ++i) {
+            TelemetrySnapshot::SlotStatus ss;
+            ss.ammo     = static_cast<float>(g.getAmmoCount(i));
+            ss.capacity = static_cast<float>(g.getAmmoCapacity(i));
+            ts.slots.push_back(ss);
+        }
+        snap.mainGuns.push_back(std::move(ts));
+    }
+    for (const auto& c : m_hardware.ciws) {
+        TelemetrySnapshot::TurretStatus ts;
+        ts.alive = c.isAlive();
+        const Gun& g = c.getGun();
+        for (int i = 0; i < g.getSlotCount(); ++i) {
+            TelemetrySnapshot::SlotStatus ss;
+            ss.ammo     = static_cast<float>(g.getAmmoCount(i));
+            ss.capacity = static_cast<float>(g.getAmmoCapacity(i));
+            ts.slots.push_back(ss);
+        }
+        snap.ciwsGuns.push_back(std::move(ts));
+    }
 
     const Gun* gun = m_hardware.primaryGun();
-    snap.bulletCount     = gun ? gun->getAmmoCount() : 0;
     snap.bulletSpeed_mps = gun ? gun->getBulletSpeed() : 0.f;
 
     snap.crewHP    = m_crewHP;

@@ -80,6 +80,9 @@ public:
     int getSlotCount(int slot) const {
         return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? m_slots[slot].count : 0;
     }
+    int getSlotCapacity(int slot) const {   // 槽装填量
+        return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? m_slots[slot].capacity : 0;
+    }
     int  totalCount() const {   // Σ 各槽余量（旧 getCount 的替代）
         int t = 0; for (const auto& s : m_slots) t += s.count; return t;
     }

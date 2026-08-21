@@ -1,6 +1,15 @@
 #include "Widget.h"
+#include "outputFormat.h"
 #include "Utility.h"  // getSharedFont()
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <algorithm>
+
+using SliderText::LABEL_SIZE;
+using SliderText::VALUE_SIZE;
+using SliderText::LIMIT_SIZE;
+using SliderText::TICK_SIZE;
 
 TextRender::TextRender() : text(getSharedFont()) {
     text.setCharacterSize(24);
@@ -13,6 +22,14 @@ void TextRender::setText(const char* str) {
 
 void TextRender::setPosition(const sf::Vector2f& pos) {
     text.setPosition(pos);
+}
+
+void TextRender::setCharacterSize(unsigned size) {
+    text.setCharacterSize(size);
+}
+
+void TextRender::setColor(sf::Color color) {
+    text.setFillColor(color);
 }
 
 void TextRender::draw(sf::RenderWindow& window) {
@@ -114,124 +131,310 @@ void Button::render(sf::RenderWindow& window) {
 
 //------------------- slider -------------------
 slider::slider()
-    : minValue(0.f), maxValue(100.f), currentPercent(0.f), currentValue(0.f),
-      sliderWidth(200.f), gradWidth(40.f), type(0) {
-    buildStaticShapes();
+    : minValue(0.f), maxValue(100.f), barWidth(200.f), barHeight(14.f),
+      currentPercent(0.f), type(0), hasIndicator(false),
+      labelText("-variable"), uppLimTxt("100%"), lowLimTxt("0%"),
+      barColor(sf::Color(255, 255, 255, 210)), backingColor(sf::Color(255, 255, 255, 45)),
+      pendingColor(sf::Color::Transparent),
+      m_value(getSharedFont(), "", VALUE_SIZE) {
+    label.setText(labelText.c_str());
+    uppLim.setText(uppLimTxt.c_str());
+    lowLim.setText(lowLimTxt.c_str());
+    initCommon();
 }
 
-slider::slider(float minV, float maxV, float initNum, float width, float gradW, std::string lab, std::string uLim, std::string lLim, int t)
-    : minValue(minV), maxValue(maxV), sliderWidth(width), gradWidth(gradW), labelText(lab), uppLimTxt(uLim), lowLimTxt(lLim), type(t) {
-        // ★ 指数档分母常量缓存（防 render 每帧重算 log）
-        if (maxValue > minValue && minValue > 0.f)
-            m_invLogRange = 1.f / std::log(maxValue / minValue);
-        else
-            m_invLogRange = 1.f;
+slider::slider(float minV, float maxV, float initNum, float width, float height,
+               std::string lab, std::string uLim, std::string lLim, int t,
+               bool hasInd, sf::Color barC, sf::Color backingC, sf::Color pendingC)
+    : minValue(minV), maxValue(maxV), barWidth(width), barHeight(height),
+      currentPercent(0.f), type(t), hasIndicator(hasInd),
+      labelText(lab), uppLimTxt(uLim), lowLimTxt(lLim),
+      barColor(barC), backingColor(backingC), pendingColor(pendingC),
+      m_value(getSharedFont(), "", VALUE_SIZE) {
+    // ★ 指数档分母常量缓存（防 render 每帧重算 log）
+    if (maxValue > minValue && minValue > 0.f)
+        m_invLogRange = 1.f / std::log(maxValue / minValue);
+    else
+        m_invLogRange = 1.f;
 
-        if(t == 0) { //线性
-            currentPercent = (maxValue > minValue)
-                ? (initNum - minValue) / (maxValue - minValue) : 0.f;
-            currentValue = initNum;
-        } else { //指数
-            currentPercent = (minValue > 0.f)
-                ? std::log(initNum / minValue) * m_invLogRange : 0.f;
-            currentValue = initNum;
-        }
-        //文本
-        label.setPosition(pos + sf::Vector2f(-30.f, -20.f));
-        label.setText(labelText.c_str());
-        lowLim.setPosition(pos + sf::Vector2f(-30.f, sliderWidth + 5.f));
-        lowLim.setText(lowLimTxt.c_str());
-        uppLim.setPosition(pos + sf::Vector2f(-30.f, -5.f));
-        uppLim.setText(uppLimTxt.c_str());
-
-        buildStaticShapes();
+    label.setText(labelText.c_str());
+    uppLim.setText(uppLimTxt.c_str());
+    lowLim.setText(lowLimTxt.c_str());
+    initCommon();
 }
+
 void slider::setPosition(const sf::Vector2f& newPos) {
     pos = newPos;
-    label.setPosition(pos + sf::Vector2f(-30.f, -20.f));
-    lowLim.setPosition(pos + sf::Vector2f(-30.f, sliderWidth + 5.f));
-    uppLim.setPosition(pos + sf::Vector2f(-30.f, -5.f));
+    label.setPosition(sf::Vector2f(pos.x - 0.f, pos.y - 32.f));
+    lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + 3.f));
+    uppLim.setPosition(sf::Vector2f(pos.x + barWidth - 46.f, pos.y + barHeight + 3.f));
 }
 
-// 构造时预建静态几何（轨道/刻度/上下界/滑块），render 不再每帧重建形状对象
-void slider::buildStaticShapes() {
-    // 背景滑轨（竖直矩形，可调粗细）
-    m_track.setSize(sf::Vector2f(lineThickness, sliderWidth));
-    m_track.setOrigin(sf::Vector2f(lineThickness / 2.f, 0.f));
-    m_track.setFillColor(color);
+void slider::setShowValue(bool show) { m_showValue = show; }
 
-    // 刻度线（水平矩形）
-    constexpr float gradHalfLen = 3.f;
-    m_gradRect.setSize(sf::Vector2f(gradHalfLen * 2.f, lineThickness));
-    m_gradRect.setOrigin(sf::Vector2f(-0.5f * gradHalfLen, lineThickness / 2.f));
-    m_gradRect.setFillColor(color);
+void slider::setBarColor(sf::Color c) { barColor = c; }
 
-    // 上下界刻度（更宽的水平矩形）
-    constexpr float boundHalfLen = 5.f;
-    m_boundRect.setSize(sf::Vector2f(boundHalfLen * 2.f, lineThickness));
-    m_boundRect.setOrigin(sf::Vector2f(boundHalfLen, lineThickness / 2.f));
-    m_boundRect.setFillColor(color);
+// 构造时预建静态几何（衬底/指示三角/当前值文本）
+void slider::initCommon() {
+    // 衬底矩形
+    m_backing.setSize(sf::Vector2f(barWidth, barHeight));
+    m_backing.setFillColor(backingColor);
 
-    // 滑块 — 空心三角形
-    m_knob.setRadius(10.f);
-    m_knob.setPointCount(3);
-    m_knob.setFillColor(sf::Color::Transparent);
-    m_knob.setOutlineColor(color);
-    m_knob.setOutlineThickness(2.f);
-    m_knob.setOrigin(sf::Vector2f(10.f, 10.f));
-    m_knob.setRotation(sf::degrees(210.f));
+    // 当前值文本
+    m_value.setFillColor(sf::Color(255, 255, 255, 196));
+
+    // 上下限范围文本：较小字号 + 更淡的白（半透明，呼应衬底）
+    uppLim.setCharacterSize(LIMIT_SIZE);
+    lowLim.setCharacterSize(LIMIT_SIZE);
+    uppLim.setColor(sf::Color(255, 255, 255, 150));
+    lowLim.setColor(sf::Color(255, 255, 255, 150));
+
+    // 标签：单独字号（默认，介于上下限与当前值之间）
+    label.setCharacterSize(LABEL_SIZE);
+    label.setColor(sf::Color(255, 255, 255, 255));
+
+    // 指示三角：等腰三角，顶角在血条上缘，指向下方
+    // 玩家可控量(hasIndicator)=实心；被动量=空心（同构造）
+    m_indicator.setPointCount(3);
+    m_indicator.setPoint(0, sf::Vector2f(0.f, 0.f));     // 顶角（贴血条上缘）
+    m_indicator.setPoint(1, sf::Vector2f(-6.f, -10.f));  // 左上
+    m_indicator.setPoint(2, sf::Vector2f(6.f, -10.f));   // 右上
+    if (hasIndicator) {
+        m_indicator.setFillColor(barColor);
+        m_indicator.setOutlineThickness(0.f);
+    } else {
+        m_indicator.setFillColor(sf::Color::Transparent);
+        m_indicator.setOutlineColor(barColor);
+        m_indicator.setOutlineThickness(-2.f);
+    }
 }
 
-void slider::render(sf::RenderWindow& window, float var) {
-    // 根据 var 更新 currentPercent 和 currentValue
+// 数值文本格式化：接入通用 outputFormat 模块（4位有效数字 + 前缀 + 单位）
+//   - 单位=="kg" → numFormat 自动走质量专用阶梯 (ug/g/kg/t/Kt/Mt)
+//   - 其它单位 → 通用阶梯 (u/无/K/M/G/T/P)，前缀后接单位
+
+// 核心绘制：衬底 → 血条 → 待发条(上) → 指示三角 → 文本
+void slider::render(sf::RenderWindow& window, float var, float pending,
+                    float displayVal, const char* unit) {
+    // 归一化 var → [0,1]
     if (type == 0) { //线性
         currentPercent = (maxValue > minValue)
             ? (var - minValue) / (maxValue - minValue) : 0.f;
-        currentValue = var;
     } else { //指数
         currentPercent = (var > 0.f)
             ? std::log(var / minValue) * m_invLogRange : 0.f;
-        currentValue = var;
     }
-    // ★ clamp 到 [0,1]：防 NaN / 越界绘制（滑块滑出轨道）
+    // clamp 到 [0,1]：防 NaN / 越界绘制
     if (currentPercent < 0.f) currentPercent = 0.f;
     else if (currentPercent > 1.f) currentPercent = 1.f;
 
-    // 背景滑轨
-    m_track.setPosition(pos);
-    window.draw(m_track);
+    const float fillW   = currentPercent * barWidth;
+    const float fillEndX = pos.x + fillW;
 
-    // 刻度线
-    for (float y = 0; y <= sliderWidth; y += gradWidth) {
-        m_gradRect.setPosition(sf::Vector2f(0.f, y) + pos);
-        window.draw(m_gradRect);
+    // 1. 衬底（半透明）
+    m_backing.setPosition(pos);
+    window.draw(m_backing);
+
+    // 2. 血条
+    m_fill.setSize(sf::Vector2f(fillW, barHeight));
+    m_fill.setFillColor(barColor);
+    m_fill.setPosition(pos);
+    if (fillW > 0.5f) window.draw(m_fill);
+
+    // 3. 待发/目标条（在血条之上）— 仅当 pendingColor 可见且 pending != 0
+    if (pendingColor.a > 0 && pending != 0.f && maxValue > minValue) {
+        float len = std::fabs(pending) / (maxValue - minValue) * barWidth;
+        if (len > barWidth) len = barWidth;   // 不超过整条
+        if (len > 0.5f) {
+            float px = (pending > 0.f) ? fillEndX : (fillEndX - len); // 前向/后向
+            // clamp 到条内
+            px = std::max(pos.x, px);
+            px = std::min(pos.x + barWidth - len, px);
+            if (px < pos.x + barWidth) {
+                m_pending.setSize(sf::Vector2f(len, barHeight));
+                m_pending.setFillColor(pendingColor);
+                m_pending.setPosition(sf::Vector2f(px, pos.y));
+                window.draw(m_pending);
+            }
+        }
     }
 
-    // 上下界刻度
-    constexpr float boundHalfLen = 5.f;
-    m_boundRect.setPosition(sf::Vector2f(boundHalfLen, 0.f) + pos);
-    window.draw(m_boundRect);
-    m_boundRect.setPosition(sf::Vector2f(boundHalfLen, sliderWidth) + pos);
-    window.draw(m_boundRect);
+    // 4. 指示三角（所有量都有；玩家可控=实心，被动=空心）
+    m_indicator.setPosition(sf::Vector2f(fillEndX, pos.y));
+    window.draw(m_indicator);
 
-    // 滑块 — 空心三角形
-    float sliderY = currentPercent * sliderWidth;
-    m_knob.setPosition(sf::Vector2f(-15.f, sliderWidth - sliderY) + pos);
-    window.draw(m_knob);
+    // 5. 文本：当前值（固定在血条最右端）+ 0-max 范围
+    if (m_showValue) {
+        std::string valStr;
+        if (unit == nullptr) {
+            // 旧行为：%g 显示 var（未传入单位，兼容现有调用）
+            char buf[16];
+            if (std::fabs(var) < 1e-6f)
+                snprintf(buf, sizeof(buf), "0");
+            else
+                snprintf(buf, sizeof(buf), "%g", var);
+            valStr = buf;
+        } else {
+            valStr = outputFormat::numFormat(displayVal, unit, outputFormat::Style::Prefix, 4);
+        }
+        m_value.setString(sf::String(valStr));
+        m_value.setPosition(sf::Vector2f(pos.x + barWidth + 8.f, pos.y - 22.f));  // 固定在血条最右端
+        window.draw(m_value);
+    }
 
-    // 标签文本
     label.draw(window);
     uppLim.draw(window);
     lowLim.draw(window);
 }
 
+void slider::render(sf::RenderWindow& window, float var) {
+    render(window, var, 0.f, var, nullptr);   // 待发值=0 → 正常血条模式；无单位 → 旧 %g 显示
+}
+
+void slider::render(sf::RenderWindow& window, float var, float pending) {
+    render(window, var, pending, var, nullptr);   // 无单位 → 旧 %g 显示
+}
+
+//------------------- LogBar -------------------
+
+// 刻度标签：把指数 p 转成量级文本。直接委托 outputFormat::numFormat 的 Prefix 阶梯
+//（u/m/K/M/G/T/P），保证与全 UI 数值显示同源：1/10/100/1k/10k/100k...，负指数 1m/10m/100m/1u...，
+// 不再出现 0.0001 这类长串小数。
+static std::string logBarTickLabel(int p) {
+    return outputFormat::numFormat(std::pow(10.0, p), "", outputFormat::Style::Prefix);
+}
+
+LogBar::LogBar()
+    : logMin(0), logMax(3), barWidth(200.f), barHeight(14.f),
+      currentFrac(0.f), labelText("-variable"),
+      barColor(sf::Color(255, 255, 255, 210)), backingColor(sf::Color(255, 255, 255, 45)),
+      hasIndicator(false),
+      m_value(getSharedFont(), "", VALUE_SIZE) {
+    label.setText(labelText.c_str());
+    initCommon();
+}
+
+LogBar::LogBar(int logMin, int logMax, float width, float height,
+               std::string lab, bool hasInd, sf::Color barC, sf::Color backingC)
+    : logMin(logMin), logMax(logMax), barWidth(width), barHeight(height),
+      currentFrac(0.f), labelText(lab),
+      barColor(barC), backingColor(backingC), hasIndicator(hasInd),
+      m_value(getSharedFont(), "", VALUE_SIZE) {
+    label.setText(labelText.c_str());
+    initCommon();
+    // 预建每数量级刻度标签（量级文本，可为负）
+    for (int p = logMin; p <= logMax; ++p) {
+        sf::Text t(getSharedFont(), logBarTickLabel(p), TICK_SIZE);
+        t.setFillColor(sf::Color(255, 255, 255, 150));
+        m_tickTexts.push_back(std::move(t));
+    }
+}
+
+void LogBar::setPosition(const sf::Vector2f& newPos) {
+    pos = newPos;
+    label.setPosition(sf::Vector2f(pos.x, pos.y - 32.f));
+}
+
+void LogBar::initCommon() {
+    m_backing.setSize(sf::Vector2f(barWidth, barHeight));
+    m_backing.setFillColor(backingColor);
+
+    m_value.setFillColor(sf::Color(255, 255, 255, 196));
+
+    label.setCharacterSize(LABEL_SIZE);
+    label.setColor(sf::Color(255, 255, 255, 255));
+
+    m_tickLine.setSize(sf::Vector2f(1.f, 8.f));
+    m_tickLine.setFillColor(sf::Color(255, 255, 255, 120));
+
+    m_indicator.setPointCount(3);
+    m_indicator.setPoint(0, sf::Vector2f(0.f, 0.f));     // 顶角（贴血条上缘）
+    m_indicator.setPoint(1, sf::Vector2f(-6.f, -10.f));  // 左上
+    m_indicator.setPoint(2, sf::Vector2f(6.f, -10.f));   // 右上
+    if (hasIndicator) {
+        m_indicator.setFillColor(barColor);
+        m_indicator.setOutlineThickness(0.f);
+    } else {
+        m_indicator.setFillColor(sf::Color::Transparent);
+        m_indicator.setOutlineColor(barColor);
+        m_indicator.setOutlineThickness(-2.f);
+    }
+}
+
+// 绘制：衬底 → 对数血条 → 指示三角 → 十年刻度(标注量级) → 文本
+void LogBar::render(sf::RenderWindow& window, float var) {
+    render(window, var, nullptr);   // 无单位 → 旧 %g 显示
+}
+
+void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
+                    outputFormat::Style style) {
+    // 对数归一化：frac = (log10(val) - logMin) / (logMax - logMin)
+    if (logMax > logMin) {
+        float v = var;
+        if (v <= 0.f) v = 1e-6f;   // 防 log10 未定义（负值/零钳底）
+        currentFrac = (std::log10(v) - (float)logMin) / (float)(logMax - logMin);
+    } else {
+        currentFrac = 0.f;
+    }
+    if (currentFrac < 0.f) currentFrac = 0.f;
+    else if (currentFrac > 1.f) currentFrac = 1.f;
+
+    const float fillW = currentFrac * barWidth;
+
+    // 1. 衬底
+    m_backing.setPosition(pos);
+    window.draw(m_backing);
+
+    // 2. 对数血条（普通平顶矩形填充）
+    m_fill.setSize(sf::Vector2f(fillW, barHeight));
+    m_fill.setFillColor(barColor);
+    m_fill.setPosition(pos);
+    if (fillW > 0.5f) window.draw(m_fill);
+
+    // 3. 指示三角
+    m_indicator.setPosition(sf::Vector2f(pos.x + fillW, pos.y));
+    window.draw(m_indicator);
+
+    // 4. 刻度：每跨一个数量级一条。刻度线下端对齐血条下端（贴住条底），量级文字露在条外下方
+    const float range = (float)(logMax - logMin);
+    for (int i = 0; i < (int)m_tickTexts.size(); ++i) {
+        const float fx = ((float)(logMin + i) - (float)logMin) / range;
+        const float tx = pos.x + fx * barWidth;
+        m_tickLine.setPosition(sf::Vector2f(tx, pos.y + barHeight - 8.f));
+        window.draw(m_tickLine);
+        // 标签水平居中于刻度线，露在血条下方
+        const sf::FloatRect lb = m_tickTexts[i].getLocalBounds();
+        m_tickTexts[i].setPosition(sf::Vector2f(tx - lb.position.x - lb.size.x * 0.5f,
+                                                pos.y + barHeight + 3.f));
+        window.draw(m_tickTexts[i]);
+    }
+
+    // 5. 文本：当前值（带单位则走 outputFormat）
+    std::string valStr;
+    if (unit == nullptr) {
+        char buf[16];
+        if (std::fabs(var) < 1e-6f)
+            snprintf(buf, sizeof(buf), "0");
+        else
+            snprintf(buf, sizeof(buf), "%g", var);
+        valStr = buf;
+    } else {
+        valStr = outputFormat::numFormat(var, unit, style, 4);
+    }
+    m_value.setString(sf::String(valStr));
+    m_value.setPosition(sf::Vector2f(pos.x + barWidth + 8.f, pos.y - 22.f));
+    window.draw(m_value);
+
+    label.draw(window);
+}
+
 //------------------- TextInput -------------------
 TextInput::TextInput()
-    : m_text(getSharedFont(), "", 24)
-    , m_caretText(getSharedFont(), "_", 24)
+    : m_text(getSharedFont(), "",18)
+    , m_caretText(getSharedFont(), "_", 18)
 {
     // 测量字体度量（探针含完整大写/小写/下行字母，覆盖全部 ASCII 字形范围）
-    sf::Text probe(getSharedFont(), "Ag", 24);
+    sf::Text probe(getSharedFont(), "Ag", 18);
     sf::FloatRect plb = probe.getLocalBounds();
     m_textTopOffset = plb.position.y;
     m_textHeight    = plb.size.y;

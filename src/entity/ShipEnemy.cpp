@@ -237,8 +237,6 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     snap.velocity = velocity;
     snap.speed_mps = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
 
-    const Gun* gun = m_hardware.primaryGun();
-    snap.bulletCount = gun ? gun->getAmmoCount() : 0;
     int totalMissiles = 0;
     for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
     snap.missileCount = totalMissiles;

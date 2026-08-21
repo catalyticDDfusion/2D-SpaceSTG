@@ -2,6 +2,18 @@
 #include <SFML/Graphics.hpp>
 #include <functional>
 #include <string>
+#include <vector>
+#include "outputFormat.h"
+
+// ============================================================
+// 滑条 / 对数条 字体尺寸常量（统一基准 = 线性滑动条）
+// ============================================================
+namespace SliderText {
+    constexpr unsigned LABEL_SIZE = 20;   // 标签
+    constexpr unsigned VALUE_SIZE = 17;   // 当前值
+    constexpr unsigned LIMIT_SIZE = 14;   // 上下限文本（线性条）
+    constexpr unsigned TICK_SIZE  = 14;   // 对数条刻度标签
+}
 
 // 通用的文字渲染基类
 class TextRender {
@@ -11,6 +23,8 @@ public:
     TextRender();
     void setText(const char* str);   // ★ 直达 sf::String，省掉一层 std::string 临时分配
     void setPosition(const sf::Vector2f& pos);
+    void setCharacterSize(unsigned size);   // ★ 单独设置字号（默认 24，覆盖全局）
+    void setColor(sf::Color color);         // ★ 单独设置颜色（默认纯白 255）
     void draw(sf::RenderWindow& window);
 };
 
@@ -48,39 +62,88 @@ private:
 
 class slider {
 private:
-    sf::Color color= sf::Color::White;    //颜色
     float minValue;
     float maxValue;
+    float barWidth;      // 血条宽（横向）
+    float barHeight;     // 血条高
     float currentPercent; // 0-1
-    float currentValue; // 实际数值(指数化或线性化后)
-    float sliderWidth;
-    float gradWidth=20.f; //刻度
-    float lineThickness = 2.f; // 线粗细
     int type; // 0线性，1指数
-    bool dragging = false;
-    sf::Vector2f pos= sf::Vector2f(100.f, 100.f); // 位置
-    std::string labelText= "-variable"; // 标签文本
-    std::string uppLimTxt= "100%"; // 上界文本
-    std::string lowLimTxt= "0%"; // 下界文本
+    bool hasIndicator;  // 是否画指示三角（玩家可控量）
+    float m_invLogRange = 1.f;  // ★ 指数档分母常量（构造时缓存）
+    sf::Vector2f pos = sf::Vector2f(100.f, 100.f); // 位置（血条左上角）
+    std::string labelText = "-variable"; // 标签文本
+    std::string uppLimTxt = "100%"; // 0-max 上界文本
+    std::string lowLimTxt = "0%";   // 0-max 下界文本
+    sf::Color barColor;      // 血条色
+    sf::Color backingColor;  // 衬底色（半透明）
+    sf::Color pendingColor;  // 待发/目标条色（Transparent=不显示）
+    bool m_showValue = true; // 是否绘制当前值文本（被动量可关，只留血条）
     TextRender label; // 标签
     TextRender uppLim; // 上界
     TextRender lowLim; // 下界
+    sf::Text m_value; // 当前值文本
 
-    // ★ 指数档分母常量（构造时缓存，render 不再重算 log）
-    float m_invLogRange = 1.f;
+    // 预建静态几何：render 只更新位置/尺寸
+    sf::RectangleShape m_backing;   // 衬底
+    sf::RectangleShape m_fill;      // 血条
+    sf::RectangleShape m_pending;   // 待发/目标条
+    sf::ConvexShape     m_indicator; // 指示三角
 
-    // ★ 预建静态几何：render 只更新滑块位置，避免每帧重建形状对象
-    sf::RectangleShape m_track;
-    sf::RectangleShape m_gradRect;
-    sf::RectangleShape m_boundRect;
-    sf::CircleShape     m_knob;
+    void initCommon();  // 构造时初始化静态几何/文本
 
-    void buildStaticShapes();  // 构造时初始化静态几何
 public:
     slider();// 默认构造函数
-    slider(float minV, float maxV, float initNum, float width, float gradW, std::string lab, std::string uLim, std::string lLim, int t);// 参数化构造函数
-    void setPosition(const sf::Vector2f& pos);// 设置位置
-    void render(sf::RenderWindow& window, float var);// 绘制滑动条
+    slider(float minV, float maxV, float initNum, float width, float height,
+           std::string lab, std::string uLim, std::string lLim, int t,
+           bool hasInd, sf::Color barC, sf::Color backingC,
+           sf::Color pendingC = sf::Color::Transparent);// 参数化构造函数
+    void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
+    void setShowValue(bool show);   // 是否绘制当前值文本（默认 true）
+    void setBarColor(sf::Color c);  // 运行时改血条色（过载警示等）
+    void render(sf::RenderWindow& window, float var);// 绘制血条（待发值=0，正常模式）
+    void render(sf::RenderWindow& window, float var, float pending);// 重载：绘制血条 + 待发/目标条
+    void render(sf::RenderWindow& window, float var, float pending,
+                float displayVal, const char* unit);// 重载：数值文本显示 displayVal（4位有效数字+前缀+单位）
+};
+
+// ============================================================
+// LogBar — 对数条（宽跨度数值显示）
+//   归一化：frac = (log10(val) - logMin) / (logMax - logMin)
+//   区别于普通 slider：
+//     - 无待发第三色、无指数轮廓（普通平顶矩形填充）
+//     - 每跨一个数量级画一条刻度线，下方标注指数数值（可为负）
+// ============================================================
+class LogBar {
+private:
+    int logMin;         // 最小数量级（10 为底，可为负）
+    int logMax;         // 最大数量级
+    float barWidth;     // 血条宽（横向）
+    float barHeight;    // 血条高
+    float currentFrac;  // 0-1
+    sf::Vector2f pos = sf::Vector2f(100.f, 100.f);
+    std::string labelText = "-variable";
+    sf::Color barColor;      // 血条色
+    sf::Color backingColor;  // 衬底色（半透明）
+    bool hasIndicator;       // 是否画指示三角（玩家可控量）
+    TextRender label;        // 标签
+    sf::Text m_value;        // 当前值文本
+
+    sf::RectangleShape m_backing;   // 衬底
+    sf::RectangleShape m_fill;      // 血条
+    sf::RectangleShape m_tickLine;  // 刻度线
+    sf::ConvexShape     m_indicator; // 指示三角
+    std::vector<sf::Text> m_tickTexts;  // 每刻度一个量级标签（1/10/100/1k...，预建避免每帧分配）
+
+    void initCommon();  // 构造时初始化静态几何/文本
+
+public:
+    LogBar();// 默认构造函数
+    LogBar(int logMin, int logMax, float width, float height,
+           std::string lab, bool hasInd, sf::Color barC, sf::Color backingC);// 参数化构造函数
+    void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
+    void render(sf::RenderWindow& window, float var);// 绘制对数条（var 为原始值，内部取 log10）
+    void render(sf::RenderWindow& window, float var, const char* unit,
+                outputFormat::Style style = outputFormat::Style::Prefix);// 重载：数值文本带单位（走 outputFormat）
 };
 
 // ============================================================
