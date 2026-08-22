@@ -32,12 +32,15 @@ public:
     ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel);
 
     // ── 核心新接口 ──
+    // ★ executeCommand 只设状态（推力/旋转/反应堆/核弹请求），物理积分在 updatePhysics；
+    //   fireWeapons 在积分【后】调用，用最新炮口位置开火（消除"子弹出生点落后船体"的一帧滞后）。
     std::vector<TelemetrySnapshot::Feedback>
-        executeCommand(const ShipCommand& cmd, float dt,
-                       std::vector<Bullet>& bullets,
-                       std::list<Missile>& missiles,
-                       std::list<ShipEnemy>& enemies,
-                       int& bulletId);
+        executeCommand(const ShipCommand& cmd, float dt);
+    std::vector<TelemetrySnapshot::Feedback>
+        fireWeapons(const ShipCommand& cmd, float dt,
+                    std::vector<Bullet>& bullets,
+                    std::list<Missile>& missiles,
+                    int& bulletId);
     TelemetrySnapshot snapshot() const;
     ShipCapabilities  getCapabilities() const { return m_hardware.installedCaps; }
 

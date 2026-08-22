@@ -31,6 +31,7 @@ void PausedState::handleEvent(const sf::Event& event, sf::RenderWindow& window) 
             return;
         }
     }
+    if (event.is<sf::Event::Resized>()) m_pausePage.layoutForWindow(window);
     m_pausePage.handleEvent(event, window);
 }
 

@@ -1,6 +1,9 @@
 #include "PausePage.h"
 #include "Utility.h"
 #include "../world/aimBox.h"
+#include "layout/DefaultLayout.h"
+
+using namespace HUDLayout;
 
 PausePage::PausePage()
     : pauseLabel(getSharedFont())
@@ -10,11 +13,11 @@ PausePage::PausePage()
 
     // "PAUSED" 标题
     pauseLabel.setString("PAUSED");
-    pauseLabel.setCharacterSize(48);
+    pauseLabel.setCharacterSize(FONT_SIZE_LARGE);
     pauseLabel.setFillColor(sf::Color(255, 255, 255, 200));
 
     // 继续按钮
-    resumeButton.setSize(sf::Vector2f(280.f, 60.f));
+    resumeButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
     resumeButton.setText("Resume");
     resumeButton.setColors(
         sf::Color(40, 80, 40, 200),
@@ -23,7 +26,7 @@ PausePage::PausePage()
     );
 
     // 返回主菜单按钮
-    returnButton.setSize(sf::Vector2f(280.f, 60.f));
+    returnButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
     returnButton.setText("Return to Menu");
     returnButton.setColors(
         sf::Color(80, 40, 40, 200),
@@ -47,8 +50,8 @@ void PausePage::setOnReturnToMenu(std::function<void()> callback) {
 }
 
 void PausePage::layoutForWindow(const sf::RenderWindow& window) {
-    // 固定逻辑分辨率
-    sf::Vector2u winSize(1600, 1200);
+    // 使用真实窗口尺寸（全窗 default view，UI 坐标 = 窗口像素）
+    sf::Vector2u winSize = window.getSize();
     float cx = static_cast<float>(winSize.x) / 2.f;
     float cy = static_cast<float>(winSize.y) / 2.f;
 
@@ -62,9 +65,10 @@ void PausePage::layoutForWindow(const sf::RenderWindow& window) {
                                        tb.position.y + tb.size.y / 2.f));
     pauseLabel.setPosition(sf::Vector2f(cx, cy - 120.f));
 
-    // 按钮居中排列
-    resumeButton.setPosition(sf::Vector2f(cx - 140.f, cy - 30.f));
-    returnButton.setPosition(sf::Vector2f(cx - 140.f, cy + 60.f));
+    // 按钮居中排列（间距 MENU_BTN_DY）
+    const float bx = cx - MENU_BTN_W / 2.f;
+    resumeButton.setPosition(sf::Vector2f(bx, cy - 30.f));
+    returnButton.setPosition(sf::Vector2f(bx, cy - 30.f + MENU_BTN_DY));
 }
 
 void PausePage::onEnter() {}

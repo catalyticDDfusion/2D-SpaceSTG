@@ -5,7 +5,7 @@
 # ── HVAR 对舰核弹（驾束可用：被 beam-riding 弹架引用）──
 [missile]
 id = hv_ar
-name = "HVAR"
+name = "NASV"
 dryMass = 100
 propellantMass = 200
 thrust = 30000
@@ -31,7 +31,7 @@ plasmaMass = 100
 # ── KINETIC_INT 动能拦截弹 ──
 [missile]
 id = kinetic_int
-name = "KINETIC_INT"
+name = "KEIV"
 dryMass = 100
 propellantMass = 200
 thrust = 30000

@@ -29,3 +29,12 @@ void Panel::render(sf::RenderWindow& window) {
         ctrl->render(window);
     }
 }
+
+void Panel::layoutForWindow(const sf::RenderWindow& window) {
+    for (auto& inst : m_instruments) {
+        inst->layoutForWindow(window);
+    }
+    for (auto& ctrl : m_controls) {
+        ctrl->layoutForWindow(window);
+    }
+}

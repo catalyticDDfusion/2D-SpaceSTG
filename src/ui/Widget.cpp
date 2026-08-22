@@ -1,4 +1,5 @@
 #include "Widget.h"
+#include "layout/DefaultLayout.h"  // 滑条/刻度配色统一在此
 #include "outputFormat.h"
 #include "Utility.h"  // getSharedFont()
 #include <cmath>
@@ -10,7 +11,6 @@ using SliderText::LABEL_SIZE;
 using SliderText::VALUE_SIZE;
 using SliderText::LIMIT_SIZE;
 using SliderText::TICK_SIZE;
-
 TextRender::TextRender() : text(getSharedFont()) {
     text.setCharacterSize(24);
     text.setFillColor(sf::Color::White);
@@ -163,11 +163,29 @@ slider::slider(float minV, float maxV, float initNum, float width, float height,
     initCommon();
 }
 
+using namespace SliderGeom;
+
 void slider::setPosition(const sf::Vector2f& newPos) {
-    pos = newPos;
-    label.setPosition(sf::Vector2f(pos.x - 0.f, pos.y - 32.f));
-    lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + 3.f));
-    uppLim.setPosition(sf::Vector2f(pos.x + barWidth - 46.f, pos.y + barHeight + 3.f));
+    if(type == 0){
+        pos = newPos;
+        label.setPosition(sf::Vector2f(pos.x + T0_LABEL_DX, pos.y + T0_LABEL_DY));
+        lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + T0_LIMIT_GAP));
+        uppLim.setPosition(sf::Vector2f(pos.x + barWidth - T0_UPPER_INSET,
+                                        pos.y + barHeight + T0_LIMIT_GAP));
+        // 数值显示：血条右端外，略抬高于血条上缘
+        m_value.setPosition(sf::Vector2f(pos.x + barWidth + T0_VALUE_DX,
+                                         pos.y + T0_VALUE_DY));
+    }
+    else if(type == 1){
+        pos = newPos;
+        label.setPosition(sf::Vector2f(pos.x + T1_LABEL_DX, pos.y + T1_LABEL_DY));
+        lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + T1_LIMIT_GAP));
+        uppLim.setPosition(sf::Vector2f(pos.x + barWidth - T1_UPPER_INSET,
+                                        pos.y + barHeight + T1_LIMIT_GAP));
+        // 数值显示：血条右端外，与标签近同基线（小一号排版档）
+        m_value.setPosition(sf::Vector2f(pos.x + barWidth + T1_VALUE_DX,
+                                         pos.y + T1_VALUE_DY));
+    }
 }
 
 void slider::setShowValue(bool show) { m_showValue = show; }
@@ -181,17 +199,17 @@ void slider::initCommon() {
     m_backing.setFillColor(backingColor);
 
     // 当前值文本
-    m_value.setFillColor(sf::Color(255, 255, 255, 196));
+    m_value.setFillColor(HUDLayout::SLIDER_VALUE);
 
     // 上下限范围文本：较小字号 + 更淡的白（半透明，呼应衬底）
     uppLim.setCharacterSize(LIMIT_SIZE);
     lowLim.setCharacterSize(LIMIT_SIZE);
-    uppLim.setColor(sf::Color(255, 255, 255, 150));
-    lowLim.setColor(sf::Color(255, 255, 255, 150));
+    uppLim.setColor(HUDLayout::SLIDER_LIMIT);
+    lowLim.setColor(HUDLayout::SLIDER_LIMIT);
 
     // 标签：单独字号（默认，介于上下限与当前值之间）
     label.setCharacterSize(LABEL_SIZE);
-    label.setColor(sf::Color(255, 255, 255, 255));
+    label.setColor(HUDLayout::SLIDER_LABEL);
 
     // 指示三角：等腰三角，顶角在血条上缘，指向下方
     // 玩家可控量(hasIndicator)=实心；被动量=空心（同构造）
@@ -217,13 +235,9 @@ void slider::initCommon() {
 void slider::render(sf::RenderWindow& window, float var, float pending,
                     float displayVal, const char* unit) {
     // 归一化 var → [0,1]
-    if (type == 0) { //线性
         currentPercent = (maxValue > minValue)
             ? (var - minValue) / (maxValue - minValue) : 0.f;
-    } else { //指数
-        currentPercent = (var > 0.f)
-            ? std::log(var / minValue) * m_invLogRange : 0.f;
-    }
+
     // clamp 到 [0,1]：防 NaN / 越界绘制
     if (currentPercent < 0.f) currentPercent = 0.f;
     else if (currentPercent > 1.f) currentPercent = 1.f;
@@ -278,7 +292,7 @@ void slider::render(sf::RenderWindow& window, float var, float pending,
             valStr = outputFormat::numFormat(displayVal, unit, outputFormat::Style::Prefix, 4);
         }
         m_value.setString(sf::String(valStr));
-        m_value.setPosition(sf::Vector2f(pos.x + barWidth + 8.f, pos.y - 22.f));  // 固定在血条最右端
+        // 位置已在 setPosition() 按 type 定义，此处只更新文本
         window.draw(m_value);
     }
 
@@ -325,7 +339,7 @@ LogBar::LogBar(int logMin, int logMax, float width, float height,
     // 预建每数量级刻度标签（量级文本，可为负）
     for (int p = logMin; p <= logMax; ++p) {
         sf::Text t(getSharedFont(), logBarTickLabel(p), TICK_SIZE);
-        t.setFillColor(sf::Color(255, 255, 255, 150));
+        t.setFillColor(HUDLayout::SLIDER_TICK_TEXT);
         m_tickTexts.push_back(std::move(t));
     }
 }
@@ -339,13 +353,13 @@ void LogBar::initCommon() {
     m_backing.setSize(sf::Vector2f(barWidth, barHeight));
     m_backing.setFillColor(backingColor);
 
-    m_value.setFillColor(sf::Color(255, 255, 255, 196));
+    m_value.setFillColor(HUDLayout::SLIDER_VALUE);
 
     label.setCharacterSize(LABEL_SIZE);
-    label.setColor(sf::Color(255, 255, 255, 255));
+    label.setColor(HUDLayout::LOGBAR_LABEL);
 
     m_tickLine.setSize(sf::Vector2f(1.f, 8.f));
-    m_tickLine.setFillColor(sf::Color(255, 255, 255, 120));
+    m_tickLine.setFillColor(HUDLayout::SLIDER_TICK_LINE);
 
     m_indicator.setPointCount(3);
     m_indicator.setPoint(0, sf::Vector2f(0.f, 0.f));     // 顶角（贴血条上缘）

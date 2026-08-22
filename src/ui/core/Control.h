@@ -14,4 +14,6 @@ public:
     virtual void handleEvent(const sf::Event& event, const sf::RenderWindow& window,
                              CommandQueue& cmdQueue) = 0;
     virtual void render(sf::RenderWindow& window) = 0;
+    /// 窗口尺寸变化时重排位置（四角锚定；默认不动）
+    virtual void layoutForWindow(const sf::RenderWindow& window) {}
 };

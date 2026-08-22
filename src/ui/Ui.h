@@ -54,6 +54,7 @@ public:
     SliderBankInstrument();
     void bind(const TelemetrySnapshot& snap) override;
     void render(sf::RenderWindow& window) override;
+    void layoutForWindow(const sf::RenderWindow& window) override;
 
 private:
     slider m_pwrSlider, m_abSlider, m_accelSlider;
@@ -64,30 +65,30 @@ private:
 // 弹药面板 Instrument (动态)
 // ============================================================
 // 多炮塔 + 多弹型自适应：行数由快照 vector 大小驱动（主炮+CIWS+导弹逐型）。
-// 每行 = 名称 + 数值(余量/容量) + 迷你填充条 + 存活标记。
+// 每行 = 一个完整 slider（内置 label 标题 + 当前值余量 + 上下限），
+//        只在行数变化时重建（生成时动态），此后每帧仅刷新余量数值。
 // ============================================================
 
 class AmmoPanel : public Instrument {
 public:
-    AmmoPanel(float x, float y);
+    // type: 传给内部滑条 0=线性 / 1=指数（由调用方决定弹药条尺度）
+    // y 为顶部锚定；x 由 layoutForWindow 右锚定重排，构造不传。
+    AmmoPanel(float y, int type);
     void bind(const TelemetrySnapshot& snap) override;
     void render(sf::RenderWindow& window) override;
+    void layoutForWindow(const sf::RenderWindow& window) override;
 
 private:
     struct Row {
-        TextRender name;                          // 标签："MG1" / "CIWS2" / 弹型名
-        TextRender value;                         // "余量/容量 [DOWN]"
-        std::unique_ptr<slider> bar;              // 迷你填充条 (0..capacity)
-        float ammoVal = 0.f;                      // 当前余量（bar 渲染用）
+        std::unique_ptr<slider> bar;   // 完整线性滑条：内置 label(标题) + 当前值(余量)
+        float ammoVal = 0.f;           // 当前余量（每帧更新，render 用）
     };
 
     void addRow(const char* label, float ammo, float cap, bool alive);
 
     std::vector<std::unique_ptr<Row>> m_rows;
-    float m_x, m_y;
-    static constexpr float m_dy    = 60.f;
-    static constexpr float m_barW  = 140.f;
-    static constexpr float m_barH  = 10.f;
+    float m_x = 0.f, m_y = 0.f;
+    int   m_type = 0;                     // 滑条排版：0默认 / 1小一号
 };
 
 // ============================================================
@@ -96,10 +97,12 @@ private:
 
 class ReactorButtonControl : public UIControl {
 public:
-    ReactorButtonControl(float x0, float y);
+    // 位置完全由 layoutForWindow 右锚定决定，构造无参数。
+    ReactorButtonControl();
     void handleEvent(const sf::Event& event, const sf::RenderWindow& window,
                      CommandQueue& cmdQueue) override;
     void render(sf::RenderWindow& window) override;
+    void layoutForWindow(const sf::RenderWindow& window) override;
 
 private:
     Button m_btnStartup, m_btnStandby, m_btnCombat, m_btnShutdown, m_btnDepress;
@@ -117,6 +120,9 @@ public:
     void update(const TelemetrySnapshot& snap);
     void render(sf::RenderWindow& window);
     void handleEvent(const sf::Event& event, const sf::RenderWindow& window);
+
+    /// 窗口尺寸变化时四角锚定重排所有 UI 元素（Resized 事件 + 初次构造后调用）
+    void layoutForWindow(const sf::RenderWindow& window);
 
     /// 设置帧率显示（前端渲染用）
     void setFPS(float fps);

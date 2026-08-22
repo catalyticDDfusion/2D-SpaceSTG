@@ -12,6 +12,7 @@ void MainMenuState::onExit() {
 }
 
 void MainMenuState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
+    if (event.is<sf::Event::Resized>()) m_mainMenu.layoutForWindow(window);
     m_mainMenu.handleEvent(event, window);
 }
 
