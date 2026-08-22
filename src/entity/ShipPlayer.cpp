@@ -72,16 +72,14 @@ bool ShipPlayer::consumeDetonateNuke() {
 }
 
 // ============================================================
-// executeCommand — 核心接口
+// executeCommand — 设状态（积分前）
 // ============================================================
+// 只设置推进/旋转/反应堆意图 + 核弹请求；不开火。
+// 开火（主炮/CIWS/拦截/导弹）在 updatePhysics 之后由 fireWeapons 执行，
+// 用积分后的炮口位置，避免子弹出生点落后渲染的船体。
 
 std::vector<TelemetrySnapshot::Feedback>
-ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
-                           std::vector<Bullet>& bullets,
-                           std::list<Missile>& missiles,
-                           std::list<ShipEnemy>& enemies,
-                           int& bulletId) {
-    (void)enemies;  // 不再直接扫描敌人，由 FireControl 管理
+ShipPlayer::executeCommand(const ShipCommand& cmd, float dt) {
     std::vector<TelemetrySnapshot::Feedback> results;
 
     // ── 推进 ──
@@ -96,6 +94,33 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     // ── 旋转 ──
     executeRotation(cmd, dt);
 
+    // ── 核弹引爆（空格）──
+    if (cmd.detonateNuke.active) {
+        m_detonateNukeRequest = true;   // 由 PlayingState 消费并执行引爆
+    }
+
+    // ── 反应堆 ──
+    if (cmd.reactor.active) {
+        auto fb4 = executeReactor(cmd.reactor);
+        if (!fb4.result.empty()) results.push_back(fb4);
+    }
+
+    return results;
+}
+
+// ============================================================
+// fireWeapons — 开火（物理积分后）
+// ============================================================
+// 用积分后的 position/angle 计算炮口，保证子弹出生点与渲染的船体对齐。
+// 含：炮管预转、主炮、火控触发/评估、CIWS、导弹发射、发射管自取。
+
+std::vector<TelemetrySnapshot::Feedback>
+ShipPlayer::fireWeapons(const ShipCommand& cmd, float dt,
+                        std::vector<Bullet>& bullets,
+                        std::list<Missile>& missiles,
+                        int& bulletId) {
+    std::vector<TelemetrySnapshot::Feedback> results;
+
     // ── ★ 炮管常开预转 (跟随鼠标, 与开火解耦) ──
     updateGunBarrels(dt, cmd.aimPoint);
 
@@ -103,11 +128,6 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
     if (cmd.fireGun.active) {
         auto fb2 = executeGun(cmd.fireGun, dt, bullets, bulletId);
         if (!fb2.result.empty()) results.push_back(fb2);
-    }
-
-    // ── 核弹引爆（空格）──
-    if (cmd.detonateNuke.active) {
-        m_detonateNukeRequest = true;   // 由 PlayingState 消费并执行引爆
     }
 
     // ── 火控触发（读取 ShipCommand 的玩家意图 → FireControl）──
@@ -189,12 +209,6 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt,
 
     // ── 发射管自取双队列（拦截优先；本帧评估入队的批次立即可发）──
     m_hardware.updateLaunchers(dt, position, velocity, missiles);
-
-    // ── 反应堆 ──
-    if (cmd.reactor.active) {
-        auto fb4 = executeReactor(cmd.reactor);
-        if (!fb4.result.empty()) results.push_back(fb4);
-    }
 
     return results;
 }

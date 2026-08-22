@@ -14,26 +14,25 @@ ReactorParamsInstrument::ReactorParamsInstrument(float x, float y)
                   false, SLIDER_BAR, SLIDER_BACKING)
     , m_deutSlider(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%", 0,
                    false, SLIDER_BAR, SLIDER_BACKING)
-    , m_waterFlow(-1, 3, SLIDER_BAR_W, 16.f, "fH2O", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_deutFlow(-4, 0, SLIDER_BAR_W, 16.f, "fDEUT",  false, SLIDER_BAR, SLIDER_BACKING)
-    , m_massFlow(-4, 3, SLIDER_BAR_W, 16.f, "flow",  false, SLIDER_BAR, SLIDER_BACKING)
-    , m_power(6, 12, SLIDER_BAR_W, 16.f, "PWR",    false, SLIDER_BAR, SLIDER_BACKING)
-    , m_pressure(5, 9, SLIDER_BAR_W, 16.f, "PRES", false, SLIDER_BAR, SLIDER_BACKING)
+    , m_waterFlow(-1, 3, SLIDER_BAR_W, LOGBAR_H, "fH2O", false, SLIDER_BAR, SLIDER_BACKING)
+    , m_deutFlow(-3, 0, SLIDER_BAR_W, LOGBAR_H, "fDEUT",  false, SLIDER_BAR, SLIDER_BACKING)
+    , m_massFlow(-3, 3, SLIDER_BAR_W, LOGBAR_H, "flow",  false, SLIDER_BAR, SLIDER_BACKING)
+    , m_power(6, 14, SLIDER_BAR_W, LOGBAR_H, "PWR",    false, SLIDER_BAR, SLIDER_BACKING)
+    , m_pressure(5, 9, SLIDER_BAR_W, LOGBAR_H, "PRES", false, SLIDER_BAR, SLIDER_BACKING)
     , m_kevSlider(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0", 0,
                   false, SLIDER_BAR, SLIDER_BACKING)
 {
     m_kevSlider.setShowValue(false);   // 无数值读数，只留血条
     // 左上角：自上而下位移排布（固定布局，不做动态适配）
     float yy = y;
-    float dy = 70.f;
     const float dx = x;
-    m_h2oSlider.setPosition(sf::Vector2f(dx, yy));              yy += dy;
-    m_deutSlider.setPosition(sf::Vector2f(dx, yy));             yy += dy;
-    m_waterFlow.setPosition(sf::Vector2f(dx, yy));              yy += dy;
-    m_deutFlow.setPosition(sf::Vector2f(dx, yy));               yy += dy;
-    m_massFlow.setPosition(sf::Vector2f(dx, yy));               yy += dy;
-    m_power.setPosition(sf::Vector2f(dx, yy));                  yy += dy;
-    m_pressure.setPosition(sf::Vector2f(dx, yy));               yy += dy;
+    m_h2oSlider.setPosition(sf::Vector2f(dx, yy));              yy += LEFT_READOUT_DY;
+    m_deutSlider.setPosition(sf::Vector2f(dx, yy));             yy += LEFT_READOUT_DY;
+    m_waterFlow.setPosition(sf::Vector2f(dx, yy));              yy += LEFT_READOUT_DY;
+    m_deutFlow.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
+    m_massFlow.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
+    m_power.setPosition(sf::Vector2f(dx, yy));                  yy += LEFT_READOUT_DY;
+    m_pressure.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
     m_kevSlider.setPosition(sf::Vector2f(dx, yy));
 }
 
@@ -63,6 +62,9 @@ void ReactorParamsInstrument::render(sf::RenderWindow& window) {
     m_h2oSlider.render(window, m_h2oVal, 0.f, m_h2oRaw_kg, "kg");
     m_deutSlider.render(window, m_deutVal, 0.f, m_deutRaw_kg, "kg");
     m_waterFlow.render(window, m_waterFlow_kgs, "kg/s");
+    if(m_deutFlow_kgs < 1.0e-6)
+        m_deutFlow.render(window, 0.f, "kg/s");
+    else
     m_deutFlow.render(window, m_deutFlow_kgs, "kg/s");
     m_massFlow.render(window, m_massFlow_kgs, "kg/s");
     m_power.render(window, m_power_W, "W", outputFormat::Style::Prefix);
@@ -74,68 +76,86 @@ void ReactorParamsInstrument::render(sf::RenderWindow& window) {
 // AmmoPanel
 // ============================================================
 
-AmmoPanel::AmmoPanel(float x, float y) : m_x(x), m_y(y) {}
+// 单帧行的原始数据（生成时一次性采集，结构稳定后不再重建）
+struct AmmoRowData {
+    std::string label;   // 标题："MG1" / "CIWS2" / 弹型名
+    float ammo = 0.f;    // 当前余量
+    float cap  = 0.f;    // 容量（上限）
+    bool  alive = true;  // 存活标记（预留：未来变色接口，暂不使用）
+};
+
+AmmoPanel::AmmoPanel(float y, int type) : m_y(y), m_type(type) {}
 
 void AmmoPanel::addRow(const char* label, float ammo, float cap, bool alive) {
     auto row = std::make_unique<Row>();
-    row->name.setText(label);
-    // 数值显示区：标准后缀法(Prefix)显示无单位剩余整数 + 存活标记
-    std::string v = outputFormat::numFormat(ammo, "", outputFormat::Style::Prefix);
-    if (!alive) v += " DOWN";
-    row->value.setText(v.c_str());
-    row->value.setColor(alive ? TEXT_NORMAL : TEXT_DANGER);
-    // 迷你填充条：0..capacity，衬底半透明，无指示三角
-    row->bar = std::make_unique<slider>(0.f, cap, 0.f, m_barW, m_barH, "", "", "", 0,
+    // 标题按原文字逻辑传入内置 label；上限=容量，下限=0
+    std::string capStr = outputFormat::numFormat(cap, "", outputFormat::Style::Prefix);
+    (void)alive;   // 预留：存活变色机制，未来在此按 alive 切 setBarColor(TEXT_DANGER)
+    row->bar = std::make_unique<slider>(0.f, cap, 0.f, AMMO_BAR_W, AMMO_BAR_H,
+                                        label, capStr, "0", m_type,
                                         false, SLIDER_BAR, SLIDER_BACKING);
     row->ammoVal = ammo;
     m_rows.push_back(std::move(row));
 }
 
 void AmmoPanel::bind(const TelemetrySnapshot& snap) {
-    m_rows.clear();   // 每帧按快照重建：行数随舰艇（炮塔/CIWS/弹型数）自动适配
+    // 采集本帧全部行数据（数量 + 标签 + 余量 + 容量）
+    std::vector<AmmoRowData> rows;
+    rows.reserve(64);
 
     int mgIdx = 0, ciIdx = 0;
     for (const auto& g : snap.mainGuns) {
         char lab[16];
-        if (g.slots.empty()) { addRow("MG", 0.f, 0.f, g.alive); continue; }
+        if (g.slots.empty()) { rows.push_back({"MG", 0.f, 0.f, g.alive}); continue; }
         for (int i = 0; i < (int)g.slots.size(); ++i) {
             snprintf(lab, sizeof(lab), "MG%d", mgIdx + 1);
             const auto& s = g.slots[i];
-            addRow(lab, s.ammo, s.capacity, g.alive);
+            rows.push_back({lab, s.ammo, s.capacity, g.alive});
             mgIdx++;
         }
     }
     for (const auto& c : snap.ciwsGuns) {
         char lab[16];
-        if (c.slots.empty()) { addRow("CIWS", 0.f, 0.f, c.alive); continue; }
+        if (c.slots.empty()) { rows.push_back({"CIWS", 0.f, 0.f, c.alive}); continue; }
         for (int i = 0; i < (int)c.slots.size(); ++i) {
             snprintf(lab, sizeof(lab), "CIWS%d", ciIdx + 1);
             const auto& s = c.slots[i];
-            addRow(lab, s.ammo, s.capacity, c.alive);
+            rows.push_back({lab, s.ammo, s.capacity, c.alive});
             ciIdx++;
         }
     }
     for (const auto& m : snap.missiles) {
-        addRow(m.name && m.name[0] ? m.name : "MISSILE",
-               (float)m.count, (float)m.capacity, true);
+        rows.push_back({m.name && m.name[0] ? m.name : "MISSILE",
+                        (float)m.count, (float)m.capacity, true});
     }
 
-    // 位移排布：每行自顶向下
+    // 结构（行数）变化才重建 slider —— 只有生成时动态；否则每帧仅刷新余量数值
+    if (rows.size() != m_rows.size()) {
+        m_rows.clear();
+        for (const auto& rd : rows)
+            addRow(rd.label.c_str(), rd.ammo, rd.cap, rd.alive);
+    } else {
+        for (size_t i = 0; i < m_rows.size(); ++i)
+            m_rows[i]->ammoVal = rows[i].ammo;
+    }
+
+    // 位移排布：每行自顶向下（位置固定，重建时不需重算）
     float y = m_y;
     for (auto& r : m_rows) {
-        r->name.setPosition(sf::Vector2f(m_x, y));                          // 标题：血条起点左侧
-        r->bar->setPosition(sf::Vector2f(m_x + 145.f, y + 2.f));            // 血条
-        r->value.setPosition(sf::Vector2f(m_x + 145.f + m_barW + 8.f, y));  // 数值：血条尾端右侧
-        y += m_dy;
+        r->bar->setPosition(sf::Vector2f(m_x, y));
+        y += AMMO_ROW_GAP;
     }
 }
 
 void AmmoPanel::render(sf::RenderWindow& window) {
-    for (const auto& r : m_rows) {
-        r->name.draw(window);
-        r->value.draw(window);
-        if (r->bar) r->bar->render(window, r->ammoVal);
-    }
+    for (const auto& r : m_rows)
+        r->bar->render(window, r->ammoVal, 0.f, r->ammoVal, "");
+}
+
+void AmmoPanel::layoutForWindow(const sf::RenderWindow& window) {
+    // 右上角锚定：m_x 贴右（距右缘 RIGHT_PANEL_MARGIN），m_y 顶部固定。
+    // 行位置由 bind() 每帧用 m_x 重排，此处仅更新 m_x 即可。
+    m_x = static_cast<float>(window.getSize().x) - RIGHT_PANEL_MARGIN;
 }
 
 // ============================================================
@@ -150,10 +170,7 @@ SliderBankInstrument::SliderBankInstrument()
     , m_accelSlider(0.f, 10.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "ACEL", "10g", "0g", 0,
                     false, SLIDER_BAR, SLIDER_BACKING)
 {
-    // 手动排布：左下角纵向堆叠（可微调位置）
-    m_pwrSlider.setPosition(sf::Vector2f(SLIDER_X0, SLIDER_PWR_Y));
-    m_abSlider.setPosition(sf::Vector2f(SLIDER_X0, SLIDER_AB_Y));
-    m_accelSlider.setPosition(sf::Vector2f(SLIDER_X0, SLIDER_ACEL_Y));
+    // 位置由 layoutForWindow 左下角锚定，构造不排布
 }
 
 void SliderBankInstrument::bind(const TelemetrySnapshot& snap) {
@@ -168,28 +185,35 @@ void SliderBankInstrument::render(sf::RenderWindow& window) {
     m_accelSlider.render(window, m_accelVal, 0.f, m_accelVal, "g");        // 有量纲：加速度 g
 }
 
+void SliderBankInstrument::layoutForWindow(const sf::RenderWindow& window) {
+    // 左下角锚定：PWR 贴底（距下缘 SLIDER_BOTTOM_MARGIN），其余自下而上堆叠
+    float bottom = static_cast<float>(window.getSize().y) - SLIDER_BOTTOM_MARGIN;
+    m_pwrSlider.setPosition(sf::Vector2f(SLIDER_X0, bottom));
+    m_abSlider.setPosition(sf::Vector2f(SLIDER_X0, bottom - SLIDER_ROW_GAP));
+    m_accelSlider.setPosition(sf::Vector2f(SLIDER_X0, bottom - SLIDER_ROW_GAP * 2.f));
+}
+
 // ============================================================
 // ReactorButtonControl
 // ============================================================
 
-ReactorButtonControl::ReactorButtonControl(float x0, float y) {
+ReactorButtonControl::ReactorButtonControl() {
     const float w = BTN_W;
     const float h = BTN_H;
-    const float g = BTN_GAP;
 
-    auto mkBtn = [&](Button& b, const char* label, float x,
+    // 位置由 layoutForWindow 统一右锚定，构造只建样式与回调
+    auto mkBtn = [&](Button& b, const char* label,
                      sf::Color hov, sf::Color prs) {
         b.setText(label);
-        b.setPosition(sf::Vector2f(x, y));
         b.setSize(sf::Vector2f(w, h));
         b.setColors(BTN_IDLE, hov, prs);
     };
 
-    mkBtn(m_btnStartup,  "STARTUP",  x0,            BTN_START_HOVER,  BTN_START_PRESS);
-    mkBtn(m_btnStandby,  "STANDBY",  x0 + (w+g),    BTN_START_HOVER,  BTN_START_PRESS);
-    mkBtn(m_btnCombat,   "COMBAT",   x0 + (w+g)*2.f, BTN_COMBAT_HOVER, BTN_COMBAT_PRESS);
-    mkBtn(m_btnShutdown, "SHUTDOWN", x0 + (w+g)*3.f, BTN_DANGER_HOVER, BTN_DANGER_PRESS);
-    mkBtn(m_btnDepress,  "DEPRESS",  x0 + (w+g)*4.f, BTN_DANGER_HOVER, BTN_DANGER_PRESS);
+    mkBtn(m_btnStartup,  "STARTUP",  BTN_START_HOVER,  BTN_START_PRESS);
+    mkBtn(m_btnStandby,  "STANDBY",  BTN_START_HOVER,  BTN_START_PRESS);
+    mkBtn(m_btnCombat,   "COMBAT",   BTN_COMBAT_HOVER, BTN_COMBAT_PRESS);
+    mkBtn(m_btnShutdown, "SHUTDOWN", BTN_DANGER_HOVER, BTN_DANGER_PRESS);
+    mkBtn(m_btnDepress,  "DEPRESS",  BTN_DANGER_HOVER, BTN_DANGER_PRESS);
 
     m_btnStartup.setCallback([this]()  { if (m_queue) m_queue->push(UICommandType::ReactorStartup); });
     m_btnStandby.setCallback([this]()  { if (m_queue) m_queue->push(UICommandType::ReactorStandby); });
@@ -217,6 +241,17 @@ void ReactorButtonControl::render(sf::RenderWindow& window) {
     m_btnDepress.render(window);
 }
 
+void ReactorButtonControl::layoutForWindow(const sf::RenderWindow& window) {
+    // 右上角锚定：整组右缘贴右（距右缘 BTN_RIGHT_MARGIN），y 顶部固定
+    float x0 = static_cast<float>(window.getSize().x) - BTN_GROUP_W - BTN_RIGHT_MARGIN;
+    const float y = BTN_ROW_Y;
+    m_btnStartup.setPosition(sf::Vector2f(x0, y));
+    m_btnStandby.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP), y));
+    m_btnCombat.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP) * 2.f, y));
+    m_btnShutdown.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP) * 3.f, y));
+    m_btnDepress.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP) * 4.f, y));
+}
+
 // ============================================================
 // GameUI
 // ============================================================
@@ -230,14 +265,13 @@ GameUI::GameUI() {
     m_sliderBank = std::make_unique<SliderBankInstrument>();
     m_sliderPanel.instruments().push_back(std::move(m_sliderBank));
 
-    // 右上角：弹药面板（动态）+ 反应堆控制按钮
-    m_ammoPanel      = std::make_unique<AmmoPanel>(RIGHT_PANEL_X, RIGHT_PANEL_Y0);
-    m_reactorButtons = std::make_unique<ReactorButtonControl>(BTN_X0, BTN_ROW_Y);
+    // 右上角：弹药面板（动态）+ 反应堆控制按钮（位置由 layoutForWindow 锚定）
+    m_ammoPanel      = std::make_unique<AmmoPanel>(RIGHT_PANEL_Y0, 1);   // 弹药条（右锚定）
+    m_reactorButtons = std::make_unique<ReactorButtonControl>();
     m_rightPanel.instruments().push_back(std::move(m_ammoPanel));
     m_rightPanel.controls().push_back(std::move(m_reactorButtons));
 
-    m_fpsText.setPosition(sf::Vector2f(FPS_DISPLAY_X, FPS_DISPLAY_Y));
-    m_fpsText.setText("FPS: --");
+    m_fpsText.setText("FPS: --");   // 位置由 layoutForWindow 右下锚定
 }
 
 void GameUI::update(const TelemetrySnapshot& snap) {
@@ -251,6 +285,17 @@ void GameUI::render(sf::RenderWindow& window) {
     m_sliderPanel.render(window);
     m_rightPanel.render(window);
     m_fpsText.draw(window);
+}
+
+void GameUI::layoutForWindow(const sf::RenderWindow& window) {
+    m_leftPanel.layoutForWindow(window);    // 左上角（绝对偏移，内部 no-op）
+    m_sliderPanel.layoutForWindow(window);  // 左下角滑条组
+    m_rightPanel.layoutForWindow(window);   // 右上角弹药 + 反应堆按钮
+    // FPS 右下角锚定
+    sf::Vector2u ws = window.getSize();
+    m_fpsText.setPosition(sf::Vector2f(
+        static_cast<float>(ws.x) - FPS_RIGHT_MARGIN,
+        static_cast<float>(ws.y) - FPS_BOTTOM_MARGIN));
 }
 
 void GameUI::setFPS(float fps) {

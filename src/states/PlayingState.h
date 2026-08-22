@@ -47,7 +47,6 @@ private:
 
     sf::View m_gameView;
     sf::View m_uiView;
-    sf::FloatRect m_letterboxViewport{{0.f, 0.f}, {1.f, 1.f}};
     float m_currentZoom = 1.0f;
 
     // ── 游戏世界 ──
@@ -95,12 +94,11 @@ private:
 
     // ── 预计算鼠标坐标（每帧一次，避免 OS 重复查询）──
     sf::Vector2f m_mouseWorld;  // 游戏世界坐标
-    sf::Vector2f m_mouseUI;     // UI 坐标
 
     // ── 内部方法 ──
     void initWorld();
     void destroyWorld();
-    void applyLetterbox();  // 根据当前窗口大小计算并应用 letterbox viewport
+    void rebuildUiView();  // 全窗 uiView（UI 坐标 = 窗口像素）+ 重建模糊 RT
     void updateEntities(float deltaTime);
     void processCollisions(float dt);
     void detonateBeamNukes();  // 空格：引爆己方驾束核弹（当前位置空爆）

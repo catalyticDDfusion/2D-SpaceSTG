@@ -121,10 +121,10 @@ void PlayingState::initWorld() {
     m_bulletId = 0;
     m_currentZoom = 1.0f;
     m_gameView.setCenter(m_playerShip->getPosition());
-    m_gameView.setSize(sf::Vector2f(1600.f, 1200.f));
 
-    // 初始化 letterbox viewport（否则要等第一次 resize 事件才正确）
-    applyLetterbox();
+    // 视野每帧由 update 按窗口像素设定；uiView 全窗 + 初次 UI 四角锚定 layout
+    rebuildUiView();
+    if (m_window) m_ui.layoutForWindow(*m_window);
 }
 
 void PlayingState::destroyWorld() {
@@ -145,33 +145,15 @@ void PlayingState::destroyWorld() {
 }
 
 // ============================================================
-// applyLetterbox — 根据窗口实际尺寸计算并应用 letterbox viewport
+// rebuildUiView — 重置模糊 RT + 确保 uiView 全窗 viewport
 // ============================================================
+// uiView 尺寸/中心每帧在 update 中显式对齐窗口像素（固定像素四角锚定，不缩放），
+// 此处只管 viewport 与 RT。gameView 每帧在 update 中按窗口像素 × zoom 重建。
 
-void PlayingState::applyLetterbox() {
+void PlayingState::rebuildUiView() {
     if (!m_window) return;
 
-    auto size = m_window->getSize();
-    float targetRatio = 1600.f / 1200.f;
-    float windowRatio = static_cast<float>(size.x) / static_cast<float>(size.y);
-
-    float sizeX = 1.f, sizeY = 1.f;
-    float posX  = 0.f, posY  = 0.f;
-
-    if (windowRatio > targetRatio) {
-        sizeX = targetRatio / windowRatio;
-        posX  = (1.f - sizeX) / 2.f;
-    } else {
-        sizeY = windowRatio / targetRatio;
-        posY  = (1.f - sizeY) / 2.f;
-    }
-    m_letterboxViewport = sf::FloatRect({posX, posY}, {sizeX, sizeY});
-
-    m_gameView = m_window->getDefaultView();
-    m_gameView.setViewport(m_letterboxViewport);
-
-    m_uiView = m_window->getDefaultView();
-    m_uiView.setViewport(m_letterboxViewport);
+    m_uiView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
 
     // ★ 窗口尺寸变化后重建模糊 RT，使光晕/尾焰分辨率跟随窗口
     m_simpleExhaust.resetRT();
@@ -216,8 +198,9 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     }
 
     // 窗口拉伸
-    if (const auto* resized = event.getIf<sf::Event::Resized>()) {
-        applyLetterbox();
+    if (event.is<sf::Event::Resized>()) {
+        rebuildUiView();
+        m_ui.layoutForWindow(window);
     }
 
     // 滚轮缩放
@@ -277,10 +260,17 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 void PlayingState::update(float deltaTime) {
     if (!m_playerShip) return;
 
-    // 视图跟随
+    // 视图跟随：世界视图尺寸 = 窗口像素 × zoom（视野随窗口变大）；
+    // uiView 显式对齐窗口像素（UI 坐标 = 窗口像素，固定大小不缩放）。
     m_gameView.setCenter(m_playerShip->getPosition());
-    m_gameView.setSize(sf::Vector2f(1600.f, 1200.f) * m_currentZoom);
-    if (m_window) m_window->setView(m_gameView);
+    if (m_window) {
+        sf::Vector2u ws = m_window->getSize();
+        sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
+        m_gameView.setSize(winSizeF * m_currentZoom);
+        m_uiView.setSize(winSizeF);
+        m_uiView.setCenter(winSizeF / 2.f);
+        m_window->setView(m_gameView);
+    }
 
     // ── ★ 新流程: 输入 → Cmd → 执行 → 物理 ──
 
@@ -288,9 +278,8 @@ void PlayingState::update(float deltaTime) {
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
-    // ★ 预计算鼠标世界/UI坐标（每帧一次，后续消费者复用）
+    // ★ 预计算鼠标世界坐标（每帧一次，后续消费者复用）
     m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
-    m_mouseUI    = m_window->mapPixelToCoords(input.mousePixel, m_uiView);
 
     // 2. PlayerCmd 生成 ShipCommand
     ShipCommand playerCmd = m_playerCmd.build(input, uiCmds);
@@ -310,11 +299,17 @@ void PlayingState::update(float deltaTime) {
     playerCmd.fireGun.aimPoint = m_mouseWorld;
     playerCmd.aimPoint         = m_mouseWorld;   // ★ 常开瞄准点同样用世界坐标 (驱动炮管预转)
 
-    // 3. ShipPlayer 执行命令
-    auto results = m_playerShip->executeCommand(
-        playerCmd, deltaTime, m_bullets, m_missiles, m_enemies, m_bulletId);
+    // 3. 玩家: 设状态 → 物理积分 → 开火（开火用积分后炮口，消除子弹出生点滞后）
+    std::vector<TelemetrySnapshot::Feedback> results =
+        m_playerShip->executeCommand(playerCmd, deltaTime);
+    m_playerShip->updatePhysics(deltaTime);
+    {
+        auto fireRes = m_playerShip->fireWeapons(
+            playerCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
+        results.insert(results.end(), fireRes.begin(), fireRes.end());
+    }
 
-    // 4. 敌人: EnemyCmd → ShipCommand → executeCommand
+    // 4. 敌人: EnemyCmd → 设状态 → 物理积分 → 开火
     for (auto& enemy : m_enemies) {
         if (enemy.isDead()) continue;
 
@@ -332,18 +327,9 @@ void PlayingState::update(float deltaTime) {
             deltaTime,
             enemy.enemyNavParams);
 
-        // 枪瞄准点: 世界空间 (从 EnemyCmd 的 aimPoint 拿到)
-        // EnemyCmd 产出 aimPoint 已经在世界坐标
-
-        enemy.executeCommand(enemyCmd, deltaTime,
-                              m_bullets, m_missiles, m_bulletId,
-                              m_playerShip.get());
-    }
-
-    // 5. 物理更新
-    m_playerShip->updatePhysics(deltaTime);
-    for (auto& enemy : m_enemies) {
-        if (!enemy.isDead()) enemy.updatePhysics(deltaTime);
+        enemy.executeCommand(enemyCmd, deltaTime);
+        enemy.updatePhysics(deltaTime);
+        enemy.fireWeapons(enemyCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
     }
 
     // ★ 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd
@@ -619,18 +605,18 @@ void PlayingState::processCollisions(float dt) {
 
     static constexpr float MASS_SIGMA   = 0.7f;         // log10 空间 σ (放宽质量随机范围)
     static constexpr float LIFETIME_K   = 0.003f;       // lifetime = k * √E_kinetic (系数缩 10 倍砍寿命)
-    static constexpr float MIN_MASS_KG  = 5e-5f;        // 0.05g 下限
+    static constexpr float MIN_MASS_KG  = 5e-6f;        // 0.005g 下限
     static constexpr int   MAX_FRAGS    = 300;           // 全局破片上限
     static constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, 避开 t=0 自击
 
     for (const auto& hi : allHits) {
         if (!hi.projMaterial || !hi.plateMaterial || hi.impactSpeed_mps < 1.f) continue;
 
-        // 能量阈值: <100J 不生成
+        // 能量阈值: <20J 不生成
         float projMass = hi.projMaterial->density * 3.14159265f
                        * hi.projRadius_m * hi.projRadius_m * hi.projLength_m;
         float eImpact = 0.5f * projMass * hi.impactSpeed_mps * hi.impactSpeed_mps;
-        if (eImpact < 100.f) continue;
+        if (eImpact < 20.f) continue;
 
         // 已达上限，跳过
         if (static_cast<int>(m_fragments.size()) >= MAX_FRAGS) break;
@@ -655,7 +641,6 @@ void PlayingState::processCollisions(float dt) {
                 float m = massDist(m_rng);
                 // 质量截断
                 if (m < std::max(medianMass * 0.1f, MIN_MASS_KG)) continue;
-                if (m > medianMass * 5.f) continue;
 
                 float ang = std::clamp(angleDist(m_rng), -coneAngle, coneAngle);
                 float vel = std::max(velDist(m_rng), 10.f);
@@ -807,6 +792,9 @@ void PlayingState::cleanupDeadEntities() {
 // ============================================================
 
 void PlayingState::render(sf::RenderWindow& window) {
+    // ★ 相机在物理更新后、绘制前对准舰船当前位置（消除"相机滞后一帧"导致的
+    //   高速度画面抖动）：update 开头的 setCenter 供鼠标世界映射用，此处用最新位置。
+    m_gameView.setCenter(m_playerShip->getPosition());
     window.setView(m_gameView);
 
     // ══ RenderLayer::ShipBody — 船体（不透明填充+甲带），在玩法元素背面 ══

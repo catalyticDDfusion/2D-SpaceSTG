@@ -15,6 +15,30 @@ namespace SliderText {
     constexpr unsigned TICK_SIZE  = 14;   // 对数条刻度标签
 }
 
+// ============================================================
+// 滑条几何偏移常量（文本锚点相对血条左上角 pos 的像素偏移）
+// 按 type 分档：每档的 标签/上下限/当前值 位置独立定义
+// ============================================================
+namespace SliderGeom {
+    // type == 0（HUD 纵向堆叠档）：标签悬于血条上方，数值在血条右端外
+    constexpr float T0_LABEL_DX    = 0.f;     // 标签水平（与血条左缘对齐）
+    constexpr float T0_LABEL_DY    = -32.f;   // 标签垂直（血条上方）
+    constexpr float T0_LIMIT_GAP   = 3.f;     // 上下限距血条下缘
+    constexpr float T0_UPPER_INSET = 46.f;    // 上限文本自血条右缘向内缩进（≈4字符宽）
+    constexpr float T0_VALUE_DX    = 8.f;     // 数值距血条右缘
+    constexpr float T0_VALUE_DY    = -22.f;   // 数值垂直（略高于血条上缘）
+
+    // type == 1（行内档，AmmoPanel 用）：标签在血条左侧同行，数值与标签近同基线
+    constexpr float T1_LABEL_DX    = -65.f;   // 标签整体左移至血条外
+    constexpr float T1_LABEL_DY    = -10.f;
+    constexpr float T1_LIMIT_GAP   = 1.f;
+    constexpr float T1_UPPER_INSET = 46.f;
+    constexpr float T1_VALUE_DX    = 8.f;
+    constexpr float T1_VALUE_DY    = -8.f;
+}
+
+// 滑条文本/刻度颜色已统一至 HUDLayout（layout/DefaultLayout.h），此处不再定义。
+
 // 通用的文字渲染基类
 class TextRender {
 protected:
@@ -67,7 +91,7 @@ private:
     float barWidth;      // 血条宽（横向）
     float barHeight;     // 血条高
     float currentPercent; // 0-1
-    int type; // 0线性，1指数
+    int type=0; // 排版，0默认，1小一号
     bool hasIndicator;  // 是否画指示三角（玩家可控量）
     float m_invLogRange = 1.f;  // ★ 指数档分母常量（构造时缓存）
     sf::Vector2f pos = sf::Vector2f(100.f, 100.f); // 位置（血条左上角）

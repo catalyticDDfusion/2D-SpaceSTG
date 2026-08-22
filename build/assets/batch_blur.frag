@@ -1,5 +1,4 @@
 // batch_blur.frag — 3×3 Cauchy 模糊 (9 采样, ~5× 快于 7×7)
-// 批量子弹光晕用, 配合十字光点产生曳光效果
 // GLSL 1.20 兼容 (SFML)
 
 uniform sampler2D texture;

@@ -28,7 +28,7 @@ public:
     float coreFraction   = 0.12f;  // 光晕占比
     float glowBrightness = 1.0f;   // 亮度倍率
     float excessScale    = 1.5f;   // 功率→范围
-    float zoomPower      = -0.7f;
+    float zoomPower      = -0.9f;
 
     // ---- 批量参数 ----
     float batchRadius   = 8.f;

@@ -228,8 +228,9 @@ StateMachine (状态栈)
 
 1. **input → Cmd**: `InputSnapshot::capture()` + `m_playerCmd.build()` → 产出 `ShipCommand`
 2. **AI → Cmd**: `m_enemyCmd.build(telemetry, playerPos, ...)` → 产出 `ShipCommand`
-3. **Cmd → Entity**: `ShipPlayer::executeCommand(cmd)` / `ShipEnemy::executeCommand(cmd)`（内含 CIWS/火控）
-4. **物理更新**: ShipPlayer/ShipEnemy `updatePhysics(dt)`
+3. **Cmd → Entity（设状态）**: `ShipPlayer::executeCommand(cmd)` / `ShipEnemy::executeCommand(cmd)` — 仅设推进/旋转/反应堆意图，不开火
+4. **物理更新**: ShipPlayer/ShipEnemy `updatePhysics(dt)` — 积分 position/angle
+4b. **开火（积分后）**: `fireWeapons(cmd, dt, ...)` — 主炮/CIWS/拦截批次/导弹发射。用积分后炮口位置，消除"子弹出生点落后渲染船体"的一帧滞后
 5. **碰撞检测**: `processCollisions(dt)` — 导弹 Swept AABB 粗筛 → 装甲线段求交；子弹 vs 装甲 ArmorFrag 逐板侵彻；破片生成(ejecta/spall→碎片 Bullet)。★ 必须先于弹丸 update（射线从 pre-move 位置出发）
 6. **弹丸更新**: bullets/fragments/missiles `update(dt)` + explosions/particles
 7. **尾焰伤害**: `ShipPlayer::applyExhaustDamage()` — AreaDamage锥内热剥蚀+烧蚀粒子

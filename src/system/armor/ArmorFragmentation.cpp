@@ -118,10 +118,10 @@ static void computeEjecta(const Input& in, float craterDepth, float craterRadius
     float eAvail  = eImpact - eCrater;
     if (eAvail < 0.f) eAvail = 0.f;
 
-    // 3. 蒸发量 (最多 50% 可用能)
+    // 3. 蒸发量 (最多 50% 可用能, 且80% 等离子质量上限)
     float eVaporRatio = std::clamp(in.impactSpeed_mps / s->soundSpeed_mps - 0.5f, 0.f, 0.5f);
     float mVapor = (s->eVapor > 0.f)
-        ? std::min(eVaporRatio * eAvail / s->eVapor, mCrater) : 0.f;
+        ? std::min(eVaporRatio * eAvail / s->eVapor, 0.8f * mCrater) : 0.f;
 
     // 4. 固体剩余质量
     float mSolid = mCrater - mVapor;

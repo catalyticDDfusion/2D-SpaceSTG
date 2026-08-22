@@ -25,6 +25,7 @@ public:
     void handleEvent(const sf::Event& event, const sf::RenderWindow& window,
                      CommandQueue& cmdQueue);
     void render(sf::RenderWindow& window);
+    void layoutForWindow(const sf::RenderWindow& window);
 
     // 直接访问 children（简单场景下外部直接操作用）
     std::vector<std::unique_ptr<Instrument>>& instruments() { return m_instruments; }

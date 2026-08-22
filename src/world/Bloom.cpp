@@ -166,7 +166,7 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
             float len = std::hypot(dx, dy);
             if (len < 0.5f) { x1 = x0 + 0.5f; y1 = y0; len = 0.5f; dx = 0.5f; dy = 0.f; }
             // ★ per-trail 半宽: 各弹种/弹射物自带宽度 × 缩放, 取代全局 spotR
-            float halfW = std::max(m_trails[i].width * zoomScale, 0.5f);
+            float halfW = std::max(std::sqrt(m_trails[i].width) * zoomScale * 20.f, 0.5f*zoomScale);
             float nx = -dy / len * halfW;
             float ny =  dx / len * halfW;
 

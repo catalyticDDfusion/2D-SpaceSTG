@@ -65,15 +65,13 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
 }
 
 // ============================================================
-// executeCommand
+// executeCommand — 设状态（积分前）
 // ============================================================
+// 只设推进/旋转意图；开火（CIWS/拦截/主炮）在 updatePhysics 之后由
+// fireWeapons 用积分后炮口位置执行，避免子弹出生点落后渲染的船体。
 
 std::vector<TelemetrySnapshot::Feedback>
-ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
-                           std::vector<Bullet>& bullets,
-                           std::list<Missile>& missiles,
-                           int& bulletId,
-                           const ShipPlayer* player) {
+ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
     std::vector<TelemetrySnapshot::Feedback> results;
 
     // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向；反应质量从储罐抽取 ──
@@ -128,6 +126,21 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt,
             applyTorque(alpha * I);
         }
     }
+
+    return results;
+}
+
+// ============================================================
+// fireWeapons — 开火（物理积分后）
+// ============================================================
+// 用积分后的 position/angle 计算炮口：CIWS/动能拦截、发射管、主炮。
+
+std::vector<TelemetrySnapshot::Feedback>
+ShipEnemy::fireWeapons(const ShipCommand& cmd, float dt,
+                       std::vector<Bullet>& bullets,
+                       std::list<Missile>& missiles,
+                       int& bulletId) {
+    std::vector<TelemetrySnapshot::Feedback> results;
 
     // ── CIWS + 动能拦截（目标由 FireControl 分配 → 拦截队列，发射管自取）──
     {
