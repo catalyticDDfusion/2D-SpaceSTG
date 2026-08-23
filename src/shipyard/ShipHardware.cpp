@@ -14,7 +14,7 @@ namespace {
 std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
     if (w.kind == WarheadDef::Kind::Nuclear)
         return std::make_unique<NuclearWarhead>(w.yield_J, w.plasmaMass_kg);
-    return std::make_unique<KineticWarhead>(w.material, w.radius_m, w.length_m);
+    return std::make_unique<KineticWarhead>(w.material, w.mass_kg);
 }
 
 // ════════════════════════════════════════════════════════════

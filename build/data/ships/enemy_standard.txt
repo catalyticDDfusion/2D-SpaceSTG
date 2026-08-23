@@ -210,7 +210,7 @@ canCookoff = false
 mission = AntiShip
 canBeamRiding = false
 [module.magazine.slot]
-missile = "hv_ar"
+missile = "N_ASV"
 count = 9999
 navGain = 0.5
 fuze = Proximity
@@ -252,7 +252,7 @@ canCookoff = false
 mission = Interceptor
 canBeamRiding = false
 [module.magazine.slot]
-missile = "kinetic_int"
+missile = "KE_IV"
 count = 9999
 navGain = 0.5
 fuze = Contact

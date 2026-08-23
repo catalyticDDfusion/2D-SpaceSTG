@@ -1,7 +1,8 @@
 #include "NuclearWarhead.h"
 #include "../../armor/ArmorSystem.h"       // ArmorSystem (complete type)
-#include "../../../entities/Missile.h"     // warHeadExplosion, Missile
+#include "../../../entities/Missile.h"     // Missile
 #include "../../../world/AreaDamage.h"   // AreaDamage::ProcessNuke
+#include "../../../world/music.h"        // SoundEffectPlayer (核弹音效内置)
 #include <cmath>
 #include <algorithm>
 
@@ -14,9 +15,9 @@ NuclearWarhead::NuclearWarhead(float yield_J, float mass_kg,
     this->mass_kg = mass_kg;  // 基类字段：既是物理质量也是等离子体质量
 }
 
-warHeadExplosion NuclearWarhead::detonate(const DetonationContext& ctx) const {
-    const float df = 150.f;
-    warHeadExplosion expl(ctx.position, ctx.velocity * 0.1f, m_radius_m, df);
+void NuclearWarhead::detonate(const DetonationContext& ctx) const {
+    // 视听效果内置到战斗部：核弹音效
+    SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
 
     // --- 收集范围内所有装甲 (平等遍历) ---
     std::vector<ArmorSystem*> inRange;
@@ -80,6 +81,4 @@ warHeadExplosion NuclearWarhead::detonate(const DetonationContext& ctx) const {
 
         armor.FlushFrameImpulse();
     }
-
-    return expl;
 }

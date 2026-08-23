@@ -10,7 +10,6 @@ class Body;
 class ParticleSystem;
 class SimpleExhaustRenderer;
 class Warhead;
-class warHeadExplosion;
 
 class Missile : public Rocket {
 private:
@@ -18,6 +17,7 @@ private:
     ArmorSystem m_armor;
     float selfDestructTimer = 0.f; // 燃料耗尽后的自毁计时器
     float m_bodyLength      = 2.f;  // 弹长 (m)，AABB 半宽计算用
+    float m_bodyWidth       = 0.2f; // 弹宽 (m)，动能穿甲宽度 (等宽铁柱)
     float m_wastedTimer   = 0.f;   // 飞越目标后的计时器 (>3s → 自毁)
     float m_noTargetTimer = 0.f;   // 目标死亡后的计时器 (>3s → 自毁)
     bool  m_isInterceptor = false; // 是否为拦截弹 (动能弹头)
@@ -54,9 +54,9 @@ public:
     unsigned long long getId() const { return m_id; }
     bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }
 
-    /// 引爆：委托给战斗部
-    warHeadExplosion detonate(const std::vector<ArmorSystem*>& allTargets,
-                               std::list<Missile>& missiles);
+    /// 引爆：委托给战斗部（战斗部自内置伤害+视听）
+    void detonate(const std::vector<ArmorSystem*>& allTargets,
+                  std::list<Missile>& missiles);
 
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
     void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }
@@ -68,6 +68,7 @@ public:
 
     bool isDead() const override;
     sf::FloatRect getBounds() const override;
+    float getBodyWidth() const { return m_bodyWidth; }   // ★ 动能穿甲宽度 (等宽铁柱)
 
     sf::FloatRect GetSweptAABB(float dt) const;
     sf::Vector2f getPrevPosition() const { return m_prevPos; }
@@ -75,19 +76,4 @@ public:
 private:
     ParticleSystem* m_particles = nullptr;
     SimpleExhaustRenderer* m_exhaust = nullptr;
-};
-
-class warHeadExplosion {
-public:
-    sf::Vector2f position;
-    sf::Vector2f velocity;
-    sf::CircleShape shape;
-    float damageFalloff;
-    float timer;
-    float maxTime;
-
-    warHeadExplosion(sf::Vector2f pos, sf::Vector2f vel, float maxRadius, float damageFalloff);
-    void update(float deltaTime);
-    void draw(sf::RenderWindow& window) const;
-    bool isDead() const;
 };

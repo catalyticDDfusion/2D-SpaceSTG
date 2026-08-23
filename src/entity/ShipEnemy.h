@@ -7,6 +7,7 @@
 #include "../ui/core/TelemetrySnapshot.h"
 #include "../shipyard/ShipConfig.h"
 #include "../shipyard/ShipHardware.h"
+#include "../shipyard/ShipMassModel.h"
 #include "../world/Nagv.h"            // EnemyNavParams
 #include <SFML/Graphics.hpp>
 #include <vector>
@@ -89,6 +90,10 @@ private:
     // ── 角运动参数 ──
     float m_maxAngVel   = 180.f;   // °/s
     float m_maxAngAccel = 240.f;   // °/s²
+    float m_wheelTorque = 0.f;     // 魔法动量轮扭矩上限 (N·m)
+
+    // ── 质量模型（质心 + 转动惯量唯一来源）──
+    ShipMassModel m_mass;
 
     // ── 外观 ──
     ParticleSystem* m_particles = nullptr;

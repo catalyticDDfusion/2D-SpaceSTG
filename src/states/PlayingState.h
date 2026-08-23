@@ -55,7 +55,6 @@ private:
     std::vector<Bullet> m_bullets;
     std::vector<Bullet> m_fragments;       // 破片 (复用 Bullet, 短寿命)
     std::list<Missile> m_missiles;
-    std::vector<warHeadExplosion> m_explosions;
     GameUI m_ui;
     int m_bulletId = 0;
     std::mt19937 m_rng{42};               // 破片生成 RNG (固定种子可复现)

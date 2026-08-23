@@ -1,7 +1,5 @@
 #include "KineticWarhead.h"
-#include "../../../entities/Missile.h"  // warHeadExplosion
 
-// 动能战斗部不爆炸 — 返回微小视觉标记（闪烁点）
-warHeadExplosion KineticWarhead::detonate(const DetonationContext& ctx) const {
-    return warHeadExplosion(ctx.position, sf::Vector2f(0.f, 0.f), 5.f, 0.f);
-}
+// 动能战斗部不引爆、无视听。detonate() 为空操作——伤害全走碰炸蜕皮成钢柱
+// （PlayingState 近炸分支跳过动能，动能永远碰炸），不经此函数。
+// 空实现保留以符合同一抽象接口。

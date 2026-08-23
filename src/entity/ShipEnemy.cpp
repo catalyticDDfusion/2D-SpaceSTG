@@ -30,7 +30,7 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
 // ============================================================
 
 ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
-    : Body(pos, vel, ShipDryMassKg(cfg), 0.f, 0.f)   // 推进剂由储罐提供, Body 初始 fuel 0
+    : Body(pos, vel, 1.f, 0.f, 0.f)   // 推进剂由储罐提供, Body 初始 fuel 0; dryMass 由质量模型覆盖
     , m_fireControl(1, cfg.combat)   // ownerType = 1 (enemy side)
 {
     // ── 推进参数：从引擎模块读 Chemical 二参数（推力/排气速度）──
@@ -49,12 +49,20 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     }
     fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
 
-    // ── 角运动 ──
+    // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型，"干质量"退役）──
     setAngularMode(AngularMode::Simulated);
     m_maxAngVel   = cfg.maxAngularVel_dps;
     m_maxAngAccel = cfg.angularAccel_dps2;
-    float L = (cfg.colliderH > cfg.colliderW) ? cfg.colliderH : cfg.colliderW;
-    setShapeFactor(L * L / 12.f);
+    m_mass.build(cfg);
+    dryMass = m_mass.structuralMass;
+    float m; sf::Vector2f com; float fullI;
+    m_mass.evaluate(1.f, m, com, fullI);   // 满载质心/惯量（初始满燃料）
+    setComLocal(com);
+    setMomentOfInertia(fullI);
+    // 动量轮扭矩：0 → 满载时恰好满足 maxAngAccel（I 大 → 实际 α 小 → 真变慢）
+    m_wheelTorque = (cfg.reactionWheelTorque_Nm > 0.f)
+        ? cfg.reactionWheelTorque_Nm
+        : cfg.angularAccel_dps2 * (3.14159265f / 180.f) * fullI;
 
     // ── AI 导航参数 ──
     enemyNavParams.optimalDistance  = 750.f + rand() % 200;
@@ -123,7 +131,11 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
             }
 
             float I = getMomentOfInertia();
-            applyTorque(alpha * I);
+            // 魔法动量轮：请求扭矩 = α·I，轮子固定扭矩上限截断（I 大 → 实际 α 小 → 真变慢）
+            float torque = alpha * I;
+            if (torque >  m_wheelTorque) torque =  m_wheelTorque;
+            if (torque < -m_wheelTorque) torque = -m_wheelTorque;
+            applyTorque(torque);
         }
     }
 
@@ -204,6 +216,17 @@ TelemetrySnapshot::Feedback ShipEnemy::executeGun(const ShipCommand::FireGun& fg
 // ============================================================
 
 void ShipEnemy::updatePhysics(float dt) {
+    // 燃料消耗 → 实时移动质心 / 降低转动惯量（"干质量"退役，质量来自质量模型）
+    fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
+    {
+        float cap = m_fluid.getCapacity(FluidType::Deut) + m_fluid.getCapacity(FluidType::H2O);
+        float frac = (cap > 0.f) ? fuelMass / cap : 0.f;
+        float cm; sf::Vector2f ccom; float cI;
+        m_mass.evaluate(frac, cm, ccom, cI);
+        setComLocal(ccom);
+        setMomentOfInertia(cI);
+    }
+
     Body::update(dt);
     if (angularVelocity >  m_maxAngVel) angularVelocity =  m_maxAngVel;
     if (angularVelocity < -m_maxAngVel) angularVelocity = -m_maxAngVel;
@@ -228,9 +251,11 @@ void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir)
     float drawn = m_fluid.draw(FluidType::H2O, mdot * dt);   // 实际抽到的反应质量
     if (drawn <= 0.f) return;
 
-    // 按实际流率反推推力并施加
+    // 按实际流率反推推力并施加；在喷管尾缘施力（力臂 → 力矩），无 Nozzle 模块 → 回退船中心
     float thrustN = (drawn / dt) * m_exhaustVelocity_mps;
-    applyForce(d * thrustN);
+    sf::Vector2f nozzle = (m_hardware.nozzleModuleId >= 0)
+        ? armor.LocalToWorld(m_hardware.nozzleTailLocal) : position;
+    applyForceAt(d * thrustN, nozzle);
 
     fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
 }

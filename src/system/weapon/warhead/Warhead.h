@@ -5,7 +5,6 @@
 
 class Missile;
 class ArmorSystem;
-class warHeadExplosion;
 
 // ============================================================
 // DetonationContext — 战斗部引爆时所需的外部信息
@@ -29,8 +28,8 @@ public:
     float mass_kg = 0.f;
 
     // 引爆（近炸 / 碰炸 / 空爆）
-    // 返回爆炸视觉特效
-    virtual warHeadExplosion detonate(const DetonationContext& ctx) const = 0;
+    // 只做伤害。视听效果由战斗部自己内置（核弹闪光+音效等）。
+    virtual void detonate(const DetonationContext& ctx) const = 0;
 
     virtual const char* getName() const = 0;
 

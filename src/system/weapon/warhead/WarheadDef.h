@@ -12,10 +12,10 @@ struct WarheadDef {
     enum class Kind { Kinetic, Nuclear };
     Kind kind = Kind::Kinetic;
 
-    // Kinetic（→ KineticWarhead: 材料+半径+长度 → 质量推导）
+    // Kinetic（→ KineticWarhead: 材料+固定质量。战斗部只有质量，无几何。
+    //   碰撞宽度=弹体宽 bodyWidth, 有效厚度由"当前总质量/(截面积·密度)"反推）
     const Material* material = &Materials::STEEL;
-    float radius_m = 0.10f;
-    float length_m = 0.02f;
+    float mass_kg = 5.f;                 // ★ 战斗部质量（固定铁坨）
 
     // Nuclear（→ NuclearWarhead: 能量 + 等离子体质量）
     float yield_J       = 4.184e13f;   // 10 kt TNT

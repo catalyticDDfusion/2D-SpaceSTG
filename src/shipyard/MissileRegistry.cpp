@@ -58,8 +58,7 @@ bool applyWarhead(WarheadDef& w, const std::string& k, const std::string& v) {
     using namespace ValueParse;
     if (k == "kind")       { int e; if (!matchEnum(kWarKindK, trim(v), e)) return false; w.kind = (WarheadDef::Kind)e; return true; }
     if (k == "material")   { const Material* m = ShipConfigIO::materialByName(trim(v).c_str()); if (!m) return false; w.material = m; return true; }
-    if (k == "radius")     { float f; if (!parseFloat(v, f)) return false; w.radius_m = f; return true; }
-    if (k == "length")     { float f; if (!parseFloat(v, f)) return false; w.length_m = f; return true; }
+    if (k == "mass")       { float f; if (!parseFloat(v, f)) return false; w.mass_kg = f; return true; }
     if (k == "yield")      { float f; if (!parseFloat(v, f)) return false; w.yield_J = f; return true; }
     if (k == "plasmaMass") { float f; if (!parseFloat(v, f)) return false; w.plasmaMass_kg = f; return true; }
     return false;
