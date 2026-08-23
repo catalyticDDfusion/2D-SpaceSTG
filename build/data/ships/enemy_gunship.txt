@@ -123,7 +123,9 @@ type = PowerStorage
 canCookoff = false
 [module.tank]
 fluid = H2O
+capacity = 16755162
 priority = 0
+reserveFraction = 0.1
 [module]
 name = "Engine"
 role = Engine
@@ -181,8 +183,15 @@ canCookoff = false
 mission = AntiShip
 canBeamRiding = false
 [module.magazine.slot]
-missile = "hv_ar"
-count = 9999
+missile = "N_ASV"
+count = 256
+navGain = 0.5
+fuze = Proximity
+proxDist = 200
+contactStandoff = 10
+[module.magazine.slot]
+missile = "KE_IV"
+count = 512
 navGain = 0.5
 fuze = Proximity
 proxDist = 200
@@ -203,7 +212,7 @@ color = 200,200,200
 type = Attack
 canCookoff = false
 [module.launcher]
-cooldown = 0.3
+cooldown = 0.1
 [module]
 name = "NewModule"
 role = Nozzle

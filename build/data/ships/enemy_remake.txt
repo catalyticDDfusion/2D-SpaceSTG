@@ -1,12 +1,12 @@
 # Space STG ship config (written by ShipConfigIO::save)
-version = 4
+version = 5
 prefabId = "enemy_standard"
 name = "Enemy Fighter"
 baseClass = Rocket
 structureMass = 0
 maxAngularVel = 240
 angularAccel = 360
-blockWidth = 0.100000001
+blockWidth = 0.1
 armorSegmentLen = 10
 colliderW = 40
 colliderH = 40
@@ -22,7 +22,7 @@ forceNoECM = false
 reflective = REF_off
 [layer]
 material = Steel
-thickness = 0.0199999996
+thickness = 0.02
 [layer.section]
 yStart = -50
 yEnd = -50
@@ -35,7 +35,7 @@ wStart = 20
 wEnd = 20
 [layer]
 material = Steel
-thickness = 0.200000003
+thickness = 0.2
 [layer.section]
 yStart = -48
 yEnd = -48
@@ -57,12 +57,12 @@ hw = 4
 hh = 3
 bottomHW = 0
 material = Aluminum
-thickness = 0.0199999996
+thickness = 0.02
 color = 200,200,200
 type = Attack
 canCookoff = false
 [module.ciws]
-cooldown = 0.0299999993
+cooldown = 0.03
 closingTime = 2
 rotSpeed = 360
 barrelLength = 3
@@ -72,8 +72,8 @@ firingArcEnd = 90
 capacity = 9999
 name = "CIWS"
 material = Steel
-radius = 0.00999999978
-length = 0.203999996
+radius = 0.01
+length = 0.204
 speed = 2000
 color = 255,255,0
 ammoPerShot = 1
@@ -89,13 +89,15 @@ hw = 7
 hh = 20
 bottomHW = 0
 material = Steel
-thickness = 0.00499999989
+thickness = 0.005
 color = 200,200,200
 type = PowerStorage
 canCookoff = false
 [module.tank]
 fluid = H2O
+capacity = 5439144.5
 priority = 0
+reserveFraction = 0.1
 [module]
 name = "Engine"
 role = Engine
@@ -107,13 +109,13 @@ hw = 3
 hh = 3
 bottomHW = 0
 material = Titanium
-thickness = 0.0799999982
+thickness = 0.08
 color = 200,200,200
 type = PowerGen
 canCookoff = false
 [module.engine]
 type = Chemical
-reactorVolume = 113.097336
+reactorVolume = 113.097
 expansionRatio = 0
 maxThrust = 16000000
 exhaustVelocity = 3000
@@ -128,7 +130,7 @@ hw = 1
 hh = 4
 bottomHW = 0
 material = Steel
-thickness = 0.0500000007
+thickness = 0.05
 color = 200,200,200
 type = Attack
 canCookoff = false
@@ -145,18 +147,27 @@ hw = 7
 hh = 8
 bottomHW = 0
 material = Aluminum
-thickness = 0.0199999996
+thickness = 0.02
 color = 200,200,200
 type = Ammo
 canCookoff = false
 [module.magazine]
 mission = AntiShip
 canBeamRiding = false
-
 [module.magazine.slot]
-missile = hv_ar
-count = 9999
+missile = "N_ASV"
+count = 64
 navGain = 0.5
+fuze = Proximity
+proxDist = 200
+contactStandoff = 10
+[module.magazine.slot]
+missile = "KE_IV"
+count = 256
+navGain = 0.5
+fuze = Proximity
+proxDist = 200
+contactStandoff = 10
 [module]
 name = "Launcher"
 role = Launcher
@@ -168,12 +179,12 @@ hw = 1
 hh = 4
 bottomHW = 0
 material = Steel
-thickness = 0.0500000007
+thickness = 0.05
 color = 200,200,200
 type = Attack
 canCookoff = false
 [module.launcher]
-cooldown = 0.300000012
+cooldown = 0.3
 [module]
 name = "NewModule"
 role = Nozzle
@@ -185,7 +196,7 @@ hw = 1
 hh = 4
 bottomHW = 3
 material = Steel
-thickness = 0.0500000007
+thickness = 0.05
 color = 200,200,200
 type = Structure
 canCookoff = false
@@ -200,12 +211,12 @@ hw = 4
 hh = 3
 bottomHW = 0
 material = Steel
-thickness = 0.0500000007
+thickness = 0.05
 color = 200,200,200
 type = Structure
 canCookoff = false
 [module.ciws]
-cooldown = 0.0299999993
+cooldown = 0.03
 closingTime = 4
 rotSpeed = 360
 barrelLength = 3
@@ -215,14 +226,14 @@ firingArcEnd = 90
 capacity = 0
 name = "AP"
 material = Steel
-radius = 0.0399999991
-length = 0.0254999995
+radius = 0.04
+length = 0.025
 speed = 20000
 color = 0,255,0
 ammoPerShot = 1
 tracerWidth = 8
 [combat]
-phi = 0.200000003
+phi = 0.2
 ciwsMaxTime = 4
 asmSalvoCount = 4
 maxBatchesPerShip = 1

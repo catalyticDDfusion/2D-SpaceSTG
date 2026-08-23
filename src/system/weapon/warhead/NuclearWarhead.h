@@ -11,7 +11,7 @@ public:
     NuclearWarhead(float yield_J, float mass_kg,
                    float etaKinetic = 0.05f, float radius_m = 2000.f);
 
-    warHeadExplosion detonate(const DetonationContext& ctx) const override;
+    void detonate(const DetonationContext& ctx) const override;
     const char* getName() const override { return "Nuclear"; }
 
     float getYield()       const { return m_yield_J; }

@@ -23,6 +23,16 @@ add_executable(main WIN32 ${SOURCES})
 # 静态链接 SFML（无需外部 DLL）
 target_compile_definitions(main PRIVATE SFML_STATIC)
 
+# ★ 静态链接 MinGW 运行时（libstdc++/libgcc/winpthread），
+#   生成的 main.exe 不再依赖外置的 libstdc++-6.dll 等，
+#   发给别人只需 exe + 资源，避免"无法定位程序输入点"。
+#   想改回动态：删掉下面这几行重新编译即可。
+target_link_options(main PRIVATE
+    -static
+    -static-libgcc
+    -static-libstdc++
+)
+
 # SFML 头文件路径
 target_include_directories(main PRIVATE "${CMAKE_SOURCE_DIR}/SFML-3.1.0/include")
 

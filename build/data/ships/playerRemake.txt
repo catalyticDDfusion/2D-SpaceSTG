@@ -290,16 +290,16 @@ type = Ammo
 canCookoff = false
 [module.magazine]
 mission = Interceptor
-canBeamRiding = false
+canBeamRiding = true
 [module.magazine.slot]
-missile = "kinetic_int"
+missile = "KE_IV"
 count = 48
 navGain = 0.5
 fuze = Contact
 proxDist = 50
 contactStandoff = 5
 [module.magazine.slot]
-missile = "hv_ar"
+missile = "N_ASV"
 count = 48
 navGain = 0.5
 fuze = Contact

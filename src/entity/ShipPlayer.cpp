@@ -16,7 +16,7 @@
 // ============================================================
 
 ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
-    : Body(pos, vel, ShipDryMassKg(cfg), 0.f, 0.f)
+    : Body(pos, vel, 1.f, 0.f, 0.f)   // dryMass 由下方质量模型覆盖
     , m_fireControl(0, cfg.combat)   // ownerType = 0 (player side)
 {
     // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
@@ -46,13 +46,20 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
     }
     fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
 
-    // ── 角运动 ──
+    // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型，"干质量"退役）──
     setAngularMode(AngularMode::Simulated);
     m_maxAngVel   = cfg.maxAngularVel_dps;
     m_maxAngAccel = cfg.angularAccel_dps2;
-    // 1D 均匀杆: I = m_total × L²/12，L = 船长
-    float L = (cfg.colliderH > cfg.colliderW) ? cfg.colliderH : cfg.colliderW;
-    setShapeFactor(L * L / 12.f);
+    m_mass.build(cfg);
+    dryMass = m_mass.structuralMass;           // 平移质量 = 模型结构质量
+    float m; sf::Vector2f com; float fullI;
+    m_mass.evaluate(1.f, m, com, fullI);       // 满载质心/惯量（初始满燃料）
+    setComLocal(com);
+    setMomentOfInertia(fullI);
+    // 动量轮扭矩：0 → 满载时恰好满足 maxAngAccel（I 大 → 实际 α 小 → 真变慢）
+    m_wheelTorque = (cfg.reactionWheelTorque_Nm > 0.f)
+        ? cfg.reactionWheelTorque_Nm
+        : cfg.angularAccel_dps2 * (3.14159265f / 180.f) * fullI;
 
     // ── 乘员（cfg.crewHP 现在真正被使用）──
     m_maxCrewHP = cfg.crewHP;
@@ -244,7 +251,12 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     if (alpha < -m_maxAngAccel) alpha = -m_maxAngAccel;
 
     float I = getMomentOfInertia();
-    applyTorque(alpha * I);
+    // 魔法动量轮：请求扭矩 = α·I，轮子固定扭矩上限截断。
+    // 满载时 α == alpha（手感不变）；I 增大 → 实际角加速度 α = τ_wheel/I 变小 → 真变慢。
+    float torque = alpha * I;
+    if (torque >  m_wheelTorque) torque =  m_wheelTorque;
+    if (torque < -m_wheelTorque) torque = -m_wheelTorque;
+    applyTorque(torque);
     return {"ROTATION", "OK"};
 }
 
@@ -319,6 +331,16 @@ void ShipPlayer::updatePhysics(float dt) {
 
     fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
 
+    // ── 燃料消耗 → 实时移动质心 / 降低转动惯量（本帧推力即用最新质心/惯量）──
+    {
+        float cap = m_fluid.getCapacity(FluidType::Deut) + m_fluid.getCapacity(FluidType::H2O);
+        float frac = (cap > 0.f) ? fuelMass / cap : 0.f;
+        float cm; sf::Vector2f ccom; float cI;
+        m_mass.evaluate(frac, cm, ccom, cI);
+        setComLocal(ccom);
+        setMomentOfInertia(cI);
+    }
+
     // 同步 afterburner (引擎可能因过载保护或限幅衰减 k)
     m_cmdAfterburner = m_propulsion.getAfterburner();
 
@@ -328,9 +350,13 @@ void ShipPlayer::updatePhysics(float dt) {
         if (m_crewHP < 0.f) m_crewHP = 0.f;
     }
 
-    // 推力
+    // 推力：在喷管尾缘施力（力臂 → 力矩）；无 Nozzle 模块 → 回退船中心
     float thrustN = m_propulsion.getThrust();
-    applyForce(forwardDir * thrustN);
+    if (thrustN > 0.f) {
+        sf::Vector2f nPos, nDir;
+        bool hasNozzle = computeNozzleAnchor(nPos, nDir);
+        applyForceAt(forwardDir * thrustN, hasNozzle ? nPos : position);
+    }
 
     // 音效
     if (wPressed && thrustN > 0.f) {

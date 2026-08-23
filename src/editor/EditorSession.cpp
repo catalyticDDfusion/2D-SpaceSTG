@@ -282,7 +282,9 @@ void EditorSession::switchMode(EditorMode mode) {
 // ============================================================
 
 void EditorSession::render(sf::RenderWindow& window) {
-    window.setView(window.getDefaultView());
+    sf::Vector2u vs = window.getSize();
+    window.setView(sf::View(sf::FloatRect({0.f, 0.f},
+                                          {static_cast<float>(vs.x), static_cast<float>(vs.y)})));
     window.draw(m_background);
     window.draw(m_titleText);
 
@@ -316,7 +318,8 @@ void EditorSession::render(sf::RenderWindow& window) {
         const std::vector<int>& selLayers =
             (m_mode == EditorMode::Armor) ? m_armor.selectedLayers() : emptyLayers;
         ShipRenderer::draw(window, m_armorPreview, selLayers, selMods);
-        window.setView(window.getDefaultView());
+        window.setView(sf::View(sf::FloatRect({0.f, 0.f},
+                                              {static_cast<float>(vs.x), static_cast<float>(vs.y)})));
 
         // 预览区边框
         sf::RectangleShape border(m_previewArea.size);

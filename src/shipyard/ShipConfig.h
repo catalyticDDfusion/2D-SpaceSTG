@@ -209,11 +209,14 @@ struct ShipConfig {
     BaseClass baseClass = BaseClass::Rocket;
 
     // ── 运动参数 ──
-    // ★ 干质量改为推导: 干质量 = 模块 + 装甲 + 结构 (ShipDryMassKg)
-    //    模块/装甲由几何推导, 本字段只存"结构残余"(手填, 当前 0)
+    // 质量/质心/转动惯量由 ShipMassModel 推导（装甲+结构+燃料），"干质量"概念已退役。
+    // 本字段只存"未建模的结构残余"(手填, 当前 0)，作为质量模型的加性旋钮。
     float structureMass_kg   = 0.f;
     float maxAngularVel_dps  = 240.f;
     float angularAccel_dps2  = 360.f;
+    // 魔法动量轮扭矩上限 (N·m)。0 → 由 angularAccel_dps2 × I_full 自动推导，
+    // 使满载舰恰好达到 maxAngAccel（保持手感）；I 越大 → 实际角加速度越小 → 真变慢。
+    float reactionWheelTorque_Nm = 0.f;
 
     // ── 尺寸 (用于转动惯量推算) ──
     float colliderW = 50.f;
@@ -260,9 +263,10 @@ struct ShipConfig {
 
 // ════════════════════════════════════════════════════════════
 // 干质量推导: 干质量 = 模块 + 装甲 + 结构
-//   - 装甲: Σ(层: 各段面面积×厚度×层材料密度)  [几何推导]
-//   - 模块: Σ(模块面面积×厚度×材料密度)        [待实现 → 当前不计]
-//   - 结构: structureMass_kg (配置字段, 残余)   [手填 → 当前 0]
+// ════════════════════════════════════════════════════════════
+// 装甲质量推导: 单层装甲质量 (kg) = Σ(段面面积×厚度×层材料密度)  [几何推导]
+// 全舰质量/质心/转动惯量由 ShipMassModel 统一推导（含装甲段位置），此处仅按层算总质量
+// 供编辑器显示；ShipDryMassKg("干质量") 概念已退役。
 // ════════════════════════════════════════════════════════════
 // 单层装甲质量 (kg)：Σ(段面面积×厚度×层材料密度)  [几何推导]
 inline float ArmorLayerMassKg(const HullLayerDef& l) {
@@ -274,15 +278,4 @@ inline float ArmorLayerMassKg(const HullLayerDef& l) {
         m += area * l.thickness_m * rho;
     }
     return m;
-}
-
-inline float ArmorMassKg(const ShipConfig& cfg) {
-    float m = 0.f;
-    for (const auto& l : cfg.layers)
-        m += ArmorLayerMassKg(l);
-    return m;
-}
-
-inline float ShipDryMassKg(const ShipConfig& cfg) {
-    return cfg.structureMass_kg + ArmorMassKg(cfg);   // + 模块质量 (待实现)
 }

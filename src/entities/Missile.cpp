@@ -4,7 +4,6 @@
 #include "../world/effects.h"
 #include "../world/AreaDamage.h"
 #include "../system/weapon/warhead/NuclearWarhead.h"
-#include "../world/music.h"
 #include "../world/SimpleExhaustRenderer.h"
 #include "../world/ShipRenderer.h"
 #include <cmath>
@@ -41,6 +40,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , m_isInterceptor(cmd.isInterceptor)
     , m_batchId(cmd.batchId)
     , m_bodyLength(ammo.bodyLength)
+    , m_bodyWidth(ammo.bodyWidth)
     , m_id(s_nextId++)
 {
     shape.setRadius(1.0f);
@@ -93,6 +93,8 @@ void Missile::update(float deltaTime) {
         float dirLen2 = thrustDir.x * thrustDir.x + thrustDir.y * thrustDir.y;
         if (dirLen2 > 0.0001f) {
             auto result = thrust(deltaTime, 1.0f, thrustDir);
+            // ★ 指向 = 制导方向：鼻尖沿轴向（=推力方向），导航参数决定鼻尖朝哪
+            angle = std::atan2(thrustDir.y, thrustDir.x) * 180.f / 3.1415926535f;
 
             if (result.active && m_exhaust) {
                 sf::Vector2f dir = thrustDir / std::sqrt(dirLen2);
@@ -134,10 +136,9 @@ void Missile::update(float deltaTime) {
         }
     }
 
-    // ── 导弹自旋：朝向飞行方向 ──
-    float speed2 = velocity.x * velocity.x + velocity.y * velocity.y;
-    if (speed2 > 1.f)
-        angle = std::atan2(velocity.y, velocity.x) * 180.f / 3.1415926535f;
+    // ── 导弹指向 ──
+    // 鼻尖只由制导方向(推力方向)驱动。无推进(滑翔)时保持上一帧指向(angle 为持久成员，
+    // 本帧不改自然保留上次值)。不沿世界/以太速度矢量——绝对速度与机体朝向无关，做兜底无意义。
 
     Rocket::update(deltaTime);
     shape.setPosition(position);
@@ -175,19 +176,19 @@ void Missile::destroy() {
 }
 
 // ============================================================
-// 引爆 — 委托给战斗部
+// 引爆 — 委托给战斗部（伤害+视听由战斗部自内置）
 // ============================================================
-warHeadExplosion Missile::detonate(const std::vector<ArmorSystem*>& allTargets,
-                                    std::list<Missile>& missiles) {
+void Missile::detonate(const std::vector<ArmorSystem*>& allTargets,
+                       std::list<Missile>& missiles) {
     m_destroyed = true;  // 弹头引爆，不另加粒子（防与爆炸特效干扰）
 
-    if (!m_warhead) return warHeadExplosion(position, sf::Vector2f(0.f, 0.f), 0.f, 0.f);
+    if (!m_warhead) return;
 
     DetonationContext ctx{
         position, velocity * 0.1f,
         allTargets, missiles, ownerType
     };
-    return m_warhead->detonate(ctx);
+    m_warhead->detonate(ctx);
 }
 
 bool Missile::isDead() const {
@@ -219,30 +220,7 @@ sf::FloatRect Missile::GetSweptAABB(float dt) const {
 }
 
 // ============================================================
-// warHeadExplosion
+// warHeadExplosion — 已删除。爆炸视听改由各战斗部自内置
+// （核弹闪光+音效、破片走破片机制、动能无视听）。
 // ============================================================
-warHeadExplosion::warHeadExplosion(sf::Vector2f pos, sf::Vector2f vel, float maxRadius, float df)
-    : position(pos), velocity(vel), damageFalloff(df), timer(0.f), maxTime(1.5f) {
-    shape.setRadius(maxRadius);
-    shape.setOrigin(sf::Vector2f(maxRadius, maxRadius));
-    shape.setPosition(pos);
-    shape.setFillColor(sf::Color(255, 255, 255, 255));
-}
 
-void warHeadExplosion::update(float deltaTime) {
-    position += velocity * deltaTime;
-    shape.setPosition(position);
-    timer += deltaTime;
-    if (timer < maxTime) {
-        float alpha = 255.f * (1.f - timer / maxTime);
-        shape.setFillColor(sf::Color(255, 255, 255, static_cast<unsigned char>(alpha)));
-    }
-}
-
-void warHeadExplosion::draw(sf::RenderWindow& window) const {
-    window.draw(shape);
-}
-
-bool warHeadExplosion::isDead() const {
-    return timer >= maxTime;
-}

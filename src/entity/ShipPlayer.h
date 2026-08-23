@@ -8,6 +8,7 @@
 #include "../ui/core/TelemetrySnapshot.h"
 #include "../shipyard/ShipConfig.h"
 #include "../shipyard/ShipHardware.h"
+#include "../shipyard/ShipMassModel.h"
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <list>
@@ -119,6 +120,10 @@ private:
     // ── 角运动参数 (从 ShipConfig 读取) ──
     float m_maxAngVel   = 240.f;
     float m_maxAngAccel = 360.f;
+    float m_wheelTorque = 0.f;      // 魔法动量轮扭矩上限 (N·m)
+
+    // ── 质量模型（质心 + 转动惯量唯一来源）──
+    ShipMassModel m_mass;
 
     // ── 乘员 ──
     float m_crewHP    = 100.f;

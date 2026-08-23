@@ -27,7 +27,9 @@ void SettingsState::update(float deltaTime) {
 }
 
 void SettingsState::render(sf::RenderWindow& window) {
-    window.setView(window.getDefaultView());
+    sf::Vector2u sz = window.getSize();
+    window.setView(sf::View(sf::FloatRect({0.f, 0.f},
+                                          {static_cast<float>(sz.x), static_cast<float>(sz.y)})));
     window.draw(m_background);
     window.draw(m_titleText);
     m_backButton.render(window);

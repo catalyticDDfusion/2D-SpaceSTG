@@ -32,7 +32,7 @@ const MissileAmmoType& DebugEnemyASM() {
         MissileAmmoType def;
         def.name       = "HVAR(debug)";
         def.warheadDef = { WarheadDef::Kind::Nuclear,
-                           &Materials::STEEL, 0.10f, 0.0204f,
+                           &Materials::STEEL, 0.f,
                            4.184e13f, 100.f };
         def.warhead    = &warhead;   // 注入运行时战斗部实例
         return def;
@@ -109,14 +109,13 @@ void PlayingState::initWorld() {
     m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyDoc.cfg));
 
     m_enemies.clear();
-    // 生成 1 条敌舰，初始间距固定 500m（玩家正右侧）
-    m_enemies.emplace_back(enemyDoc.cfg,
-                           m_playerShip->getPosition() + sf::Vector2f(500.f, 0.f),
-                           sf::Vector2f(0.f, 0.f));
+    // [测试] 生成 1 条敌舰，初始间距固定 500m（玩家正右侧）—— 暂时注释掉
+    // m_enemies.emplace_back(enemyDoc.cfg,
+    //                        m_playerShip->getPosition() + sf::Vector2f(500.f, 0.f),
+    //                        sf::Vector2f(0.f, 0.f));
     m_bullets.clear();
     m_fragments.clear();
     m_missiles.clear();
-    m_explosions.clear();
 
     m_bulletId = 0;
     m_currentZoom = 1.0f;
@@ -138,7 +137,6 @@ void PlayingState::destroyWorld() {
     m_bullets.clear();
     m_fragments.clear();
     m_missiles.clear();
-    m_explosions.clear();
     m_bulletId = 0;
 
     SoundEffectPlayer::getInstance().stopAllEffect();
@@ -345,7 +343,6 @@ void PlayingState::update(float deltaTime) {
         missile.setParticles(&m_particles);
         missile.update(deltaTime);
     }
-    for (auto& exp     : m_explosions) exp.update(deltaTime);
 
     // 给导弹注入尾焰
     for (auto& missile : m_missiles) {
@@ -423,9 +420,7 @@ void PlayingState::detonateBeamNukes() {
         if (m.ownerType != 0) continue;   // 只引爆己方
         if (m.m_target) continue;         // 有跟踪目标的导弹不归空格管
         if (!m.m_warhead) continue;
-        auto expl = m.detonate(targets, m_missiles);
-        SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
-        m_explosions.push_back(expl);
+        m.detonate(targets, m_missiles);
     }
 }
 
@@ -467,8 +462,8 @@ void PlayingState::processCollisions(float dt) {
 
         bool hit = false;
 
-        // ── 近炸 ──
-        if (m.m_fuze == FuzeMode::Proximity) {
+        // ── 近炸（动能弹不近炸：动能永远碰炸蜕皮，无爆炸视觉）──
+        if (m.m_fuze == FuzeMode::Proximity && !(m.m_warhead && m.m_warhead->isKinetic())) {
             sf::Vector2f tc = m.m_target->getPosition();
             sf::FloatRect tb = m.m_target->getBounds();
             float targetSize = std::max(tb.size.x, tb.size.y);
@@ -480,9 +475,7 @@ void PlayingState::processCollisions(float dt) {
             float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
                       + (nextPos.y - tc.y) * (nextPos.y - tc.y);
             if (nd2 < triggerR * triggerR) {
-                auto expl = m.detonate(allTargets, m_missiles);
-                SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
-                m_explosions.push_back(expl);
+                m.detonate(allTargets, m_missiles);
                 hit = true;
             }
         }
@@ -540,29 +533,30 @@ void PlayingState::processCollisions(float dt) {
                 float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
 
                 if (m.m_warhead && m.m_warhead->isKinetic()) {
-                    // ★ 动能弹蜕皮成投射物，走 CollisionSystem 子弹管线
+                    // ★ 动能弹即导弹本体：命中后蜕皮成"等宽铁柱"投射物，走 CollisionSystem 子弹管线。
+                    //   宽度 = 弹体宽(bodyWidth)；有效厚度由当前总质量反推: 厚度 = 总质量/(截面积·密度)。
                     const auto* kw = static_cast<const KineticWarhead*>(m.m_warhead);
                     float angle = std::atan2(flightDir.y, flightDir.x) * 180.f / 3.14159265f;
+                    float radius = m.getBodyWidth() * 0.5f;
+                    float length = m.getTotalMass()
+                                 / (3.14159265f * radius * radius * kw->projMaterial->density);
                     m_bullets.emplace_back(
                         worldHit,
                         m.getVelocity(),
                         m_bulletId++,
                         kw->projMaterial,
-                        kw->projRadius_m,
-                        kw->projLength_m,
+                        radius,
+                        length,
                         m.ownerType,
                         sf::Color::White,
                         angle,
                         0.5f,
-                        std::clamp(kw->projRadius_m * PROJ_TRACER_SCALE,
+                        std::clamp(radius * PROJ_TRACER_SCALE,
                                    PROJ_TRACER_MIN, PROJ_TRACER_MAX)
                     );
                     m.destroy();
                 } else {
-                    auto expl = m.detonate(allTargets, m_missiles);
-                    if (m.m_warhead)
-                        SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
-                    m_explosions.push_back(expl);
+                    m.detonate(allTargets, m_missiles);
                 }
             }
         }
@@ -728,9 +722,6 @@ void PlayingState::cleanupDeadEntities() {
     m_fragments.erase(std::remove_if(m_fragments.begin(), m_fragments.end(),
         [](const Bullet& f) { return !f.active; }), m_fragments.end());
 
-    m_explosions.erase(std::remove_if(m_explosions.begin(), m_explosions.end(),
-        [](const warHeadExplosion& e) { return e.isDead(); }), m_explosions.end());
-
     // ── 敌舰清理：清除导弹目标 + FireControl 锁定目标 ──
     for (auto it = m_enemies.begin(); it != m_enemies.end(); ) {
         if (it->isDead()) {
@@ -812,7 +803,6 @@ void PlayingState::render(sf::RenderWindow& window) {
     // ══ RenderLayer::WorldEffect — 子弹/碎片/爆炸/粒子/尾焰/导弹（船体之上）══
     for (const auto& bullet  : m_bullets)    bullet.draw(window);
     for (const auto& frag    : m_fragments)  frag.draw(window);
-    for (const auto& exp     : m_explosions) exp.draw(window);
     m_particles.draw(window);
 
     m_playerShip->drawExhaust(window);               // 玩家尾焰置于船体之上

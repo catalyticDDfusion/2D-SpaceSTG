@@ -11,23 +11,19 @@
 
 class KineticWarhead : public Warhead {
 public:
-    // 构造时指定几何; mass 自动推导
-    KineticWarhead(const Material* mat, float radius_m, float length_m) {
-        this->mass_kg = mat->density * 3.14159265f
-                      * radius_m * radius_m * length_m;
+    // 战斗部只提供质量 + 材料（密度）。碰撞宽度 = 弹体宽(bodyWidth/2)，
+    // 有效厚度由"当前总质量/(截面积·密度)"在命中时反推（发射方设定）。
+    KineticWarhead(const Material* mat, float mass_kg) {
+        this->mass_kg = mass_kg;
         projMaterial = mat;
-        projRadius_m = radius_m;
-        projLength_m = length_m;
     }
 
-    // 动能战斗部不爆炸 — 返回微小视觉标记
-    warHeadExplosion detonate(const DetonationContext& ctx) const override;
+    // 动能战斗部不引爆、无视听。伤害全走碰炸蜕皮管线（PlayingState 近炸分支跳过动能）。
+    void detonate(const DetonationContext& ctx) const override {};
 
     const char* getName() const override { return "Kinetic"; }
     bool isKinetic() const override { return true; }
 
-    // ── 投射物几何 (供碰撞系统 crater 计算) ──
+    // ── 投射物材料 (供碰撞系统 crater 计算, 密度) ──
     const Material* projMaterial = &Materials::STEEL;
-    float projRadius_m = 0.10f;
-    float projLength_m = 0.02f;
 };

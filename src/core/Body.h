@@ -26,19 +26,25 @@ public:
     // --- 线运动接口 ---
     // 帧内累加力（多个子系统可同时调用）
     void applyForce(sf::Vector2f force);
+    // 在作用点施力：产生线加速度 + 由力臂产生的力矩（刚体力学核心）
+    // 力臂 = (worldPoint − 质心世界坐标)，τ_z = r.x·F.y − r.y·F.x
+    void applyForceAt(sf::Vector2f force, sf::Vector2f worldPoint);
     // 瞬时冲量（碰撞等，直接改变速度）
     void applyImpulse(sf::Vector2f impulse);
 
     // --- 角运动接口 ---
-    // 累加力矩 (N·m)，内部按 α = τ/I 转为角加速度，I = m_total × shapeFactor
+    // 累加力矩 (N·m)，内部按 α = τ/I 转为角加速度，I = 绕质心转动惯量
     void applyTorque(float torque);
     // Direct 模式下直接设角度
     void setAngle(float degrees);
     // 设置角运动模式
     void setAngularMode(AngularMode mode);
-    // 形状因子 (m²)，I = m_total × shapeFactor。1D均匀杆: L²/12
-    void setShapeFactor(float sf) { m_shapeFactor = sf; }
-    float getMomentOfInertia() const { return getTotalMass() * m_shapeFactor; }
+    // 质心相对原点偏移（本地坐标）；质心世界坐标 = position + rotate(m_comLocal, angle)。
+    // 保持 position = 渲染/装甲枢轴，质心作为偏移量（由质量模型喂入）。
+    void setComLocal(sf::Vector2f com) { m_comLocal = com; }
+    // 绕质心的转动惯量 (kg·m²)，由质量模型喂入（随燃料消耗变化）
+    void setMomentOfInertia(float I)   { m_inertia = (I > 1e-9f) ? I : 1.0f; }
+    float getMomentOfInertia() const   { return m_inertia; }
 
     // --- 质量接口 ---
     void setFuelMass(float m);
@@ -87,7 +93,8 @@ protected:
     AngularMode angularMode;
     float angularVelocity;     // 度/秒
     float angularAcc;          // 帧内累加器，update()后清零
-    float m_shapeFactor = 1.f; // 形状因子 (m²)，I = m_total × shapeFactor
+    float m_inertia = 1.f;     // 绕质心转动惯量 (kg·m²)，由质量模型喂入
+    sf::Vector2f m_comLocal{0.f, 0.f};  // 质心相对原点偏移（本地坐标）
 
 private:
     sf::Vector2f acc;         // 帧内累加器，update()后清零

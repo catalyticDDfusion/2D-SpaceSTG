@@ -21,6 +21,9 @@ void MainMenuState::update(float deltaTime) {
 }
 
 void MainMenuState::render(sf::RenderWindow& window) {
-    window.setView(window.getDefaultView());
+    // getDefaultView() 锁定在初始尺寸(1600x1200)不会随窗口缩放，需按当前窗口尺寸重建全窗视图
+    sf::Vector2u sz = window.getSize();
+    window.setView(sf::View(sf::FloatRect({0.f, 0.f},
+                                          {static_cast<float>(sz.x), static_cast<float>(sz.y)})));
     m_mainMenu.render(window);
 }

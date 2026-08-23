@@ -23,6 +23,19 @@ void Body::applyForce(sf::Vector2f force) {
         acc += force / m;
 }
 
+void Body::applyForceAt(sf::Vector2f force, sf::Vector2f worldPoint) {
+    // 线运动：质心加速度 = F/M，与质心偏移无关 → 直接按合力施力
+    applyForce(force);
+
+    // 力矩：τ = r × F，r = 作用点到质心的力臂
+    const float rad = angle * 3.14159265f / 180.f;
+    const float c = std::cos(rad), s = std::sin(rad);
+    sf::Vector2f comWorld(position.x + m_comLocal.x * c - m_comLocal.y * s,
+                          position.y + m_comLocal.x * s + m_comLocal.y * c);
+    sf::Vector2f r = worldPoint - comWorld;
+    applyTorque(r.x * force.y - r.y * force.x);   // 2D 叉积 τ_z = r×F
+}
+
 void Body::applyImpulse(sf::Vector2f impulse) {
     float m = getTotalMass();
     if (m > EPS)

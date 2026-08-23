@@ -40,6 +40,8 @@ void PausedState::update(float deltaTime) {
 }
 
 void PausedState::render(sf::RenderWindow& window) {
-    window.setView(window.getDefaultView());
+    sf::Vector2u sz = window.getSize();
+    window.setView(sf::View(sf::FloatRect({0.f, 0.f},
+                                          {static_cast<float>(sz.x), static_cast<float>(sz.y)})));
     m_pausePage.render(window);
 }
