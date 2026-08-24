@@ -60,6 +60,7 @@ public:
     sf::FloatRect getHullAABB() const { return armor.GetAABB(); }
     ArmorSystem* getArmorSystem() override { return &armor; }
     const ArmorSystem* getArmorSystem() const override { return &armor; }
+    int getCollisionType() const override { return -1; }   // ★ 敌舰阵营 (船-船撞击)
     float getBulletSpeed() const;
 
     // ── 公开子系统 ──

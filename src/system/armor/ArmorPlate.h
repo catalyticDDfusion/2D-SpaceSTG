@@ -90,6 +90,9 @@ struct ArmorPlate {
     float blockWidth_m      = 0.f;          // 甲块宽度 (m)
     float originalThickness_m = 0.f;        // 原始板厚 (m), 用于 crater 深度判断
 
+    // ── 船-船碰撞韧性: 撞击命中减 1, ≤0 → 整板塌 (毁块 → 从碰撞/渲染移除)。Player=1, Enemy=10 ──
+    int collisionHealth = 0;
+
     // ── destroyed 块占比 (0..1): 提取供 IsDestroyed / GetPlateColor / 模块阈值共用 ──
     float DestroyedRatio() const {
         if (blocks.empty()) return 0.f;

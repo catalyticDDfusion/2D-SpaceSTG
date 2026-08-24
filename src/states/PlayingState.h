@@ -64,6 +64,8 @@ private:
     // 舰船存续期间 doc 必须存活（Gun/Ciws/Magazine/ArmorSystem 拷贝了这些指针）。
     ShipConfigIO::ShipDocument m_playerCfgDoc;   // initWorld 落位的运行时文档
     ShipConfigIO::ShipDocument m_enemyCfgDoc;
+    ShipConfigIO::ShipDocument m_targetCfgDoc;   // 碰撞测试靶船（空壳）
+    bool m_targetLoaded = false;                 // target.txt 加载成功才生成
 
     // ── Cmd 层 ──
     PlayerCmd m_playerCmd;
@@ -100,6 +102,7 @@ private:
     void rebuildUiView();  // 全窗 uiView（UI 坐标 = 窗口像素）+ 重建模糊 RT
     void updateEntities(float deltaTime);
     void processCollisions(float dt);
+    void processShipCollisions(float dt);   // ★ 船-船撞击：甲片求交 + 冲量分配
     void detonateBeamNukes();  // 空格：引爆己方驾束核弹（当前位置空爆）
     void cleanupDeadEntities();
     static float getDist(sf::Vector2f a, sf::Vector2f b);

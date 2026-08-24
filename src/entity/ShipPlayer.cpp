@@ -155,7 +155,7 @@ ShipPlayer::fireWeapons(const ShipCommand& cmd, float dt,
         float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角 → CIWS 炮塔跟踪
         for (auto& ciws : m_hardware.ciws) {
             if (!ciws.isAlive()) continue;   // 炮台模块被摧毁 → 跳过
-            ciws.update(dt, position, velocity, shipAng, fcOrders.ciwsTarget, bullets, bulletId);
+            ciws.update(dt, hullOrigin(), velocity, shipAng, fcOrders.ciwsTarget, bullets, bulletId);
             anyEngaged = true;
         }
         if (anyEngaged && fcOrders.ciwsTarget) {
@@ -215,7 +215,7 @@ ShipPlayer::fireWeapons(const ShipCommand& cmd, float dt,
     }
 
     // ── 发射管自取双队列（拦截优先；本帧评估入队的批次立即可发）──
-    m_hardware.updateLaunchers(dt, position, velocity, missiles);
+    m_hardware.updateLaunchers(dt, hullOrigin(), velocity, missiles);
 
     return results;
 }
@@ -268,7 +268,7 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
 void ShipPlayer::updateGunBarrels(float dt, sf::Vector2f aimPoint) {
     const float rad = angle * 3.14159265f / 180.f;   // 船头世界角 (与 armor 约定一致)
     for (auto& g : m_hardware.guns) {
-        sf::Vector2f origin = g.mountPoint(position);
+        sf::Vector2f origin = g.mountPoint(hullOrigin());
         sf::Vector2f aimDir = aimPoint - origin;
         float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
         if (len > 0.001f) {
@@ -287,7 +287,7 @@ TelemetrySnapshot::Feedback ShipPlayer::executeGun(const ShipCommand::FireGun& f
         // 开火方向 = 炮口实际世界指向 (与炮管视觉一致), 而非精确瞄准点。
         sf::Vector2f aimDir = g.barrelWorldDir(rad);
         // Gun::tryFire 内部检查 isAlive()（含模块摧毁）; 炮口原点 = 挂架中心
-        if (g.tryFire(dt, position, velocity, aimDir, bullets, bulletId))
+        if (g.tryFire(dt, hullOrigin(), velocity, aimDir, bullets, bulletId))
             fired = true;
     }
     if (fired) {
@@ -355,7 +355,7 @@ void ShipPlayer::updatePhysics(float dt) {
     if (thrustN > 0.f) {
         sf::Vector2f nPos, nDir;
         bool hasNozzle = computeNozzleAnchor(nPos, nDir);
-        applyForceAt(forwardDir * thrustN, hasNozzle ? nPos : position);
+        applyForceAt(forwardDir * thrustN, hasNozzle ? nPos : hullOrigin());
     }
 
     // 音效
@@ -387,14 +387,14 @@ void ShipPlayer::updatePhysics(float dt) {
     // 尾焰位置（绑定到 Nozzle 模块尾缘; 无喷管模块 → 回退船中心 + 船尾向）
     sf::Vector2f nPos, nDir;
     if (!computeNozzleAnchor(nPos, nDir)) {
-        nPos = position;
+        nPos = hullOrigin();
         nDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
     }
     m_propulsion.setExhaustPosition(nPos, nDir);
 }
 
 void ShipPlayer::syncVisuals() {
-    armor.SetPosition(position);
+    armor.SetPosition(hullOrigin());
     armor.SetVelocity(velocity);
     armor.SetRotation(angle + 90.f);
 }
@@ -512,7 +512,7 @@ void ShipPlayer::draw(sf::RenderWindow& window) {
     const float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角
     for (const auto& g : m_hardware.guns) {
         BarrelRenderInfo b;
-        b.root        = g.mountPoint(position);
+        b.root        = g.mountPoint(hullOrigin());
         b.dir         = g.barrelWorldDir(shipAng);
         b.length_m    = g.barrel().length_m;
         b.halfWidth_m = g.barrel().radius_m;
@@ -522,7 +522,7 @@ void ShipPlayer::draw(sf::RenderWindow& window) {
     }
     for (const auto& c : m_hardware.ciws) {
         BarrelRenderInfo b;
-        b.root        = c.mountCenter(position);   // CIWS 内部 Gun 未绑模块 → 根取 CIWS 模块中心
+        b.root        = c.mountCenter(hullOrigin());   // CIWS 内部 Gun 未绑模块 → 根取 CIWS 模块中心
         b.dir         = c.getGun().barrelWorldDir(shipAng);
         b.length_m    = c.getGun().barrel().length_m;
         b.halfWidth_m = c.getGun().barrel().radius_m;
