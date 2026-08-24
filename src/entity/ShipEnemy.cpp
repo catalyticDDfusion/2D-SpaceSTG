@@ -161,12 +161,12 @@ ShipEnemy::fireWeapons(const ShipCommand& cmd, float dt,
         float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角 → CIWS 炮塔跟踪
         for (auto& ciws : m_hardware.ciws) {
             if (!ciws.isAlive()) continue;   // 炮台模块被摧毁 → 跳过
-            ciws.update(dt, position, velocity, shipAng, orders.ciwsTarget, bullets, bulletId);
+            ciws.update(dt, hullOrigin(), velocity, shipAng, orders.ciwsTarget, bullets, bulletId);
         }
     }
 
     // ── 发射管自取双队列（拦截优先；所有管互为备份）──
-    m_hardware.updateLaunchers(dt, position, velocity, missiles);
+    m_hardware.updateLaunchers(dt, hullOrigin(), velocity, missiles);
 
     // ── 主炮 ──
     if (cmd.fireGun.active) {
@@ -191,7 +191,7 @@ TelemetrySnapshot::Feedback ShipEnemy::executeGun(const ShipCommand::FireGun& fg
         for (auto& g : m_hardware.guns) {
             // 瞄准方向从炮台挂架原点指向目标（而非舰船中心）。
             // 未绑定模块 → mountPoint 回退 ship 中心, 行为不变。
-            sf::Vector2f origin = g.mountPoint(position);
+            sf::Vector2f origin = g.mountPoint(hullOrigin());
             sf::Vector2f aimDir = fg.aimPoint - origin;
             float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
             if (len > 0.001f) {
@@ -201,7 +201,7 @@ TelemetrySnapshot::Feedback ShipEnemy::executeGun(const ShipCommand::FireGun& fg
                     // 开火方向 = 炮口实际世界指向 (与炮管视觉一致)
                     aimDir = g.barrelWorldDir(rad);
                     // Gun::tryFire 内部检查 isAlive()（含模块摧毁）
-                    if (g.tryFire(dt, position, velocity, aimDir, bullets, bulletId))
+                    if (g.tryFire(dt, hullOrigin(), velocity, aimDir, bullets, bulletId))
                         fired = true;
                 }
             }
@@ -230,7 +230,7 @@ void ShipEnemy::updatePhysics(float dt) {
     Body::update(dt);
     if (angularVelocity >  m_maxAngVel) angularVelocity =  m_maxAngVel;
     if (angularVelocity < -m_maxAngVel) angularVelocity = -m_maxAngVel;
-    armor.SetPosition(position);
+    armor.SetPosition(hullOrigin());
     armor.SetVelocity(velocity);
     armor.SetRotation(angle+90.f);
 }
@@ -254,7 +254,7 @@ void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir)
     // 按实际流率反推推力并施加；在喷管尾缘施力（力臂 → 力矩），无 Nozzle 模块 → 回退船中心
     float thrustN = (drawn / dt) * m_exhaustVelocity_mps;
     sf::Vector2f nozzle = (m_hardware.nozzleModuleId >= 0)
-        ? armor.LocalToWorld(m_hardware.nozzleTailLocal) : position;
+        ? armor.LocalToWorld(m_hardware.nozzleTailLocal) : hullOrigin();
     applyForceAt(d * thrustN, nozzle);
 
     fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
@@ -294,7 +294,7 @@ void ShipEnemy::draw(sf::RenderWindow& window) {
     const float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角
     for (const auto& g : m_hardware.guns) {
         BarrelRenderInfo b;
-        b.root        = g.mountPoint(position);
+        b.root        = g.mountPoint(hullOrigin());
         b.dir         = g.barrelWorldDir(shipAng);
         b.length_m    = g.barrel().length_m;
         b.halfWidth_m = g.barrel().radius_m;
@@ -304,7 +304,7 @@ void ShipEnemy::draw(sf::RenderWindow& window) {
     }
     for (const auto& c : m_hardware.ciws) {
         BarrelRenderInfo b;
-        b.root        = c.mountCenter(position);   // CIWS 内部 Gun 未绑模块 → 根取 CIWS 模块中心
+        b.root        = c.mountCenter(hullOrigin());   // CIWS 内部 Gun 未绑模块 → 根取 CIWS 模块中心
         b.dir         = c.getGun().barrelWorldDir(shipAng);
         b.length_m    = c.getGun().barrel().length_m;
         b.halfWidth_m = c.getGun().barrel().radius_m;
@@ -322,15 +322,18 @@ void ShipEnemy::draw(sf::RenderWindow& window) {
 
 bool ShipEnemy::isDead() const {
     bool anyAttackAlive = false;
+    bool hasAttackModule = false;
     for (int i = 0; i < armor.GetModuleCount(); ++i) {
         if (armor.IsModuleDestroyed(i)) continue;
         const auto* def = armor.GetModuleDef(i);
         if (def && def->type == ModuleType::Attack) {
+            hasAttackModule = true;
             anyAttackAlive = true;
             break;
         }
     }
-    return !anyAttackAlive;
+    // ★ 无攻击模块的纯结构/靶船不判死（碰撞测试靶需存活）；仅当有攻击模块且全部被毁才死
+    return hasAttackModule && !anyAttackAlive;
 }
 
 float ShipEnemy::getBulletSpeed() const {

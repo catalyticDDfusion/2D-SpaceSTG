@@ -327,6 +327,15 @@ std::vector<RayHit> ArmorSystem::IntersectRay(sf::Vector2f worldOrigin,
 }
 
 // ============================================================
+// 船-船撞击塌板
+// ============================================================
+void ArmorSystem::CrumplePlate(int plateIdx) {
+    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
+    auto& p = m_plates[plateIdx];
+    for (auto& b : p.blocks) b.destroyed = true;   // >75% 块毁 → IsDestroyed() → 碰撞/渲染自动跳过
+}
+
+// ============================================================
 // 自适应射线数
 // ============================================================
 int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const {

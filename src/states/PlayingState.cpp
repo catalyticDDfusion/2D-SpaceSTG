@@ -40,6 +40,18 @@ const MissileAmmoType& DebugEnemyASM() {
     return ammo;
 }
 
+// 线段-线段求交（两个有限段）。复用 Cramer 法则 LineSegmentIntersect：第一次调用确保
+// u∈[0,1]（在 b 段上），再校验 r.time∈[0,1]（在 a 段上）→ 双段都命中。平行/共线 → 不命中。
+bool SegmentIntersect(sf::Vector2f a1, sf::Vector2f a2,
+                      sf::Vector2f b1, sf::Vector2f b2, sf::Vector2f& outPoint) {
+    HitResult r = LineSegmentIntersect(a1, a2 - a1, b1, b2);
+    if (r.hit && r.time >= 0.f && r.time <= 1.f) {
+        outPoint = r.localPoint;
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 // ============================================================
@@ -92,6 +104,17 @@ void PlayingState::initWorld() {
             std::cerr << "[ShipConfigIO] enemy ship load failed: " << ioErr << "\n";
             ioErr.clear();
         }
+        // 碰撞测试靶船（空壳，无模块/引擎/武器）
+        m_targetLoaded = false;
+        std::string pTarget = ShipConfigIO::findShipFile("target");
+        if (pTarget.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
+        else if (!ShipConfigIO::load(m_targetCfgDoc, pTarget, &ioErr)) ioErr = pTarget + ": " + ioErr;
+        if (!ioErr.empty()) {
+            std::cerr << "[ShipConfigIO] target ship load failed: " << ioErr << "\n";
+            ioErr.clear();
+        } else {
+            m_targetLoaded = !m_targetCfgDoc.cfg.layers.empty();   // 至少有一层装甲才有效
+        }
     }
     const ShipConfigIO::ShipDocument& playerDoc = m_playerCfgDoc;
     const ShipConfigIO::ShipDocument& enemyDoc  = m_enemyCfgDoc;
@@ -113,6 +136,13 @@ void PlayingState::initWorld() {
     // m_enemies.emplace_back(enemyDoc.cfg,
     //                        m_playerShip->getPosition() + sf::Vector2f(500.f, 0.f),
     //                        sf::Vector2f(0.f, 0.f));
+    // [碰撞测试] 生成空壳靶船，静止放在玩家右侧 400m，供冲撞验证
+    if (m_targetLoaded) {
+        m_enemies.emplace_back(m_targetCfgDoc.cfg,
+                               m_playerShip->getPosition() + sf::Vector2f(400.f, 0.f),
+                               sf::Vector2f(0.f, 0.f));
+        std::cout << "[CollisionTest] target spawned at +400m right, stationary\n";
+    }
     m_bullets.clear();
     m_fragments.clear();
     m_missiles.clear();
@@ -314,18 +344,19 @@ void PlayingState::update(float deltaTime) {
         enemy.setParticles(&m_particles);
         enemy.setExhaustRenderer(&m_simpleExhaust);
 
-        m_enemyCmd.bindCapabilities(enemy.getCapabilities());
+        // ── AI 关闭（碰撞测试）：靶船不推进/不旋转/不开火，静止当靶 ──
+        // m_enemyCmd.bindCapabilities(enemy.getCapabilities());
+        // TelemetrySnapshot selfSnap = enemy.snapshot();
+        // ShipCommand enemyCmd = m_enemyCmd.build(
+        //     selfSnap,
+        //     m_playerShip->getPosition(),
+        //     m_playerShip->getVelocity(),
+        //     enemy.getBulletSpeed(),
+        //     deltaTime,
+        //     enemy.enemyNavParams);
+        ShipCommand enemyCmd{};   // 空指令
 
-        TelemetrySnapshot selfSnap = enemy.snapshot();
-        ShipCommand enemyCmd = m_enemyCmd.build(
-            selfSnap,
-            m_playerShip->getPosition(),
-            m_playerShip->getVelocity(),
-            enemy.getBulletSpeed(),
-            deltaTime,
-            enemy.enemyNavParams);
-
-        enemy.executeCommand(enemyCmd, deltaTime);
+        enemy.executeCommand(enemyCmd, deltaTime);   // 空指令 → 无旋转力矩
         enemy.updatePhysics(deltaTime);
         enemy.fireWeapons(enemyCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
     }
@@ -335,6 +366,9 @@ void PlayingState::update(float deltaTime) {
 
     // ── 碰撞 (必须在弹丸 update 之前：射线从 pre-move 位置出发) ──
     processCollisions(deltaTime);
+
+    // ── 船-船撞击 (冲量在物理积分后施加 → 下一帧生效的反冲) ──
+    processShipCollisions(deltaTime);
 
     // ── 子弹/破片/导弹/粒子更新 ──
     for (auto& bullet  : m_bullets)   bullet.update(deltaTime);
@@ -709,6 +743,73 @@ void PlayingState::processCollisions(float dt) {
         fragCs.ProcessFrameFiltered(m_fragments, playerArmorList, fragFilter, dt);
     }
 
+}
+
+// ============================================================
+// processShipCollisions — 船-船撞击：甲片求交 + 冲量分配
+// ============================================================
+// 简单版（未来迭代）：每个碰撞(一次船-船撞击事件)在接触点对两船施加
+// 大小 = 相对速度 × 1e8 的冲量，方向沿接近相对速度（把两船推开）。
+// 逐对甲片求交聚合所有接触点，只施加一次冲量（防多板叠加爆炸），
+// 但每对命中甲片各自扣减碰撞韧性（耗尽 → 整板塌）。
+void PlayingState::processShipCollisions(float dt) {
+    (void)dt;
+    if (!m_playerShip || m_playerShip->isDead()) return;
+    ArmorSystem* pa = m_playerShip->getArmorSystem();
+    if (!pa) return;
+
+    const int playerFaction = m_playerShip->getCollisionType();
+
+    for (auto& enemy : m_enemies) {
+        if (enemy.isDead()) continue;
+        if (enemy.getCollisionType() * playerFaction >= 0) continue;  // 同阵营不相撞
+        ArmorSystem* ea = enemy.getArmorSystem();
+        if (!ea) continue;
+
+        // ── AABB 粗筛 ──
+        if (!pa->GetAABB().findIntersection(ea->GetAABB()).has_value()) continue;
+
+        // ── 接近门 + 相对速度（玩家相对敌舰）──
+        sf::Vector2f relPos = enemy.getPosition() - m_playerShip->getPosition();
+        sf::Vector2f relVel = m_playerShip->getVelocity() - enemy.getVelocity();
+        if (relPos.x * relVel.x + relPos.y * relVel.y <= 0.f) continue;  // 分离/未靠近 → 跳过
+        float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
+        if (relSpeed < 1e-3f) continue;
+        sf::Vector2f dir = -relVel / relSpeed;   // 撞击反冲方向（玩家被推离敌舰）
+
+        // ── 逐对甲片求交，聚合接触点 + 扣碰撞韧性 ──
+        sf::Vector2f contactSum(0.f, 0.f);
+        int nContacts = 0;
+        auto& pPlates = pa->GetPlates();
+        auto& ePlates = ea->GetPlates();
+        for (int i = 0; i < static_cast<int>(pPlates.size()); ++i) {
+            auto& pp = pPlates[i];
+            if (pp.IsDestroyed() || pp.collisionHealth <= 0) continue;
+            sf::Vector2f pa1 = pa->LocalToWorld(pp.localA);
+            sf::Vector2f pa2 = pa->LocalToWorld(pp.localB);
+            for (int j = 0; j < static_cast<int>(ePlates.size()); ++j) {
+                auto& ep = ePlates[j];
+                if (ep.IsDestroyed() || ep.collisionHealth <= 0) continue;
+                sf::Vector2f ea1 = ea->LocalToWorld(ep.localA);
+                sf::Vector2f ea2 = ea->LocalToWorld(ep.localB);
+                sf::Vector2f contact;
+                if (!SegmentIntersect(pa1, pa2, ea1, ea2, contact)) continue;
+                contactSum += contact;
+                ++nContacts;
+                if (--pp.collisionHealth <= 0) pa->CrumplePlate(i);
+                if (--ep.collisionHealth <= 0) ea->CrumplePlate(j);
+            }
+        }
+
+        if (nContacts == 0) continue;
+
+        // ── 施加一次冲量（作用点在全部接触点的质心）──
+        sf::Vector2f contact = contactSum / static_cast<float>(nContacts);
+        float jMag = relSpeed * 4e5f;                 // ★ 简单版：J = 相对速度 × 1e8（未来迭代）
+        sf::Vector2f J = dir * jMag;
+        m_playerShip->applyImpulseAt( J, contact);
+        enemy.applyImpulseAt(-J, contact);
+    }
 }
 
 // ============================================================

@@ -84,6 +84,9 @@ public:
     void AccumulateDamage(int plateIdx, float energy_J);
     void FlushFrameImpulse();
 
+    // ---- 船-船撞击塌板: 碰撞韧性耗尽 → 整板塌(毁所有块) → 从碰撞/渲染移除 ----
+    void CrumplePlate(int plateIdx);
+
     // ---- 单次弹丸命中 (crater/spall 参数由 ArmorFrag::Compute 提供) ----
     // 依据弹丸来向(worldIncomingDir)区分入口/出口面:
     //   入口面累加 crater(挖坑), 出口面累加 spall(崩落)。

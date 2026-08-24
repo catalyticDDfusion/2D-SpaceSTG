@@ -27,10 +27,12 @@ public:
     // 帧内累加力（多个子系统可同时调用）
     void applyForce(sf::Vector2f force);
     // 在作用点施力：产生线加速度 + 由力臂产生的力矩（刚体力学核心）
-    // 力臂 = (worldPoint − 质心世界坐标)，τ_z = r.x·F.y − r.y·F.x
+    // 力臂 = (worldPoint − position)，τ_z = r.x·F.y − r.y·F.x（position 即质心）
     void applyForceAt(sf::Vector2f force, sf::Vector2f worldPoint);
     // 瞬时冲量（碰撞等，直接改变速度）
     void applyImpulse(sf::Vector2f impulse);
+    // 瞬时冲量施加在作用点：线冲量 + 角冲量（Δω = (r×J)/I）。碰撞力矩机制核心。
+    void applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint);
 
     // --- 角运动接口 ---
     // 累加力矩 (N·m)，内部按 α = τ/I 转为角加速度，I = 绕质心转动惯量
@@ -39,9 +41,11 @@ public:
     void setAngle(float degrees);
     // 设置角运动模式
     void setAngularMode(AngularMode mode);
-    // 质心相对原点偏移（本地坐标）；质心世界坐标 = position + rotate(m_comLocal, angle)。
-    // 保持 position = 渲染/装甲枢轴，质心作为偏移量（由质量模型喂入）。
+    // 质心相对船体原点偏移（本地坐标，在装甲本地系，船头=-y）。★ position 即质心（世界坐标），
+    // 船体原点（渲染/装甲枢轴）= position + rotate(−m_comLocal, angle+90)。由质量模型喂入。
     void setComLocal(sf::Vector2f com) { m_comLocal = com; }
+    // 船体原点（渲染/装甲/武器挂架枢轴）世界坐标；当调用方需要"船体"而非"质心"时用此。
+    sf::Vector2f hullOrigin() const;
     // 绕质心的转动惯量 (kg·m²)，由质量模型喂入（随燃料消耗变化）
     void setMomentOfInertia(float I)   { m_inertia = (I > 1e-9f) ? I : 1.0f; }
     float getMomentOfInertia() const   { return m_inertia; }
@@ -76,6 +80,10 @@ public:
     // --- 装甲系统 (子类重写，用于碰撞检测；无装甲返回 nullptr) ---
     virtual ArmorSystem* getArmorSystem() { return nullptr; }
     virtual const ArmorSystem* getArmorSystem() const { return nullptr; }
+
+    // --- 碰撞阵营 (船-船) ---
+    // 1=玩家, -1=敌舰, 0=无舰船碰撞(破片/导弹)。同阵营(乘积>0)不相撞。子类重写。
+    virtual int getCollisionType() const { return 0; }
 
     // --- 直接访问（子类/友元可读写，避免大量 getter/setter 模板） ---
     // 这些是运动状态的核心变量，设置为 public 以简化子类操作

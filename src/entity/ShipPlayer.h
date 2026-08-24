@@ -59,7 +59,8 @@ public:
                             std::list<Missile>& missiles, float deltaTime);
 
     // ── 查询 ──
-    sf::Vector2f getMuzzlePosition() const { return position; }
+    sf::Vector2f getMuzzlePosition() const { return hullOrigin(); }
+    int getCollisionType() const override { return 1; }   // ★ 玩家阵营 (船-船撞击)
     bool  isDead() const override;
     sf::FloatRect getBounds() const override { return armor.GetAABB(); }
     ArmorSystem* getArmorSystem() override { return &armor; }

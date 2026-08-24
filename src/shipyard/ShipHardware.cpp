@@ -123,6 +123,12 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     // ── 装甲几何 ──
     BuildArmorGeometry(armor, cfg);
 
+    // ── 船-船碰撞韧性: 玩家薄壳(1次撞塌) / 敌舰厚壳(10次) ──
+    {
+        const int health = (ownerType == 0) ? 1 : 10;
+        for (auto& p : armor.GetPlates()) p.collisionHealth = health;
+    }
+
     // ── 子系统装配 ──
     for (int i = 0; i < static_cast<int>(cfg.modules.size()); ++i) {
         const auto& m = cfg.modules[i];
