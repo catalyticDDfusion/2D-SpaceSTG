@@ -19,6 +19,9 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
     , Id(id), ownerType(ownerType)
     , mTime(lifetime)
 {
+    // 历史预填出生点，使头几帧曳光退化为短点而非乱连
+    for (int i = 0; i < 4; ++i) past[i] = position;
+
     // ★ 曳光核心统一 = 弹丸真实半径 ×10（替代旧的 per-弹种 tracerWidth，各处不再单独传）。
     m_tracerWidth = 1.f * m_radius;
 
@@ -50,7 +53,8 @@ void Bullet::update(float deltaTime) {
     if (m_dying) {
         if (!m_dyingHandled) {
             prevPos = position;
-            position = m_deathPos;
+            pushPast(position);          // 记录最后一个实弹位置
+            position = m_deathPos;       // 曳光延伸到命中点
             shape.setPosition(position);
             m_dyingHandled = true;
         } else {
@@ -59,6 +63,7 @@ void Bullet::update(float deltaTime) {
         return;
     }
     prevPos = position;
+    pushPast(position);                  // 旧位置进入历史(t-1)
     position += velocity * deltaTime;
     shape.setPosition(position);
     mTime -= deltaTime;
@@ -74,10 +79,19 @@ void Bullet::addBloom(BloomRenderer& bloom) const {
     float base = (ownerType == 0) ? 2.0f : 0.7f;
     // ★ 寿命末尾淡出：剩余寿命 <1.s 时亮度线性 1→0（乘性，适配任意初始亮度）
     base *= std::clamp(mTime / 1.f, 0.f, 1.f);
-    if (prevPos.x != 0.f || prevPos.y != 0.f)
-        bloom.addBatchedLine(prevPos, position, base, m_color, m_tracerWidth);
-    else
-        bloom.addBatched(position, base, m_color);
+    if (base <= 0.01f) return;
+
+    // 头部(当前位置)最亮，向 4 个历史点线性降到 0：权重 100/75/50/25/0
+    const float w[5] = {1.f, 0.9f, 0.7f, 0.4f, 0.f};
+    const float headLevel = std::min(base, 1.f);   // 头饱和保护, 保留渐变
+
+    sf::Vector2f pts[5];  pts[0] = position;
+    std::uint8_t alpha[5]; alpha[0] = static_cast<std::uint8_t>(255.f * headLevel);
+    for (int i = 1; i < 5; ++i) {
+        pts[i] = past[i - 1];
+        alpha[i] = static_cast<std::uint8_t>(255.f * headLevel * w[i]);
+    }
+    bloom.addBatchedRibbon(pts, alpha, m_color, m_tracerWidth);
 }
 
 sf::FloatRect Bullet::GetAABB() const {

@@ -115,8 +115,9 @@ protected:
     // ── 质量模型（质心 + 转动惯量唯一来源）──
     ShipMassModel m_mass;
 
-private:
+protected:
     void syncVisuals();   // armor 世界态 = hullOrigin/velocity/angle+90
+private:
     void recomputeMassFromFuel();  // fuelMass ← 储罐总量, 实时质心/惯量
     ParticleSystem* m_particles = nullptr;
 };

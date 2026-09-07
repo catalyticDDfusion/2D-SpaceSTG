@@ -48,9 +48,16 @@ public:
     bool active = true;
 
 private:
+    // 把 p 压进历史头部(past[0]=最新), 整体后移、最旧顶出
+    void pushPast(sf::Vector2f p) {
+        for (int i = 3; i > 0; --i) past[i] = past[i - 1];
+        past[0] = p;
+    }
+
     sf::RectangleShape shape;
     sf::Vector2f position;
     sf::Vector2f prevPos;            // 上帧位置 (轨迹AABB)
+    sf::Vector2f past[4];            // 近 4 格历史坐标 (past[0]最近), 曳光用
     sf::Vector2f velocity;
     sf::Color  m_color;              // 弹体颜色 (曳光用)
     const Material* m_material;

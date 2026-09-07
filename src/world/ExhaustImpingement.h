@@ -19,7 +19,7 @@ struct ImpingementData {
 class ExhaustImpingement {
 public:
     float baseLength   = 15.f;
-    float kFluxToAlpha = 6e-4f;
+    float kFluxToAlpha = 2e-3f;
     float kDynToLength = 40.f;
     float maxOpacity   = 0.8f;
     sf::Color color    = {255, 240, 200, 255};

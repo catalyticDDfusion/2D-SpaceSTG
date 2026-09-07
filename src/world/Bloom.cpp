@@ -32,10 +32,23 @@ void BloomRenderer::addBatchedLine(sf::Vector2f from, sf::Vector2f to,
         m_trails.push_back({from, to, brightness, color, width});
 }
 
+void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[5],
+                                     const std::uint8_t (&alpha)[5],
+                                     sf::Color color, float width) {
+    BatchedRibbon r;
+    for (int i = 0; i < 5; ++i) { r.pts[i] = pts[i]; r.alpha[i] = alpha[i]; }
+    r.color = color;
+    r.width = width;
+    // 整条已全透明 → 跳过
+    if (r.alpha[0] == 0) return;
+    m_ribbons.push_back(r);
+}
+
 void BloomRenderer::clear() {
     m_sources.clear();
     m_batched.clear();
     m_trails.clear();
+    m_ribbons.clear();
 }
 
 // ============================================================
@@ -96,7 +109,7 @@ void BloomRenderer::draw(sf::RenderTarget& target) {
 // drawBatched — 世界坐标 RT (viewport 重置, 与其他 shader 一致)
 // ============================================================
 void BloomRenderer::drawBatched(sf::RenderTarget& target) {
-    if (m_batched.empty() && m_trails.empty()) return;
+    if (m_batched.empty() && m_trails.empty() && m_ribbons.empty()) return;
 
     // ---- lazy-init RT & blur shader ----
     if (!m_batchInited) {
@@ -106,10 +119,33 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
         unsigned int hw = static_cast<unsigned int>(static_cast<float>(hh) * viewAR);
         (void)m_batchTex.resize({hw, hh});
         m_batchTex.setSmooth(true);
+        (void)m_blurTex.resize({hw, hh});
+        m_blurTex.setSmooth(true);
 
-        if (!m_batchBlurShader.loadFromFile("assets/batch_blur.frag",
-                                             sf::Shader::Type::Fragment))
-            printf("[WARN] batch_blur.frag shader load failed\n");
+        // 方向性可分离高斯（水平/垂直趟由 direction uniform 切换），R=6。
+        // 归一化保留能量 → 不会像旧 Cauchy 那样平均变淡；sigma 在 RT 像素里。
+        static const char* gaussFrag =
+            "uniform sampler2D texture;\n"
+            "uniform vec2  direction;\n"   // (1/宽,0) 或 (0,1/高)
+            "uniform float sigma;\n"
+            "uniform float gain;\n"
+            "const int R = 6;\n"
+            "void main(){\n"
+            "  vec2 uv = gl_TexCoord[0].st;\n"
+            "  float twoSigma2 = 2.0*sigma*sigma;\n"
+            "  vec4 c = texture2D(texture, uv);\n"
+            "  float total = 1.0;\n"
+            "  for(int i=1;i<=R;i++){\n"
+            "    float w = exp(-float(i*i)/twoSigma2);\n"
+            "    vec2 o = float(i)*direction;\n"
+            "    c += texture2D(texture, uv+o)*w;\n"
+            "    c += texture2D(texture, uv-o)*w;\n"
+            "    total += 2.0*w;\n"
+            "  }\n"
+            "  gl_FragColor = c / total * gain;\n"
+            "}\n";
+        if (!m_batchBlurShader.loadFromMemory(gaussFrag, sf::Shader::Type::Fragment))
+            printf("[WARN] gaussian blur shader load failed\n");
         m_batchInited = true;
     }
 
@@ -188,16 +224,66 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
         m_batchTex.draw(trails, st);
     }
 
+    // 1c: 渐变曳光条带（历史多点，段内线性 alpha）
+    if (!m_ribbons.empty()) {
+        sf::VertexArray ribbons(sf::PrimitiveType::Triangles);
+        ribbons.resize(m_ribbons.size() * 4 * 6);  // 每根 4 段
+        size_t vi = 0;
+        for (const auto& rib : m_ribbons) {
+            float halfW = std::max(std::sqrt(rib.width) * zoomScale * 20.f, 0.5f * zoomScale);
+            for (int s = 0; s < 4; ++s) {
+                sf::Vector2f a = rib.pts[s], b = rib.pts[s + 1];
+                float dx = b.x - a.x, dy = b.y - a.y;
+                float len = std::hypot(dx, dy);
+                if (len < 0.5f) { b = {a.x + 0.5f, a.y}; dx = 0.5f; dy = 0.f; len = 0.5f; }
+                float nx = -dy / len * halfW;
+                float ny =  dx / len * halfW;
+
+                sf::Color cA = rib.color; cA.a = rib.alpha[s];
+                sf::Color cB = rib.color; cB.a = rib.alpha[s + 1];
+
+                ribbons[vi+0].position = {a.x - nx, a.y - ny}; ribbons[vi+0].color = cA;
+                ribbons[vi+1].position = {a.x + nx, a.y + ny}; ribbons[vi+1].color = cA;
+                ribbons[vi+2].position = {b.x - nx, b.y - ny}; ribbons[vi+2].color = cB;
+                ribbons[vi+3].position = {a.x + nx, a.y + ny}; ribbons[vi+3].color = cA;
+                ribbons[vi+4].position = {b.x + nx, b.y + ny}; ribbons[vi+4].color = cB;
+                ribbons[vi+5].position = {b.x - nx, b.y - ny}; ribbons[vi+5].color = cB;
+                vi += 6;
+            }
+        }
+
+        sf::RenderStates st;
+        st.blendMode = sf::BlendAdd;
+        m_batchTex.draw(ribbons, st);
+    }
+
     m_batchTex.display();
 
-    // ---- Pass 2: 模糊 + 世界坐标 sprite 合成 ----
-    m_batchBlurShader.setUniform("texture", m_batchTex.getTexture());
-    m_batchBlurShader.setUniform("texSize",
-        sf::Vector2f(1.f / bSize.x, 1.f / bSize.y));
-    float invSigma2 = 1.f / (batchBlurPx * batchBlurPx);
-    m_batchBlurShader.setUniform("invSigma2", invSigma2);
+    // ---- Pass 2: 可分离高斯模糊 (水平 → 垂直)，只渲染模糊结果 ----
+    //   水平趟: m_batchTex -> m_blurTex (identity view, 1:1)
+    sf::View fullView(sf::FloatRect({0.f, 0.f}, {float(bSize.x), float(bSize.y)}));
+    m_blurTex.setView(fullView);
+    m_blurTex.clear(sf::Color::Transparent);
 
-    sf::Sprite sprite(m_batchTex.getTexture());
+    m_batchBlurShader.setUniform("texture", m_batchTex.getTexture());
+    m_batchBlurShader.setUniform("direction", sf::Vector2f(1.f / bSize.x, 0.f));
+    m_batchBlurShader.setUniform("sigma", batchGaussSigma);
+    m_batchBlurShader.setUniform("gain", 1.f);
+
+    sf::Sprite hSprite(m_batchTex.getTexture());
+    hSprite.setPosition({0.f, 0.f});
+    sf::RenderStates hStates;
+    hStates.shader = &m_batchBlurShader;
+    m_blurTex.draw(hSprite, hStates);
+    m_blurTex.display();
+
+    //   垂直趟: m_blurTex -> 屏幕 (additive, 仅此模糊图)
+    m_batchBlurShader.setUniform("texture", m_blurTex.getTexture());
+    m_batchBlurShader.setUniform("direction", sf::Vector2f(0.f, 1.f / bSize.y));
+    m_batchBlurShader.setUniform("sigma", batchGaussSigma);
+    m_batchBlurShader.setUniform("gain", batchBlurGain);
+
+    sf::Sprite sprite(m_blurTex.getTexture());
     sprite.setPosition(vc - vs * 0.5f);
     sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
 

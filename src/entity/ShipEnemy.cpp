@@ -50,6 +50,11 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     enemyNavParams.tangentialFactor = 3.0f;
     enemyNavParams.orbitDirection   = (rand() % 2 == 0) ? 1.0f : -1.0f;
     enemyNavParams.linearDamping    = 0.005f;
+
+    // ★ 一出生即死(零攻击模块→纯靶)的船从不被积分 → integrateFrame 不执行 →
+    //   否则 armor 位姿永不初始化, 船体被画在世界原点、与 Body::position 错位。
+    //   此处主动同步一次, 让渲染位姿 = 真实身体位姿(活船下一帧 integrateFrame 会照常覆盖)。
+    syncVisuals();
 }
 
 // ============================================================
