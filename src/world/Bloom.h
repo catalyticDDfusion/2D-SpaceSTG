@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/Graphics.hpp>
 #include <vector>
+#include <cstdint>
 
 struct BloomSource {
     sf::Vector2f worldPos;
@@ -22,6 +23,15 @@ struct BatchedTrail {
     float width      = 8.f;   // 曳光半宽 (世界单位)
 };
 
+// 渐变曳光条带：整条线性 alpha，头(pts[0])亮→尾(pts[4])归零。
+// 用于"当前头 + 4 个历史点"的子弹曳光（alpha 沿 100/75/50/25/0）。
+struct BatchedRibbon {
+    sf::Vector2f pts[5];
+    std::uint8_t alpha[5];   // 0..255, 按 pts 从新到旧排列
+    sf::Color color = sf::Color::White;
+    float width     = 8.f;
+};
+
 class BloomRenderer {
 public:
     // ---- 逐源参数 ----
@@ -31,8 +41,9 @@ public:
     float zoomPower      = -0.9f;
 
     // ---- 批量参数 ----
-    float batchRadius   = 8.f;
-    float batchBlurPx   = 2.5f;
+    float batchRadius      = 8.f;
+    float batchGaussSigma  = 2.2f;   // 高斯模糊 σ (RT 像素)
+    float batchBlurGain    = 1.5f;   // 模糊结果亮度增益 (对抗能量摊薄变淡)
 
     // ---- 逐源 ----
     void add(const BloomSource& src);
@@ -45,6 +56,11 @@ public:
     void addBatchedLine(sf::Vector2f from, sf::Vector2f to,
                         float brightness, sf::Color color = sf::Color::White,
                         float width = 8.f);
+    // ---- 批量渐变条带 (历史多点曳光, 线性 alpha) ----
+    void addBatchedRibbon(const sf::Vector2f (&pts)[5],
+                          const std::uint8_t (&alpha)[5],
+                          sf::Color color = sf::Color::White,
+                          float width = 8.f);
 
     void drawBatched(sf::RenderTarget& target);
     void clear();
@@ -57,11 +73,13 @@ private:
     std::vector<BloomSource> m_sources;
     std::vector<BatchedGlow> m_batched;
     std::vector<BatchedTrail> m_trails;
+    std::vector<BatchedRibbon> m_ribbons;
 
     mutable sf::Shader m_shader;
     mutable bool       m_inited = false;
 
-    mutable sf::RenderTexture m_batchTex;
-    mutable sf::Shader        m_batchBlurShader;
+    mutable sf::RenderTexture m_batchTex;      // 几何源 (spot/trail/ribbon)
+    mutable sf::RenderTexture m_blurTex;       // 水平高斯中间缓冲 (可分离 blur)
+    mutable sf::Shader        m_batchBlurShader;  // 方向性高斯 (loadFromMemory)
     mutable bool              m_batchInited = false;
 };

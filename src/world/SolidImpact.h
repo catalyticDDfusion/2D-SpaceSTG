@@ -25,6 +25,7 @@ struct World {
     std::list<Missile>&       missiles;         // 导弹（近炸自决 + 碰炸判定）
     std::vector<ArmorSystem*> enemyShipArmors;  // 敌侧舰船装甲（存活）；模块并入敌导弹装甲
     std::vector<ArmorSystem*> playerShipArmors; // 玩家侧舰船装甲（存活）；模块并入己方导弹装甲
+    std::vector<ArmorSystem*> wreckShipArmors;  // 残骸装甲（owner −1，中性目标）：双方弹丸/破片/核弹皆可命中
     int&                      bulletId;         // 全局弹丸 id 计数器
     std::mt19937&             rng;              // 破片随机源
 };

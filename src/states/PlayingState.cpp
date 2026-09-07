@@ -82,7 +82,7 @@ void PlayingState::initWorld() {
             std::cerr << "[ShipConfigIO] player ship load failed: " << ioErr << "\n";
             ioErr.clear();
         }
-        std::string pEnemy = ShipConfigIO::findShipFile("enemy_gunship");   // 双主炮船, 验证多炮逐门提前量
+        std::string pEnemy = ShipConfigIO::findShipFile("target");   // [测试靶] 纯装甲船, 无攻击模块 → 惰性靶体, 便于测试游戏性
         if (pEnemy.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
         else if (!ShipConfigIO::load(m_enemyCfgDoc, pEnemy, &ioErr)) ioErr = pEnemy + ": " + ioErr;
         if (!ioErr.empty()) {
@@ -106,7 +106,7 @@ void PlayingState::initWorld() {
     m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyDoc.cfg));
 
     m_enemies.clear();
-    // [测试] 生成 1 条敌舰(enemy_gunship 双主炮船)，初始间距 400m（玩家正右侧），自主 AI 交战
+    // [测试] 生成 1 条靶舰(target 纯装甲船)，初始间距 400m（玩家正右侧），无攻击不还手 → 惰性靶体
     m_enemies.emplace_back(enemyDoc.cfg,
                            m_playerShip->getPosition() + sf::Vector2f(400.f, 0.f),
                            sf::Vector2f(0.f, 0.f));
@@ -348,6 +348,14 @@ void PlayingState::update(float deltaTime) {
         std::vector<ArmorSystem*> playerShips;
         if (!m_playerShip->isDead())
             playerShips.push_back(&m_playerShip->armor);
+        // ★ 残骸装甲（中立目标，owner −1）：双方弹丸/破片/核弹皆可命中——单独一路，
+        //    不混入存活侧列表（避免核爆 allTargets 重复计数）。
+        std::vector<ArmorSystem*> wreckShips;
+        for (auto& e : m_enemies)
+            if (e.isDead())
+                wreckShips.push_back(&e.armor);
+        if (m_playerShip->isDead())
+            wreckShips.push_back(&m_playerShip->armor);
 
         solidImpact::World world{
             m_bullets,          // bullets
@@ -355,6 +363,7 @@ void PlayingState::update(float deltaTime) {
             m_missiles,         // missiles
             enemyShips,         // enemyShipArmors
             playerShips,        // playerShipArmors
+            wreckShips,         // wreckShipArmors
             m_bulletId,         // bulletId
             m_rng,              // rng
         };
@@ -411,10 +420,10 @@ void PlayingState::update(float deltaTime) {
             std::vector<ArmorSystem*> eArmors;
             std::vector<sf::Vector2f> eVelocities;
             for (auto& e : m_enemies) {
-                if (!e.isDead()) {
-                    eArmors.push_back(&e.armor);
-                    eVelocities.push_back(e.getVelocity());
-                }
+                // 全体（存活 + 残骸）：尾焰烧蚀与弹丸同规则，对自己阵营无效，
+                // 对敌活舰与残骸(−1)都有效。活舰自身不会进此列表。
+                eArmors.push_back(&e.armor);
+                eVelocities.push_back(e.getVelocity());
             }
             exhaust::applyArmorDamage(eArmors, eVelocities,
                                       nPos, backDir,
@@ -456,13 +465,12 @@ void PlayingState::update(float deltaTime) {
 // ============================================================
 
 void PlayingState::detonateBeamNukes() {
-    // 构建全目标装甲列表（玩家 + 敌舰 + 双方导弹）
+    // 构建全目标装甲列表（玩家 + 敌舰 + 残骸 + 双方导弹）
     std::vector<ArmorSystem*> targets;
-    if (m_playerShip && !m_playerShip->isDead())
-        targets.push_back(&m_playerShip->armor);
+    if (m_playerShip)
+        targets.push_back(&m_playerShip->armor);   // 含玩家残骸(死) → 核弹也能炸自己的残骸
     for (auto& e : m_enemies)
-        if (!e.isDead())
-            targets.push_back(&e.armor);
+        targets.push_back(&e.armor);               // 含敌残骸(死)
     for (auto& m : m_missiles)
         if (!m.isDead())
             targets.push_back(&m.getArmor());
@@ -568,7 +576,6 @@ void PlayingState::render(sf::RenderWindow& window) {
     // ══ RenderLayer::WorldEffect — 子弹/碎片/爆炸/粒子/尾焰/导弹（船体之上）══
     for (const auto& bullet  : m_bullets)    bullet.draw(window);
     for (const auto& frag    : m_fragments)  frag.draw(window);
-    m_particles.draw(window);
 
     m_playerShip->m_propulsion.drawExhaust(window);  // 玩家尾焰（引擎内部渲染器）置于船体之上
 
@@ -610,6 +617,10 @@ void PlayingState::render(sf::RenderWindow& window) {
         frag.addBloom(m_bloom);
     m_bloom.drawBatched(window);
     m_bloom.clear();
+
+    // ══ RenderLayer::ParticleGlow — 粒子 VFX 光晕层（世界最前端，bloom 之上）══
+    //   方案 B：additive 光晕 + 不透明亮核，置于 bloom 后、UI 前，视觉盖住全场景。
+    m_particles.draw(window);
 
     // ══ RenderLayer::UI ══
     window.setView(m_uiView);

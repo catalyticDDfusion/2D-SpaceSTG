@@ -53,7 +53,8 @@ void ExhaustImpingement::update(const ShipEntity& player,
     float cosMid   = std::cos(angleMid);
 
     for (const auto& enemy : enemies) {
-        if (enemy.isDead()) continue;
+        // 全体（含残骸）：与 exhaust 烧蚀伤害同规则。残骸装甲位姿由 ShipEnemy
+        // 构造末 syncVisuals() 保证, getBounds()/calcEnemySigma 坐标有效。
 
         sf::Vector2f enemyCenter = enemy.getBounds().getCenter();
         sf::Vector2f toEnemy = enemyCenter - nPos;

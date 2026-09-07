@@ -23,6 +23,10 @@ constexpr float MIN_MASS_KG  = 5e-6f;        // 0.005g 下限
 constexpr int   MAX_FRAGS    = 300;          // 全局破片上限
 constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, 避开 t=0 自击
 
+// 破片中立全伤 owner：异于 玩家0/敌1/残骸−1，故对任何装甲目标 owner 都不相等
+// → 在"owner≠目标 才命中"规则下天然全伤（含残骸）；且 −2≠−2 破片互不打（本不互打）。
+constexpr int FRAG_NEUTRAL_OWNER = -2;
+
 constexpr float kPI = 3.14159265f;
 
 }  // namespace
@@ -37,6 +41,7 @@ void run(World& w, float dt) {
     // ── 装甲目标列表：舰船(传入) + 导弹装甲(按阵营并入) ──
     std::vector<ArmorSystem*> enemyArmors = w.enemyShipArmors;
     std::vector<ArmorSystem*> playerArmorList = w.playerShipArmors;
+    std::vector<ArmorSystem*> wreckArmors = w.wreckShipArmors;   // 残骸(中性, 导弹无残骸不需并入)
     for (auto& m : m_missiles) {
         if (m.isDead()) continue;
         if (m.ownerType != 0)
@@ -45,10 +50,11 @@ void run(World& w, float dt) {
             playerArmorList.push_back(&m.getArmor());
     }
 
-    // 导弹爆炸伤害目标列表（保留，核战斗部仍然扫全场）
+    // 导弹爆炸伤害目标列表（保留，核战斗部仍然扫全场；本次把残骸纳入 → 核弹能炸残骸）
     std::vector<ArmorSystem*> allTargets;
     allTargets.insert(allTargets.end(), enemyArmors.begin(), enemyArmors.end());
     allTargets.insert(allTargets.end(), playerArmorList.begin(), playerArmorList.end());
+    allTargets.insert(allTargets.end(), wreckArmors.begin(), wreckArmors.end());
 
     // ── 导弹：近炸(自决) + 碰炸(委托板级求交) ──
     for (auto& m : m_missiles) {
@@ -163,10 +169,17 @@ void run(World& w, float dt) {
         SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
     }
 
+    // ── 残骸命中：残骸 owner −1 ≠ 任何弹 owner → 双方弹丸都能打（玩家/敌各一 pass）──
+    // 己方活舰免伤由"仅喂对方存活列表"保持；残骸是中立目标，两类弹都测。
+    auto hits_playerToWreck = cs.ProcessFrameFiltered(m_bullets, wreckArmors, playerBulletFilter, dt);
+    auto hits_enemyToWreck  = cs.ProcessFrameFiltered(m_bullets, wreckArmors, enemyBulletFilter, dt);
+
     // ── 破片生成 (来自 ArmorFragmentation 物理模型) ──
-    // 合并两路命中结果
+    // 合并四路命中结果（玩家/敌 × 存活/残骸）
     auto allHits = hits_playerToEnemy;
     allHits.insert(allHits.end(), hits_enemyToPlayer.begin(), hits_enemyToPlayer.end());
+    allHits.insert(allHits.end(), hits_playerToWreck.begin(), hits_playerToWreck.end());
+    allHits.insert(allHits.end(), hits_enemyToWreck.begin(), hits_enemyToWreck.end());
 
     for (const auto& hi : allHits) {
         if (!hi.projMaterial || !hi.plateMaterial || hi.impactSpeed_mps < 1.f) continue;
@@ -238,7 +251,7 @@ void run(World& w, float dt) {
                    result.ejectaMedianMass_kg,
                    result.ejectaVelocity_mps,
                    result.ejectaAngleForward_rad,
-                   backDir, hi.ownerType);
+                   backDir, FRAG_NEUTRAL_OWNER);
 
         // ── 后向喷射 (穿透后向内飞) ──
         if (result.ejectaCountBackward > 0) {
@@ -246,7 +259,7 @@ void run(World& w, float dt) {
                        result.ejectaMedianMass_kg,
                        result.ejectaVelocity_mps,
                        result.ejectaAngleBackward_rad,
-                       hi.incomingDir, hi.ownerType);
+                       hi.incomingDir, FRAG_NEUTRAL_OWNER);
         }
 
         // ── 崩落 (未穿透时, 背板向内飞) ──
@@ -255,16 +268,17 @@ void run(World& w, float dt) {
                        result.spallMass_kg / static_cast<float>(result.spallCount),
                        result.spallVelocity_mps,
                        result.spallAngle_rad,
-                       hi.incomingDir, hi.ownerType);
+                       hi.incomingDir, FRAG_NEUTRAL_OWNER);
         }
     }
 
-    // ── 破片 vs 装甲 (同帧碰撞) ──
+    // ── 破片 vs 装甲 (同帧碰撞)；破片 owner −2 中立全伤 → 能打双方存活 + 残骸 ──
     if (!m_fragments.empty()) {
         CollisionSystem fragCs;
         std::function<bool(const Bullet&)> fragFilter = [](const Bullet&) { return true; };
         fragCs.ProcessFrameFiltered(m_fragments, enemyArmors, fragFilter, dt);
         fragCs.ProcessFrameFiltered(m_fragments, playerArmorList, fragFilter, dt);
+        fragCs.ProcessFrameFiltered(m_fragments, wreckArmors, fragFilter, dt);
     }
 }
 
