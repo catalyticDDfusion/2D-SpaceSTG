@@ -160,6 +160,7 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "structureMass") return setF(c, s.structureMass_kg, v);
     if (k == "maxAngularVel")  return setF(c, s.maxAngularVel_dps, v);
     if (k == "angularAccel")   return setF(c, s.angularAccel_dps2, v);
+    if (k == "reactionWheelTorque") return setF(c, s.reactionWheelTorque_Nm, v);
     if (k == "blockWidth")     return setF(c, s.blockWidth_m, v);
     if (k == "armorSegmentLen") return setF(c, s.armorSegmentLen_m, v);
     if (k == "colliderW")      return setF(c, s.colliderW, v);
@@ -338,6 +339,7 @@ bool applyCombat(ParseCtx& c, const std::string& k, const std::string& v) {
     CombatDef& cd = c.doc->cfg.combat;
     if (k == "phi")                return setF(c, cd.phi, v);
     if (k == "ciwsMaxTime")        return setF(c, cd.ciwsMaxTime, v);
+    if (k == "gunAlignTolerance_deg") return setF(c, cd.gunAlignTolerance_deg, v);
     if (k == "asmSalvoCount")      return setI(c, cd.asmSalvoCount, v);
     if (k == "maxBatchesPerShip")  return setI(c, cd.maxBatchesPerShip, v);
     if (k == "maxBatchesGlobal")   return setI(c, cd.maxBatchesGlobal, v);
@@ -594,6 +596,7 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "structureMass = " << F(cfg.structureMass_kg) << "\n";
     f << "maxAngularVel = " << F(cfg.maxAngularVel_dps) << "\n";
     f << "angularAccel = "  << F(cfg.angularAccel_dps2) << "\n";
+    f << "reactionWheelTorque = " << F(cfg.reactionWheelTorque_Nm) << "\n";
     f << "blockWidth = "    << F(cfg.blockWidth_m) << "\n";
     f << "armorSegmentLen = " << F(cfg.armorSegmentLen_m) << "\n";
     f << "colliderW = "     << F(cfg.colliderW) << "\n";
@@ -735,6 +738,7 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "[combat]\n";
     f << "phi = "               << F(cfg.combat.phi) << "\n";
     f << "ciwsMaxTime = "       << F(cfg.combat.ciwsMaxTime) << "\n";
+    f << "gunAlignTolerance_deg = " << F(cfg.combat.gunAlignTolerance_deg) << "\n";
     f << "asmSalvoCount = "     << I(cfg.combat.asmSalvoCount) << "\n";
     f << "maxBatchesPerShip = " << I(cfg.combat.maxBatchesPerShip) << "\n";
     f << "maxBatchesGlobal = "  << I(cfg.combat.maxBatchesGlobal) << "\n";

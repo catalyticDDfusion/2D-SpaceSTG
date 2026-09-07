@@ -1,17 +1,25 @@
 #include "Missile.h"
-#include "../entity/ShipPlayer.h"
-#include "../entity/ShipEnemy.h"
 #include "../world/effects.h"
 #include "../world/AreaDamage.h"
 #include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../world/SimpleExhaustRenderer.h"
 #include "../world/ShipRenderer.h"
+#include "../system/weapon/warhead/NuclearWarhead.h"
+#include "../system/weapon/warhead/KineticWarhead.h"
 #include <cmath>
 
 #include "../world/Nagv.h"
 
-// 默认核战斗部 (10 kt TNT, 100 kg 等离子体质量)
-static const NuclearWarhead s_defaultNuke(4.184e13f, 100.f);
+namespace {
+// 弹种战斗部定义 → 具体战斗部实例（自持给本导弹用）。
+// ★ 原实现驻留在 ShipHardware 的"每舰战斗部池"中；现已改为导弹自造自持，
+//   不再需要池/地址稳定/跨容器指针。配置(warheadDef)是唯一真源。
+std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
+    if (w.kind == WarheadDef::Kind::Nuclear)
+        return std::make_unique<NuclearWarhead>(w.yield_J, w.plasmaMass_kg);
+    return std::make_unique<KineticWarhead>(w.material, w.mass_kg);
+}
+}  // namespace
 
 // 稳定唯一 ID 计数器
 unsigned long long Missile::s_nextId = 1;
@@ -23,14 +31,14 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
                  Body* target,
                  const MissileAmmoType& ammo, const LaunchCommand& cmd)
     : Rocket(pos, vel,
-             ammo.dryMass_kg + (ammo.warhead ? ammo.warhead->mass_kg : s_defaultNuke.mass_kg),
+             ammo.dryMass_kg + ammo.warheadDef.runtimeMass_kg(),
              Rocket::Config{
                .maxThrust_N         = ammo.thrust_N,
                .exhaustVelocity_mps = ammo.exhaustVelocity_mps,
                .propellantMass_kg   = ammo.propellantMass_kg
              })
     , ownerType(ownerType)
-    , m_warhead(ammo.warhead ? ammo.warhead : &s_defaultNuke)
+    , m_warhead(makeWarhead(ammo.warheadDef))   // ★ 自造自持，随本导弹销毁
     , m_target(target)
     , m_fuze(cmd.fuze)
     , m_proxFuseDist(cmd.proxDist)
@@ -66,6 +74,8 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
 // 更新
 // ============================================================
 void Missile::update(float deltaTime) {
+    // 已引爆/已毁：不再推进（粒子已由 detonate/destroy 立即发出，独立存活，与此帧无关）
+    if (m_destroyed) return;
     m_prevPos = position;
     sf::Vector2f targetPos(0.f, 0.f);
     sf::Vector2f targetVel(0.f, 0.f);
@@ -176,6 +186,36 @@ void Missile::destroy() {
 }
 
 // ============================================================
+// 近炸引信 — 导弹自决（读距离，进空爆半径即引爆）
+// 原 processCollisions 近炸段内聚到导弹自身：导弹不是弹射物，不靠板级几何。
+// ============================================================
+bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
+                                  std::list<Missile>& missiles) {
+    // 近炸判定条件：近炸引信 + 非动能弹头 + 有活目标（调用方已保证 target 存在）
+    if (m_fuze != FuzeMode::Proximity) return false;
+    if (m_warhead && m_warhead->isKinetic()) return false;  // 动能弹不近炸（碰炸蜕皮）
+    if (!m_target || m_target->isDead()) return false;
+    ArmorSystem* tgtArmor = m_target->getArmorSystem();
+    if (!tgtArmor) return false;
+
+    sf::Vector2f tc = m_target->getPosition();
+    sf::FloatRect tb = m_target->getBounds();
+    float targetSize = (tb.size.x > tb.size.y) ? tb.size.x : tb.size.y;
+    float triggerR = targetSize + m_proxFuseDist;
+
+    sf::Vector2f disp = position - m_prevPos;
+    if (disp.x == 0.f && disp.y == 0.f) disp = velocity * 0.016f;
+    sf::Vector2f nextPos = position + disp;
+    float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
+              + (nextPos.y - tc.y) * (nextPos.y - tc.y);
+    if (nd2 < triggerR * triggerR) {
+        detonate(allTargets, missiles);
+        return true;
+    }
+    return false;
+}
+
+// ============================================================
 // 引爆 — 委托给战斗部（伤害+视听由战斗部自内置）
 // ============================================================
 void Missile::detonate(const std::vector<ArmorSystem*>& allTargets,
@@ -223,4 +263,7 @@ sf::FloatRect Missile::GetSweptAABB(float dt) const {
 // warHeadExplosion — 已删除。爆炸视听改由各战斗部自内置
 // （核弹闪光+音效、破片走破片机制、动能无视听）。
 // ============================================================
+
+// 出线析构：确保 m_warhead（unique_ptr<Warhead>）在此可见完整类型后释放。
+Missile::~Missile() = default;
 

@@ -29,10 +29,10 @@ public:
     void  reloadAll();  // 所有罐补满
 
     // ---- 查询 ----
-    float getTotal(FluidType type)     const;  // 总剩余量 (含 reserve)
-    float getAvailable(FluidType type) const;  // 可用量 (不含 reserve)
-    float getCapacity(FluidType type)  const;  // 总容量
-    bool  isLow(FluidType type)        const;  // 所有罐都只剩 reserve
+    float getTotal(FluidType type)     const;  // 存活罐总剩余量 (含 reserve; 被毁罐不计——燃料泄空)
+    float getAvailable(FluidType type) const;  // 存活罐可用量 (不含 reserve)
+    float getCapacity(FluidType type)  const;  // 存活罐总容量 (被毁罐容量消失)
+    bool  isLow(FluidType type)        const;  // 所有存活罐都只剩 reserve
 
     // ---- 直接访问特定罐 (供 HUD / 遥测) ----
     float getTankCurrent(int id)  const;

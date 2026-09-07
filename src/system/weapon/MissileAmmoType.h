@@ -5,7 +5,6 @@
 #include <SFML/System/Vector2.hpp>
 #include <cstdint>
 
-class Warhead;
 class Body;
 
 // ============================================================
@@ -37,7 +36,8 @@ struct LaunchCommand {
 // MissileAmmoType — 导弹弹种定义（唯一弹种结构）
 // ============================================================
 // 弹种 + 战斗部定义"放一起"：warheadDef 是配置层（序列化/编辑器用），
-// warhead 是装配器注入的运行时实例（ShipHardware::makeWarhead）。
+// 也是运行时唯一真源——导弹发射时据此自造一份自己的战斗部实例
+// （不再由装配器注入跨容器指针，见 Missile 构造）。
 // 取代旧的 MissileAmmoDef/MissileAmmoType 双份平行结构。
 // ============================================================
 struct MissileAmmoType {
@@ -50,9 +50,8 @@ struct MissileAmmoType {
     float thrust_N            = 10000.f;
     float exhaustVelocity_mps = 5000.f;
 
-    // ---- 战斗部 ----
-    WarheadDef     warheadDef;            // 配置定义（内嵌）
-    const Warhead* warhead     = nullptr; // 运行时实例（装配器注入）
+    // ---- 战斗部定义（内嵌；导弹据此自造运行时实例）----
+    WarheadDef     warheadDef;
 
     // ---- 默认发射指令（引信/炸距随弹种走；导引率 navGain 在舰船弹架槽定义，动态可调）----
     FuzeMode     defaultFuze       = FuzeMode::Proximity;

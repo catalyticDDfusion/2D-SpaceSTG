@@ -1,40 +1,16 @@
 #include "ExhaustImpingement.h"
-#include "../entity/ShipPlayer.h"
+#include "../entity/ShipEntity.h"
 #include "../entity/ShipEnemy.h"
-#include "../system/propulsion/JetExhaust.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
 
 // ============================================================
-// calcDivergence — 抄 JetExhaust::draw() Step 3
-// ============================================================
-void ExhaustImpingement::calcDivergence(const ExhaustState& es,
-                                         float& tanO, float& tanH) {
-    static constexpr double kB   = 1.380649e-23;
-    static constexpr double mH   = 1.6735575e-27;
-    static constexpr double mO   = 2.6560180e-26;
-    static constexpr float  ThetaF = 0.035f;
-
-    float ve = std::max(es.ve, 1.f);
-    float Tm = std::max(es.T_mix_K, 1.f);
-    float f  = es.frozenness;
-
-    float vthH = std::sqrt(2.f * static_cast<float>(kB) * Tm / static_cast<float>(mH));
-    float vthO = std::sqrt(2.f * static_cast<float>(kB) * Tm / static_cast<float>(mO));
-    float tcH  = std::max(vthH / ve, ThetaF);
-    float tcO  = std::max(vthO / ve, ThetaF);
-
-    tanO = ThetaF + (tcO - ThetaF) * (1.f - f);
-    tanH = ThetaF + (tcH - ThetaF) * (1.f - f);
-}
-
-// ============================================================
 // calcEnemySigma
 // ============================================================
-float ExhaustImpingement::calcEnemySigma(const ShipEnemy& enemy,
+float ExhaustImpingement::calcEnemySigma(const ShipEntity& enemy,
                                           sf::Vector2f exhaustDir) {
-    sf::FloatRect aabb = enemy.getHullAABB();
+    sf::FloatRect aabb = enemy.getBounds();
     sf::Vector2f c(aabb.position.x + aabb.size.x * 0.5f,
                    aabb.position.y + aabb.size.y * 0.5f);
     sf::Vector2f perp(-exhaustDir.y, exhaustDir.x);
@@ -57,10 +33,10 @@ float ExhaustImpingement::calcEnemySigma(const ShipEnemy& enemy,
 // update
 // ============================================================
 
-void ExhaustImpingement::update(const ShipPlayer& player,
+void ExhaustImpingement::update(const ShipEntity& player,
                                  const std::list<ShipEnemy>& enemies,
                                  float jetPower, float thrustForce,
-                                 const ExhaustState& es) {
+                                 float tanO, float tanH) {
     if (thrustForce < 1.f) return;
 
     float rad = player.angle * 3.14159265f / 180.f;
@@ -70,8 +46,6 @@ void ExhaustImpingement::update(const ShipPlayer& player,
     if (nid < 0) return;
     sf::Vector2f nPos = player.armor.GetModuleWorldCenter(nid);
 
-    float tanO, tanH;
-    calcDivergence(es, tanO, tanH);
     float angleO   = std::atan(tanO);
     float angleH   = std::atan(tanH);
     float angleMid = (angleO + angleH) * 0.5f;
@@ -81,7 +55,7 @@ void ExhaustImpingement::update(const ShipPlayer& player,
     for (const auto& enemy : enemies) {
         if (enemy.isDead()) continue;
 
-        sf::Vector2f enemyCenter = enemy.getHullAABB().getCenter();
+        sf::Vector2f enemyCenter = enemy.getBounds().getCenter();
         sf::Vector2f toEnemy = enemyCenter - nPos;
         float dist2 = toEnemy.x * toEnemy.x + toEnemy.y * toEnemy.y;
         if (dist2 < 1.f) continue;

@@ -1,7 +1,7 @@
 #pragma once
 #include <SFML/Graphics.hpp>
 
-class ShipPlayer;
+class ShipEntity;
 class Body;
 
 class AimBox {
@@ -38,35 +38,35 @@ public:
     Body* hitTest(sf::Vector2i screenPos) const;
 
     virtual void draw(sf::RenderWindow& window, float zoom,
-                       const ShipPlayer& player,
+                       const ShipEntity& ship,
                        sf::Vector2f mouseWorldPos = {}) = 0;
 };
 
-class EnemyAimBox : public AimBox {
+class enemyAimBox : public AimBox {
 public:
     void draw(sf::RenderWindow& window, float zoom,
-              const ShipPlayer& player, sf::Vector2f = {}) override;
+              const ShipEntity& ship, sf::Vector2f = {}) override;
 
     // 锁定标记（在 draw 后调用，若此敌舰是锁定目标则绘制）
     void drawLockMarker(sf::RenderWindow& window, float zoom) const;
 };
 
-class MissileAimBox : public AimBox {
+class enemyMissileAimBox : public AimBox {
 public:
     void draw(sf::RenderWindow& window, float zoom,
-              const ShipPlayer& player, sf::Vector2f = {}) override;
+              const ShipEntity& ship, sf::Vector2f = {}) override;
 };
 
-class myMissileAimBox : public AimBox {
+class playerMissileBox : public AimBox {
 public:
     void draw(sf::RenderWindow& window, float zoom,
-              const ShipPlayer& player, sf::Vector2f = {}) override;
+              const ShipEntity& ship, sf::Vector2f = {}) override;
 };
 
-class myPos : public AimBox {
+class playerBox : public AimBox {
 public:
     void draw(sf::RenderWindow& window, float zoom,
-              const ShipPlayer& player, sf::Vector2f mouseWorldPos = {}) override;
+              const ShipEntity& ship, sf::Vector2f mouseWorldPos = {}) override;
 };
 
 // 鼠标十字指示器 — 非 AimBox 语义，独立方法

@@ -1,21 +1,10 @@
 #include "ShipHardware.h"
-#include "../system/weapon/warhead/NuclearWarhead.h"
-#include "../system/weapon/warhead/KineticWarhead.h"
 #include "../world/music.h"
 #include "../entities/Missile.h"
 #include <cassert>
 #include <cstring>
 #include <algorithm>   // std::min (Nozzle 尾缘半宽推导)
 #include <cmath>       // std::cos/sin (Nozzle 尾缘锚点旋转)
-
-namespace {
-
-// ── WarheadDef → Warhead 实例 ──
-std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
-    if (w.kind == WarheadDef::Kind::Nuclear)
-        return std::make_unique<NuclearWarhead>(w.yield_J, w.plasmaMass_kg);
-    return std::make_unique<KineticWarhead>(w.material, w.mass_kg);
-}
 
 // ════════════════════════════════════════════════════════════
 // 发射管自取：尝试从 queue 拉一个请求发射
@@ -78,8 +67,6 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     return PullResult::Served;
 }
 
-}  // namespace
-
 // ============================================================
 // BuildArmorGeometry — 装甲几何装配（Build 前半段，编辑器预览共用）
 // ============================================================
@@ -114,7 +101,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.guns.clear(); out.ciws.clear();
     out.launchers.clear(); out.magazines.clear();
     out.interceptorQueue.clear(); out.asmQueue.clear();
-    out.tankSlots.clear(); out.warheads.clear();
+    out.tankSlots.clear();
     out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
     out.engine = EngineDef{};
     out.combat = cfg.combat;
@@ -175,14 +162,11 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             slot.canBeamRiding = m.magazine.canBeamRiding;
             slot.moduleId     = i;
 
-            // 逐槽装配：从配置槽拷贝弹种 → 注入运行时战斗部 → addSlot
+            // 逐槽装配：从配置槽拷贝弹种 → addSlot
+            // ★ 战斗部实例不再在此装配/注入——导弹发射时凭槽内 warheadDef 自造自持
+            //   （见 Missile 构造），避免"导弹借发射舰硬件生命周期"导致的 use-after-free。
             for (const auto& cs : m.magazine.slots) {
-                auto wh = makeWarhead(cs.ammo.warheadDef);
-                const Warhead* whp = wh.get();
-                out.warheads.push_back(std::move(wh));   // 指向堆上战斗部，地址稳定
-
                 MissileAmmoType resolved = cs.ammo;      // 弹种拷贝（含 id/warheadDef，id 驻留注册表池）
-                resolved.warhead = whp;                  // 注入运行时战斗部实例
                 slot.mag.addSlot(resolved, cs.count, cs.navGain, cs.fuze,
                                  cs.proxDist, cs.contactStandoff);   // 槽级导引率 + 引信
             }

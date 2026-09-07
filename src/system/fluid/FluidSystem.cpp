@@ -113,7 +113,7 @@ void FluidSystem::reloadAll() {
 float FluidSystem::getTotal(FluidType type) const {
     float sum = 0.f;
     for (const auto& t : m_tanks)
-        if (t.type == type) sum += t.current;
+        if (t.type == type && t.active()) sum += t.current;  // 只算存活罐：被毁罐燃料视为泄空丢失
     return sum;
 }
 
@@ -127,7 +127,7 @@ float FluidSystem::getAvailable(FluidType type) const {
 float FluidSystem::getCapacity(FluidType type) const {
     float sum = 0.f;
     for (const auto& t : m_tanks)
-        if (t.type == type) sum += t.capacity;
+        if (t.type == type && t.active()) sum += t.capacity;  // 只算存活罐：被毁罐容量一并消失
     return sum;
 }
 

@@ -5,6 +5,7 @@
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <list>
+#include <memory>
 
 class Body;
 class ParticleSystem;
@@ -27,7 +28,8 @@ private:
 
 public:
     int ownerType;
-    const Warhead* m_warhead = nullptr;
+    // ★ 导弹自持的战斗部实例（构造时由弹种 warheadDef 自造）。引爆经 detonate()。
+    std::unique_ptr<Warhead> m_warhead;
 
     // 制导 & 引信
     Body*        m_target         = nullptr;
@@ -46,6 +48,10 @@ public:
             Body* target,
             const MissileAmmoType& ammo, const LaunchCommand& cmd);
 
+    // ★ 出线析构：m_warhead 是 unique_ptr<Warhead>，需在此处可见完整类型
+    //   （Warhead 前向声明于本头，实现见 Missile.cpp）。
+    ~Missile();
+
     void update(float deltaTime) override;
     void draw(sf::RenderWindow& window) const;
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
@@ -55,8 +61,17 @@ public:
     bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }
 
     /// 引爆：委托给战斗部（战斗部自内置伤害+视听）
+    /// ★ m_warhead 由导弹自持（构造时从弹种 warheadDef 自造），随导弹销毁——
+    ///   无跨容器裸指针，彻底消除"发射舰已毁仍引爆其战斗部"的 use-after-free。
     void detonate(const std::vector<ArmorSystem*>& allTargets,
                   std::list<Missile>& missiles);
+
+    /// ★ 近炸引信（自决）：读距目标中心距离，进入空爆半径则自行引爆（airburst）。
+    /// 导弹自己负责近炸判定，不依赖外部甲片几何模块（碰炸才委托板级求交）。
+    /// allTargets/missiles 仅用于施加爆炸伤害（战斗部区域伤害）。返回本帧是否已空爆。
+    /// 动能弹头不近炸（碰炸蜕皮走弹射物管线）。
+    bool resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
+                              std::list<Missile>& missiles);
 
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
     void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }
