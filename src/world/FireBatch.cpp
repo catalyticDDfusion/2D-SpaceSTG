@@ -1,8 +1,8 @@
 #include "FireBatch.h"
 #include "../entities/Missile.h"
 
-FireBatch::FireBatch(int id, const Body* tgt, unsigned long long tgtId, int count)
-    : batchId(id), target(tgt), targetId(tgtId), totalCount(count)
+FireBatch::FireBatch(int id, unsigned long long tgtId, int count)
+    : batchId(id), targetId(tgtId), totalCount(count)
 {
 }
 

@@ -7,13 +7,12 @@
 #include "Utility.h"
 #include "../world/effects.h"
 #include "../world/aimBox.h"
-#include "../world/ArmorCollision.h"
 #include "../world/AreaDamage.h"
+#include "../world/ShipShipCollision.h"
+#include "../world/SolidImpact.h"
+#include "../world/exhaust.h"
 #include "../world/FireControl.h"
 #include "../system/armor/ArmorSystem.h"
-#include "../system/weapon/warhead/Warhead.h"
-#include "../system/weapon/warhead/KineticWarhead.h"
-#include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
 #include "../world/ShipRenderer.h"
@@ -27,29 +26,15 @@ namespace {
 
 // 调试用：右键生成敌方核导弹（仅测试路径，非舰船配置）
 const MissileAmmoType& DebugEnemyASM() {
-    static const NuclearWarhead warhead(4.184e13f, 100.f);
     static const MissileAmmoType ammo = [] {
         MissileAmmoType def;
         def.name       = "HVAR(debug)";
         def.warheadDef = { WarheadDef::Kind::Nuclear,
                            &Materials::STEEL, 0.f,
                            4.184e13f, 100.f };
-        def.warhead    = &warhead;   // 注入运行时战斗部实例
         return def;
     }();
     return ammo;
-}
-
-// 线段-线段求交（两个有限段）。复用 Cramer 法则 LineSegmentIntersect：第一次调用确保
-// u∈[0,1]（在 b 段上），再校验 r.time∈[0,1]（在 a 段上）→ 双段都命中。平行/共线 → 不命中。
-bool SegmentIntersect(sf::Vector2f a1, sf::Vector2f a2,
-                      sf::Vector2f b1, sf::Vector2f b2, sf::Vector2f& outPoint) {
-    HitResult r = LineSegmentIntersect(a1, a2 - a1, b1, b2);
-    if (r.hit && r.time >= 0.f && r.time <= 1.f) {
-        outPoint = r.localPoint;
-        return true;
-    }
-    return false;
 }
 
 }  // namespace
@@ -97,23 +82,12 @@ void PlayingState::initWorld() {
             std::cerr << "[ShipConfigIO] player ship load failed: " << ioErr << "\n";
             ioErr.clear();
         }
-        std::string pEnemy = ShipConfigIO::findShipFile("enemy_standard");
+        std::string pEnemy = ShipConfigIO::findShipFile("enemy_gunship");   // 双主炮船, 验证多炮逐门提前量
         if (pEnemy.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
         else if (!ShipConfigIO::load(m_enemyCfgDoc, pEnemy, &ioErr)) ioErr = pEnemy + ": " + ioErr;
         if (!ioErr.empty()) {
             std::cerr << "[ShipConfigIO] enemy ship load failed: " << ioErr << "\n";
             ioErr.clear();
-        }
-        // 碰撞测试靶船（空壳，无模块/引擎/武器）
-        m_targetLoaded = false;
-        std::string pTarget = ShipConfigIO::findShipFile("target");
-        if (pTarget.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
-        else if (!ShipConfigIO::load(m_targetCfgDoc, pTarget, &ioErr)) ioErr = pTarget + ": " + ioErr;
-        if (!ioErr.empty()) {
-            std::cerr << "[ShipConfigIO] target ship load failed: " << ioErr << "\n";
-            ioErr.clear();
-        } else {
-            m_targetLoaded = !m_targetCfgDoc.cfg.layers.empty();   // 至少有一层装甲才有效
         }
     }
     const ShipConfigIO::ShipDocument& playerDoc = m_playerCfgDoc;
@@ -132,17 +106,10 @@ void PlayingState::initWorld() {
     m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyDoc.cfg));
 
     m_enemies.clear();
-    // [测试] 生成 1 条敌舰，初始间距固定 500m（玩家正右侧）—— 暂时注释掉
-    // m_enemies.emplace_back(enemyDoc.cfg,
-    //                        m_playerShip->getPosition() + sf::Vector2f(500.f, 0.f),
-    //                        sf::Vector2f(0.f, 0.f));
-    // [碰撞测试] 生成空壳靶船，静止放在玩家右侧 400m，供冲撞验证
-    if (m_targetLoaded) {
-        m_enemies.emplace_back(m_targetCfgDoc.cfg,
-                               m_playerShip->getPosition() + sf::Vector2f(400.f, 0.f),
-                               sf::Vector2f(0.f, 0.f));
-        std::cout << "[CollisionTest] target spawned at +400m right, stationary\n";
-    }
+    // [测试] 生成 1 条敌舰(enemy_gunship 双主炮船)，初始间距 400m（玩家正右侧），自主 AI 交战
+    m_enemies.emplace_back(enemyDoc.cfg,
+                           m_playerShip->getPosition() + sf::Vector2f(400.f, 0.f),
+                           sf::Vector2f(0.f, 0.f));
     m_bullets.clear();
     m_fragments.clear();
     m_missiles.clear();
@@ -323,15 +290,24 @@ void PlayingState::update(float deltaTime) {
         }
     }
 
-    // 枪瞄准点：复用预计算的世界坐标
-    playerCmd.fireGun.aimPoint = m_mouseWorld;
-    playerCmd.aimPoint         = m_mouseWorld;   // ★ 常开瞄准点同样用世界坐标 (驱动炮管预转)
+    // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄); 复用预计算的世界坐标。
+    // gun.fire(扣扳机) 已由 PlayerCmd.buildGunCmd 从 mouseLeft 填入。
+    playerCmd.gun.fireControl = true;
+    playerCmd.gun.mode        = 0;
+    playerCmd.gun.aimPos      = m_mouseWorld;
 
-    // 3. 玩家: 设状态 → 物理积分 → 开火（开火用积分后炮口，消除子弹出生点滞后）
-    std::vector<TelemetrySnapshot::Feedback> results =
-        m_playerShip->executeCommand(playerCmd, deltaTime);
-    m_playerShip->updatePhysics(deltaTime);
-    {
+    // 3. 玩家: 存活 → 设状态→物理积分→开火; 死亡 → 残骸(冻结, 不再活动, 仅渲染+碰撞)
+    std::vector<TelemetrySnapshot::Feedback> results;
+    if (m_playerShip->isDead()) {
+        m_playerShip->becomeWreck();                 // 玩家死亡 → 残骸 (ownerType -1)
+        if (m_playerShip->m_thrustHandle != -1) {    // 尸体不再推进 → 停加力循环音
+            SoundEffectPlayer::getInstance().stopLooped(m_playerShip->m_thrustHandle);
+            m_playerShip->m_thrustHandle = -1;
+        }
+    }
+    if (!m_playerShip->isWreck()) {
+        results = m_playerShip->executeCommand(playerCmd, deltaTime);
+        m_playerShip->updatePhysics(deltaTime);
         auto fireRes = m_playerShip->fireWeapons(
             playerCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
         results.insert(results.end(), fireRes.begin(), fireRes.end());
@@ -344,31 +320,60 @@ void PlayingState::update(float deltaTime) {
         enemy.setParticles(&m_particles);
         enemy.setExhaustRenderer(&m_simpleExhaust);
 
-        // ── AI 关闭（碰撞测试）：靶船不推进/不旋转/不开火，静止当靶 ──
-        // m_enemyCmd.bindCapabilities(enemy.getCapabilities());
-        // TelemetrySnapshot selfSnap = enemy.snapshot();
-        // ShipCommand enemyCmd = m_enemyCmd.build(
-        //     selfSnap,
-        //     m_playerShip->getPosition(),
-        //     m_playerShip->getVelocity(),
-        //     enemy.getBulletSpeed(),
-        //     deltaTime,
-        //     enemy.enemyNavParams);
-        ShipCommand enemyCmd{};   // 空指令
+        // ── 敌 AI：EnemyCmd 生成指令 → 推进/旋转/开火（自主交战）──
+        m_enemyCmd.bindCapabilities(enemy.getCapabilities());
+        TelemetrySnapshot selfSnap = enemy.snapshot();
+        ShipCommand enemyCmd = m_enemyCmd.build(
+            selfSnap,
+            m_playerShip->getPosition(),
+            m_playerShip->getVelocity(),
+            deltaTime,
+            enemy.enemyNavParams);
 
-        enemy.executeCommand(enemyCmd, deltaTime);   // 空指令 → 无旋转力矩
+        enemy.executeCommand(enemyCmd, deltaTime);
         enemy.updatePhysics(deltaTime);
         enemy.fireWeapons(enemyCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
     }
 
     // ★ 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd
-    m_playerCmd.syncAfterburner(m_playerShip->m_cmdAfterburner);
+    m_playerCmd.syncAfterburner(m_playerShip->cmdAfterburner());
 
-    // ── 碰撞 (必须在弹丸 update 之前：射线从 pre-move 位置出发) ──
-    processCollisions(deltaTime);
+    // ── 弹道-甲片物理 (必须在弹丸 update 之前：射线从 pre-move 位置出发) ──
+    // 只做编排：收集存活舰船装甲喂给物理核 SolidImpact；导弹近炸自决在核内触发。
+    {
+        std::vector<ArmorSystem*> enemyShips;
+        for (auto& e : m_enemies)
+            if (!e.isDead())
+                enemyShips.push_back(&e.armor);
+        std::vector<ArmorSystem*> playerShips;
+        if (!m_playerShip->isDead())
+            playerShips.push_back(&m_playerShip->armor);
+
+        solidImpact::World world{
+            m_bullets,          // bullets
+            m_fragments,        // fragments
+            m_missiles,         // missiles
+            enemyShips,         // enemyShipArmors
+            playerShips,        // playerShipArmors
+            m_bulletId,         // bulletId
+            m_rng,              // rng
+        };
+        solidImpact::run(world, deltaTime);
+    }
 
     // ── 船-船撞击 (冲量在物理积分后施加 → 下一帧生效的反冲) ──
-    processShipCollisions(deltaTime);
+    {
+        // 收集帧内存活可碰撞舰体（含残骸）→ 物理模块只读遍历、对称施力。
+        // 玩家/敌 = 有装甲系统者；残骸保留碰撞不再活动。
+        std::vector<Body*> liveShips;
+        liveShips.reserve(m_enemies.size() + 1);
+        if (m_playerShip && m_playerShip->getArmorSystem())
+            liveShips.push_back(m_playerShip.get());
+        for (auto& e : m_enemies)
+            if (e.getArmorSystem())
+                liveShips.push_back(&e);
+        resolveShipShipCollisions(liveShips, deltaTime);
+    }
 
     // ── 子弹/破片/导弹/粒子更新 ──
     for (auto& bullet  : m_bullets)   bullet.update(deltaTime);
@@ -387,7 +392,7 @@ void PlayingState::update(float deltaTime) {
     SoundEffectPlayer::getInstance().update();
 
     // ── 自身位置指示器 ──
-    m_myPosAimBox.update(m_playerShip->getPosition(), m_playerShip->getVelocity());
+    m_playerBox.update(m_playerShip->getPosition(), m_playerShip->getVelocity());
 
     // ── 核弹手动引爆（空格）：在当前位置空爆己方驾束核弹 ──
     if (m_playerShip->consumeDetonateNuke()) {
@@ -399,10 +404,28 @@ void PlayingState::update(float deltaTime) {
         const auto& t = m_playerShip->m_propulsion.getTelemetry();
         float thrustForce = t.massFlowRate * t.exhaustVelocity;
         float jetPower    = 0.5f * thrustForce * t.exhaustVelocity;
-        const auto& es    = m_playerShip->getExhaustState();
 
-        m_playerShip->applyExhaustDamage(m_enemies, m_missiles, deltaTime);
-        m_impingement.update(*m_playerShip, m_enemies, jetPower, thrustForce, es);
+        // 发散角 tan 由 JetExhaust 缓存，经 getTanO/getTanH 复用（不在此重算）
+        sf::Vector2f nPos, backDir;
+        if (m_playerShip->plumeNozzle(nPos, backDir)) {   // 敌舰装甲伤害（无 Nozzle → 无尾焰伤害）
+            std::vector<ArmorSystem*> eArmors;
+            std::vector<sf::Vector2f> eVelocities;
+            for (auto& e : m_enemies) {
+                if (!e.isDead()) {
+                    eArmors.push_back(&e.armor);
+                    eVelocities.push_back(e.getVelocity());
+                }
+            }
+            exhaust::applyArmorDamage(eArmors, eVelocities,
+                                      nPos, backDir,
+                                      m_playerShip->m_propulsion.getTanO(),
+                                      m_playerShip->m_propulsion.getTanH(),
+                                      jetPower, &m_particles, deltaTime);
+        }
+
+        m_impingement.update(*m_playerShip, m_enemies, jetPower, thrustForce,
+                             m_playerShip->m_propulsion.getTanO(),
+                             m_playerShip->m_propulsion.getTanH());
     }
 
     // ── 清理 ──
@@ -427,10 +450,6 @@ void PlayingState::update(float deltaTime) {
     snap.lastFeedbacks = results;
     m_ui.update(snap);
 }
-
-// ============================================================
-// processCollisions — 不变, 只更新类型名
-// ============================================================
 
 // ============================================================
 // detonateBeamNukes — 空格引爆己方驾束核弹（当前位置空爆）
@@ -458,359 +477,6 @@ void PlayingState::detonateBeamNukes() {
     }
 }
 
-void PlayingState::processCollisions(float dt) {
-    // ★ 弹射物(破片/动能杆)曳光半宽: 按尺寸分配, 上限 = 子弹曳光(4)的一半
-    static constexpr float PROJ_TRACER_SCALE = 80.f;   // 半宽 = 半径 × 80
-    static constexpr float PROJ_TRACER_MIN   = 0.5f;
-    static constexpr float PROJ_TRACER_MAX   = 2.f;
-
-    std::vector<ArmorSystem*> enemyArmors;
-    for (auto& e : m_enemies)
-        if (!e.isDead())
-            enemyArmors.push_back(&e.armor);
-    std::vector<ArmorSystem*> playerArmorList;
-    if (!m_playerShip->isDead())
-        playerArmorList.push_back(&m_playerShip->armor);
-
-    // 导弹装甲也加入子弹碰撞目标列表
-    for (auto& m : m_missiles) {
-        if (m.isDead()) continue;
-        if (m.ownerType != 0)
-            enemyArmors.push_back(&m.getArmor());
-        else
-            playerArmorList.push_back(&m.getArmor());
-    }
-
-    // 导弹爆炸伤害目标列表（保留，核战斗部仍然扫全场）
-    std::vector<ArmorSystem*> allTargets;
-    allTargets.insert(allTargets.end(), enemyArmors.begin(), enemyArmors.end());
-    allTargets.insert(allTargets.end(), playerArmorList.begin(), playerArmorList.end());
-
-    // ★ 导弹只和 m_target 交互（AABB → 线段求交）──
-    for (auto& m : m_missiles) {
-        if (m.isDead()) continue;
-        if (!m.m_target || m.m_target->isDead()) continue;
-
-        ArmorSystem* tgtArmor = m.m_target->getArmorSystem();
-        if (!tgtArmor) continue;
-
-        bool hit = false;
-
-        // ── 近炸（动能弹不近炸：动能永远碰炸蜕皮，无爆炸视觉）──
-        if (m.m_fuze == FuzeMode::Proximity && !(m.m_warhead && m.m_warhead->isKinetic())) {
-            sf::Vector2f tc = m.m_target->getPosition();
-            sf::FloatRect tb = m.m_target->getBounds();
-            float targetSize = std::max(tb.size.x, tb.size.y);
-            float triggerR = targetSize + m.m_proxFuseDist;
-
-            sf::Vector2f disp = m.getPosition() - m.getPrevPosition();
-            if (disp.x == 0.f && disp.y == 0.f) disp = m.getVelocity() * 0.016f;
-            sf::Vector2f nextPos = m.getPosition() + disp;
-            float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
-                      + (nextPos.y - tc.y) * (nextPos.y - tc.y);
-            if (nd2 < triggerR * triggerR) {
-                m.detonate(allTargets, m_missiles);
-                hit = true;
-            }
-        }
-
-        if (hit) continue;
-
-        // ── 碰炸：Swept AABB 粗筛（半宽 = max(2×弹长, |v*dt|)）──
-        sf::FloatRect missileAABB = m.GetSweptAABB(dt);
-
-        auto opt = missileAABB.findIntersection(tgtArmor->GetAABB());
-        if (!opt.has_value()) continue;
-
-        sf::Vector2f lp  = tgtArmor->WorldToLocal(m.getPosition());
-        sf::Vector2f lp2 = tgtArmor->WorldToLocal(m.getPosition() + m.getVelocity());
-        sf::Vector2f lv  = lp2 - lp;
-
-        struct Raw { float t; int idx; sf::Vector2f lp; };
-        // ★ 栈上定长缓冲：避免每颗导弹堆分配 + sort
-        std::array<Raw, 16> rawBuf;
-        int nRaw = 0;
-
-        const auto& plates = tgtArmor->GetPlates();
-        for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
-            if (plates[i].IsDestroyed()) continue;
-            HitResult hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
-            if (hr.hit && nRaw < 16) rawBuf[nRaw++] = {hr.time, i, hr.localPoint};
-        }
-
-        if (nRaw > 0) {
-            std::sort(rawBuf.begin(), rawBuf.begin() + nRaw,
-                [](const Raw& a, const Raw& b) { return a.t < b.t; });
-            const auto& first = rawBuf[0];
-            float speed = std::sqrt(m.getVelocity().x * m.getVelocity().x
-                                  + m.getVelocity().y * m.getVelocity().y);
-            bool detonateNow = false;
-
-            if (first.t < 0.f) {
-                detonateNow = true;
-            } else if (first.t <= 1.f && speed > 0.0001f) {
-                float distToHit = first.t * speed;
-                if (distToHit <= m.m_contactStandoff) detonateNow = true;
-            }
-
-            if (detonateNow) {
-                sf::Vector2f worldHit = tgtArmor->LocalToWorld(first.lp);
-                sf::Vector2f flightDir = m.getVelocity();
-                float len2 = flightDir.x * flightDir.x + flightDir.y * flightDir.y;
-                if (len2 > 0.0001f) flightDir /= std::sqrt(len2);
-                else flightDir = {1.f, 0.f};
-
-                m.position = worldHit - flightDir * m.m_contactStandoff;
-
-                sf::Vector2f armorVel = tgtArmor->GetVelocity();
-                sf::Vector2f relVel = m.getVelocity() - armorVel;
-                float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
-
-                if (m.m_warhead && m.m_warhead->isKinetic()) {
-                    // ★ 动能弹即导弹本体：命中后蜕皮成"等宽铁柱"投射物，走 CollisionSystem 子弹管线。
-                    //   宽度 = 弹体宽(bodyWidth)；有效厚度由当前总质量反推: 厚度 = 总质量/(截面积·密度)。
-                    const auto* kw = static_cast<const KineticWarhead*>(m.m_warhead);
-                    float angle = std::atan2(flightDir.y, flightDir.x) * 180.f / 3.14159265f;
-                    float radius = m.getBodyWidth() * 0.5f;
-                    float length = m.getTotalMass()
-                                 / (3.14159265f * radius * radius * kw->projMaterial->density);
-                    m_bullets.emplace_back(
-                        worldHit,
-                        m.getVelocity(),
-                        m_bulletId++,
-                        kw->projMaterial,
-                        radius,
-                        length,
-                        m.ownerType,
-                        sf::Color::White,
-                        angle,
-                        0.5f,
-                        std::clamp(radius * PROJ_TRACER_SCALE,
-                                   PROJ_TRACER_MIN, PROJ_TRACER_MAX)
-                    );
-                    m.destroy();
-                } else {
-                    m.detonate(allTargets, m_missiles);
-                }
-            }
-        }
-    }
-
-    // 子弹 vs 装甲
-    CollisionSystem cs;
-
-    std::function<bool(const Bullet&)> playerBulletFilter = [](const Bullet& b) {
-        return b.getOwnerType() == 0;
-    };
-    auto hits_playerToEnemy = cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter, dt);
-    for (const auto& hi : hits_playerToEnemy) {
-        if (hi.moduleDestroyed && hi.moduleId >= 0) {
-            auto* def = hi.armor->GetModuleDef(hi.moduleId);
-            if (def) std::cout << "[ENEMY MODULE DESTROYED] "
-                               << def->name << std::endl;
-        }
-    }
-
-    std::function<bool(const Bullet&)> enemyBulletFilter = [](const Bullet& b) {
-        return b.getOwnerType() != 0;
-    };
-    auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmorList, enemyBulletFilter, dt);
-    for (const auto& hi : hits_enemyToPlayer) {
-        if (hi.moduleDestroyed && hi.moduleId >= 0) {
-            auto* def = hi.armor->GetModuleDef(hi.moduleId);
-            if (def) std::cout << "[PLAYER MODULE DESTROYED] "
-                               << def->name << std::endl;
-        }
-        SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
-    }
-
-    // ============================================================
-    // ★ 破片生成 (来自 ArmorFragmentation 物理模型)
-    // ============================================================
-    // 合并两路命中结果
-    auto allHits = hits_playerToEnemy;
-    allHits.insert(allHits.end(), hits_enemyToPlayer.begin(), hits_enemyToPlayer.end());
-
-    static constexpr float MASS_SIGMA   = 0.7f;         // log10 空间 σ (放宽质量随机范围)
-    static constexpr float LIFETIME_K   = 0.003f;       // lifetime = k * √E_kinetic (系数缩 10 倍砍寿命)
-    static constexpr float MIN_MASS_KG  = 5e-6f;        // 0.005g 下限
-    static constexpr int   MAX_FRAGS    = 300;           // 全局破片上限
-    static constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, 避开 t=0 自击
-
-    for (const auto& hi : allHits) {
-        if (!hi.projMaterial || !hi.plateMaterial || hi.impactSpeed_mps < 1.f) continue;
-
-        // 能量阈值: <20J 不生成
-        float projMass = hi.projMaterial->density * 3.14159265f
-                       * hi.projRadius_m * hi.projRadius_m * hi.projLength_m;
-        float eImpact = 0.5f * projMass * hi.impactSpeed_mps * hi.impactSpeed_mps;
-        if (eImpact < 20.f) continue;
-
-        // 已达上限，跳过
-        if (static_cast<int>(m_fragments.size()) >= MAX_FRAGS) break;
-
-        const auto& result = hi.fragOutput;
-
-        // ── 破片生成辅助 lambda ──
-        auto spawnFrags = [&](int count, float medianMass, float medianVel,
-                              float coneAngle, sf::Vector2f baseDir,
-                              int ownerType) {
-            if (count <= 0 || medianMass <= 0.f || medianVel <= 0.f) return;
-
-            float sigmaAngle = coneAngle / 2.f;   // 2σ = coneAngle (锥内散布更宽, clamp 保留)
-            std::normal_distribution<float> angleDist(0.f, sigmaAngle);
-            std::lognormal_distribution<float> massDist(
-                std::log(medianMass), MASS_SIGMA);
-            std::normal_distribution<float> velDist(medianVel, medianVel * 0.35f);
-
-            for (int i = 0; i < count; ++i) {
-                if (static_cast<int>(m_fragments.size()) >= MAX_FRAGS) break;
-
-                float m = massDist(m_rng);
-                // 质量截断
-                if (m < std::max(medianMass * 0.1f, MIN_MASS_KG)) continue;
-
-                float ang = std::clamp(angleDist(m_rng), -coneAngle, coneAngle);
-                float vel = std::max(velDist(m_rng), 10.f);
-
-                // 旋转 baseDir ±ang
-                float c = std::cos(ang), s = std::sin(ang);
-                sf::Vector2f dir(
-                    baseDir.x * c - baseDir.y * s,
-                    baseDir.x * s + baseDir.y * c);
-
-                sf::Vector2f fragVel = dir * vel + hi.armor->GetVelocity();
-
-                // 寿命 ∝ √E
-                float eFrag = 0.5f * m * vel * vel;
-                float lifetime = std::clamp(LIFETIME_K * std::sqrt(eFrag), 0.05f, 3.0f);
-
-                // 颜色：按速度从暗红到亮黄
-                float speedRatio = std::clamp(vel / 3000.f, 0.f, 1.f);
-                sf::Color fragColor(
-                    static_cast<uint8_t>(200 + 55 * speedRatio),
-                    static_cast<uint8_t>(80 + 140 * speedRatio),
-                    static_cast<uint8_t>(20 + 40 * speedRatio));
-
-                // 碎片近似球形: L≈R≈∛(m/ρ)
-                float fragR = std::cbrt(m / hi.plateMaterial->density);
-                // ★ 生成点沿自身速度方向外移 FRAG_SPAWN_OFFSET_M:
-                //    扫掠线起点移出出生甲板平面 → 出生板交叉落在 t<0 被 [0,1] 窗口排除,
-                //    避免破片当帧与出生甲板 t=0 自击被吞掉
-                sf::Vector2f spawnPos = hi.worldPoint + dir * FRAG_SPAWN_OFFSET_M;
-                m_fragments.emplace_back(
-                    spawnPos, fragVel, m_bulletId++,
-                    hi.plateMaterial, fragR, fragR,
-                    ownerType, fragColor, -1e9f, lifetime,
-                    std::clamp(fragR * PROJ_TRACER_SCALE,
-                               PROJ_TRACER_MIN, PROJ_TRACER_MAX));
-            }
-
-        };
-
-        // ── 前向喷射 (反弹回射击者方向) ──
-        sf::Vector2f backDir = -hi.incomingDir;  // 反方向
-        spawnFrags(result.ejectaCountForward,
-                   result.ejectaMedianMass_kg,
-                   result.ejectaVelocity_mps,
-                   result.ejectaAngleForward_rad,
-                   backDir, hi.ownerType);
-
-        // ── 后向喷射 (穿透后向内飞) ──
-        if (result.ejectaCountBackward > 0) {
-            spawnFrags(result.ejectaCountBackward,
-                       result.ejectaMedianMass_kg,
-                       result.ejectaVelocity_mps,
-                       result.ejectaAngleBackward_rad,
-                       hi.incomingDir, hi.ownerType);
-        }
-
-        // ── 崩落 (未穿透时, 背板向内飞) ──
-        if (result.hasSpall && result.spallCount > 0) {
-            spawnFrags(result.spallCount,
-                       result.spallMass_kg / static_cast<float>(result.spallCount),
-                       result.spallVelocity_mps,
-                       result.spallAngle_rad,
-                       hi.incomingDir, hi.ownerType);
-        }
-    }
-
-    // ── 破片 vs 装甲 (同帧碰撞) ──
-    if (!m_fragments.empty()) {
-        CollisionSystem fragCs;
-        std::function<bool(const Bullet&)> fragFilter = [](const Bullet&) { return true; };
-        fragCs.ProcessFrameFiltered(m_fragments, enemyArmors, fragFilter, dt);
-        fragCs.ProcessFrameFiltered(m_fragments, playerArmorList, fragFilter, dt);
-    }
-
-}
-
-// ============================================================
-// processShipCollisions — 船-船撞击：甲片求交 + 冲量分配
-// ============================================================
-// 简单版（未来迭代）：每个碰撞(一次船-船撞击事件)在接触点对两船施加
-// 大小 = 相对速度 × 1e8 的冲量，方向沿接近相对速度（把两船推开）。
-// 逐对甲片求交聚合所有接触点，只施加一次冲量（防多板叠加爆炸），
-// 但每对命中甲片各自扣减碰撞韧性（耗尽 → 整板塌）。
-void PlayingState::processShipCollisions(float dt) {
-    (void)dt;
-    if (!m_playerShip || m_playerShip->isDead()) return;
-    ArmorSystem* pa = m_playerShip->getArmorSystem();
-    if (!pa) return;
-
-    const int playerFaction = m_playerShip->getCollisionType();
-
-    for (auto& enemy : m_enemies) {
-        if (enemy.isDead()) continue;
-        if (enemy.getCollisionType() * playerFaction >= 0) continue;  // 同阵营不相撞
-        ArmorSystem* ea = enemy.getArmorSystem();
-        if (!ea) continue;
-
-        // ── AABB 粗筛 ──
-        if (!pa->GetAABB().findIntersection(ea->GetAABB()).has_value()) continue;
-
-        // ── 接近门 + 相对速度（玩家相对敌舰）──
-        sf::Vector2f relPos = enemy.getPosition() - m_playerShip->getPosition();
-        sf::Vector2f relVel = m_playerShip->getVelocity() - enemy.getVelocity();
-        if (relPos.x * relVel.x + relPos.y * relVel.y <= 0.f) continue;  // 分离/未靠近 → 跳过
-        float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
-        if (relSpeed < 1e-3f) continue;
-        sf::Vector2f dir = -relVel / relSpeed;   // 撞击反冲方向（玩家被推离敌舰）
-
-        // ── 逐对甲片求交，聚合接触点 + 扣碰撞韧性 ──
-        sf::Vector2f contactSum(0.f, 0.f);
-        int nContacts = 0;
-        auto& pPlates = pa->GetPlates();
-        auto& ePlates = ea->GetPlates();
-        for (int i = 0; i < static_cast<int>(pPlates.size()); ++i) {
-            auto& pp = pPlates[i];
-            if (pp.IsDestroyed() || pp.collisionHealth <= 0) continue;
-            sf::Vector2f pa1 = pa->LocalToWorld(pp.localA);
-            sf::Vector2f pa2 = pa->LocalToWorld(pp.localB);
-            for (int j = 0; j < static_cast<int>(ePlates.size()); ++j) {
-                auto& ep = ePlates[j];
-                if (ep.IsDestroyed() || ep.collisionHealth <= 0) continue;
-                sf::Vector2f ea1 = ea->LocalToWorld(ep.localA);
-                sf::Vector2f ea2 = ea->LocalToWorld(ep.localB);
-                sf::Vector2f contact;
-                if (!SegmentIntersect(pa1, pa2, ea1, ea2, contact)) continue;
-                contactSum += contact;
-                ++nContacts;
-                if (--pp.collisionHealth <= 0) pa->CrumplePlate(i);
-                if (--ep.collisionHealth <= 0) ea->CrumplePlate(j);
-            }
-        }
-
-        if (nContacts == 0) continue;
-
-        // ── 施加一次冲量（作用点在全部接触点的质心）──
-        sf::Vector2f contact = contactSum / static_cast<float>(nContacts);
-        float jMag = relSpeed * 4e5f;                 // ★ 简单版：J = 相对速度 × 1e8（未来迭代）
-        sf::Vector2f J = dir * jMag;
-        m_playerShip->applyImpulseAt( J, contact);
-        enemy.applyImpulseAt(-J, contact);
-    }
-}
 
 // ============================================================
 // cleanupDeadEntities
@@ -823,9 +489,9 @@ void PlayingState::cleanupDeadEntities() {
     m_fragments.erase(std::remove_if(m_fragments.begin(), m_fragments.end(),
         [](const Bullet& f) { return !f.active; }), m_fragments.end());
 
-    // ── 敌舰清理：清除导弹目标 + FireControl 锁定目标 ──
-    for (auto it = m_enemies.begin(); it != m_enemies.end(); ) {
-        if (it->isDead()) {
+    // ── 敌舰：死亡 → 残骸(永久保留, 不再活动, 仅渲染+碰撞) ──
+    for (auto it = m_enemies.begin(); it != m_enemies.end(); ++it) {
+        if (it->isDead() && !it->isWreck()) {
             // 清除指向该敌舰的导弹目标
             for (auto& m : m_missiles) {
                 if (m.m_target == &(*it)) m.m_target = nullptr;
@@ -834,9 +500,7 @@ void PlayingState::cleanupDeadEntities() {
             if (m_playerShip && m_playerShip->fireControl().lockedShip() == &(*it)) {
                 m_playerShip->fireControl().unlockShip();
             }
-            it = m_enemies.erase(it);
-        } else {
-            ++it;
+            it->becomeWreck();   // 敌死亡 → 永久残骸(不 erase)
         }
     }
 
@@ -906,7 +570,7 @@ void PlayingState::render(sf::RenderWindow& window) {
     for (const auto& frag    : m_fragments)  frag.draw(window);
     m_particles.draw(window);
 
-    m_playerShip->drawExhaust(window);               // 玩家尾焰置于船体之上
+    m_playerShip->m_propulsion.drawExhaust(window);  // 玩家尾焰（引擎内部渲染器）置于船体之上
 
     m_impingement.draw(window);
     m_impingement.clear();
@@ -929,14 +593,14 @@ void PlayingState::render(sf::RenderWindow& window) {
     }
     for (auto& m : m_missiles) {
         if (m.ownerType == 1) {
-            m_missileAimBox.update(m.getPosition(), m.getVelocity());
-            m_missileAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+            m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
+            m_enemyMissileAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
         } else {
-            m_myMissileAimBox.update(m.getPosition(), m.getVelocity());
-            m_myMissileAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+            m_playerMissileBox.update(m.getPosition(), m.getVelocity());
+            m_playerMissileBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
         }
     }
-    m_myPosAimBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+    m_playerBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
     m_mouseCrosshair.drawAt(window, m_currentZoom);
 
     // ══ RenderLayer::Bloom — 批量光晕（additive，最后叠加）══

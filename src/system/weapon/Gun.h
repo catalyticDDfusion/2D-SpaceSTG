@@ -80,7 +80,10 @@ public:
     // 每帧步进炮管朝向目标世界角，受旋转速度 + 射界约束；返回本帧是否对准(可开火)。
     // 射界 = 从 arcStart 顺时针扫到 arcEnd 的区域（扫过坐标实现，支持任意 start/end、>180°、跨 wrap）。
     // 合法性: 单调移动在扫过坐标空间内，两端都在可用弧 → 永不进入禁射区。
-    bool trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad);
+    // tolRad: 门控容差 ±rad (默认 ±15°)。炮塔始终单调收敛到目标, 容差只决定 m_aligned/开火阈值,
+    //         不会在容差处停车——越严只越晚放行(开火门控属舰船层, 由调用方按舰传容差)。
+    bool trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad,
+                     float tolRad = 15.f * 0.0174532925199f);
     bool isAligned() const { return m_aligned; }
     float localBearing() const { return m_localBearing; }   // rad, 相对炮台朝向
     const BarrelDef& barrel() const { return m_barrel; }

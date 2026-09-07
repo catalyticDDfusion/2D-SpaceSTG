@@ -82,7 +82,8 @@ public:
     virtual const ArmorSystem* getArmorSystem() const { return nullptr; }
 
     // --- 碰撞阵营 (船-船) ---
-    // 1=玩家, -1=敌舰, 0=无舰船碰撞(破片/导弹)。同阵营(乘积>0)不相撞。子类重写。
+    // 返回阵营标识，碰撞层以 == 判同阵营跳过（PlayingState.cpp 逐对比较）。
+    // ShipEntity 用 m_ownerType: 0=玩家 / 1=敌 / -1=残骸(停活动但保留碰撞)。无装甲体(默认)=0。子类重写。
     virtual int getCollisionType() const { return 0; }
 
     // --- 直接访问（子类/友元可读写，避免大量 getter/setter 模板） ---

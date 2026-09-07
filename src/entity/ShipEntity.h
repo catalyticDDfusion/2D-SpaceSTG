@@ -1,0 +1,122 @@
+#pragma once
+#include "Body.h"
+#include "../system/armor/ArmorSystem.h"
+#include "../system/fluid/FluidSystem.h"
+#include "../world/FireControl.h"
+#include "../cmd/ShipCommand.h"
+#include "../ui/core/TelemetrySnapshot.h"
+#include "../shipyard/ShipConfig.h"
+#include "../shipyard/ShipHardware.h"
+#include "../shipyard/ShipMassModel.h"
+#include <SFML/Graphics.hpp>
+#include <vector>
+#include <list>
+
+class Bullet;
+class Missile;
+class ParticleSystem;
+
+// ============================================================
+// ShipEntity — 舰船公共基类 (执行层)
+// ============================================================
+// 承载体(ShipPlayer/ShipEnemy)的全部共性：子系统状态、构造装配、
+// 物理帧尾段(质心/惯量实时重算 + 运动积分 + 装甲同步)、渲染(draw)、
+// 喷口几何与共享查询。
+//
+// I/O 接口统一、控制核各留子类：
+//   executeCommand / updatePhysics / snapshot 声明为【纯虚】
+//   统一输入(ShipCommand)与输出(Feedback 列表 / TelemetrySnapshot)签名，
+//   但两舰的算法差异(玩家:推进/反应堆; 敌:化学推力/bang-bang/快照内容)过大，
+//   各自在子类实现，不强行模板化。
+//   fireWeapons 两舰【完全一致】→ 基类共享实现(见其声明注释)。
+//   draw / 物理尾段 / 装甲同步 / 质量重算 / 喷口锚点 逐字共享 → 落到本基类实现。
+//
+// 构造差异唯一驱动源: ownerType (玩家 0 / 敌 1)。ShipHardware::Build 据此
+// 决定装甲 block 宽/分段长与侧向归属；FireControl 亦按 ownerType 建阵营。
+// 本基类不硬编码阵营判断。
+// ============================================================
+class ShipEntity : public Body {
+public:
+    // ── 统一的输入/输出接口（控制核在子类实现）──
+    virtual std::vector<TelemetrySnapshot::Feedback>
+        executeCommand(const ShipCommand& cmd, float dt) = 0;
+    virtual void updatePhysics(float dt) = 0;
+    virtual TelemetrySnapshot snapshot() const = 0;
+
+    // ── fireWeapons：两舰统一共享实现（物理积分后调用）。帧序无阵营分支 ──
+    //    开火门控容差 = cfg.combat.gunAlignTolerance_deg (玩家 15° / 敌 5°)；
+    //    开火音仅玩家(ownerType 0)播, 敌舰静默(真空不传声)。
+    //    子类不再 override（差异只是配置/能力差异, 见子类 ctor 驱动）。
+    std::vector<TelemetrySnapshot::Feedback>
+        fireWeapons(const ShipCommand& cmd, float dt,
+                    std::vector<Bullet>& bullets,
+                    std::list<Missile>& missiles,
+                    int& bulletId);
+
+    // ── 渲染（逐字共享：炮管几何 + 船体）──
+    void draw(sf::RenderWindow& window);
+
+    // ── 查询（共享）──
+    sf::FloatRect getBounds() const override { return armor.GetAABB(); }
+    ArmorSystem*  getArmorSystem() override { return &armor; }
+    const ArmorSystem* getArmorSystem() const override { return &armor; }
+    ShipCapabilities getCapabilities() const { return m_hardware.installedCaps; }
+    float getBulletSpeed() const;
+    sf::Vector2f getMuzzlePosition() const { return hullOrigin(); }
+
+    // ── 阵营 / 残骸 ──
+    // ownerType: 0=玩家 / 1=敌 / -1=残骸。船-船碰撞按此等值判断(同类不相撞)。
+    int  getCollisionType() const override { return m_ownerType; }
+    void becomeWreck() { m_ownerType = -1; }      // 死亡→残骸：停活动(不再执行), 保留渲染+碰撞
+    bool isWreck()     const { return m_ownerType == -1; }
+    // 喷口尾缘世界锚点(原点+外法向)——供外部 exhaust 模块定位伤害；无 Nozzle → false
+    bool plumeNozzle(sf::Vector2f& outPos, sf::Vector2f& outDir) const { return computeNozzleAnchor(outPos, outDir); }
+
+    // ── 公开子系统 ──
+    ArmorSystem armor;
+    FluidSystem m_fluid;    // 全舰流体：推进反应质量(H2O)从储罐抽取
+
+    // ── 火控 / 粒子 / 硬件 访问器 ──
+    FireControl& fireControl() { return m_fireControl; }
+    void setParticles(ParticleSystem* ps) { m_particles = ps; }
+    ShipHardware&       hardware()       { return m_hardware; }
+    const ShipHardware& hardware() const { return m_hardware; }
+
+protected:
+    // ── 构造：子类传 ownerType (0 玩家 / 1 敌)。本基类完成 FireControl 阵营初始化 ──
+    ShipEntity(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel, int ownerType);
+
+    // ── 构造装配助手（子类 ctor 按序调用）──
+    void buildHardware(const ShipConfig& cfg, int ownerType);  // ShipHardware::Build
+    void assembleFluidTanks();                                  // 储罐 → m_fluid + 绑定模块
+    void initMassModel(const ShipConfig& cfg, float wheelDefaultNm); // 刚体: 质心/惯量/动量轮
+
+    // ── 物理帧尾段（子类 updatePhysics 复用；含 Body::update + 装甲同步）──
+    void integrateFrame(float dt);
+
+    // ── 喷管尾缘世界锚点（原点+外法向, 装甲局部→世界）；无 Nozzle 模块 → false ──
+    bool computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
+
+    // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
+    ShipHardware m_hardware;
+
+    // ── 火控（ownerType 决定阵营；供子类开火逻辑直接使用）──
+    FireControl m_fireControl;
+
+    // ── 角运动参数（从 ShipConfig 读取）──
+    float m_maxAngVel   = 180.f;
+    float m_maxAngAccel = 240.f;
+    float m_wheelTorque = 0.f;
+
+    // ── 阵营 / 主炮开火门控容差 ──
+    int   m_ownerType    = 0;    // 0 玩家 / 1 敌 / -1 残骸 (ctor 注入 0/1; becomeWreck→-1)
+    float m_fireAlignDeg = 15.f; // 门控容差 ±deg (cfg.combat.gunAlignTolerance_deg: 玩家 15 / 敌 5)
+
+    // ── 质量模型（质心 + 转动惯量唯一来源）──
+    ShipMassModel m_mass;
+
+private:
+    void syncVisuals();   // armor 世界态 = hullOrigin/velocity/angle+90
+    void recomputeMassFromFuel();  // fuelMass ← 储罐总量, 实时质心/惯量
+    ParticleSystem* m_particles = nullptr;
+};

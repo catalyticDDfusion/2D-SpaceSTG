@@ -25,7 +25,7 @@ public:
     // navParams 为每舰持久参数（跨帧节流状态存于此，防多舰串扰）
     ShipCommand build(const TelemetrySnapshot& self,
                        sf::Vector2f playerPos, sf::Vector2f playerVel,
-                       float bulletSpeed_mps, float dt,
+                       float dt,
                        EnemyNavParams& navParams);
 
 private:
@@ -33,8 +33,7 @@ private:
                           sf::Vector2f playerPos, sf::Vector2f playerVel,
                           float dt, EnemyNavParams& navParams);
     void buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                     sf::Vector2f playerPos, sf::Vector2f playerVel,
-                     float bulletSpeed_mps);
+                     sf::Vector2f playerPos, sf::Vector2f playerVel);
     void buildMissileCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                           sf::Vector2f playerPos);
 
@@ -46,7 +45,7 @@ private:
     bool  m_preferKiting  = false;
 
     // ── urgency / 节流参数 ──
-    float m_minThrottle   = 0.1f;   // 怠速节流（聚变堆维持临界）
+    // (节流窗 min/max 暂内联为 0..1 于 buildMovementCmd；未来改由舰船配置/编辑器提供)
     float m_throttleRate  = 0.5f;    // 节流速率 (1/s), 2秒 0→1
     float m_R_saturate    = 2000.f;  // 距离满急标度 (m)
     float m_V_saturate    = 500.f;   // 相对速度满急标度 (m/s)

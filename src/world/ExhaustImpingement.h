@@ -4,8 +4,7 @@
 #include <list>
 
 class ShipEnemy;
-class ShipPlayer;
-struct ExhaustState;
+class ShipEntity;
 
 struct ImpingementData {
     sf::Vector2f exhaustDir;
@@ -25,10 +24,10 @@ public:
     float maxOpacity   = 0.8f;
     sf::Color color    = {255, 240, 200, 255};
 
-    void update(const ShipPlayer& player,
+    void update(const ShipEntity& player,
                 const std::list<ShipEnemy>& enemies,
                 float jetPower, float thrustForce,
-                const ExhaustState& es);
+                float tanO, float tanH);
 
     void draw(sf::RenderTarget& target);
     void clear();
@@ -38,6 +37,5 @@ private:
     mutable sf::Shader m_shader;
     mutable bool       m_shaderReady = false;
 
-    static float calcEnemySigma(const ShipEnemy& enemy, sf::Vector2f exhaustDir);
-    static void  calcDivergence(const ExhaustState& es, float& tanO, float& tanH);
+    static float calcEnemySigma(const ShipEntity& enemy, sf::Vector2f exhaustDir);
 };

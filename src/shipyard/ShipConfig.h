@@ -125,6 +125,8 @@ struct CombatDef {
     float phi              = 0.2f;   // 威胁判定角度 (rad)
     float ciwsMaxTime      = 4.f;    // CIWS 最大迎击时间 (s)
 
+    float gunAlignTolerance_deg = 15.f;  // 主炮开火门控容差 ±deg (玩家 15 / 敌 5, 敌更严)
+
     int   asmSalvoCount    = 4;      // 对舰导弹批次发数
 
     int   maxBatchesPerShip  = 1;    // 单舰对单目标最大批次数

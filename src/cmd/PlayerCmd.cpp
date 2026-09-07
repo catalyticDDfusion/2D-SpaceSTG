@@ -102,13 +102,8 @@ void PlayerCmd::buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in) {
         cmd.turnRequest = 0.f;
     }
 
-    // 鼠标位置 → 瞄准方向 (世界坐标, 由 PlayingState 预先转换)
-    cmd.aimDirection = sf::Vector2f(
-        static_cast<float>(in.mousePixel.x),
-        static_cast<float>(in.mousePixel.y)
-    );
-    // ★ 常开瞄准点 aimPoint 不在此填: PlayingState 每帧用世界坐标 m_mouseWorld 覆盖
-    //   (与 fireGun.aimPoint 同源), 避免把屏幕像素误当世界坐标 → 炮管跟踪偏移/不对称。
+    // 玩家旋转由 Q/E(turnRequest) 驱动，不读 aimDirection；aimDirection 仅敌舰转向使用。
+    // ★ 主炮瞄准(gun.aimPos=鼠标世界点)不在此填: PlayingState 每帧覆盖(见其装配段)。
 }
 
 // ============================================================
@@ -118,11 +113,9 @@ void PlayerCmd::buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in) {
 void PlayerCmd::buildGunCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canFireGun) return;
 
-    cmd.fireGun.active   = in.mouseLeft;
-    cmd.fireGun.aimPoint = sf::Vector2f(
-        static_cast<float>(in.mousePixel.x),
-        static_cast<float>(in.mousePixel.y)
-    );
+    // 只表达"扣扳机"；瞄准(火控开 + mode0 + aimPos=鼠标世界点)由 PlayingState 每帧填，
+    // 因需视口把像素坐标换世界坐标。避免把屏幕像素误当世界坐标 → 炮管跟踪偏移。
+    cmd.gun.fire = in.mouseLeft;
 }
 
 // ============================================================

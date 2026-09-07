@@ -90,13 +90,13 @@ bool Gun::tryFire(float dt,
 //   目标局部角 tLocal = target − facingWorld, 可达性据此判定。
 // 移动: 在扫过坐标空间单调移向 cDes, 两端都在 [0,S] → 永不越界。
 //   可达 → cDes = sweep(目标); 不可达 → 按顺转距离选最近边界。
-// 门控: 炮口指向与目标误差 ≤ ±15° 即允许开火 (沿炮口实际指向, 与视觉一致)。
-//   "乱晃鼠标不会突然停火": ±15° 扇形内持续开火, 无需死等 1° 对准。
+// 门控: 炮口指向与目标误差 ≤ tolRad(入参, 默认±15°, 舰船层按舰传容差) 即允许开火 (沿炮口实际指向)。
+//   "乱晃鼠标不会突然停火": 容差扇形内持续开火, 无需死等 1° 对准。
 // ============================================================
-bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad) {
+bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad,
+                      float tolRad) {
     const float TWO_PI = 6.28318530f;
     const float DEG    = 3.14159265f / 180.f;
-    const float TOLERANCE_RAD = 15.f * DEG;   // 门控容差 ±15°
 
     const float mountRad = m_barrel.mountRotation_deg * DEG;
     const float aStart = m_barrel.arcStart_deg * DEG;
@@ -140,6 +140,6 @@ bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleR
     // 对准判定 (barrel 世界指向 vs 目标)
     const float barrelWorld = facingWorld + m_localBearing;
     const float err = normalizeAngle(targetWorldAngleRad - barrelWorld);
-    m_aligned = (std::fabs(err) <= TOLERANCE_RAD);
+    m_aligned = (std::fabs(err) <= tolRad);
     return m_aligned;
 }

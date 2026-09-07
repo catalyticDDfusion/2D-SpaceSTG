@@ -5,7 +5,6 @@
 #include "../system/weapon/Ciws.h"
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
-#include "../system/weapon/warhead/Warhead.h"
 #include "../cmd/ShipCapabilities.h"
 #include <vector>
 #include <list>
@@ -63,9 +62,6 @@ struct ShipHardware {
     sf::Vector2f nozzleTailLocal{0.f, 0.f};  // 尾缘中心 (装甲局部坐标)
     sf::Vector2f nozzleTailAxis{0.f, 1.f};   // 尾缘外法向单位 (装甲局部坐标)
     float        nozzleTailHalfWidth = 0.f;  // 尾缘半宽 (几何宽度/2)
-
-    // ── 战斗部实例（由 WarheadDef 装配，随硬件存活）──
-    std::vector<std::unique_ptr<Warhead>> warheads;
 
     // ── 已安装能力 + 交战规则 ──
     ShipCapabilities installedCaps;

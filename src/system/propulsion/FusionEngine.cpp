@@ -132,10 +132,11 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
         dUsed = runReactorSteps(reactor, dt);
         if (dUsed > deutRemain) dUsed = deutRemain;
     } else {
-        // ★ 燃料耗尽 → 泄压排空等离子体，推力自然衰减归零。
-        //   DEPRESS: a=0 停注入（不再白嫖氘），逃逸用缓存的 a_esc_ref 继续排空。
-        if (reactor->mode != ReactorMode::DEPRESS && reactor->mode != ReactorMode::SHUTDOWN)
-            reactor->reacterCtrlTrigger(3);
+        // ★ 氘耗尽 → 引擎与反应堆一同泄压（DEPRESS：a=0 停注入，逃逸继续排空等离子体）。
+        //   泄压完成后由下方 5b 自动转 SHUTDOWN（冷堆）。不再停在 COMBAT/STANDBY 空转白嫖；
+        //   复燃被 STARTUP/STANDBY/COMBAT 入口的"无氘即拒"门锁死 —— 补满燃料后 operator 方能重启。
+        if (mode != EngineMode::DEPRESS)
+            cmdDepress();
         runReactorSteps(reactor, dt);
         dUsed = 0.f;
     }
@@ -206,6 +207,7 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
 
 void FusionEngine::cmdStartup() {
     if (mode == EngineMode::STARTUP) return;
+    if (deutRemain <= 0.f) return;   // 无氘不能起堆（防空堆白烧 / 枯竭后未补料复燃）
     double Tk = T_STANDBY * keV_to_J / k_B;
     double nD = P_STANDBY / (2.0 * k_B * Tk);
     double Tp = T_PREHEAT * keV_to_J / k_B;
@@ -219,6 +221,7 @@ void FusionEngine::cmdStartup() {
 
 void FusionEngine::cmdStandby() {
     if (mode == EngineMode::STANDBY) return;
+    if (deutRemain <= 0.f) return;   // 无氘不能维持运行（枯竭闩）
     reactor->reacterCtrlTrigger(2);  // STEADY
     reactor->reacterSetGoal(T_STANDBY, P_STANDBY);
     mode = EngineMode::STANDBY;
@@ -226,6 +229,7 @@ void FusionEngine::cmdStandby() {
 
 void FusionEngine::cmdCombat() {
     if (mode == EngineMode::COMBAT) return;
+    if (deutRemain <= 0.f) return;   // 无氘不能维持运行（枯竭闩）
     reactor->reacterCtrlTrigger(2);  // STEADY
     mode = EngineMode::COMBAT;
 }

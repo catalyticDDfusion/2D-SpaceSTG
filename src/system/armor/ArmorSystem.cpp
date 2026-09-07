@@ -333,6 +333,11 @@ void ArmorSystem::CrumplePlate(int plateIdx) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
     for (auto& b : p.blocks) b.destroyed = true;   // >75% 块毁 → IsDestroyed() → 碰撞/渲染自动跳过
+
+    // ★ 塌板 → 模块判定（与子弹/热路径同语义）：模块甲片塌毁必然超阈值 → 摧毁所属模块。
+    //   甲片损失 + 受损比例共同生效：CrumplePlate 毁到 100%, 必超 ModuleBreachThreshold。
+    if (p.moduleId >= 0 && IsPlateFatalToModule(plateIdx))
+        DestroyModule(p.moduleId);
 }
 
 // ============================================================

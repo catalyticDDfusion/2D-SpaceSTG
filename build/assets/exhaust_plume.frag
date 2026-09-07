@@ -1,5 +1,6 @@
 // exhaust_plume.frag — 连续函数尾焰着色器
 // 三层各自不同发散角 + 二次反比轴向衰减
+// 横向衰减: (1-(d/σ)²)⁴（核不变，边缘更快收束）
 // GLSL 1.20 兼容 (SFML)
 
 uniform vec2  nozzlePos;
@@ -50,8 +51,8 @@ void main()
         float axial  = 1.0 / (1.0 + z2 * invL2_Br);
         float sigma  = R_e + z * k_tan_Br;
         float ratio  = d / sigma;
-        float t      = 1.0 - ratio * ratio;
-        float lateral = max(t, 0.0) * max(t, 0.0);
+        float t      = max(1.0 - ratio * ratio, 0.0);
+        float lateral = t * t * t * t;   // (1-(d/σ)²)⁴：更快横向衰减
         float contrib = alpha_Br * axial * lateral;
         final_rgb   += contrib * core_Br.rgb;
         final_alpha += contrib;
@@ -62,8 +63,8 @@ void main()
         float axial  = 1.0 / (1.0 + z2 * invL2_O);
         float sigma  = R_e + z * k_tan_O;
         float ratio  = d / sigma;
-        float t      = 1.0 - ratio * ratio;
-        float lateral = max(t, 0.0) * max(t, 0.0);
+        float t      = max(1.0 - ratio * ratio, 0.0);
+        float lateral = t * t * t * t;   // (1-(d/σ)²)⁴：更快横向衰减
         float contrib = alpha_O * axial * lateral;
         final_rgb   += contrib * core_O.rgb;
         final_alpha += contrib;
@@ -74,8 +75,8 @@ void main()
         float axial  = 1.0 / (1.0 + z2 * invL2_H);
         float sigma  = R_e + z * k_tan_H;
         float ratio  = d / sigma;
-        float t      = 1.0 - ratio * ratio;
-        float lateral = max(t, 0.0) * max(t, 0.0);
+        float t      = max(1.0 - ratio * ratio, 0.0);
+        float lateral = t * t * t * t;   // (1-(d/σ)²)⁴：更快横向衰减
         float contrib = alpha_H * axial * lateral;
         final_rgb   += contrib * core_H.rgb;
         final_alpha += contrib;
@@ -88,8 +89,8 @@ void main()
         vec3  purpRGB  = mix(purpleCore.rgb, purpleTip.rgb, t_purple);
         float axial_p  = 1.0 / (1.0 + z2 / (L_purple * L_purple));
         float ratio_p  = d / (R_e + z * k_tan_H);   // H = 最宽层
-        float tp       = 1.0 - ratio_p * ratio_p;
-        float lateral_p = max(tp, 0.0) * max(tp, 0.0);
+        float tp       = max(1.0 - ratio_p * ratio_p, 0.0);
+        float lateral_p = tp * tp * tp * tp;   // (1-(d/σ)²)⁴：与主层一致更快横向衰减
         float pContrib = purpleAlpha * pFactor * axial_p * lateral_p;
         final_rgb   += purpRGB * pContrib;
         final_alpha += pContrib;

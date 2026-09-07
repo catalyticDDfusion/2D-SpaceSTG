@@ -1,11 +1,22 @@
 #include "aimBox.h"
 #include "../core/Body.h"
-#include "../entity/ShipPlayer.h"
+#include "../entity/ShipEntity.h"
 #include "../entity/ShipEnemy.h"
 #include "../entities/Missile.h"
 #include "Nagv.h"
 #include <cmath>
+#include <algorithm>
+#include <limits>
 #include <SFML/Graphics.hpp>
+
+// ============================================================
+// 配色契约：蓝/绿 = 我方，红/黄 = 敌方（每派两色分 本体/导弹）
+//   玩家本体  蓝 (51,153,255)   —— 维持现色
+//   玩家导弹  绿 (0,200,0)      —— 修掉原先误用的敌色(黄/红)
+//   敌舰      红 (255,0,0)      —— 维持现色
+//   敌导弹    黄 (255,255,0)    —— 维持现色
+//   命中提前量 = 与宿主同色
+// ============================================================
 
 bool AimBox::getOffScreenEdge(const sf::View& view, sf::Vector2f& edgePos, sf::Vector2f& dir, float paddingTarget) const {
     sf::Vector2f center = view.getCenter();
@@ -55,247 +66,233 @@ Body* AimBox::hitTest(sf::Vector2i screenPos) const {
     return nullptr;
 }
 
-void EnemyAimBox::draw(sf::RenderWindow& window, float zoom,
-                        const ShipPlayer& player, sf::Vector2f) {
-    sf::View view = window.getView();
-    sf::Vector2f edgePos, dir;
+// ============================================================
+// 共享绘制工具（匿名命名空间）—— 一次实现，各框复用，去重
+// ============================================================
 
-    float padding = 20.f * zoom;
+namespace {
+constexpr float kPI = 3.14159265f;
 
-    if (getOffScreenEdge(view, edgePos, dir, padding)) {
-        sf::RectangleShape rect(sf::Vector2f(20.f * zoom, 10.f * zoom));
-        rect.setOrigin(sf::Vector2f(10.f * zoom, 5.f * zoom));
-        rect.setPosition(sf::Vector2f(edgePos));
-        rect.setFillColor(sf::Color(255, 0, 0, static_cast<uint8_t>(255 * transparency)));
-        rect.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / 3.14159265f));
-        window.draw(rect);
+// 乘透明度
+sf::Color fade(const sf::Color& c, float t) {
+    return sf::Color(c.r, c.g, c.b, static_cast<uint8_t>(255 * t));
+}
+
+// ── 命中提前量 ──
+// 玩家子弹与目标(敌舰/敌导弹)的预测交会点。数学与旧版逐字一致（行为不漂移）。
+struct Lead { sf::Vector2f pos; float angleDeg = 0.f; bool valid = false; };
+
+Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel) {
+    Lead L;
+    sf::Vector2f aimDir = perpPropUnitVector(
+        player.getPosition(), player.getVelocity(), tPos, tVel, player.getBulletSpeed());
+    if (aimDir.x == 0.f && aimDir.y == 0.f) return L;
+    float aimAngle = std::atan2(aimDir.y, aimDir.x);
+
+    // --- 基于相对速度调整提前量远近 [0.5×, 2×] ---
+    sf::Vector2f dPos = tPos - player.getPosition();
+    float dist = std::sqrt(dPos.x * dPos.x + dPos.y * dPos.y);
+    sf::Vector2f relVelV = tVel - player.getVelocity();
+    float closingSpeed = (dist > 1e-6f)
+        ? -(dPos.x * relVelV.x + dPos.y * relVelV.y) / dist : 0.f;
+    // 无量纲归一化：0=静止→1×, +∞=逼近→0.5×, -∞=远离→2×
+    const float tRef = 1.0f;
+    float normClose = closingSpeed * tRef / std::max(dist, 1e-6f);
+    float displayDist;
+    if (normClose > 0.001f) {
+        displayDist = dist * (1.0f - 0.5f * normClose / (1.0f + std::abs(normClose)));
+    } else if (normClose < -0.001f) {
+        displayDist = dist * (1.0f + std::abs(normClose) / (1.0f + std::abs(normClose)));
     } else {
-        float radius = 30.f * zoom;
-        float thickness = 4.f * zoom;
-        float length = 15.f * zoom;
+        displayDist = dist;
+    }
+    L.pos = displayDist * aimDir + player.getPosition();
+    L.angleDeg = aimAngle * 180.f / kPI;
+    L.valid = true;
+    return L;
+}
 
-        // 空心X框
-        for (int i = 0; i < 4; ++i) {
-            sf::RectangleShape rect(sf::Vector2f(length, thickness));
-            rect.setOrigin(sf::Vector2f(0, thickness / 2.f));
-            float angle = 45.f + i * 90.f;
-            float radAngle = angle * 3.14159265f / 180.f;
-            float innerGap = 15.f * zoom;
-            sf::Vector2f startPos = targetPos + sf::Vector2f(std::cos(radAngle), std::sin(radAngle)) * innerGap;
-            rect.setPosition(startPos);
-            rect.setRotation(sf::degrees(angle));
-            rect.setFillColor(sf::Color(255, 0, 0, static_cast<uint8_t>(255 * transparency)));
-            window.draw(rect);
-        }
+// ── 空心正多边形连续描边（sides=4 菱形 ◆, sides=3 等边三角）──
+// rotDeg 控制首顶点朝向（-90=顶点朝上）。radius=质心到顶点(屏内、缩放开前单位)。
+void drawHollowPoly(sf::RenderWindow& w, sf::Vector2f center, int sides,
+                    float radius, float rotDeg, sf::Color color, float zoom, float thickness) {
+    sf::ConvexShape p;
+    p.setPointCount(sides);
+    for (int i = 0; i < sides; ++i) {
+        float a = (rotDeg + i * 360.f / sides) * kPI / 180.f;
+        p.setPoint(i, sf::Vector2f(std::cos(a), std::sin(a)) * (radius * zoom));
+    }
+    p.setPosition(center);
+    p.setFillColor(sf::Color::Transparent);
+    p.setOutlineColor(color);
+    p.setOutlineThickness(thickness * zoom);
+    w.draw(p);
+}
 
-        // 预瞄小白三角
-        sf::Vector2f aimDir = perpPropUnitVector(player.getPosition(), player.getVelocity(), targetPos, targetVel, player.getBulletSpeed());
-        if (aimDir.x != 0 || aimDir.y != 0) {
-            float aimAngle = std::atan2(aimDir.y, aimDir.x);
-            // --- 基于相对速度调整三角远近 [0.5×, 2×] ---
-            sf::Vector2f dPos = targetPos - player.getPosition();
-            float dist = std::sqrt(dPos.x * dPos.x + dPos.y * dPos.y);
-            sf::Vector2f relVelV = targetVel - player.getVelocity();
-            float closingSpeed = -(dPos.x * relVelV.x + dPos.y * relVelV.y) / dist;
-            // 无量纲归一化：0=静止→1×, +∞=逼近→0.5×, -∞=远离→2×
-            const float tRef = 1.0f;
-            float normClose = closingSpeed * tRef / dist;
-            float displayDist;
-            if (normClose > 0.001f) {
-                // 逼近：[1, 0.5)×dist
-                displayDist = dist * (1.0f - 0.5f * normClose / (1.0f + std::abs(normClose)));
-            } else if (normClose < -0.001f) {
-                // 远离：(1, 2]×dist
-                displayDist = dist * (1.0f + std::abs(normClose) / (1.0f + std::abs(normClose)));
-            } else {
-                // 静止：1×dist
-                displayDist = dist;
-            }
-            sf::Vector2f triPos = displayDist * aimDir + player.getPosition();
-            // ---
-            sf::ConvexShape tri;
-            tri.setPointCount(3);
-            float triSize = 10.f * zoom;
-            tri.setPoint(0, sf::Vector2f(triSize, 0.f));
-            tri.setPoint(1, sf::Vector2f(-triSize, -triSize / (sqrt(3.f)/2.f)));
-            tri.setPoint(2, sf::Vector2f(-triSize, triSize / (sqrt(3.f)/2.f)));
-
-            tri.setOrigin(sf::Vector2f(0, 0));
-            tri.setPosition(triPos);
-            tri.setRotation(sf::degrees(aimAngle * 180.f / 3.14159265f));
-
-            tri.setFillColor(sf::Color::Transparent);
-            tri.setOutlineColor(sf::Color(255, 0, 0, static_cast<uint8_t>(255 * transparency)));
-            tri.setOutlineThickness(2.f * zoom);
-            window.draw(tri);
-        }
+// ── 空心 120° Y（三撇 90/210/330）：玩家导弹 ──
+void drawHollowY(sf::RenderWindow& w, sf::Vector2f center, sf::Color color, float zoom,
+                 float thickness, float length, float innerGap) {
+    float angles[3] = {90.f, 210.f, 330.f};
+    for (int i = 0; i < 3; ++i) {
+        float a = angles[i] * kPI / 180.f;
+        sf::RectangleShape r(sf::Vector2f(length * zoom, thickness * zoom));
+        r.setOrigin(sf::Vector2f(0.f, thickness * zoom / 2.f));
+        r.setPosition(center + sf::Vector2f(std::cos(a), std::sin(a)) * (innerGap * zoom));
+        r.setRotation(sf::degrees(angles[i]));
+        r.setFillColor(color);
+        w.draw(r);
     }
 }
 
-void MissileAimBox::draw(sf::RenderWindow& window, float zoom,
-                          const ShipPlayer& player, sf::Vector2f) {
-    sf::View view = window.getView();
-    sf::Vector2f edgePos, dir;
-
-    float padding = 20.f * zoom;
-
-    if (getOffScreenEdge(view, edgePos, dir, padding)) {
-        sf::RectangleShape rect(sf::Vector2f(15.f * zoom, 8.f * zoom));
-        rect.setOrigin(sf::Vector2f(7.5f * zoom, 4.f * zoom));
-        rect.setPosition(sf::Vector2f(edgePos));
-        rect.setFillColor(sf::Color(255, 255, 0, static_cast<uint8_t>(255 * transparency)));
-        rect.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / 3.14159265f));
-        window.draw(rect);
-    } else {
-        float radius = 25.f * zoom;
-        float thickness = 3.f * zoom;
-        float length = 12.f * zoom;
-
-        // 空心Y框
-        float angles[3] = {90.f, 210.f, 330.f};
-        for (int i = 0; i < 3; ++i) {
-            sf::RectangleShape rect(sf::Vector2f(length, thickness));
-            rect.setOrigin(sf::Vector2f(0, thickness / 2.f));
-            float radAngle = angles[i] * 3.14159265f / 180.f;
-            float innerGap = 10.f * zoom;
-            sf::Vector2f startPos = targetPos + sf::Vector2f(std::cos(radAngle), std::sin(radAngle)) * innerGap;
-            rect.setPosition(startPos);
-            rect.setRotation(sf::degrees(angles[i]));
-            rect.setFillColor(sf::Color(255, 255, 0, static_cast<uint8_t>(255 * transparency)));
-            window.draw(rect);
-        }
-
-            sf::Vector2f aimDir = perpPropUnitVector(player.getPosition(), player.getVelocity(), targetPos, targetVel, player.getBulletSpeed());
-        if (aimDir.x != 0 || aimDir.y != 0) {
-            float aimAngle = std::atan2(aimDir.y, aimDir.x);
-            // --- 基于相对速度调整三角远近 [0.5×, 2×] ---
-            sf::Vector2f dPos = targetPos - player.getPosition();
-            float dist = std::sqrt(dPos.x * dPos.x + dPos.y * dPos.y);
-            sf::Vector2f relVelV = targetVel - player.getVelocity();
-            float closingSpeed = -(dPos.x * relVelV.x + dPos.y * relVelV.y) / dist;
-            const float tRef = 1.0f;
-            float normClose = closingSpeed * tRef / dist;
-            float displayDist;
-            if (normClose > 0.001f) {
-                displayDist = dist * (1.0f - 0.5f * normClose / (1.0f + std::abs(normClose)));
-            } else if (normClose < -0.001f) {
-                displayDist = dist * (1.0f + std::abs(normClose) / (1.0f + std::abs(normClose)));
-            } else {
-                displayDist = dist;
-            }
-            sf::Vector2f triPos = displayDist * aimDir + player.getPosition();
-            // ---
-            sf::ConvexShape tri;
-            tri.setPointCount(3);
-            float triSize = 5.f * zoom;
-            tri.setPoint(0, sf::Vector2f(triSize, 0.f));
-            tri.setPoint(1, sf::Vector2f(-triSize, -triSize / (sqrt(3.f)/2.f)));
-            tri.setPoint(2, sf::Vector2f(-triSize, triSize / (sqrt(3.f)/2.f)));
-
-            tri.setOrigin(sf::Vector2f(0, 0));
-            tri.setPosition(triPos);
-            tri.setRotation(sf::degrees(aimAngle * 180.f / 3.14159265f));
-
-            tri.setFillColor(sf::Color::Transparent);
-            tri.setOutlineColor(sf::Color(255, 255, 0, static_cast<uint8_t>(255 * transparency)));
-            tri.setOutlineThickness(2.f * zoom);
-            window.draw(tri);
-        }
-    }
+// ── 屏外边缘标记（小矩形箭头，指向屏外目标方向）──
+void drawEdgeMarker(sf::RenderWindow& w, sf::Vector2f edgePos, sf::Vector2f dir,
+                    sf::Color color, float zoom) {
+    sf::RectangleShape r(sf::Vector2f(18.f * zoom, 9.f * zoom));
+    r.setOrigin(sf::Vector2f(9.f * zoom, 4.5f * zoom));
+    r.setPosition(edgePos);
+    r.setFillColor(color);
+    r.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / kPI));
+    w.draw(r);
 }
-void myMissileAimBox::draw(sf::RenderWindow& window, float zoom,
-                            const ShipPlayer& player, sf::Vector2f) {
-        sf::View view = window.getView();
-    sf::Vector2f edgePos, dir;
 
-    float padding = 20.f * zoom;
-
-    if (getOffScreenEdge(view, edgePos, dir, padding)) {
-        sf::RectangleShape rect(sf::Vector2f(20.f * zoom, 10.f * zoom));
-        rect.setOrigin(sf::Vector2f(10.f * zoom, 5.f * zoom));
-        rect.setPosition(sf::Vector2f(edgePos));
-        rect.setFillColor(sf::Color(255, 0, 0, static_cast<uint8_t>(255 * transparency)));
-        rect.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / 3.14159265f));
-        window.draw(rect);
-    } else {
-        float radius = 30.f * zoom;
-        float thickness = 4.f * zoom;
-        float length = 15.f * zoom;
-
-        // 空心Y框
-        float angles[3] = {90.f, 210.f, 330.f};
-        for (int i = 0; i < 3; ++i) {
-            sf::RectangleShape rect(sf::Vector2f(length, thickness));
-            rect.setOrigin(sf::Vector2f(0, thickness / 2.f));
-            float radAngle = angles[i] * 3.14159265f / 180.f;
-            float innerGap = 10.f * zoom;
-            sf::Vector2f startPos = targetPos + sf::Vector2f(std::cos(radAngle), std::sin(radAngle)) * innerGap;
-            rect.setPosition(startPos);
-            rect.setRotation(sf::degrees(angles[i]));
-            rect.setFillColor(sf::Color(255, 255, 0, static_cast<uint8_t>(255 * transparency)));
-            window.draw(rect);
-        }
-
+// 屏内态统一编排：主框(空心多边形) + 命中提前量(宿主同形，略小)
+void drawHostAndLead(sf::RenderWindow& w, float zoom, const ShipEntity& player,
+                     sf::Vector2f targetPos, sf::Vector2f targetVel,
+                     sf::Color col,
+                     int hostSides, float hostRadius, float hostRot, float hostThick,
+                     int leadSides, float leadRadius, float leadThick) {
+    drawHollowPoly(w, targetPos, hostSides, hostRadius, hostRot, col, zoom, hostThick);
+    Lead L = computeLead(player, targetPos, targetVel);
+    if (L.valid) {
+        // 三角提前量指向逼近方向；菱形(旋转对称)不转，纯标点
+        drawHollowPoly(w, L.pos, leadSides, leadRadius,
+                       (leadSides == 3) ? L.angleDeg : 0.f, col, zoom, leadThick);
     }
 }
 
-void myPos::draw(sf::RenderWindow& window, float zoom,
-                  const ShipPlayer& player, sf::Vector2f mouseWorldPos) {
-        sf::View view = window.getView();
-    sf::Vector2f edgePos, dir;
-
-        float padding = 20.f * zoom;
-        float radius = 30.f * zoom;
-        float thickness = 5.f * zoom;
-        float length = 20.f * zoom;
-
-        // 空心X框
-        for (int i = 0; i < 4; ++i) {
-            sf::RectangleShape rect(sf::Vector2f(length, thickness));
-            rect.setOrigin(sf::Vector2f(0, thickness / 2.f));
-            float angle = 45.f + i * 90.f;
-            float radAngle = angle * 3.14159265f / 180.f;
-            float innerGap = 15.f * zoom;
-            sf::Vector2f startPos = targetPos + sf::Vector2f(std::cos(radAngle), std::sin(radAngle)) * innerGap;
-            rect.setPosition(startPos);
-            rect.setRotation(sf::degrees(angle));
-            rect.setFillColor(sf::Color(51, 153, 255, static_cast<uint8_t>(255 * transparency)));
-            window.draw(rect);
-        }
-
-        // 指向鼠标方向（世界坐标下的方向向量）
-        sf::Vector2f toMouse = mouseWorldPos - targetPos;
-        float toMouseLen = std::sqrt(toMouse.x * toMouse.x + toMouse.y * toMouse.y);
-        if (toMouseLen > 0.001f) toMouse /= toMouseLen;
-        else toMouse = {1.f, 0.f};
-
-        sf::RectangleShape dirLine(sf::Vector2f(radius, thickness));
-        dirLine.setOrigin(sf::Vector2f(0, thickness / 2.f));
-        dirLine.setPosition(targetPos + 2.f * toMouse * radius);
-        float mAngle = std::atan2(toMouse.y, toMouse.x) * 180.f / 3.14159265f;
-        dirLine.setRotation(sf::degrees(mAngle));
-        dirLine.setFillColor(sf::Color(51, 153, 255, static_cast<uint8_t>(255 * transparency)));
-        window.draw(dirLine);
-
-        // 船头指向
-        if (zoom > 2.f) {
-            float toPlayerAngle = player.getAngle();
-            sf::Vector2f toPlayerDir(std::cos(toPlayerAngle * 3.14159265f / 180.f),
-                                     std::sin(toPlayerAngle * 3.14159265f / 180.f));
-            sf::RectangleShape toPlayerLine(sf::Vector2f(radius, thickness));
-            toPlayerLine.setOrigin(sf::Vector2f(0, thickness / 2.f));
-            toPlayerLine.setPosition(targetPos + toPlayerDir * radius);
-            toPlayerLine.setRotation(sf::degrees(toPlayerAngle));
-            toPlayerLine.setFillColor(sf::Color(51, 153, 255, static_cast<uint8_t>(255 * transparency)));
-            window.draw(toPlayerLine);
-        }
+// 四撇准星（以 center 为中心，四条由 innerGap 起沿 baseAngle+i·90° 方向延伸的短线）。
+// playerBox(45°) 与 MouseCrosshair(0°) 同骨架，统一到此。baseAngle 用度。
+void drawFourStrokes(sf::RenderWindow& w, sf::Vector2f center,
+                     float thickness, float length, float innerGap,
+                     float baseAngleDeg, sf::Color color) {
+    for (int i = 0; i < 4; ++i) {
+        sf::RectangleShape rect(sf::Vector2f(length, thickness));
+        rect.setOrigin(sf::Vector2f(0, thickness / 2.f));
+        float angle = baseAngleDeg + i * 90.f;
+        float radAngle = angle * kPI / 180.f;
+        sf::Vector2f startPos = center
+            + sf::Vector2f(std::cos(radAngle), std::sin(radAngle)) * innerGap;
+        rect.setPosition(startPos);
+        rect.setRotation(sf::degrees(angle));
+        rect.setFillColor(color);
+        w.draw(rect);
     }
+}
+
+}  // namespace
+
+// ============================================================
+// enemyAimBox — 敌舰：空心菱形(红) + 提前量(小菱形)
+// ============================================================
+
+void enemyAimBox::draw(sf::RenderWindow& window, float zoom,
+                        const ShipEntity& player, sf::Vector2f) {
+    sf::Vector2f edgePos, dir;
+    const sf::Color col = fade(sf::Color(255, 0, 0), transparency);
+
+    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
+        drawEdgeMarker(window, edgePos, dir, col, zoom);
+    } else {
+        drawHostAndLead(window, zoom, player, targetPos, targetVel,
+                        col,
+                        /*host*/4, 18.f, 0.f, 2.5f,
+                        /*lead*/4, 9.f,  2.f);
+    }
+}
+
+// ============================================================
+// enemyMissileAimBox — 敌导弹：空心等边三角(黄) + 提前量(小三角, 指向逼近)
+// ============================================================
+
+void enemyMissileAimBox::draw(sf::RenderWindow& window, float zoom,
+                          const ShipEntity& player, sf::Vector2f) {
+    sf::Vector2f edgePos, dir;
+    const sf::Color col = fade(sf::Color(255, 255, 0), transparency);
+
+    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
+        drawEdgeMarker(window, edgePos, dir, col, zoom);
+    } else {
+        drawHostAndLead(window, zoom, player, targetPos, targetVel,
+                        col,
+                        /*host*/3, 15.f, -90.f, 2.5f,   // 顶点朝上
+                        /*lead*/3, 8.f,        2.f);
+    }
+}
+
+// ============================================================
+// playerMissileBox — 玩家自己的导弹：空心 120° Y(绿)
+//   （友方弹无提前量；配色修掉原先误用的敌色）
+// ============================================================
+
+void playerMissileBox::draw(sf::RenderWindow& window, float zoom,
+                            const ShipEntity& player, sf::Vector2f) {
+    sf::Vector2f edgePos, dir;
+    const sf::Color col = fade(sf::Color(0, 200, 0), transparency);
+
+    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
+        drawEdgeMarker(window, edgePos, dir, col, zoom);
+    } else {
+        drawHollowY(window, targetPos, col, zoom, 3.f, 14.f, 10.f);
+    }
+}
+
+// ============================================================
+// playerBox — 玩家本体：空心十字 + 鼠标指向线 + 船头指向线（维持现色）
+// ============================================================
+
+void playerBox::draw(sf::RenderWindow& window, float zoom,
+                  const ShipEntity& player, sf::Vector2f mouseWorldPos) {
+    const sf::Color col = fade(sf::Color(51, 153, 255), transparency);
+    float radius = 30.f * zoom;
+    float thickness = 5.f * zoom;
+    float length = 20.f * zoom;
+
+    // 空心X框（四撇 45°/135°/225°/315°，十字风格）
+    drawFourStrokes(window, targetPos, thickness, length, 15.f * zoom, 45.f, col);
+
+    // 指向鼠标方向（世界坐标下的方向向量）
+    sf::Vector2f toMouse = mouseWorldPos - targetPos;
+    float toMouseLen = std::sqrt(toMouse.x * toMouse.x + toMouse.y * toMouse.y);
+    if (toMouseLen > 0.001f) toMouse /= toMouseLen;
+    else toMouse = {1.f, 0.f};
+
+    sf::RectangleShape dirLine(sf::Vector2f(radius, thickness));
+    dirLine.setOrigin(sf::Vector2f(0, thickness / 2.f));
+    dirLine.setPosition(targetPos + 2.f * toMouse * radius);
+    float mAngle = std::atan2(toMouse.y, toMouse.x) * 180.f / kPI;
+    dirLine.setRotation(sf::degrees(mAngle));
+    dirLine.setFillColor(col);
+    window.draw(dirLine);
+
+    // 船头指向
+    if (zoom > 2.f) {
+        float toPlayerAngle = player.getAngle();
+        sf::Vector2f toPlayerDir(std::cos(toPlayerAngle * kPI / 180.f),
+                                 std::sin(toPlayerAngle * kPI / 180.f));
+        sf::RectangleShape toPlayerLine(sf::Vector2f(radius, thickness));
+        toPlayerLine.setOrigin(sf::Vector2f(0, thickness / 2.f));
+        toPlayerLine.setPosition(targetPos + toPlayerDir * radius);
+        toPlayerLine.setRotation(sf::degrees(toPlayerAngle));
+        toPlayerLine.setFillColor(col);
+        window.draw(toPlayerLine);
+    }
+}
 
 // ============================================================
 // drawLockMarker — 锁定目标标记（静态倒三角，无动画）
 // ============================================================
 
-void EnemyAimBox::drawLockMarker(sf::RenderWindow& window, float zoom) const {
+void enemyAimBox::drawLockMarker(sf::RenderWindow& window, float zoom) const {
     float size      = 16.f * zoom;
     float thickness = 3.5f * zoom;
     float yBase     = targetPos.y - 38.f * zoom;
@@ -329,21 +326,12 @@ void EnemyAimBox::drawLockMarker(sf::RenderWindow& window, float zoom) const {
 
 // 鼠标十字指示器（游戏内和菜单共用）
 void MouseCrosshair::drawAt(sf::RenderWindow& window, float scale) {
-        float thickness = 6.f * scale;
-        float length    = 25.f * scale;
-        float innerGap  = 15.f * scale;
+    float thickness = 6.f * scale;
+    float length    = 25.f * scale;
+    float innerGap  = 15.f * scale;
 
-        sf::Vector2f worldMousePos = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+    sf::Vector2f worldMousePos = window.mapPixelToCoords(sf::Mouse::getPosition(window));
 
-        for (int i = 0; i < 4; ++i) {
-            sf::RectangleShape rect(sf::Vector2f(length, thickness));
-            rect.setOrigin(sf::Vector2f(0, thickness / 2.f));
-            float angle = i * 90.f;
-            float radAngle = angle * 3.14159265f / 180.f;
-            sf::Vector2f startPos = worldMousePos + sf::Vector2f(std::cos(radAngle), std::sin(radAngle)) * innerGap;
-            rect.setPosition(startPos);
-            rect.setRotation(sf::degrees(angle));
-            rect.setFillColor(sf::Color(51, 153, 255, static_cast<uint8_t>(255 * 0.5f)));
-            window.draw(rect);
-        }
-    }
+    drawFourStrokes(window, worldMousePos, thickness, length, innerGap, 0.f,
+                    sf::Color(51, 153, 255, static_cast<uint8_t>(255 * 0.5f)));
+}

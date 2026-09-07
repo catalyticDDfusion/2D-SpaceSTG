@@ -211,7 +211,7 @@ void FireControl::assignBatches(
 
         // 创建新批次
         int id = s_nextBatchId++;
-        m_batches.emplace(targetId, FireBatch(id, t->ptr, targetId, combat.batchSize));
+        m_batches.emplace(targetId, FireBatch(id, targetId, combat.batchSize));
         incGlobalBatches(targetId, m_ownerType);
 
         // 批次展开为 N 个请求入共享拦截队列（发射管自取）
