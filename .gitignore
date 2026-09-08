@@ -9,9 +9,8 @@
 # --- 第二步：白名单：顶层文件 ---
 !.gitignore
 !CMakeLists.txt
-!CLAUDE.md
-!Effect.md
-!ExhaustPlume.md
+!README.md
+!AGENT.md
 
 # --- 第三步：白名单：源代码目录 ---
 !src/
