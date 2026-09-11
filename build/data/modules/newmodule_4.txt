@@ -1,0 +1,30 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 7
+[module]
+id = "newmodule_4"
+name = "7kps30mmECannon"
+role = Gun
+shape = Trap
+hw = 4
+hh = 5
+bottomHW = 5
+material = Titanium
+thickness = 0.1
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.gun]
+cooldown = 0.5
+rotSpeed = 90
+barrelLength = 10
+barrelRadius = 0.5
+[module.gun.slot]
+name = "AP"
+material = Steel
+radius = 0.03
+length = 0.12
+speed = 7000
+color = 255,0,0
+ammoPerShot = 1
+tracerWidth = 8
+capacity = 10000

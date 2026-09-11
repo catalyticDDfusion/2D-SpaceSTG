@@ -5,12 +5,11 @@
 using namespace HUDLayout;
 
 MainMenuPage::MainMenuPage()
-    : titleText(getSharedFont())
 {
     // 标题
-    titleText.setString("SPACE STG");
+    titleText.setText("SPACE STG");
     titleText.setCharacterSize(FONT_SIZE_TITLE);
-    titleText.setFillColor(sf::Color(220, 220, 255, 255));
+    titleText.setColor(sf::Color(220, 220, 255, 255));
     // 居中（在 onEnter 中根据窗口大小调整位置）
 
     // 开始按钮
@@ -22,9 +21,9 @@ MainMenuPage::MainMenuPage()
         sf::Color(20, 40, 20, 240)
     );
 
-    // 编辑器按钮（点击后进入舰船编辑器）
+    // 编辑器按钮（点击后进入编辑器选择页：舰船 / 模块）
     editorButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    editorButton.setText("Ship Editor");
+    editorButton.setText("Editor");
     editorButton.setColors(
         sf::Color(30, 60, 90, 200),
         sf::Color(45, 90, 130, 220),
@@ -98,10 +97,7 @@ void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
     float cy = static_cast<float>(winSize.y) / 2.f;
 
     // 标题在窗口上半部分
-    sf::FloatRect tb = titleText.getLocalBounds();
-    titleText.setOrigin(sf::Vector2f(tb.position.x + tb.size.x / 2.f,
-                                      tb.position.y + tb.size.y / 2.f));
-    titleText.setPosition(sf::Vector2f(cx, cy + MENU_TITLE_DY));
+    titleText.setCentered(sf::Vector2f(cx, cy + MENU_TITLE_DY));
 
     // 背景覆盖全窗口
     backgroundDim.setSize(sf::Vector2f(static_cast<float>(winSize.x),
@@ -129,7 +125,7 @@ void MainMenuPage::update(float deltaTime) {
 
 void MainMenuPage::render(sf::RenderWindow& window) {
     window.draw(backgroundDim);
-    window.draw(titleText);
+    titleText.draw(window);
     startButton.render(window);
     editorButton.render(window);
     settingsButton.render(window);

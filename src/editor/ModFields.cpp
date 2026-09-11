@@ -1,9 +1,11 @@
 #include "ModFields.h"
 #include "../shipyard/MissileRegistry.h"
+#include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
 #include "../system/armor/Material.h"   // materialNameStr
 #include "../system/fluid/Tank.h"       // TankCapacityKg
 #include <algorithm>
+#include <cstring>
 
 // ============================================================
 // 字段映射层实现（模型层）：cfg ↔ ModField 双向转换
@@ -74,6 +76,33 @@ AmmoSlot* gunSlot(ShipModule& M, int extra) {
                ? &M.gun.slots[extra] : nullptr;
 }
 
+// ── 弹种候选清单（挂载编辑器限定为定义里的 candidates）──
+// cand 为空 → 回退全局注册表（定义编辑器里选候选弹种时用）。
+const std::vector<const char*>* candList(const std::vector<const char*>* c) {
+    return (c && !c->empty()) ? c : nullptr;
+}
+const char* missileIdAt(int idx, const std::vector<const char*>* cand) {
+    if (const std::vector<const char*>* c = candList(cand))
+        return (idx >= 0 && idx < static_cast<int>(c->size())) ? (*c)[static_cast<size_t>(idx)]
+                                                               : nullptr;
+    const auto& ids = MissileRegistry::ids();
+    return (idx >= 0 && idx < static_cast<int>(ids.size()))
+               ? ids[static_cast<size_t>(idx)].c_str() : nullptr;
+}
+int missileIndexOf(const char* id, const std::vector<const char*>* cand) {
+    if (id) {
+        if (const std::vector<const char*>* c = candList(cand)) {
+            for (size_t i = 0; i < c->size(); ++i)
+                if ((*c)[i] && std::strcmp((*c)[i], id) == 0) return static_cast<int>(i);
+            return 0;
+        }
+        const auto& ids = MissileRegistry::ids();
+        for (size_t i = 0; i < ids.size(); ++i)
+            if (ids[i] == id) return static_cast<int>(i);
+    }
+    return 0;
+}
+
 // 格式化
 std::string colorStr(const sf::Color& c) {
     return std::to_string(static_cast<int>(c.r)) + "," +
@@ -133,7 +162,7 @@ const char* dupString(ShipConfigIO::ShipDocument& doc, const std::string& s) {
 // ════════════════════════════════════════════════════════════
 // 下拉菜单选项表
 // ════════════════════════════════════════════════════════════
-int enumOptionCount(ModField f) {
+int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
     switch (f) {
     case ModField::Role:           return static_cast<int>(sizeof(kRoles) / sizeof(kRoles[0]));
     case ModField::Shape:          return static_cast<int>(sizeof(kShapes) / sizeof(kShapes[0]));
@@ -143,13 +172,19 @@ int enumOptionCount(ModField f) {
     case ModField::TankFluid:      return static_cast<int>(sizeof(kFluids) / sizeof(kFluids[0]));
     case ModField::MagMission:     return static_cast<int>(sizeof(kMissions) / sizeof(kMissions[0]));
     case ModField::MagSlotFuze:    return static_cast<int>(sizeof(kFuzes) / sizeof(kFuzes[0]));
-    case ModField::MagSlotMissile: return static_cast<int>(MissileRegistry::ids().size());
+    case ModField::MagSlotMissile:
+    case ModField::MagCandidateAdd: {
+        if (const std::vector<const char*>* c = candList(magCand))
+            return static_cast<int>(c->size());
+        return static_cast<int>(MissileRegistry::ids().size());
+    }
+    case ModField::MountDef:       return static_cast<int>(ModuleRegistry::ids().size());
     case ModField::GunSlotMaterial:
     case ModField::CiwsMat:        return static_cast<int>(kMatCount);
     default: return 0;
     }
 }
-const char* enumOptionName(ModField f, int idx) {
+const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* magCand) {
     switch (f) {
     case ModField::Role:       return kRoleNames[idx];
     case ModField::Shape:      return kShapeNames[idx];
@@ -159,13 +194,17 @@ const char* enumOptionName(ModField f, int idx) {
     case ModField::TankFluid:  return kFluidNames[idx];
     case ModField::MagMission: return kMissionNames[idx];
     case ModField::MagSlotFuze: return kFuzeNames[idx];
-    case ModField::MagSlotMissile: return MissileRegistry::ids()[static_cast<size_t>(idx)].c_str();
+    case ModField::MagSlotMissile: return missileIdAt(idx, magCand);
+    case ModField::MagCandidateAdd: return missileIdAt(idx, nullptr);   // 候选来源=全局注册表
+    // 下拉显示显示名（可重复）；选中/赋值一律走 id
+    case ModField::MountDef:   return ModuleRegistry::displayName(static_cast<size_t>(idx));
     case ModField::GunSlotMaterial:
     case ModField::CiwsMat:    return ModEnumTables::kMaterialNames[idx];
     default: return "";
     }
 }
-int enumCurrentIndex(const ShipModule& M, ModField f, int extra) {
+int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
+                     const std::vector<const char*>* magCand) {
     switch (f) {
     case ModField::Role:       return idxOf(M.role, kRoles);
     case ModField::Shape:      return idxOf(M.geom.shape, kShapes);
@@ -180,10 +219,12 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra) {
     }
     case ModField::MagSlotMissile: {
         if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return 0;
-        const char* id = M.magazine.slots[extra].missileId;
-        const auto& ids = MissileRegistry::ids();
+        return missileIndexOf(M.magazine.slots[extra].missileId, magCand);
+    }
+    case ModField::MountDef: {
+        const auto& ids = ModuleRegistry::ids();
         for (size_t i = 0; i < ids.size(); ++i)
-            if (id && ids[i] == id) return static_cast<int>(i);
+            if (M.geom.id && ids[i] == M.geom.id) return static_cast<int>(i);
         return 0;
     }
     case ModField::GunSlotMaterial: {
@@ -194,7 +235,8 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra) {
     default: return 0;
     }
 }
-bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx) {
+bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
+                    const std::vector<const char*>* magCand) {
     switch (f) {
     case ModField::Role:       M.role = kRoles[idx]; return true;
     case ModField::Shape:      M.geom.shape = kShapes[idx]; return false;
@@ -203,6 +245,22 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx) {
     case ModField::EngineType: M.engine.type = kEngineTypes[idx]; return true;
     case ModField::TankFluid:  M.tank.fluid = kFluids[idx]; return true;
     case ModField::MagMission: M.magazine.mission = kMissions[idx]; return false;
+    case ModField::MountDef: {   // 只改挂载键；整块重新解析由 ModuleEditor 负责
+        const auto& ids = ModuleRegistry::ids();
+        if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
+        // ★ 指向 m_order 元素，reload() 后失效 —— 仅作过渡值，
+        //   调用方（ModuleEditor::applyMountDef）随即用 resolveOne 整块覆盖 *M。
+        M.geom.id = ids[static_cast<size_t>(idx)].c_str();
+        return true;
+    }
+    case ModField::MagCandidateAdd: {   // 追加候选弹种（已存在则跳过）
+        const auto& ids = MissileRegistry::ids();
+        if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
+        for (const char* c : M.magazine.candidates)
+            if (c && ids[static_cast<size_t>(idx)] == c) return true;   // 已在清单 → 仅重建
+        M.magazine.candidates.push_back(ids[static_cast<size_t>(idx)].c_str());
+        return true;    // 候选行数变化 → 重建
+    }
     case ModField::MagSlotFuze: {
         if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return false;
         M.magazine.slots[extra].fuze = kFuzes[idx];
@@ -210,9 +268,8 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx) {
     }
     case ModField::MagSlotMissile: {
         if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return false;
-        const auto& ids = MissileRegistry::ids();
-        if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
-        const MissileAmmoType* def = MissileRegistry::get(ids[static_cast<size_t>(idx)].c_str());
+        const char* id = missileIdAt(idx, magCand);
+        const MissileAmmoType* def = id ? MissileRegistry::get(id) : nullptr;
         if (!def) return false;
         auto& s = M.magazine.slots[extra];
         s.missileId = def->id;    // 指向注册表驻留 id（进程级稳定）
@@ -250,6 +307,7 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     switch (f) {
     // ── 通用 ──
     case ModField::Name:      return M->geom.name ? M->geom.name : "";
+    case ModField::MountDef:  return M->geom.name ? M->geom.name : "";
     case ModField::Role:      return eName(M->role, kRoles, kRoleNames);
     case ModField::Shape:     return eName(M->geom.shape, kShapes, kShapeNames);
     case ModField::Cx:        return ValueParse::formatFloat(M->geom.cx);
@@ -298,6 +356,7 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::LauncherCooldown: return ValueParse::formatFloat(M->launcher.cooldown_s);
     // ── Magazine ──
     case ModField::MagMission:     return eName(M->magazine.mission, kMissions, kMissionNames);
+    case ModField::MagCandidateAdd: return "(+ add candidate)";
     case ModField::MagCanBeamRiding: return M->magazine.canBeamRiding ? "true" : "false";
     case ModField::MagSlotMissile:
     case ModField::MagSlotCount:
@@ -441,6 +500,7 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:
     case ModField::MagMission: case ModField::MagSlotMissile: case ModField::MagSlotFuze:
     case ModField::GunSlotMaterial: case ModField::CiwsMat:
+    case ModField::MountDef: case ModField::MagCandidateAdd:
     case ModField::CanCookoff: case ModField::MagCanBeamRiding:
         err = "use button"; return false;
     }

@@ -78,12 +78,12 @@ void FireControl::unlockShip() {
 // 发射触发
 // ============================================================
 
-void FireControl::triggerASM() {
+void FireControl::triggerASM(int count) {
     if (!m_lockedShip || m_lockedShip->isDead()) return;
     if (m_pendingASM.remaining > 0) return;
 
     m_pendingASM.target    = m_lockedShip;
-    m_pendingASM.remaining = combat.asmSalvoCount;
+    m_pendingASM.remaining = (count > 0) ? count : combat.asmSalvoCount;
 }
 
 void FireControl::triggerNuke() {
@@ -198,6 +198,12 @@ void FireControl::assignBatches(
 
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;
+
+        // ── 近界：来袭弹已近于此距离 → 不新建批次 ──
+        // 拦截弹来不及转向/起爆，放了是白扔；近界内交给 CIWS + 装甲。
+        // 只挡新建批次：已入队订单照发（下单时合法），避免"撤单"式浪费。
+        if (t->distance < combat.interceptorMinRange_m) continue;
+
         unsigned long long targetId = t->ptr->getId();
 
         // 本舰是否已有对此目标的活跃批次？

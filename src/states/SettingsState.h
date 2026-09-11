@@ -24,7 +24,7 @@ public:
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:
-    sf::Text m_titleText;
+    TextRender m_titleText;
     Button   m_backButton;
     sf::RectangleShape m_background;
     std::function<void()> m_onBack;

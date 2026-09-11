@@ -63,6 +63,13 @@ public:
               const ShipEntity& ship, sf::Vector2f = {}) override;
 };
 
+// 残骸（中立目标, ownerType −1, 敌舰死亡后永久保留）：空心白色正方形
+class debrisBox : public AimBox {
+public:
+    void draw(sf::RenderWindow& window, float zoom,
+              const ShipEntity& ship, sf::Vector2f = {}) override;
+};
+
 class playerBox : public AimBox {
 public:
     void draw(sf::RenderWindow& window, float zoom,

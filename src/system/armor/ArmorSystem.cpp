@@ -380,7 +380,7 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J) {
     if (m_reflective)
         return;
 
-    if (energy_J <= 0.f) return;
+    if (!(energy_J > 0.f) || !std::isfinite(energy_J)) return;   // 拒绝 NaN/Inf
 
     // ── 热辐射均匀剥蚀所有甲块 (两面各剥一半, 保持总扣除不变; 面感知热源留待扩展) ──
     float energyPerMeter = p.material->eFail * p.material->density * p.length * 1e6f;

@@ -30,6 +30,14 @@ struct EnemySplashInfo {
 };
 
 // ============================================================
+// ExhaustOccluder — 尾焰遮挡(阴影)输入: 敌舰位置 + 横向半宽
+// ============================================================
+struct ExhaustOccluder {
+    sf::Vector2f center;
+    float        radius = 0.f;   // 敌舰横向半宽 (= 烧蚀 sigma_enemy)
+};
+
+// ============================================================
 // JetExhaust — 尾焰渲染器
 // ============================================================
 class JetExhaust {
@@ -98,8 +106,13 @@ public:
     float bloomBlurPerUnit   = 15.f;
     float bloomZoomPower     = -0.2f;
 
+    // ---- 尾焰遮挡(阴影) ----
+    float occHalfDist = 1500.f;   // 纵向二次反比衰减的半强度距离 (m): 离开敌舰中心 s=occHalfDist 处遮挡减半
+
     // ---- 接口 ----
     void setState(const ExhaustState& s);
+    // 尾焰遮挡(阴影): 指向世界持有的敌舰遮挡列表(每帧更新), 空/空指针=无遮挡
+    void setOccluders(const std::vector<ExhaustOccluder>* occluders) { m_occluders = occluders; }
     void draw(sf::RenderTarget& target);
     void drawSplashes(sf::RenderTarget& target,
                       const std::vector<EnemySplashInfo>& enemies) const;
@@ -109,6 +122,9 @@ public:
 
 private:
     ExhaustState m_state;
+
+    // 敌舰遮挡(阴影)列表指针 (世界持有, 每帧更新; 不拥有)
+    const std::vector<ExhaustOccluder>* m_occluders = nullptr;
 
     // ---- 物理中间量 (draw 内计算) ----
     float m_k_tan_H  = 0.f;   // H 层发散角正切

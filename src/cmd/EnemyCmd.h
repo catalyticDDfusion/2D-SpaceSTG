@@ -34,10 +34,13 @@ private:
                           float dt, EnemyNavParams& navParams);
     void buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                      sf::Vector2f playerPos, sf::Vector2f playerVel);
-    void buildMissileCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                          sf::Vector2f playerPos);
+    void buildMissileCmd(ShipCommand& cmd, float dt, EnemyNavParams& navParams);
 
     ShipCapabilities m_defaultCaps;
+
+    // ── ASM 投送节奏（冷却计时器在每舰 EnemyNavParams.asmBatchTimer）──
+    int   m_asmBatchSize = 12;      // 单轮投送量 (发)
+    float m_asmBatchCd   = 3.0f;    // 投送冷却 (s)
 
     // AI 风格参数（从能力推导）
     float m_engageDist    = 800.f;
@@ -50,10 +53,4 @@ private:
     float m_R_saturate    = 2000.f;  // 距离满急标度 (m)
     float m_V_saturate    = 500.f;   // 相对速度满急标度 (m/s)
     float m_combatUrgency = 0.f;     // 战斗紧迫度 [0,1]，暂恒为0
-
-    // 发射计时
-    float m_missileTimer = 0.f;
-
-    // 前一帧 C 状态（边沿触发）
-    bool m_launchFlag = false;
 };

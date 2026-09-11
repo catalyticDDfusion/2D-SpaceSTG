@@ -158,6 +158,12 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
                     const std::vector<ArmorSystem*>& targets,
                     const std::vector<sf::Vector2f>& targetVelocities,
                     ParticleSystem* particles) {
+    // ★ 无功率 / 无锥角 ⇒ 无尾焰伤害。防 0×∞=NaN 污染剥蚀
+    //   （引擎关闭或尾焰未活跃时 tan=0；此处显式兜底，不依赖调用方）
+    if (!(power_W > 0.f) || !std::isfinite(power_W) ||
+        !(halfRadO > 0.f) || !(halfRadH > 0.f))
+        return;
+
     float E_total = power_W * dt;
     float baseAngle = std::atan2(thrustDir.y, thrustDir.x);
     float checkRad = halfRadH * 1.5f;               // 锥角预筛容差

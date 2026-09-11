@@ -33,9 +33,10 @@ struct ShipCommand {
         bool fire        = false;
     } gun;
 
-    // ── 对舰导弹（玩家 C 键触发）──
+    // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
     struct LaunchASM {
         bool active = false;
+        int  count  = 0;    // 单轮投送量(发)；0 = 用 ShipConfig.combat.asmSalvoCount
     } launchASM;
 
     // ── 核拦截弹（玩家 V 键触发）──
@@ -47,11 +48,6 @@ struct ShipCommand {
     struct DetonateNuke {
         bool active = false;
     } detonateNuke;
-
-    // ── 导弹（敌人 AI 用）──
-    struct LaunchMissile {
-        bool active = false;
-    } launchMissile;
 
     // ── 反应堆 ──
     struct ReactorCmd {

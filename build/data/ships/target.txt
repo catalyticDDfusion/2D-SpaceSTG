@@ -84,7 +84,7 @@ batchSize = 2
 [combat.nuke]
 proxDist = 300
 contactStandoff = 10
-navGain = 1
+navGain = 2
 [control]
 throttleMin = 0.25
 throttleMax = 4

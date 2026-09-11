@@ -2,9 +2,10 @@
 #include "Utility.h"
 
 SettingsState::SettingsState()
-    : m_titleText(getSharedFont(), "Settings", 48)
 {
-    m_titleText.setFillColor(sf::Color::White);
+    m_titleText.setText("Settings");
+    m_titleText.setCharacterSize(48);
+    m_titleText.setColor(sf::Color::White);
 
     m_backButton.setText("Back");
     m_backButton.setSize(sf::Vector2f(160.f, 50.f));
@@ -31,7 +32,7 @@ void SettingsState::render(sf::RenderWindow& window) {
     window.setView(sf::View(sf::FloatRect({0.f, 0.f},
                                           {static_cast<float>(sz.x), static_cast<float>(sz.y)})));
     window.draw(m_background);
-    window.draw(m_titleText);
+    m_titleText.draw(window);
     m_backButton.render(window);
 }
 

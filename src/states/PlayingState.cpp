@@ -82,16 +82,8 @@ void PlayingState::initWorld() {
             std::cerr << "[ShipConfigIO] player ship load failed: " << ioErr << "\n";
             ioErr.clear();
         }
-        std::string pEnemy = ShipConfigIO::findShipFile("target");   // [测试靶] 纯装甲船, 无攻击模块 → 惰性靶体, 便于测试游戏性
-        if (pEnemy.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
-        else if (!ShipConfigIO::load(m_enemyCfgDoc, pEnemy, &ioErr)) ioErr = pEnemy + ": " + ioErr;
-        if (!ioErr.empty()) {
-            std::cerr << "[ShipConfigIO] enemy ship load failed: " << ioErr << "\n";
-            ioErr.clear();
-        }
     }
     const ShipConfigIO::ShipDocument& playerDoc = m_playerCfgDoc;
-    const ShipConfigIO::ShipDocument& enemyDoc  = m_enemyCfgDoc;
 
     m_playerShip = std::make_unique<ShipPlayer>(
         playerDoc.cfg,
@@ -99,17 +91,48 @@ void PlayingState::initWorld() {
 
     m_playerShip->setBloom(&m_bloom);
     m_playerShip->setParticles(&m_particles);
+    // 玩家尾焰(JetExhaust) 需要敌舰遮挡列表: 指向本状态成员(每帧 update 重建)
+    m_playerShip->m_propulsion.setExhaustOccluders(&m_exhaustOccluders);
 
     // 绑定 PlayerCmd 能力 + 操控手感（来自配置）
     m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
     m_playerCmd.setControl(playerDoc.cfg.control);
-    m_enemyCmd.bindCapabilities(ShipHardware::DeriveInstalled(enemyDoc.cfg));
+
+    // ── 敌舰编队（临时硬编码：验证多敌兼容性，后续由关卡数据接管）──
+    // 常量为临时测试值：offset = 相对玩家出生点的世界偏移 (m)。
+    // 每条敌舰一份文档——不同 prefab 的字符串各归自己的 strings 池。
+    struct EnemySpawn { const char* prefabId; sf::Vector2f offset; };
+    static const EnemySpawn kEnemySpawns[] = {
+        { "enemy_gunship", sf::Vector2f(400.f,   0.f) },   // 主动交战（CIWS + 发射管）
+        { "enemy_remake",  sf::Vector2f(  0.f, 400.f) },   // 主动交战
+    };
+    constexpr std::size_t kEnemyCount = sizeof(kEnemySpawns) / sizeof(kEnemySpawns[0]);
 
     m_enemies.clear();
-    // [测试] 生成 1 条靶舰(target 纯装甲船)，初始间距 400m（玩家正右侧），无攻击不还手 → 惰性靶体
-    m_enemies.emplace_back(enemyDoc.cfg,
-                           m_playerShip->getPosition() + sf::Vector2f(400.f, 0.f),
-                           sf::Vector2f(0.f, 0.f));
+    m_enemyCfgDocs.clear();
+    m_enemyCfgDocs.resize(kEnemyCount);   // 先定容：此后不再扩容，strings 元素地址稳定
+    for (std::size_t i = 0; i < kEnemyCount; ++i) {
+        ShipConfigIO::ShipDocument& doc = m_enemyCfgDocs[i];
+        std::string p = ShipConfigIO::findShipFile(kEnemySpawns[i].prefabId);
+        std::string ioErr;
+        if (p.empty() || !ShipConfigIO::load(doc, p, &ioErr)) {
+            std::cerr << "[ShipConfigIO] enemy ship load failed: " << kEnemySpawns[i].prefabId
+                      << (p.empty() ? std::string(": not found in data/ships, assets/ships, ../data/ships")
+                                    : ": " + ioErr) << "\n";
+            continue;   // 加载失败 → 不生成该舰
+        }
+        m_enemies.emplace_back(doc.cfg,
+                               m_playerShip->getPosition() + kEnemySpawns[i].offset,
+                               sf::Vector2f(0.f, 0.f));
+        // 敌舰火控锁定玩家 —— ASM 投送的目标来源（triggerASM 要求 m_lockedShip）。
+        // 玩家死亡只变残骸不 erase，指针长期有效；玩家死后 triggerASM 由 isDead 自行拦下。
+        m_enemies.back().fireControl().lockShip(m_playerShip.get());
+    }
+
+    // 敌 AI 能力：每帧在 update 的敌人循环内按舰重绑；此处先绑首舰，
+    // 保证空列表以外的情形在首帧 update 前已有有效能力集。
+    if (!m_enemies.empty())
+        m_enemyCmd.bindCapabilities(m_enemies.front().getCapabilities());
     m_bullets.clear();
     m_fragments.clear();
     m_missiles.clear();
@@ -296,7 +319,7 @@ void PlayingState::update(float deltaTime) {
     playerCmd.gun.mode        = 0;
     playerCmd.gun.aimPos      = m_mouseWorld;
 
-    // 3. 玩家: 存活 → 设状态→物理积分→开火; 死亡 → 残骸(冻结, 不再活动, 仅渲染+碰撞)
+    // 3. 玩家: 存活 → 设状态→物理积分→开火; 死亡 → 残骸(停指令/开火, 仍跑物理→惯性漂移)
     std::vector<TelemetrySnapshot::Feedback> results;
     if (m_playerShip->isDead()) {
         m_playerShip->becomeWreck();                 // 玩家死亡 → 残骸 (ownerType -1)
@@ -307,15 +330,20 @@ void PlayingState::update(float deltaTime) {
     }
     if (!m_playerShip->isWreck()) {
         results = m_playerShip->executeCommand(playerCmd, deltaTime);
-        m_playerShip->updatePhysics(deltaTime);
+    }
+    m_playerShip->updatePhysics(deltaTime);          // 残骸也积分（内部已关掉执行部分）
+    if (!m_playerShip->isWreck()) {
         auto fireRes = m_playerShip->fireWeapons(
             playerCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
         results.insert(results.end(), fireRes.begin(), fireRes.end());
     }
 
-    // 4. 敌人: EnemyCmd → 设状态 → 物理积分 → 开火
+    // 4. 敌人: EnemyCmd → 设状态 → 物理积分 → 开火; 死亡(残骸) → 只积分(惯性漂移/自转)
     for (auto& enemy : m_enemies) {
-        if (enemy.isDead()) continue;
+        if (enemy.isDead()) {
+            enemy.updatePhysics(deltaTime);   // 尾段=integrateFrame, 无推力/控制力矩
+            continue;
+        }
 
         enemy.setParticles(&m_particles);
         enemy.setExhaustRenderer(&m_simpleExhaust);
@@ -408,8 +436,9 @@ void PlayingState::update(float deltaTime) {
         detonateBeamNukes();
     }
 
-    // ── 尾焰 ──
-    {
+    // ── 尾焰（残骸引擎已死 → 跳过，防幽灵功率继续烧蚀/遮挡）──
+    m_exhaustOccluders.clear();
+    if (!m_playerShip->isWreck()) {
         const auto& t = m_playerShip->m_propulsion.getTelemetry();
         float thrustForce = t.massFlowRate * t.exhaustVelocity;
         float jetPower    = 0.5f * thrustForce * t.exhaustVelocity;
@@ -435,6 +464,10 @@ void PlayingState::update(float deltaTime) {
         m_impingement.update(*m_playerShip, m_enemies, jetPower, thrustForce,
                              m_playerShip->m_propulsion.getTanO(),
                              m_playerShip->m_propulsion.getTanH());
+
+        // 尾焰遮挡(阴影): 由烧蚀数据(enemyCenter + sigma)重建遮挡列表
+        for (const auto& d : m_impingement.data())
+            m_exhaustOccluders.push_back(ExhaustOccluder{d.enemyCenter, d.sigma_enemy});
     }
 
     // ── 清理 ──
@@ -577,7 +610,8 @@ void PlayingState::render(sf::RenderWindow& window) {
     for (const auto& bullet  : m_bullets)    bullet.draw(window);
     for (const auto& frag    : m_fragments)  frag.draw(window);
 
-    m_playerShip->m_propulsion.drawExhaust(window);  // 玩家尾焰（引擎内部渲染器）置于船体之上
+    if (!m_playerShip->isWreck())
+        m_playerShip->m_propulsion.drawExhaust(window);  // 玩家尾焰（引擎内部渲染器）置于船体之上
 
     m_impingement.draw(window);
     m_impingement.clear();
@@ -593,6 +627,12 @@ void PlayingState::render(sf::RenderWindow& window) {
     // ★ AimBox::draw 用单目标 targetPos/targetVel（update 设置，非命中缓存），
     //   因此每帧绘制前必须重设目标，否则所有框会叠在最后遍历的敌人/导弹上。
     for (auto& enemy : m_enemies) {
+        if (enemy.isWreck()) {
+            // 残骸(中立, 已死)：白方框替代敌红菱形; 死亡舰不可锁定 → 无锁标
+            m_debrisBox.update(enemy.getPosition(), enemy.getVelocity(), &enemy);
+            m_debrisBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+            continue;
+        }
         m_enemyAimBox.update(enemy.getPosition(), enemy.getVelocity(), &enemy);
         if (m_playerShip->fireControl().lockedShip() == &enemy)
             m_enemyAimBox.drawLockMarker(window, m_currentZoom);

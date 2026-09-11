@@ -75,12 +75,12 @@ private:
     std::vector<Button>   m_delLayerBtns;   // 每层：删层
     std::vector<Button>   m_delSectionBtns; // 每段：删点
     std::vector<Button>   m_addSectionBtns; // 每层：＋顶点
-    std::vector<sf::Text> m_weightLabels;   // 每层：总重量
+    std::vector<TextRender> m_weightLabels;   // 每层：总重量
     std::vector<sf::FloatRect> m_layerRowRects; // 每层行的命中/高亮矩形（layout 时构建）
     // 高亮层集合 = cfg.layers 下标（= 装甲层 id，见 BuildArmorGeometry 按序 AddLayer 不变量）
     std::vector<int> m_selLayers;               // 可多选；预览黄绿提亮 + 左面板行底色
     Button   m_reflectiveBtn;               // 顶部：整船反射开关（REF_on/REF_off，点击取反）
-    sf::Text m_armorHint;                   // 面板顶部：反射开关定义 + 层/段列格式说明
+    TextRender m_armorHint;                 // 面板顶部：反射开关定义 + 层/段列格式说明
     Button   m_addLayerBtn;                 // 底部：＋层
 
     PendingOp m_pendingOp = PendingOp::None;

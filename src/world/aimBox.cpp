@@ -10,11 +10,12 @@
 #include <SFML/Graphics.hpp>
 
 // ============================================================
-// 配色契约：蓝/绿 = 我方，红/黄 = 敌方（每派两色分 本体/导弹）
+// 配色契约：蓝/绿 = 我方，红/黄/白 = 敌方/中立（每派两色分 本体/导弹）
 //   玩家本体  蓝 (51,153,255)   —— 维持现色
 //   玩家导弹  绿 (0,200,0)      —— 修掉原先误用的敌色(黄/红)
 //   敌舰      红 (255,0,0)      —— 维持现色
 //   敌导弹    黄 (255,255,0)    —— 维持现色
+//   残骸      白 (255,255,255)  —— 中立目标(debrisBox)
 //   命中提前量 = 与宿主同色
 // ============================================================
 
@@ -205,8 +206,8 @@ void enemyAimBox::draw(sf::RenderWindow& window, float zoom,
     } else {
         drawHostAndLead(window, zoom, player, targetPos, targetVel,
                         col,
-                        /*host*/4, 18.f, 0.f, 2.5f,
-                        /*lead*/4, 9.f,  2.f);
+                        /*host*/4, 18.f, 0.f, 5.f,   // 与玩家准心同厚
+                        /*lead*/4, 9.f,  2.f);       // 预瞄保持细
     }
 }
 
@@ -224,8 +225,27 @@ void enemyMissileAimBox::draw(sf::RenderWindow& window, float zoom,
     } else {
         drawHostAndLead(window, zoom, player, targetPos, targetVel,
                         col,
-                        /*host*/3, 15.f, -90.f, 2.5f,   // 顶点朝上
-                        /*lead*/3, 8.f,        2.f);
+                        /*host*/3, 15.f, -90.f, 5.f,   // 与玩家准心同厚; 顶点朝上
+                        /*lead*/3, 8.f,        2.f);   // 预瞄保持细
+    }
+}
+
+// ============================================================
+// debrisBox — 残骸：空心白色菱形(白)。敌舰死亡→残骸(ownerType −1)仍留在
+//   m_enemies 永久渲染; 用白菱形替代敌红菱形 → 标识"可继续击毁的中立残骸"。
+//   rotDeg=0 令顶点落在 0/90/180/270° → 白色菱形(方块旋转 45°)。
+// ============================================================
+
+void debrisBox::draw(sf::RenderWindow& window, float zoom,
+                     const ShipEntity& player, sf::Vector2f) {
+    sf::Vector2f edgePos, dir;
+    const sf::Color col = fade(sf::Color(255, 255, 255), transparency);
+
+    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
+        drawEdgeMarker(window, edgePos, dir, col, zoom);
+    } else {
+        drawHollowPoly(window, targetPos, /*sides*/4, /*radius*/20.f,
+                       /*rotDeg*/0.f, col, zoom, /*thickness*/5.f);  // 与玩家准心同厚
     }
 }
 
@@ -242,7 +262,7 @@ void playerMissileBox::draw(sf::RenderWindow& window, float zoom,
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
     } else {
-        drawHollowY(window, targetPos, col, zoom, 3.f, 14.f, 10.f);
+        drawHollowY(window, targetPos, col, zoom, 5.f, 14.f, 10.f);  // 与玩家准心同厚
     }
 }
 

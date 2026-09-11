@@ -137,7 +137,10 @@ struct HullSection {
 };
 
 struct ModuleSpec {
-    const char* name;
+    const char* name = nullptr;   // 显示名（功能标签）。可自由改、允许重复、允许为空（显示处回落 id）。
+    const char* id = nullptr;     // ★ 稳定唯一标识 —— 挂载引用键 / 定义文件名主干。
+                                  //   与 name 解耦：改 name 不动 id，引用不会断。
+                                  //   空则回退文件名主干（ModuleRegistry::ensureLoaded 回填）。
     ModuleShape shape;
     float cx, cy;             // 中心 (本地坐标) — 也是旋转枢轴
     float rotation_deg = 0.f; // 安装朝向: 取舰首(-y)为 0°、顺时针为正。

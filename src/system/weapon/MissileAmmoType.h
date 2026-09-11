@@ -20,7 +20,7 @@ enum class FuzeMode : uint8_t {
 // ============================================================
 struct LaunchCommand {
     Body*        target          = nullptr;
-    float        navGain         = 0.5f;
+    float        navGain         = 2.f;
     FuzeMode     fuze            = FuzeMode::Proximity;
     float        proxDist        = 200.f;
     float        contactStandoff = 10.f;
