@@ -1,6 +1,7 @@
 #include "ModuleEditor.h"
 #include "EditorLayout.h"
 #include "../core/Utility.h"
+#include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
 #include "../shipyard/MissileRegistry.h"
 #include "../system/fluid/Tank.h"
@@ -22,9 +23,9 @@ constexpr float kModRowTop  = 190.f;              // 字段行起始 y
 }  // namespace
 
 ModuleEditor::ModuleEditor()
-    : m_modTitle(getSharedFont(), "", 18)
 {
-    m_modTitle.setFillColor(sf::Color(210, 225, 245, 255));
+    m_modTitle.setCharacterSize(18);
+    m_modTitle.setColor(sf::Color(210, 225, 245, 255));
 
     // ── 模块导航按钮（上一个 / 下一个 / 删 / 加）──
     auto makeNav = [this](const char* text, float w, sf::Color idle) {
@@ -75,11 +76,13 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
     m_doc = &doc;
     m_winSize = winSize;
     m_selModule = keepSel;
+    m_rowTop = showNav() ? kModRowTop : kModNavTop;   // 库模式无导航行 → 字段上移
 
     const auto& mods = m_doc->cfg.modules;
     if (mods.empty()) {
         m_selModule = -1;
-        m_modTitle.setString("No modules");
+        m_def = nullptr;
+        m_modTitle.setText(m_editMode == ModEditMode::Mount ? "No mounts" : "No module loaded");
         layoutModEditor();
         return;
     }
@@ -89,25 +92,46 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
     ShipModule& M = m_doc->cfg.modules[m_selModule];
     syncDerivedModule(M);
     const int mi = m_selModule;
+    const std::string roleName =
+        enumOptionName(ModField::Role, enumCurrentIndex(M, ModField::Role, -1));
 
-    std::string title = "Module " + std::to_string(mi + 1) + "/" +
-                        std::to_string(mods.size()) + "  " + (M.geom.name ? M.geom.name : "") +
-                        "  [" + std::string(enumOptionName(ModField::Role,
-                                                           enumCurrentIndex(M, ModField::Role, -1))) + "]";
-    m_modTitle.setString(title);
+    if (m_editMode == ModEditMode::Mount) {
+        m_def = ModuleRegistry::get(M.geom.id ? M.geom.id : M.geom.name);
+        m_modTitle.setText("Mount " + std::to_string(mi + 1) + "/" +
+                             std::to_string(mods.size()) + "  " +
+                             (M.geom.name ? M.geom.name : "(unknown)") + "  [" + roleName + "]");
+        buildMountRows(M, mi);
+    } else {
+        m_def = nullptr;
+        m_modTitle.setText(std::string("Def  ") + (M.geom.name ? M.geom.name : "(unnamed)") +
+                             "  [" + roleName + "]");
+        buildDefRows(M, mi);
+    }
+    layoutModEditor();
+}
 
+const std::vector<const char*>* ModuleEditor::magCand() const {
+    return (m_editMode == ModEditMode::Mount && m_def && !m_def->magazine.candidates.empty())
+               ? &m_def->magazine.candidates : nullptr;
+}
+
+// ── 定义行集合（模块库）：固有属性，不含实例参数 ──
+// 实例参数（cx/cy/rotation、射界、初始备弹、储罐长宽、弹药架槽）归挂载实例，
+// 由 buildMountRows 编辑。
+void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
     // ── 通用字段 ──
-    addModInput("name",  mi, ModField::Name, -1);
+    // name = 显示标签，可自由改（允许重复、允许留空；留空时各显示处回落 id）。
+    // 引用键是 id，所以改名不会断开任何舰船的 [mount]。
+    addModInput ("name",  mi, ModField::Name, -1);
     addModEnum ("role",  mi, ModField::Role, -1);
     addModEnum ("shape", mi, ModField::Shape, -1);
-    addModInput("cx",    mi, ModField::Cx, -1);
-    addModInput("cy",    mi, ModField::Cy, -1);
-    addModInput("rotation", mi, ModField::Rotation, -1);
-    addModInput("hw",    mi, ModField::Hw, -1);
-    if (M.role == ModuleRole::Engine)
-        addModReadOnly("hh", "= hw (square)");   // 反应堆长=宽，只读
-    else
-        addModInput("hh", mi, ModField::Hh, -1);
+    if (M.role != ModuleRole::Tank) {          // 储罐长宽是实例参数
+        addModInput("hw", mi, ModField::Hw, -1);
+        if (M.role == ModuleRole::Engine)
+            addModReadOnly("hh", "= hw (square)");   // 反应堆长=宽，只读
+        else
+            addModInput("hh", mi, ModField::Hh, -1);
+    }
     addModInput("bottomHW", mi, ModField::BottomHW, -1);
     addModEnum ("material", mi, ModField::Material, -1);
     addModInput("thickness", mi, ModField::Thickness, -1);
@@ -122,8 +146,6 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
         addModInput("rotSpeed",       mi, ModField::GunRotSpeed, -1);
         addModInput("barrelLength",   mi, ModField::GunBarrelLength, -1);
         addModInput("barrelRadius",   mi, ModField::GunBarrelRadius, -1);
-        addModInput("firingArcStart", mi, ModField::GunFiringArcStart, -1);
-        addModInput("firingArcEnd",   mi, ModField::GunFiringArcEnd, -1);
         for (int s = 0; s < static_cast<int>(M.gun.slots.size()); ++s) {
             const std::string p = "s" + std::to_string(s);
             addModInput((p + " name").c_str(),    mi, ModField::GunSlotName, s);
@@ -144,21 +166,16 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
         addModInput("cooldown", mi, ModField::LauncherCooldown, -1);
         break;
     case ModuleRole::Magazine: {
-        addModEnum ("mission",     mi, ModField::MagMission, -1);
-        addModBool ("beamRiding",  mi, ModField::MagCanBeamRiding, -1);
-        // 每槽 = 弹种 id 下拉 + 数量 + 导引率 + 引信模式
-        for (int s = 0; s < static_cast<int>(M.magazine.slots.size()); ++s) {
-            const std::string p = "s" + std::to_string(s);
-            addModEnum ((p + " missile").c_str(), mi, ModField::MagSlotMissile, s);
-            addModInput((p + " count").c_str(),  mi, ModField::MagSlotCount, s);
-            addModInput((p + " navGain").c_str(), mi, ModField::MagSlotNavGain, s);
-            addModEnum ((p + " fuze").c_str(),    mi, ModField::MagSlotFuze, s);
-            // ★ 近炸才多一个炸高参数；碰炸无额外参数（需求）
-            if (M.magazine.slots[s].fuze == FuzeMode::Proximity)
-                addModInput((p + " proxDist").c_str(), mi, ModField::MagSlotProxDist, s);
-            addModOp((p + " —").c_str(), "-slot", ModOp::DelMagSlot, mi, s);
+        addModEnum ("mission",    mi, ModField::MagMission, -1);
+        addModBool ("beamRiding", mi, ModField::MagCanBeamRiding, -1);
+        // 候选弹种清单（挂载实例只能从这里选）；槽本身是实例数据，定义里不编辑
+        for (int i = 0; i < static_cast<int>(M.magazine.candidates.size()); ++i) {
+            const std::string p = "cand" + std::to_string(i);
+            addModReadOnly(p.c_str(), M.magazine.candidates[static_cast<size_t>(i)]
+                                          ? M.magazine.candidates[static_cast<size_t>(i)] : "");
+            addModOp((p + " —").c_str(), "Del", ModOp::DelCandidate, mi, i);
         }
-        addModOp("slots —", "+slot", ModOp::AddMagSlot, mi, -1);
+        addModEnum("candidates", mi, ModField::MagCandidateAdd, -1);
         break;
     }
     case ModuleRole::Ciws:
@@ -175,17 +192,11 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
         addModInput("rotSpeed",       mi, ModField::CiwsRotSpeed, -1);
         addModInput("barrelLength",   mi, ModField::CiwsBarrelLength, -1);
         addModInput("barrelRadius",   mi, ModField::CiwsBarrelRadius, -1);
-        addModInput("firingArcStart", mi, ModField::CiwsFiringArcStart, -1);
-        addModInput("firingArcEnd",   mi, ModField::CiwsFiringArcEnd, -1);
         break;
     case ModuleRole::Tank:
         addModEnum ("fluid",     mi, ModField::TankFluid, -1);
         addModInput("priority",  mi, ModField::TankPriority, -1);
         addModInput("reserve",   mi, ModField::TankReserveFraction, -1);
-        // 容量为推导量：只读
-        addModReadOnly("capacity",
-                       ValueParse::formatFloat(TankCapacityKg(M.geom.hw, M.geom.hh, M.tank.fluid))
-                           + " kg");
         break;
     case ModuleRole::Engine:
         addModEnum ("engineType",    mi, ModField::EngineType, -1);
@@ -199,16 +210,86 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
     default:   // Hull / Nozzle：仅通用字段
         break;
     }
+}
 
-    layoutModEditor();
+// ── 挂载行集合（舰船）：只有实例参数 ──
+void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
+    const ShipModule* def = m_def;
+
+    addModEnum ("module", mi, ModField::MountDef, -1);   // 挂载键（定义名）下拉
+    addModInput("cx",       mi, ModField::Cx, -1);
+    addModInput("cy",       mi, ModField::Cy, -1);
+    addModInput("rotation", mi, ModField::Rotation, -1);
+
+    switch (M.role) {
+    case ModuleRole::Gun:
+        addModInput("arcStart", mi, ModField::GunFiringArcStart, -1);
+        addModInput("arcEnd",   mi, ModField::GunFiringArcEnd, -1);
+        for (int s = 0; s < static_cast<int>(M.gun.slots.size()); ++s) {
+            std::string lab = "s" + std::to_string(s) + " ammo";
+            if (def && s < static_cast<int>(def->gun.slots.size()) &&
+                def->gun.slots[static_cast<size_t>(s)].ammo.name)
+                lab += std::string(" (") + def->gun.slots[static_cast<size_t>(s)].ammo.name + ")";
+            addModInput(lab.c_str(), mi, ModField::GunSlotCapacity, s);
+        }
+        break;
+    case ModuleRole::Ciws:
+        addModInput("arcStart", mi, ModField::CiwsFiringArcStart, -1);
+        addModInput("arcEnd",   mi, ModField::CiwsFiringArcEnd, -1);
+        addModInput("ammo",     mi, ModField::CiwsCapacity, -1);
+        break;
+    case ModuleRole::Magazine:
+        // 每槽 = 弹种下拉（限定定义的候选清单）+ 数量
+        for (int s = 0; s < static_cast<int>(M.magazine.slots.size()); ++s) {
+            const std::string p = "s" + std::to_string(s);
+            addModEnum ((p + " missile").c_str(), mi, ModField::MagSlotMissile, s);
+            addModInput((p + " count").c_str(),  mi, ModField::MagSlotCount, s);
+            addModOp((p + " —").c_str(), "-slot", ModOp::DelMagSlot, mi, s);
+        }
+        addModOp("slots —", "+slot", ModOp::AddMagSlot, mi, -1);
+        break;
+    case ModuleRole::Tank:
+        addModInput("hw", mi, ModField::Hw, -1);
+        addModInput("hh", mi, ModField::Hh, -1);
+        // 容量为推导量：只读
+        addModReadOnly("capacity",
+                       ValueParse::formatFloat(TankCapacityKg(M.geom.hw, M.geom.hh, M.tank.fluid))
+                           + " kg");
+        break;
+    default:   // Hull / Launcher / Engine / Nozzle：只有位置 + 朝向
+        break;
+    }
+}
+
+// 换挂载定义：以定义重建该模块，保留位置/朝向（其余实例参数回到定义默认）
+void ModuleEditor::applyMountDef(int mi, int idx) {
+    ShipModule* M = modAt(*m_doc, mi);
+    const auto& ids = ModuleRegistry::ids();
+    if (!M || idx < 0 || idx >= static_cast<int>(ids.size())) return;
+
+    ModuleMount mt;
+    mt.defId        = ids[static_cast<size_t>(idx)];
+    mt.cx           = M->geom.cx;
+    mt.cy           = M->geom.cy;
+    mt.rotation_deg = M->geom.rotation_deg;
+
+    ShipModule nm;
+    std::string err;
+    if (!ModuleRegistry::resolveOne(nm, mt, &err)) {
+        if (m_setStatus) m_setStatus(err);
+        return;
+    }
+    *M = std::move(nm);
+    if (m_setStatus) m_setStatus("");
 }
 
 void ModuleEditor::addModInput(const char* label, int mi, ModField f, int extra) {
-    ModRow r(getSharedFont());
+    ModRow r;
     r.widget = ModWidget::Input;
     r.key = ModFieldKey{mi, f, extra};
-    r.label = sf::Text(getSharedFont(), label, 15);
-    r.label.setFillColor(sf::Color(130, 145, 170, 255));
+    r.label.setText(label);
+    r.label.setCharacterSize(15);
+    r.label.setColor(sf::Color(130, 145, 170, 255));
     r.box.setBorderThickness(1.f);
     r.box.setBorderColor(sf::Color(100, 120, 150, 0));   // 透明：不画边框
     r.box.setFillColor(sf::Color(14, 18, 28, 0));        // 透明：不画填充
@@ -221,11 +302,12 @@ void ModuleEditor::addModInput(const char* label, int mi, ModField f, int extra)
 }
 
 void ModuleEditor::addModEnum(const char* label, int mi, ModField f, int extra) {
-    ModRow r(getSharedFont());
+    ModRow r;
     r.widget = ModWidget::EnumBtn;
     r.key = ModFieldKey{mi, f, extra};
-    r.label = sf::Text(getSharedFont(), label, 15);
-    r.label.setFillColor(sf::Color(130, 145, 170, 255));
+    r.label.setText(label);
+    r.label.setCharacterSize(15);
+    r.label.setColor(sf::Color(130, 145, 170, 255));
     r.btn.setText(modFieldString(*m_doc, mi, f, extra));
     r.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
     r.btn.setColors(sf::Color(60, 80, 110, 220), sf::Color(85, 115, 150, 240),
@@ -236,11 +318,12 @@ void ModuleEditor::addModEnum(const char* label, int mi, ModField f, int extra) 
 }
 
 void ModuleEditor::addModBool(const char* label, int mi, ModField f, int extra) {
-    ModRow r(getSharedFont());
+    ModRow r;
     r.widget = ModWidget::BoolBtn;
     r.key = ModFieldKey{mi, f, extra};
-    r.label = sf::Text(getSharedFont(), label, 15);
-    r.label.setFillColor(sf::Color(130, 145, 170, 255));
+    r.label.setText(label);
+    r.label.setCharacterSize(15);
+    r.label.setColor(sf::Color(130, 145, 170, 255));
     r.btn.setText(modFieldString(*m_doc, mi, f, extra));
     r.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
     r.btn.setColors(sf::Color(60, 80, 110, 220), sf::Color(85, 115, 150, 240),
@@ -250,21 +333,24 @@ void ModuleEditor::addModBool(const char* label, int mi, ModField f, int extra) 
 }
 
 void ModuleEditor::addModReadOnly(const char* label, const std::string& value) {
-    ModRow r(getSharedFont());
+    ModRow r;
     r.widget = ModWidget::ReadOnly;
-    r.label = sf::Text(getSharedFont(), label, 15);
-    r.label.setFillColor(sf::Color(130, 145, 170, 255));
-    r.value = sf::Text(getSharedFont(), value, 15);
-    r.value.setFillColor(sf::Color(190, 210, 235, 255));
+    r.label.setText(label);
+    r.label.setCharacterSize(15);
+    r.label.setColor(sf::Color(130, 145, 170, 255));
+    r.value.setText(value);
+    r.value.setCharacterSize(15);
+    r.value.setColor(sf::Color(190, 210, 235, 255));
     m_modRows.push_back(std::move(r));
 }
 
 void ModuleEditor::addModOp(const char* label, const char* text, ModOp op, int mi, int extra) {
-    ModRow r(getSharedFont());
+    ModRow r;
     r.widget = ModWidget::OpBtn;
     r.key = ModFieldKey{mi, ModField::Name, extra};
-    r.label = sf::Text(getSharedFont(), label, 15);
-    r.label.setFillColor(sf::Color(130, 145, 170, 255));
+    r.label.setText(label);
+    r.label.setCharacterSize(15);
+    r.label.setColor(sf::Color(130, 145, 170, 255));
     r.btn.setText(text);
     r.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
     const bool del = (op == ModOp::DelGunSlot || op == ModOp::DelMagSlot);
@@ -297,8 +383,10 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
     row->box.setText(modFieldString(*m_doc, key.module, key.field, key.extra));
 
     // 反应堆 hw → 推导 hh/容积；储罐 hw/hh → 推导容量 → 重建刷新只读行
+    // name → 标题栏显示显示名，也要重建才刷新
     const ShipModule* M = modAt(*m_doc, key.module);
     const bool derivedChanged =
+        key.field == ModField::Name ||
         (M && M->role == ModuleRole::Engine && key.field == ModField::Hw) ||
         (M && M->role == ModuleRole::Tank &&
          (key.field == ModField::Hw || key.field == ModField::Hh));
@@ -317,11 +405,16 @@ void ModuleEditor::toggleDropdown(int rowIdx) {
 }
 
 sf::FloatRect ModuleEditor::dropdownRect(int rowIdx) const {
-    const float rowY = kModRowTop + rowIdx * (kModRowH + kModRowGap);
+    const float rowY = m_rowTop + rowIdx * (kModRowH + kModRowGap);
     const int n = (rowIdx >= 0 && rowIdx < static_cast<int>(m_modRows.size()))
-                      ? enumOptionCount(m_modRows[rowIdx].key.field) : 0;
-    return sf::FloatRect(sf::Vector2f(kModWidgetX, rowY + kModRowH),
-                         sf::Vector2f(kModWidgetW, static_cast<float>(n) * kModRowH));
+                      ? enumOptionCount(m_modRows[rowIdx].key.field, magCand()) : 0;
+    float top = rowY + kModRowH;
+    const float h = static_cast<float>(n) * kModRowH;
+    // 选项多（如模块定义名清单）可能超出窗口底部 → 上移，保证全部选项可点
+    if (m_winSize.y > 100.f && top + h > m_winSize.y - 8.f)
+        top = std::max(8.f, m_winSize.y - 8.f - h);
+    return sf::FloatRect(sf::Vector2f(kModWidgetX, top),
+                         sf::Vector2f(kModWidgetW, h));
 }
 
 bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
@@ -345,13 +438,22 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
     if (!menu.contains(p)) { m_openDropdown = -1; return true; }   // 点菜单外 → 关闭
 
     int item = static_cast<int>((p.y - menu.position.y) / kModRowH);
-    if (item < 0 || item >= enumOptionCount(key.field)) { m_openDropdown = -1; return true; }
+    if (item < 0 || item >= enumOptionCount(key.field, magCand())) { m_openDropdown = -1; return true; }
 
     ShipModule* M = modAt(*m_doc, key.module);
     if (!M) { m_openDropdown = -1; return true; }
-    const bool structural = enumApplyIndex(*M, key.field, key.extra, item);
-    syncDerivedModule(*M);
     m_openDropdown = -1;
+
+    // 换挂载定义：整块按新定义重新解析（角色/载荷/槽全变）→ 重建行
+    if (key.field == ModField::MountDef) {
+        applyMountDef(key.module, item);
+        m_modRebuildPending = true;
+        m_needsPreview = true;
+        return true;
+    }
+
+    const bool structural = enumApplyIndex(*M, key.field, key.extra, item, magCand());
+    syncDerivedModule(*M);
     if (structural) {
         m_modRebuildPending = true;          // 行结构变化 → 事件尾部整组重建
     } else {
@@ -376,8 +478,8 @@ void ModuleEditor::drawDropdown(sf::RenderWindow& window) {
     panel.setOutlineThickness(1.f);
     window.draw(panel);
 
-    const int cur = enumCurrentIndex(*M, row.key.field, row.key.extra);
-    const int n = enumOptionCount(row.key.field);
+    const int cur = enumCurrentIndex(*M, row.key.field, row.key.extra, magCand());
+    const int n = enumOptionCount(row.key.field, magCand());
     for (int i = 0; i < n; ++i) {
         if (i == cur) {                      // 当前值 → 高亮条
             sf::RectangleShape hl(sf::Vector2f(kModWidgetW, kModRowH));
@@ -385,10 +487,12 @@ void ModuleEditor::drawDropdown(sf::RenderWindow& window) {
             hl.setFillColor(sf::Color(70, 100, 140, 200));
             window.draw(hl);
         }
-        sf::Text t(getSharedFont(), enumOptionName(row.key.field, i), 15);
-        t.setFillColor(i == cur ? sf::Color(255, 205, 85, 255) : sf::Color(205, 215, 235, 255));
+        TextRender t;
+        t.setText(enumOptionName(row.key.field, i, magCand()));
+        t.setCharacterSize(15);
+        t.setColor(i == cur ? sf::Color(255, 205, 85, 255) : sf::Color(205, 215, 235, 255));
         t.setPosition({menu.position.x + 8.f, menu.position.y + i * kModRowH + 3.f});
-        window.draw(t);
+        t.draw(window);
     }
 }
 
@@ -423,6 +527,26 @@ void ModuleEditor::applyModOps() {
     auto& mods = m_doc->cfg.modules;
     switch (op) {
     case ModOp::AddModule: {
+        // 挂载模式：新增挂载（默认第一个定义，随后用 module 下拉改）
+        if (m_editMode == ModEditMode::Mount) {
+            const auto& ids = ModuleRegistry::ids();
+            if (ids.empty()) {
+                if (m_setStatus) m_setStatus("no module definitions in data/modules/");
+                break;
+            }
+            ModuleMount mt;
+            mt.defId = ids.front();
+            ShipModule m;
+            std::string err;
+            if (!ModuleRegistry::resolveOne(m, mt, &err)) {
+                if (m_setStatus) m_setStatus(err);
+                break;
+            }
+            mods.push_back(std::move(m));
+            m_selModule = static_cast<int>(mods.size()) - 1;
+            m_modRebuildPending = true;
+            break;
+        }
         ShipModule m;
         m.geom.name = dupString(*m_doc, "NewModule");
         m.geom.shape = ModuleShape::Rect;
@@ -465,15 +589,16 @@ void ModuleEditor::applyModOps() {
         ShipModule* M = modAt(*m_doc, m_selModule);
         if (!M) break;
         MagazineDef::Slot s;
-        const auto& ids = MissileRegistry::ids();   // 新槽默认挂第一个已注册弹种
-        if (!ids.empty()) {
-            if (const MissileAmmoType* def = MissileRegistry::get(ids.front().c_str())) {
-                s.missileId = def->id;
-                s.ammo      = *def;
-            }
+        // 挂载模式：默认取定义候选清单首项（保证落在候选内）
+        const char* id = nullptr;
+        if (const std::vector<const char*>* cand = magCand()) id = cand->front();
+        else if (!MissileRegistry::ids().empty()) id = MissileRegistry::ids().front().c_str();
+        if (const MissileAmmoType* def = id ? MissileRegistry::get(id) : nullptr) {
+            s.missileId = def->id;
+            s.ammo      = *def;
         }
         s.count = 1;
-        s.navGain = 0.5f;
+        s.navGain = 2.f;
         M->magazine.slots.push_back(std::move(s));
         m_modRebuildPending = true;
         break;
@@ -486,18 +611,28 @@ void ModuleEditor::applyModOps() {
         }
         break;
     }
+    case ModOp::DelCandidate: {
+        ShipModule* M = modAt(*m_doc, m_selModule);
+        if (M && extra >= 0 && extra < static_cast<int>(M->magazine.candidates.size())) {
+            M->magazine.candidates.erase(M->magazine.candidates.begin() + extra);
+            m_modRebuildPending = true;
+        }
+        break;
+    }
     default: break;
     }
 }
 
 void ModuleEditor::layoutModEditor() {
     m_modTitle.setPosition(sf::Vector2f(kPanelX, kModNavTop - 32.f));
-    m_modPrevBtn.setPosition({kPanelX, kModNavTop});
-    m_modNextBtn.setPosition({kPanelX + 52.f, kModNavTop});
-    m_modDelBtn.setPosition({kPanelX + 104.f, kModNavTop});
-    m_modAddBtn.setPosition({kPanelX + 194.f, kModNavTop});
+    if (showNav()) {
+        m_modPrevBtn.setPosition({kPanelX, kModNavTop});
+        m_modNextBtn.setPosition({kPanelX + 52.f, kModNavTop});
+        m_modDelBtn.setPosition({kPanelX + 104.f, kModNavTop});
+        m_modAddBtn.setPosition({kPanelX + 194.f, kModNavTop});
+    }
 
-    float y = kModRowTop;
+    float y = m_rowTop;
     for (auto& r : m_modRows) {
         r.label.setPosition({kPanelX, y + 3.f});
         switch (r.widget) {
@@ -533,10 +668,12 @@ void ModuleEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     bool consumed = false;
     if (m_openDropdown >= 0) consumed = handleDropdownEvent(event);
     if (!consumed) {
-        m_modPrevBtn.handleEvent(event, window);
-        m_modNextBtn.handleEvent(event, window);
-        m_modDelBtn.handleEvent(event, window);
-        m_modAddBtn.handleEvent(event, window);
+        if (showNav()) {
+            m_modPrevBtn.handleEvent(event, window);
+            m_modNextBtn.handleEvent(event, window);
+            m_modDelBtn.handleEvent(event, window);
+            m_modAddBtn.handleEvent(event, window);
+        }
         // 按钮先（EnumBtn/BoolBtn/OpBtn），输入框后（失焦提交）
         for (auto& r : m_modRows)
             if (r.widget == ModWidget::EnumBtn || r.widget == ModWidget::BoolBtn ||
@@ -557,19 +694,21 @@ bool ModuleEditor::consumeNeedsPreview() {
 }
 
 void ModuleEditor::render(sf::RenderWindow& window) {
-    window.draw(m_modTitle);
-    m_modPrevBtn.render(window);
-    m_modNextBtn.render(window);
-    m_modDelBtn.render(window);
-    m_modAddBtn.render(window);
+    m_modTitle.draw(window);
+    if (showNav()) {
+        m_modPrevBtn.render(window);
+        m_modNextBtn.render(window);
+        m_modDelBtn.render(window);
+        m_modAddBtn.render(window);
+    }
     for (auto& r : m_modRows) {
-        window.draw(r.label);
+        r.label.draw(window);
         switch (r.widget) {
         case ModWidget::Input:    r.box.render(window); break;
         case ModWidget::EnumBtn:
         case ModWidget::BoolBtn:
         case ModWidget::OpBtn:    r.btn.render(window); break;
-        case ModWidget::ReadOnly: window.draw(r.value); break;
+        case ModWidget::ReadOnly: r.value.draw(window); break;
         }
     }
     drawDropdown(window);   // 下拉菜单置顶绘制

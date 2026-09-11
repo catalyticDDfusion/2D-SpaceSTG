@@ -15,6 +15,9 @@ struct EnemyNavParams {
     // ★ 跨帧节流状态（每舰持久）：多敌舰共用 EnemyCmd 时防止状态串扰
     sf::Vector2f lastThrustDir{1.f, 0.f};   // 推力方向维持
     float        currentThrottle = 0.05f;   // 当前节流（限幅用）
+
+    // ★ ASM 投送冷却计时（每舰持久）：同因——EnemyCmd 单例不能存计时器
+    float        asmBatchTimer = 0.f;
 };
 
 struct NagvOutput {
@@ -34,8 +37,6 @@ sf::Vector2f mouseChase(sf::Vector2f fromP, sf::Vector2f toP);
 sf::Vector2f coSpeedUnitVector(sf::Vector2f fromV, sf::Vector2f toV);
 //PN纯比例导航
 sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV);
-//PN的一个变体，消除平行于连线的相对速度
-sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV);
 
 // 导弹ai
 sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float nagvProp);

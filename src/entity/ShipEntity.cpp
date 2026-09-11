@@ -142,7 +142,7 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     }
 
     // ── 3. 火控触发（读取 ShipCommand 的发射意图 → FireControl）──
-    if (cmd.launchASM.active)  m_fireControl.triggerASM();
+    if (cmd.launchASM.active)  m_fireControl.triggerASM(cmd.launchASM.count);
     if (cmd.launchNuke.active) m_fireControl.triggerNuke();
 
     // ── 4. 火控评估：每帧一次，拦截批次直接入 hw.interceptorQueue ──

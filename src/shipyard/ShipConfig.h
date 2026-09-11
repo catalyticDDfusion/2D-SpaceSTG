@@ -107,12 +107,17 @@ struct MagazineDef {
     Mission mission      = Mission::AntiShip;  // 弹架任务（发射请求按任务找弹架）
     bool    canBeamRiding = false;             // 弹架支持驾束核弹（V 键意图）
 
+    // ── 候选弹种（模块定义的固有属性）──
+    // 挂载时实例只能从这份清单里选弹种（编辑器下拉的数据源，杜绝手打 id 出错）。
+    // 指针驻留模块定义文档 / 注册表池（进程级存活）。
+    std::vector<const char*> candidates;
+
     // 弹架槽：引用一个全局弹种 id，装 count 枚；导引率/引信随槽可调（下单时快照进 LaunchCommand）
     struct Slot {
         const char*     missileId = nullptr;  // 引用的全局导弹 id（驻留舰船池）
         MissileAmmoType ammo;                 // 注册表解析拷贝（含 id/warheadDef；warhead 运行时注入）
         int             count = 0;            // 装几枚
-        float           navGain = 0.5f;       // ★ 导引率（发射时填入 LaunchCommand；随槽动态可调）
+        float           navGain = 2.f;        // ★ 导引率（发射时填入 LaunchCommand；随槽动态可调）
         FuzeMode        fuze = FuzeMode::Proximity;   // ★ 引信模式（近炸/碰炸）
         float           proxDist = 200.f;             // ★ 近炸炸高（仅 fuze==Proximity 生效）
         float           contactStandoff = 10.f;       // ★ 碰炸炸距
@@ -124,6 +129,7 @@ struct MagazineDef {
 struct CombatDef {
     float phi              = 0.2f;   // 威胁判定角度 (rad)
     float ciwsMaxTime      = 4.f;    // CIWS 最大迎击时间 (s)
+    float interceptorMinRange_m = 800.f;   // 拦截弹近界 (m)：来袭弹近于此距离不再发射（只挡新建批次，已入队订单照发）
 
     float gunAlignTolerance_deg = 15.f;  // 主炮开火门控容差 ±deg (玩家 15 / 敌 5, 敌更严)
 
@@ -136,7 +142,7 @@ struct CombatDef {
     struct NukeProfile {             // 驾束核弹发射预设
         float proxDist        = 300.f;
         float contactStandoff = 10.f;
-        float navGain         = 1.f;
+        float navGain         = 2.f;
     } nuke;
 };
 

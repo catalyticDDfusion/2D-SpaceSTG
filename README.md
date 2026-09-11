@@ -7,7 +7,7 @@
 - **构建系统:** CMake (MinGW Makefiles)
 - **渲染/音频:** SFML 3.1.0（已 vendored 在 `SFML-3.1.0/`）
 - **代码规模:** ~5,500+ 行 C++，80+ 个源文件
-- **最近重构:** Cmd/Entity 分层 + 状态机重写 + UI 组件化 + 系统子目录重组 + **刚体物理升级**（质心/惯量/力矩 + 固定扭矩动量轮，2026-08）+ **碰撞物理模块化**（PlayingState 抽出到 SolidImpact/ShipShipCollision，2026-09）
+- **最近重构:** Cmd/Entity 分层 + 状态机重写 + UI 组件化 + 系统子目录重组 + **刚体物理升级**（质心/惯量/力矩 + 固定扭矩动量轮，2026-08）+ **碰撞物理模块化**（PlayingState 抽出到 SolidImpact/ShipShipCollision，2026-09）+ **关卡入口流程**（主菜单→选关→简报→游戏，Playing 根状态进入，2026-09）+ **残骸白菱形瞄准框**（debrisBox 中立指示，2026-09）
 
 ---
 
@@ -56,6 +56,8 @@ space_stg/
 ├── src/states/                    # 游戏状态（策略模式）
 │   ├── PlayingState.h / .cpp      # ★ 游戏本体：持有ShipPlayer/Enemy/Bullet/Missile/UI/系统；碰撞物理委托外部模块（编排而非实现）
 │   ├── MainMenuState.h / .cpp     # 主菜单状态（含 Ship Editor 入口）
+│   ├── LevelSelectState.h / .cpp  # 关卡选择状态（压栈；Esc/Return → pop 回主菜单）
+│   ├── BriefingState.h / .cpp     # 任务简报状态（压栈；Esc/Return → pop 回选关；Launch → 清栈后 Playing 作根进入）
 │   ├── PausedState.h / .cpp       # 暂停浮层（透明状态，覆盖PlayingState）
 │   └── SettingsState.h / .cpp     # 设置页面（占位）
 ├── src/system/
@@ -88,7 +90,7 @@ space_stg/
 │           └── KineticWarhead.h / .cpp # ★ 动能战斗部：材料+半径+长度, 质量自动推导
 ├── src/world/                     # 世界系统
 │   ├── Nagv.h / Nagv.cpp          # ★ 导航算法库：PP/PN/IPN/轨道AI/预判瞄准
-│   ├── aimBox.h / aimBox.cpp      # 屏幕目标指示器：括号框+预瞄三角+点击锁定+锁定标记
+│   ├── aimBox.h / aimBox.cpp      # 屏幕目标指示器：阵营彩色括号框+预瞄三角+点击锁定+锁定标记+残骸白菱形
 │   ├── SensorTrack.h              # 威胁航迹数据：sinTheta判定+timeToClosest排序
 │   ├── TrackStore.h / .cpp        # ★ 航迹存储器：增量刷新+远离剔除(closingSpeed<0)
 │   ├── FireBatch.h / .cpp         # ★ 打击批次：全灭才补发，全局批次计数（用稳定targetId，无悬空指针）
@@ -106,8 +108,10 @@ space_stg/
 │   ├── RenderLayer.h              # 渲染分层（ShipBody/WorldEffect/Targeting/Bloom/UI）
 │   └── music.h / music.cpp        # 音效+背景音乐播放器（单例）
 ├── src/ui/                        # UI系统
-│   ├── Page.h                     # 抽象页面基类（菜单/暂停）
+│   ├── Page.h                     # 抽象页面基类（菜单/暂停/选关/简报）
 │   ├── MainMenuPage.h / .cpp      # 主菜单页面
+│   ├── LevelSelectPage.h / .cpp   # 关卡选择页面（2个测试关卡按钮 + Return）
+│   ├── BriefingPage.h / .cpp      # 任务简报页面（简报内容占位 + Launch/Return）
 │   ├── PausePage.h / .cpp         # 暂停页面
 │   ├── Ui.h / Ui.cpp              # ★ GameUI：HUD编排（3个Panel+Instrument+Control）
 │   ├── Widget.h / Widget.cpp      # UI组件库：TextRender、Button、slider
@@ -239,10 +243,18 @@ Body (刚体力学核心: position即质心 + 绕质心转动惯量 + 力矩/冲
 StateMachine (状态栈)
 │
 ├── [栈底] MainMenuState  ← 启动时push
-│   ├── [Start Game] → replace(PlayingState)
+│   ├── [Start Game] → push(LevelSelectState)     ← 关卡流程入口
 │   ├── [Ship Editor] → push(EditorState)
 │   ├── [Settings]   → push(SettingsState)
 │   └── [Exit]       → window.close()
+│
+├── LevelSelectState  ← 关卡选择（压栈，非透明）
+│   ├── [Level 01 / Level 02] → push(BriefingState)
+│   └── [Return / Esc] → pop()                      ← 回主菜单
+│
+├── BriefingState  ← 任务简报（压栈，非透明，内容占位）
+│   ├── [Launch] → clear() 清整栈 + push(PlayingState)   ← Playing 作根状态
+│   └── [Return / Esc] → pop()                      ← 回关卡选择
 │
 ├── PlayingState  ← 游戏本体
 │   ├── [Esc] → push(PausedState)  ← 透明状态覆盖
@@ -252,7 +264,7 @@ StateMachine (状态栈)
 │
 ├── PausedState (isTransparent=true)  ← 浮层
 │   ├── [Resume] → pop()
-│   └── [Return to Menu] → replace(MainMenuState)
+│   └── [Return to Menu] → pop()×2 后 buildMainMenu 重建主菜单
 │
 └── SettingsState  ← 设置浮层
     └── [Back] → pop()
@@ -469,6 +481,7 @@ GetSweptAABB(float dt):
 - **与缩放无关**: 30px 固定像素半径，放大缩小都不影响判定
 - **锁定标记**: `EnemyAimBox::drawLockMarker()` — 静态倒三角 ▼，绘制在锁定目标的 AimBox 上方
 - **帧缓存**: `beginHitFrame()` / `feedHitTarget()` 在 render 循环中重建，`hitTest` 遍历缓存
+- **残骸白菱形（中立，不可锁定）**: `debrisBox` — 敌舰死亡转残骸（ownerType −1）后仍留在 `m_enemies`，Targeting 层改用白菱形替代敌红菱形（存活敌=红、敌弹=黄、玩家=蓝/绿、中立残骸=白）；死亡目标不参与命中缓存，`hitTest` 跳过 → 无锁定标记
 
 ### 投射物模型
 
@@ -593,6 +606,8 @@ cmake --build . -j 8               # 编译
 - [x] **固定扭矩动量轮** — 玩家1MN·m/敌舰5MN·m，α=τ/I 随燃料变
 - [x] **船-船碰撞** — 多 pass ContactManifold 对称冲量 + 塌板→模块摧毁
 - [x] **舰船编辑器** — src/editor/ 主菜单进入，save/load 往返一致，与PlayingState零耦合
+- [x] **关卡入口流程** — MainMenu→LevelSelect→Briefing→Playing；选关/简报压栈导航（Esc/Return 逐层回退），Launch 清栈后 Playing 作根进入
+- [x] **残骸白菱形瞄准框** — debrisBox 中立白菱形替代敌红菱形；死亡舰不可锁定、无锁标
 
 ## 稳定性 & 调试
 

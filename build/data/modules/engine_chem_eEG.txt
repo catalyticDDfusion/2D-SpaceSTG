@@ -1,0 +1,21 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 6
+[module]
+id = "engine_chem_eEG"
+name = "engine_chem_eEG"
+role = Engine
+shape = Oct
+hw = 3
+hh = 3
+bottomHW = 0
+material = Titanium
+thickness = 0.08
+color = 200,200,200
+type = PowerGen
+canCookoff = false
+[module.engine]
+type = Chemical
+reactorVolume = 113.097
+expansionRatio = 0
+maxThrust = 480000000
+exhaustVelocity = 3000

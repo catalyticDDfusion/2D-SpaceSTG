@@ -18,7 +18,7 @@ public:
         MissileAmmoType ammo;   // 弹种（含 warheadDef；warhead 由装配器注入）
         int count    = 0;       // 当前余量
         int capacity = 0;       // 装填量
-        float navGain = 0.5f;   // ★ 导引率（发射时填入 LaunchCommand；随槽动态可调）
+        float navGain = 2.f;    // ★ 导引率（发射时填入 LaunchCommand；随槽动态可调）
         FuzeMode fuze = FuzeMode::Proximity;  // ★ 引信模式
         float proxDist = 200.f;              // ★ 近炸炸高（仅 fuze==Proximity）
         float contactStandoff = 10.f;        // ★ 碰炸炸距
@@ -27,7 +27,7 @@ public:
     MissileMagazine() = default;
 
     // 逐槽装填（Build 装配时调用）：弹种拷贝 + 装 n 枚 + 槽级导引率/引信
-    void addSlot(const MissileAmmoType& type, int n, float navGain = 0.5f,
+    void addSlot(const MissileAmmoType& type, int n, float navGain = 2.f,
                  FuzeMode fuze = FuzeMode::Proximity,
                  float proxDist = 200.f, float contactStandoff = 10.f) {
         Slot s;
@@ -87,7 +87,7 @@ public:
         int t = 0; for (const auto& s : m_slots) t += s.count; return t;
     }
     float getSlotNavGain(int slot) const {   // ★ 槽级导引率
-        return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? m_slots[slot].navGain : 0.5f;
+        return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? m_slots[slot].navGain : 2.f;
     }
     FuzeMode getSlotFuze(int slot) const {   // ★ 槽级引信模式
         return (slot >= 0 && slot < static_cast<int>(m_slots.size()))

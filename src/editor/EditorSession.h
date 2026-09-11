@@ -11,14 +11,20 @@
 #include <string>
 #include <vector>
 
-// 编辑器模式：护甲 / 模块（同时只显示一个）
+// 编辑器模式：护甲 / 挂载 / 模块库（同时只显示一个）
 enum class EditorMode : uint8_t {
-    Armor,    // 护甲编辑器（逐层/逐段）
-    Modules,  // 模块编辑器（逐模块字段）
+    Armor,    // 护甲编辑器（逐层/逐段，作用于舰船文档）
+    Mount,    // 挂载编辑器（舰船文档的 [mount]：位置/朝向/射界/备弹/长宽）
+    Library,  // 模块库编辑器（data/modules/*.txt 的模块定义）
 };
 
+// 编辑器种类（由入口页决定，会话生命周期内不变）
+//   Ship   = 舰船编辑器：护甲 + 挂载两个页签
+//   Module = 模块编辑器：只有模块定义（无页签）
+enum class EditorKind : uint8_t { Ship, Module };
+
 // ============================================================
-// EditorSession — 舰船编辑器后端（文档 + 预览 + 两套子编辑器 + 文件 IO + 渲染）
+// EditorSession — 舰船编辑器后端（文档 + 预览 + 子编辑器 + 文件 IO + 渲染）
 // ============================================================
 // states/EditorState 只保留 IGameState 接口壳，全部实现收拢于此。
 //
@@ -36,6 +42,9 @@ public:
     EditorSession();
     void setOnBack(std::function<void()> cb) { m_onBack = std::move(cb); }
 
+    // 设定编辑器种类（入口页调用；会重置到该种类的默认模式与标题）
+    void setKind(EditorKind k);
+
     void handleEvent(const sf::Event& event, sf::RenderWindow& window);
     void update(float deltaTime);
     void render(sf::RenderWindow& window);
@@ -43,24 +52,46 @@ public:
 
 private:
     // ── 文件列表 ──
-    void openFileList();               // 扫描 data/ships → m_shipFiles，显示列表
-    void loadShip(size_t idx);         // 加载舰船 → 重建预览装甲 + 两套子编辑器
+    void openFileList();               // 按当前模式扫描（舰船 / 模块定义）→ 显示列表
+    void loadFromList(size_t idx);     // 列表选中 → 加载舰船或模块定义（按 m_listMode）
     int  hitTestFileList(sf::Vector2i pixel) const;  // 命中行号，-1 无
 
     // ── 保存 ──
-    void saveCurrent(const std::string& path);   // 序列化 cfg → 写文件（更新 m_currentPath）
+    void saveCurrent(const std::string& path);   // 序列化 → 写文件（更新 m_currentPath）
     void beginSaveAs();                          // 打开 Save As 输入弹窗（预填当前文件名）
     void confirmSaveAs();                        // 校验并保存弹窗输入的名字
 
+    // ── 模块库：新建 / 删除定义文件 ──
+    void newModule();                  // 生成新 id → 写默认定义 → 刷新列表并打开
+    void beginDeleteModule();          // 打开删除确认弹窗（含引用该 id 的舰船数）
+    void confirmDeleteModule();        // 删文件 → 刷新列表
+    std::string genModuleId(const std::string& baseSlug) const;   // 唯一 id（只增后缀，不复用）
+    std::vector<std::string> referencedModuleIds() const;         // 全部舰船引用到的模块 id
+    std::vector<std::string> shipsReferencing(const std::string& id) const;
+
+    // ── 弹窗 ──
+    enum class ModalKind : uint8_t { None, SaveAs, ConfirmDelete };
+    bool modalOpen() const { return m_modalKind != ModalKind::None; }
+
     // ── 预览 / 模式 ──
     void rebuildPreview();             // ClearGeometry + BuildArmorGeometry + 刷新重量标签
-    void switchMode(EditorMode mode);  // 护甲 ⇄ 模块（重选子编辑器重建）
+    void switchMode(EditorMode mode);  // 护甲 ⇄ 挂载 ⇄ 模块库（重选子编辑器重建）
+
+    // ── 当前文档（模块库模式用定义文档，其余用舰船文档）──
+    bool isLibrary() const { return m_mode == EditorMode::Library; }
+    bool hasDoc() const { return isLibrary() ? m_libLoaded : m_shipLoaded; }
+    ShipConfigIO::ShipDocument& activeDoc() { return isLibrary() ? m_libDoc : m_shipDoc; }
+    void rebuildActiveEditor();        // 按当前模式重建子编辑器行控件
 
     // ── 文档 / 预览 / 模式 ──
-    ShipConfigIO::ShipDocument m_shipDoc;   // 当前加载文档（cfg 字符串指向 strings 池）
+    ShipConfigIO::ShipDocument m_shipDoc;   // 当前加载的舰船文档（cfg 字符串指向 strings 池）
+    ShipConfigIO::ShipDocument m_libDoc;    // 当前加载的模块定义文档（单模块）
     ArmorSystem m_armorPreview;             // 预览装甲几何（BuildArmorGeometry 构建）
     bool  m_shipLoaded = false;
+    bool  m_libLoaded  = false;
     std::string m_currentPath;              // 当前保存目标（加载/保存的文件路径）
+    std::string m_libPath;                  // 当前定义文件路径（模块库）
+    EditorKind m_kind = EditorKind::Ship;   // 编辑器种类（入口页设定）
     EditorMode m_mode = EditorMode::Armor;
     float m_zoom = 1.f;
     sf::Vector2f m_winSize;                 // 最近窗口尺寸（layout 用）
@@ -70,29 +101,34 @@ private:
     ModuleEditor m_module;
 
     // ── 共享 UI ──
-    sf::Text m_titleText;
-    sf::Text m_hintText;               // 列表为空时的提示
-    sf::Text m_statusText;             // 校验错误提示（位置取当前子编辑器 statusY）
+    TextRender m_titleText;
+    TextRender m_hintText;             // 列表为空时的提示
+    TextRender m_statusText;           // 校验错误提示（位置取当前子编辑器 statusY）
     sf::RectangleShape m_background;
     Button m_backButton;
     Button m_openButton;               // 右上角"打开"
     Button m_saveButton;               // 右上角"保存"
     Button m_saveAsButton;             // 右上角"另存为"
-    Button m_modeArmorBtn;             // 顶部分段按钮
-    Button m_modeModulesBtn;
+    Button m_newModButton;             // 右上角"新建模块"（仅模块库模式）
+    Button m_delModButton;             // 右上角"删除模块文件"（仅模块库模式）
+    Button m_modeArmorBtn;             // 顶部分段按钮（舰船编辑器：护甲 / 挂载）
+    Button m_modeMountBtn;
     sf::FloatRect m_previewArea;       // 预览区（屏幕坐标）
+    TextRender m_libHintText;          // 模块库模式：预览区提示
 
     // ── 文件列表状态 ──
     bool m_listVisible = false;
-    std::vector<std::string> m_shipFiles;   // data/ships/*.txt 文件名
-    std::vector<sf::Text>    m_fileRows;    // 预建文本行（与 m_shipFiles 对齐）
+    std::vector<std::string> m_shipFiles;   // 当前列表项（舰船文件名 / 模块定义文件名）
+    std::vector<TextRender>  m_fileRows;    // 预建文本行（与 m_shipFiles 对齐）
+    EditorMode m_listMode = EditorMode::Armor;  // 列表所属模式（决定点击后加载什么）
     int  m_selectedFile = -1;
     sf::FloatRect m_listArea;               // 列表点击区域（屏幕坐标）
 
-    // ── Save As 输入弹窗 ──
-    bool   m_inputActive = false;
-    TextInput m_inputBox;                   // 通用文本输入框（复用 Widget 组件）
-    sf::Text m_promptLabel;                 // "Save As — file name:"
+    // ── 模态弹窗（Save As 输入 / 删除确认）──
+    ModalKind  m_modalKind = ModalKind::None;
+    TextInput  m_inputBox;                  // 通用文本输入框（复用 Widget 组件）
+    TextRender m_promptLabel;               // "Save As — file name:"
+    TextRender m_confirmText;               // 删除确认文案
     sf::RectangleShape m_promptPanel;       // 弹窗面板
     Button m_okButton;
     Button m_cancelButton;

@@ -298,6 +298,31 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     m_plumeShader.setUniform("purpleCore",   toVec4(purpleCore));
     m_plumeShader.setUniform("purpleTip",    toVec4(purpleTip));
 
+    // ---- 尾焰遮挡(阴影) uniform: 敌舰 位置+半宽 (CPU→shader) ----
+    //    遮挡区 = 敌舰近侧(朝引擎)半圆帽 + 过引擎两切线(向远处张开); shader 内程序化求 umbra
+    {
+        constexpr int kMaxOcc = 16;
+        int occCount = 0;
+        sf::Glsl::Vec2 occCenter[kMaxOcc];
+        float          occRadius[kMaxOcc];
+        if (m_occluders) {
+            for (const auto& o : *m_occluders) {
+                if (occCount >= kMaxOcc) break;
+                occCenter[occCount] = {o.center.x, o.center.y};
+                occRadius[occCount] = o.radius;
+                ++occCount;
+            }
+        }
+        m_plumeShader.setUniform("u_occCount", occCount);
+        m_plumeShader.setUniform("u_occHalfDist", occHalfDist);
+        if (occCount > 0) {
+            m_plumeShader.setUniformArray("u_occCenter", occCenter,
+                                          static_cast<std::size_t>(occCount));
+            m_plumeShader.setUniformArray("u_occRadius", occRadius,
+                                          static_cast<std::size_t>(occCount));
+        }
+    }
+
     sf::RenderStates plumeStates;
     plumeStates.shader    = &m_plumeShader;
     plumeStates.blendMode = sf::BlendAdd;

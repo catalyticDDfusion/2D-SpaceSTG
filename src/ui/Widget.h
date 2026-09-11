@@ -1,5 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -45,10 +46,21 @@ protected:
     sf::Text text;
 public:
     TextRender();
-    void setText(const char* str);   // ★ 直达 sf::String，省掉一层 std::string 临时分配
+
+    // ── 文本内容（三种来源，重载；均按 UTF-8 解释）──
+    void setText(const char* str);          // ★ 直达 sf::String，省掉一层 std::string 临时分配
+    void setText(const std::string& str);   // std::string
+    void setText(const sf::String& str);    // 已是 sf::String（输入框实时串）
+
     void setPosition(const sf::Vector2f& pos);
     void setCharacterSize(unsigned size);   // ★ 单独设置字号（默认 24，覆盖全局）
     void setColor(sf::Color color);         // ★ 单独设置颜色（默认纯白 255）
+
+    // ── 对齐 / 度量 ──
+    void setCentered(const sf::Vector2f& center);  // ★ 按包围盒中心对齐到 center（取代各处 getLocalBounds+setOrigin 样板）
+    sf::FloatRect getLocalBounds() const;
+    float clusterRightX(std::uint32_t cluster) const;  // 第 cluster 个码点字形的右缘 x（输入框光标定位）
+
     void draw(sf::RenderWindow& window);
 };
 
@@ -72,7 +84,7 @@ private:
     bool isMouseOver(const sf::RenderWindow& window) const;
 
     sf::RectangleShape background;
-    sf::Text label;
+    TextRender label;
     sf::Vector2f size;
     std::function<void()> onClick;
 
@@ -105,7 +117,7 @@ private:
     TextRender label; // 标签
     TextRender uppLim; // 上界
     TextRender lowLim; // 下界
-    sf::Text m_value; // 当前值文本
+    TextRender m_value; // 当前值文本
 
     // 预建静态几何：render 只更新位置/尺寸
     sf::RectangleShape m_backing;   // 衬底
@@ -150,13 +162,13 @@ private:
     sf::Color backingColor;  // 衬底色（半透明）
     bool hasIndicator;       // 是否画指示三角（玩家可控量）
     TextRender label;        // 标签
-    sf::Text m_value;        // 当前值文本
+    TextRender m_value;      // 当前值文本
 
     sf::RectangleShape m_backing;   // 衬底
     sf::RectangleShape m_fill;      // 血条
     sf::RectangleShape m_tickLine;  // 刻度线
     sf::ConvexShape     m_indicator; // 指示三角
-    std::vector<sf::Text> m_tickTexts;  // 每刻度一个量级标签（1/10/100/1k...，预建避免每帧分配）
+    std::vector<TextRender> m_tickTexts;  // 每刻度一个量级标签（1/10/100/1k...，预建避免每帧分配）
 
     void initCommon();  // 构造时初始化静态几何/文本
 

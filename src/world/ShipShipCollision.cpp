@@ -48,7 +48,10 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt) {
             if (!ab) continue;
 
             // 阵营门：等值判断（同类不相撞）。玩家=0/敌=1/残骸=-1，int 精确区分。
-            if (A->getCollisionType() == B->getCollisionType()) continue;
+            // ★ 特判：残骸(-1)之间允许碰撞 —— 残骸互撞走同一套冲量/塌板规则。
+            const int ta = A->getCollisionType();
+            const int tb = B->getCollisionType();
+            if (ta == tb && ta != -1) continue;
 
             // AABB 粗筛
             if (!aa->GetAABB().findIntersection(ab->GetAABB()).has_value()) continue;

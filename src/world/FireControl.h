@@ -44,7 +44,8 @@ public:
     const sf::Vector2f* nukeAimSource() const { return &m_nukeAim; }
 
     // ── 发射触发 ──
-    void triggerASM();
+    // count <= 0 → 用配置 combat.asmSalvoCount；> 0 → 覆盖（AI 投送节奏，玩家传 0）
+    void triggerASM(int count = 0);
     void triggerNuke();
 
     // ── 每帧评估结果 ──

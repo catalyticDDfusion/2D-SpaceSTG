@@ -9,6 +9,7 @@
 // ============================================================
 
 inline constexpr const char* kShipDir = "data/ships";   // 舰船配置目录（运行 cwd = build/）
+inline constexpr const char* kModuleDir = "data/modules";  // 模块定义目录（与 ModuleDefIO::pathFor 一致）
 inline constexpr float kRowH        = 30.f;             // 文件列表行高
 inline constexpr float kPreviewLeft = 430.f;            // 预览区左边界（左侧留给左面板）
 

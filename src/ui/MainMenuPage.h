@@ -24,7 +24,7 @@ public:
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:
-    sf::Text titleText;
+    TextRender titleText;
     Button startButton;
     Button editorButton;
     Button settingsButton;

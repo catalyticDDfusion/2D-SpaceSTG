@@ -35,7 +35,7 @@ public:
     Body*        m_target         = nullptr;
     bool         m_targetDied     = false;  // cleanup 置位 → Missile::update 3s 自毁
     int          m_batchId        = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
-    float        m_navGain        = 0.5f;
+    float        m_navGain        = 2.f;
     FuzeMode     m_fuze           = FuzeMode::Proximity;
     float        m_proxFuseDist   = 200.f;
     float        m_contactStandoff = 10.f;

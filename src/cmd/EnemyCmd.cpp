@@ -54,7 +54,7 @@ ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
 
     buildMovementCmd(cmd, self, playerPos, playerVel, dt, navParams);
     buildGunCmd(cmd, self, playerPos, playerVel);
-    buildMissileCmd(cmd, self, playerPos);
+    buildMissileCmd(cmd, dt, navParams);
 
     return cmd;
 }
@@ -119,20 +119,22 @@ void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 }
 
 // ============================================================
-// 导弹
+// 对舰导弹投送：每 m_asmBatchCd 秒下单一批 m_asmBatchSize 发
 // ============================================================
+// 计时器存于每舰 navParams.asmBatchTimer —— EnemyCmd 是单例（每帧对每条敌舰重绑），
+// 计时若存成员会被多敌串扰。
+// 本层只决定"何时"：到点即下单。"能不能发"由下游定——目标取 FireControl 的锁定
+// （PlayingState 生成敌舰时锁玩家），备弹不足走 ShipEntity 的丢弃分支，队列不残留。
+// 故计时按节奏重置，不因锁定/备弹缺失而保留：这两项在指令层不可见（见汇报）。
+// 与玩家 C 键共用同一条链路：triggerASM → 整批入 asmQueue → 发射管自取。
 
-void EnemyCmd::buildMissileCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                                sf::Vector2f playerPos) {
+void EnemyCmd::buildMissileCmd(ShipCommand& cmd, float dt, EnemyNavParams& navParams) {
     if (!m_defaultCaps.canLaunchMissile) return;
 
-    float dist = std::sqrt(
-        (playerPos.x - self.position.x) * (playerPos.x - self.position.x) +
-        (playerPos.y - self.position.y) * (playerPos.y - self.position.y));
+    navParams.asmBatchTimer += dt;
+    if (navParams.asmBatchTimer < m_asmBatchCd) return;
 
-    // 仅在接战距离内且冷却完毕时发射
-    // 发射计时由 ShipEnemy 管理，这里只表达"我想发射"
-    if (dist < m_engageDist && dist > 100.f) {
-        cmd.launchMissile.active = true;
-    }
+    navParams.asmBatchTimer = 0.f;
+    cmd.launchASM.active = true;
+    cmd.launchASM.count  = m_asmBatchSize;
 }

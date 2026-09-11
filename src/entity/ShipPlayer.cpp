@@ -149,44 +149,48 @@ TelemetrySnapshot::Feedback ShipPlayer::executeReactor(const ShipCommand::Reacto
 // 帧序：引擎推力喂给(玩家专用) → 共享尾段(质心/惯量重算 + 积分 + 装甲同步) → 尾焰几何喂出。
 
 void ShipPlayer::updatePhysics(float dt) {
-    bool wPressed  = m_thrustActive;
-    bool shiftHeld = m_shiftHeld;
+    // 残骸：跳过"执行"部分（引擎/乘员/加力音/尾焰几何），只保留共享物理尾段 →
+    // 位姿按死亡瞬间的速度与角速度惯性漂移/自转（真空无阻力）。
+    if (!isWreck()) {
+        bool wPressed  = m_thrustActive;
+        bool shiftHeld = m_shiftHeld;
 
-    float totalMass = getTotalMass();
+        float totalMass = getTotalMass();
 
-    float rad = angle * 3.14159265f / 180.f;
-    sf::Vector2f forwardDir(std::cos(rad), std::sin(rad));
+        float rad = angle * 3.14159265f / 180.f;
+        sf::Vector2f forwardDir(std::cos(rad), std::sin(rad));
 
-    // ── 引擎：推力/注水/crew 伤害 ──
-    EngineConsumption consumed = m_propulsion.update(
-        dt, totalMass, m_fluid, wPressed, shiftHeld);
+        // ── 引擎：推力/注水/crew 伤害 ──
+        EngineConsumption consumed = m_propulsion.update(
+            dt, totalMass, m_fluid, wPressed, shiftHeld);
 
-    // 同步 afterburner (引擎可能因过载保护或限幅衰减 k)
-    m_cmdAfterburner = m_propulsion.getAfterburner();
+        // 同步 afterburner (引擎可能因过载保护或限幅衰减 k)
+        m_cmdAfterburner = m_propulsion.getAfterburner();
 
-    if (consumed.crew_dmg > 0.f) {
-        m_crewHP -= consumed.crew_dmg;
-        if (m_crewHP < 0.f) m_crewHP = 0.f;
-    }
-
-    // 推力：在喷管尾缘施力（力臂 → 力矩）；无 Nozzle 模块 → 回退船中心
-    float thrustN = m_propulsion.getThrust();
-    if (thrustN > 0.f) {
-        sf::Vector2f nPos, nDir;
-        bool hasNozzle = computeNozzleAnchor(nPos, nDir);
-        applyForceAt(forwardDir * thrustN, hasNozzle ? nPos : hullOrigin());
-    }
-
-    // 音效：加力注水工质在流动(waterFlow>0)才响——纯巡航(按 W、无注水)不响
-    float waterFlow = m_propulsion.getTelemetry().waterFlow;
-    if (exhaust::thrustSoundActive(waterFlow)) {
-        if (m_thrustHandle == -1) {
-            m_thrustHandle = SoundEffectPlayer::getInstance().playLooped("thrust", 10.f, 1.f);
+        if (consumed.crew_dmg > 0.f) {
+            m_crewHP -= consumed.crew_dmg;
+            if (m_crewHP < 0.f) m_crewHP = 0.f;
         }
-    } else {
-        if (m_thrustHandle != -1) {
-            SoundEffectPlayer::getInstance().stopLooped(m_thrustHandle);
-            m_thrustHandle = -1;
+
+        // 推力：在喷管尾缘施力（力臂 → 力矩）；无 Nozzle 模块 → 回退船中心
+        float thrustN = m_propulsion.getThrust();
+        if (thrustN > 0.f) {
+            sf::Vector2f nPos, nDir;
+            bool hasNozzle = computeNozzleAnchor(nPos, nDir);
+            applyForceAt(forwardDir * thrustN, hasNozzle ? nPos : hullOrigin());
+        }
+
+        // 音效：加力注水工质在流动(waterFlow>0)才响——纯巡航(按 W、无注水)不响
+        float waterFlow = m_propulsion.getTelemetry().waterFlow;
+        if (exhaust::thrustSoundActive(waterFlow)) {
+            if (m_thrustHandle == -1) {
+                m_thrustHandle = SoundEffectPlayer::getInstance().playLooped("thrust", 10.f, 1.f);
+            }
+        } else {
+            if (m_thrustHandle != -1) {
+                SoundEffectPlayer::getInstance().stopLooped(m_thrustHandle);
+                m_thrustHandle = -1;
+            }
         }
     }
 
@@ -194,12 +198,15 @@ void ShipPlayer::updatePhysics(float dt) {
     integrateFrame(dt);
 
     // 尾焰位置（绑定到 Nozzle 模块尾缘; 无喷管模块 → 回退船中心 + 船尾向）
-    sf::Vector2f nPos, nDir;
-    if (!computeNozzleAnchor(nPos, nDir)) {
-        nPos = hullOrigin();
-        nDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
+    if (!isWreck()) {
+        float rad = angle * 3.14159265f / 180.f;
+        sf::Vector2f nPos, nDir;
+        if (!computeNozzleAnchor(nPos, nDir)) {
+            nPos = hullOrigin();
+            nDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
+        }
+        m_propulsion.setExhaustPosition(nPos, nDir);
     }
-    m_propulsion.setExhaustPosition(nPos, nDir);
 }
 
 // ============================================================

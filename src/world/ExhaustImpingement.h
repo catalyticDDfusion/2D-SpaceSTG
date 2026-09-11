@@ -31,6 +31,8 @@ public:
 
     void draw(sf::RenderTarget& target);
     void clear();
+    // 供外部读取本帧遮挡数据 (位置+半宽), 用于尾焰阴影
+    const std::vector<ImpingementData>& data() const { return m_data; }
 
 private:
     std::vector<ImpingementData> m_data;

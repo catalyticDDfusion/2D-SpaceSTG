@@ -17,6 +17,15 @@ TextRender::TextRender() : text(getSharedFont()) {
 }
 
 void TextRender::setText(const char* str) {
+    // 显式按 UTF-8 解释：sf::String(const char*) 走的是 ANSI 本地编码，中文会乱码
+    text.setString(sf::String::fromUtf8(str, str + std::strlen(str)));
+}
+
+void TextRender::setText(const std::string& str) {
+    text.setString(sf::String::fromUtf8(str.begin(), str.end()));
+}
+
+void TextRender::setText(const sf::String& str) {
     text.setString(str);
 }
 
@@ -32,13 +41,31 @@ void TextRender::setColor(sf::Color color) {
     text.setFillColor(color);
 }
 
+void TextRender::setCentered(const sf::Vector2f& center) {
+    const sf::FloatRect lb = text.getLocalBounds();
+    text.setOrigin(sf::Vector2f(lb.position.x + lb.size.x * 0.5f,
+                                lb.position.y + lb.size.y * 0.5f));
+    text.setPosition(center);
+}
+
+sf::FloatRect TextRender::getLocalBounds() const {
+    return text.getLocalBounds();
+}
+
+float TextRender::clusterRightX(std::uint32_t cluster) const {
+    // 字形按 cluster（码点下标）归组，取该码点字形的右缘
+    for (const auto& g : text.getShapedGlyphs()) {
+        if (g.cluster == cluster) return g.position.x + g.glyph.advance;
+    }
+    return text.getLocalBounds().size.x;  // fallback：无字形则取文本宽
+}
+
 void TextRender::draw(sf::RenderWindow& window) {
     window.draw(text);
 }
 
 Button::Button()
-    : label(getSharedFont())
-    , size(200.f, 50.f)
+    : size(200.f, 50.f)
     , colorIdle(sf::Color(60, 60, 60, 200))
     , colorHover(sf::Color(100, 100, 100, 220))
     , colorPressed(sf::Color(40, 40, 40, 240))
@@ -47,30 +74,23 @@ Button::Button()
     background.setFillColor(colorIdle);
 
     label.setCharacterSize(24);
-    label.setFillColor(sf::Color::White);
+    label.setColor(sf::Color::White);
 }
 
 void Button::setText(const std::string& str) {
-    label.setString(str);
-    // 居中文字
-    sf::FloatRect textBounds = label.getLocalBounds();
-    label.setOrigin(sf::Vector2f(textBounds.position.x + textBounds.size.x / 2.f,
-                                  textBounds.position.y + textBounds.size.y / 2.f));
-    label.setPosition(background.getPosition() + size / 2.f);
+    label.setText(str);
+    label.setCentered(background.getPosition() + size / 2.f);   // 居中文字
 }
 
 void Button::setPosition(const sf::Vector2f& pos) {
     background.setPosition(pos);
-    sf::FloatRect textBounds = label.getLocalBounds();
-    label.setPosition(pos + size / 2.f);
+    label.setCentered(pos + size / 2.f);
 }
 
 void Button::setSize(const sf::Vector2f& s) {
     size = s;
     background.setSize(size);
-    // 重新居中文字
-    sf::FloatRect textBounds = label.getLocalBounds();
-    label.setPosition(background.getPosition() + size / 2.f);
+    label.setCentered(background.getPosition() + size / 2.f);   // 重新居中文字
 }
 
 void Button::setCallback(std::function<void()> callback) {
@@ -126,7 +146,7 @@ bool Button::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
 
 void Button::render(sf::RenderWindow& window) {
     window.draw(background);
-    window.draw(label);
+    label.draw(window);
 }
 
 //------------------- slider -------------------
@@ -135,8 +155,7 @@ slider::slider()
       currentPercent(0.f), type(0), hasIndicator(false),
       labelText("-variable"), uppLimTxt("100%"), lowLimTxt("0%"),
       barColor(sf::Color(255, 255, 255, 210)), backingColor(sf::Color(255, 255, 255, 45)),
-      pendingColor(sf::Color::Transparent),
-      m_value(getSharedFont(), "", VALUE_SIZE) {
+      pendingColor(sf::Color::Transparent) {
     label.setText(labelText.c_str());
     uppLim.setText(uppLimTxt.c_str());
     lowLim.setText(lowLimTxt.c_str());
@@ -149,8 +168,7 @@ slider::slider(float minV, float maxV, float initNum, float width, float height,
     : minValue(minV), maxValue(maxV), barWidth(width), barHeight(height),
       currentPercent(0.f), type(t), hasIndicator(hasInd),
       labelText(lab), uppLimTxt(uLim), lowLimTxt(lLim),
-      barColor(barC), backingColor(backingC), pendingColor(pendingC),
-      m_value(getSharedFont(), "", VALUE_SIZE) {
+      barColor(barC), backingColor(backingC), pendingColor(pendingC) {
     // ★ 指数档分母常量缓存（防 render 每帧重算 log）
     if (maxValue > minValue && minValue > 0.f)
         m_invLogRange = 1.f / std::log(maxValue / minValue);
@@ -199,7 +217,8 @@ void slider::initCommon() {
     m_backing.setFillColor(backingColor);
 
     // 当前值文本
-    m_value.setFillColor(HUDLayout::SLIDER_VALUE);
+    m_value.setCharacterSize(VALUE_SIZE);
+    m_value.setColor(HUDLayout::SLIDER_VALUE);
 
     // 上下限范围文本：较小字号 + 更淡的白（半透明，呼应衬底）
     uppLim.setCharacterSize(LIMIT_SIZE);
@@ -291,9 +310,9 @@ void slider::render(sf::RenderWindow& window, float var, float pending,
         } else {
             valStr = outputFormat::numFormat(displayVal, unit, outputFormat::Style::Prefix, 4);
         }
-        m_value.setString(sf::String(valStr));
+        m_value.setText(valStr);
         // 位置已在 setPosition() 按 type 定义，此处只更新文本
-        window.draw(m_value);
+        m_value.draw(window);
     }
 
     label.draw(window);
@@ -322,8 +341,7 @@ LogBar::LogBar()
     : logMin(0), logMax(3), barWidth(200.f), barHeight(14.f),
       currentFrac(0.f), labelText("-variable"),
       barColor(sf::Color(255, 255, 255, 210)), backingColor(sf::Color(255, 255, 255, 45)),
-      hasIndicator(false),
-      m_value(getSharedFont(), "", VALUE_SIZE) {
+      hasIndicator(false) {
     label.setText(labelText.c_str());
     initCommon();
 }
@@ -332,14 +350,15 @@ LogBar::LogBar(int logMin, int logMax, float width, float height,
                std::string lab, bool hasInd, sf::Color barC, sf::Color backingC)
     : logMin(logMin), logMax(logMax), barWidth(width), barHeight(height),
       currentFrac(0.f), labelText(lab),
-      barColor(barC), backingColor(backingC), hasIndicator(hasInd),
-      m_value(getSharedFont(), "", VALUE_SIZE) {
+      barColor(barC), backingColor(backingC), hasIndicator(hasInd) {
     label.setText(labelText.c_str());
     initCommon();
     // 预建每数量级刻度标签（量级文本，可为负）
     for (int p = logMin; p <= logMax; ++p) {
-        sf::Text t(getSharedFont(), logBarTickLabel(p), TICK_SIZE);
-        t.setFillColor(HUDLayout::SLIDER_TICK_TEXT);
+        TextRender t;
+        t.setText(logBarTickLabel(p));
+        t.setCharacterSize(TICK_SIZE);
+        t.setColor(HUDLayout::SLIDER_TICK_TEXT);
         m_tickTexts.push_back(std::move(t));
     }
 }
@@ -353,7 +372,8 @@ void LogBar::initCommon() {
     m_backing.setSize(sf::Vector2f(barWidth, barHeight));
     m_backing.setFillColor(backingColor);
 
-    m_value.setFillColor(HUDLayout::SLIDER_VALUE);
+    m_value.setCharacterSize(VALUE_SIZE);
+    m_value.setColor(HUDLayout::SLIDER_VALUE);
 
     label.setCharacterSize(LABEL_SIZE);
     label.setColor(HUDLayout::LOGBAR_LABEL);
@@ -417,10 +437,8 @@ void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
         m_tickLine.setPosition(sf::Vector2f(tx, pos.y + barHeight - 8.f));
         window.draw(m_tickLine);
         // 标签水平居中于刻度线，露在血条下方
-        const sf::FloatRect lb = m_tickTexts[i].getLocalBounds();
-        m_tickTexts[i].setPosition(sf::Vector2f(tx - lb.position.x - lb.size.x * 0.5f,
-                                                pos.y + barHeight + 3.f));
-        window.draw(m_tickTexts[i]);
+        m_tickTexts[i].setCentered(sf::Vector2f(tx, pos.y + barHeight + 3.f));
+        m_tickTexts[i].draw(window);
     }
 
     // 5. 文本：当前值（带单位则走 outputFormat）
@@ -435,9 +453,9 @@ void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
     } else {
         valStr = outputFormat::numFormat(var, unit, style, 4);
     }
-    m_value.setString(sf::String(valStr));
+    m_value.setText(valStr);
     m_value.setPosition(sf::Vector2f(pos.x + barWidth + 8.f, pos.y - 22.f));
-    window.draw(m_value);
+    m_value.draw(window);
 
     label.draw(window);
 }

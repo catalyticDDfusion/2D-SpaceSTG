@@ -6,15 +6,14 @@
 using namespace HUDLayout;
 
 PausePage::PausePage()
-    : pauseLabel(getSharedFont())
 {
     // 半透明深色遮罩
     overlay.setFillColor(sf::Color(0, 0, 0, 150));
 
     // "PAUSED" 标题
-    pauseLabel.setString("PAUSED");
+    pauseLabel.setText("PAUSED");
     pauseLabel.setCharacterSize(FONT_SIZE_LARGE);
-    pauseLabel.setFillColor(sf::Color(255, 255, 255, 200));
+    pauseLabel.setColor(sf::Color(255, 255, 255, 200));
 
     // 继续按钮
     resumeButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
@@ -60,10 +59,7 @@ void PausePage::layoutForWindow(const sf::RenderWindow& window) {
                                   static_cast<float>(winSize.y)));
 
     // "PAUSED" 标题居中偏上
-    sf::FloatRect tb = pauseLabel.getLocalBounds();
-    pauseLabel.setOrigin(sf::Vector2f(tb.position.x + tb.size.x / 2.f,
-                                       tb.position.y + tb.size.y / 2.f));
-    pauseLabel.setPosition(sf::Vector2f(cx, cy - 120.f));
+    pauseLabel.setCentered(sf::Vector2f(cx, cy - 120.f));
 
     // 按钮居中排列（间距 MENU_BTN_DY）
     const float bx = cx - MENU_BTN_W / 2.f;
@@ -85,7 +81,7 @@ void PausePage::update(float deltaTime) {
 
 void PausePage::render(sf::RenderWindow& window) {
     window.draw(overlay);
-    window.draw(pauseLabel);
+    pauseLabel.draw(window);
     resumeButton.render(window);
     returnButton.render(window);
     mouseCrosshair.drawAt(window, 1.f);

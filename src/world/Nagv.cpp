@@ -39,58 +39,27 @@ sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f
     // 相对速度在垂直于视线方向上的分量
     sf::Vector2f v_perp = v_rel - v_rel_dot_u * u;
     
-    // 获取垂直方向上的单位向量
-    float v_perp_len = std::sqrt(v_perp.x * v_perp.x + v_perp.y * v_perp.y);
-    if (v_perp_len > 0.0001f) {
-        return v_perp / v_perp_len;
-    }
-    
-    return sf::Vector2f(0.f, 0.f);
-}
-//PN变体，消除平行于连线的相对速度
-sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV) {
-    sf::Vector2f dir = toP - fromP;
-    float dist = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-    if (dist == 0.f) return sf::Vector2f(0.f, 0.f);
-
-    // 视线方向的单位向量
-    sf::Vector2f u = dir / dist;
-    
-    // 相对速度
-    sf::Vector2f v_rel = toV - fromV;
-    
-    // 相对速度在视线方向上的投影
-    float v_rel_dot_u = v_rel.x * u.x + v_rel.y * u.y;
-    
-    // 消除平行于连线的相对速度分量
-    sf::Vector2f v_perp = v_rel - v_rel_dot_u * u;
-    
-    // 获取垂直方向上的单位向量
-    float v_perp_len = std::sqrt(v_perp.x * v_perp.x + v_perp.y * v_perp.y);
-    if (v_perp_len > 0.0001f) {
-        return v_perp / v_perp_len;
-    }
-    
-    return sf::Vector2f(0.f, 0.f);
+    // 除以距离得到角速度
+    sf::Vector2f angularVelocity = v_perp / std::max(dist, 0.1f);
+    // 返回
+    return angularVelocity;
 }
 // 导弹ai
 sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float nagvProp) {
     sf::Vector2f pp = chaseUnitVector(fromP, toP);
     sf::Vector2f pn = propUnitVector(fromP, fromV, toP, toV);
 
-    // 限制比例系数在 0 到 1 之间
-    if (nagvProp < 0.f) nagvProp = 0.f;
-    if (nagvProp > 1.f) nagvProp = 1.f;
+    // 限制比例系数在 0 到 inf 之间
+    nagvProp = std::max(0.f, nagvProp);
 
     // 线性插值混合 PP 和 PN
-    sf::Vector2f mixed = pp * (1.f - nagvProp) + pn * nagvProp;
+    sf::Vector2f mixed = pp + pn * nagvProp;
 
     // 归一化返回
     float length = std::sqrt(mixed.x * mixed.x + mixed.y * mixed.y);
     if (length > 0.0001f) {
         return mixed / length;
     }
-
     return sf::Vector2f(0.f, 0.f);
 }
 

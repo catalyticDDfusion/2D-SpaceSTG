@@ -46,11 +46,11 @@ constexpr HullSection kDefaultSection{ -10.f, 10.f, 8.f, 8.f };
 }  // namespace
 
 ArmorEditor::ArmorEditor()
-    : m_armorHint(getSharedFont(), "", 15)
 {
     // 护甲编辑器提示（面板顶部：反射开关定义 + 层/段行格式说明）
-    m_armorHint.setFillColor(sf::Color(130, 145, 170, 255));
-    m_armorHint.setString(
+    m_armorHint.setCharacterSize(15);
+    m_armorHint.setColor(sf::Color(130, 145, 170, 255));
+    m_armorHint.setText(
         "Reflective: ON = whole-ship thermal-radiation immunity\n"
         "Layer:   Del | material | thickness    (click row = highlight)\n"
         "Segment: Del | yStart yEnd wStart wEnd   (segment count auto)");
@@ -115,8 +115,9 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
                fieldString({li, -1, FieldKind::LayerThickness}));
 
         // ── 重量标签（会话 rebuildPreview 后刷新数值）──
-        m_weightLabels.emplace_back(getSharedFont(), "", 18);
-        m_weightLabels.back().setFillColor(sf::Color(190, 210, 235, 255));
+        m_weightLabels.emplace_back();
+        m_weightLabels.back().setCharacterSize(18);
+        m_weightLabels.back().setColor(sf::Color(190, 210, 235, 255));
 
         // ── 段行：删点按钮 + 4 字段 ──
         for (int si = 0; si < static_cast<int>(L.hullSections.size()); ++si) {
@@ -175,8 +176,8 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
 void ArmorEditor::refreshReflectBtn() {
     if (!m_doc) return;
     m_reflectiveBtn.setText(m_doc->cfg.isReflective
-                                ? "Reflective: REF_on  (thermal-immune)"
-                                : "Reflective: REF_off");
+                                ? "REF_on"
+                                : "REF_off");
 }
 
 void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
@@ -204,7 +205,7 @@ void ArmorEditor::layoutArmorEditor() {
     //    层内容从提示块之后排起 ──
     m_reflectiveBtn.setPosition({kPanelX, kEditorTop});
     m_armorHint.setPosition({kPanelX + 4.f, kEditorTop + kBoxH + kRowGap});
-    const float hintH = m_armorHint.getGlobalBounds().size.y + 4.f;
+    const float hintH = m_armorHint.getLocalBounds().size.y + 4.f;
     float y = kEditorTop + kBoxH + kRowGap + hintH + 6.f;
     size_t rowIdx = 0, secBtn = 0, addSecBtn = 0, delBtn = 0, wgtIdx = 0;
 
@@ -262,7 +263,7 @@ void ArmorEditor::layoutArmorEditor() {
 void ArmorEditor::updateWeightLabels(const ShipConfigIO::ShipDocument& doc) {
     const auto& layers = doc.cfg.layers;
     for (size_t i = 0; i < layers.size() && i < m_weightLabels.size(); ++i)
-        m_weightLabels[i].setString("Mass " + ValueParse::formatFloat(ArmorLayerMassKg(layers[i])) + " kg");
+        m_weightLabels[i].setText("Mass " + ValueParse::formatFloat(ArmorLayerMassKg(layers[i])) + " kg");
 }
 
 void ArmorEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
@@ -295,7 +296,7 @@ bool ArmorEditor::consumeNeedsPreview() {
 void ArmorEditor::render(sf::RenderWindow& window) {
     // 整船反射开关 + 说明文字（面板顶部，先于层内容绘制）
     m_reflectiveBtn.render(window);
-    window.draw(m_armorHint);
+    m_armorHint.draw(window);
     // 选中层行高亮底（可多层；先于行控件绘制，输入框透明底透出底色）
     for (int li : m_selLayers) {
         if (li < 0 || li >= static_cast<int>(m_layerRowRects.size())) continue;
@@ -307,7 +308,7 @@ void ArmorEditor::render(sf::RenderWindow& window) {
         hl.setFillColor(sf::Color(hr.r * 55 / 100, hr.g * 55 / 100, hr.b * 55 / 100, 95));
         window.draw(hl);
     }
-    for (auto& t : m_weightLabels) window.draw(t);
+    for (auto& t : m_weightLabels) t.draw(window);
     for (auto& b : m_delLayerBtns)   b.render(window);
     for (auto& b : m_addSectionBtns) b.render(window);
     for (auto& b : m_delSectionBtns) b.render(window);

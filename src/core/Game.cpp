@@ -1,9 +1,12 @@
 #include "Game.h"
 #include "PlayingState.h"
 #include "MainMenuState.h"
+#include "LevelSelectState.h"
+#include "BriefingState.h"
 #include "PausedState.h"
 #include "SettingsState.h"
 #include "EditorState.h"
+#include "EditorMenuState.h"
 #include "../world/music.h"
 #include "Utility.h"
 
@@ -30,9 +33,26 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
     auto mainMenu = std::make_unique<MainMenuState>();
     mainMenu->setWindow(&window);
     mainMenu->setOnStartGame([&fsm, &window]() {
-        auto playing = std::make_unique<PlayingState>();
-        playing->setWindow(&window);
-        fsm.replace(std::move(playing));
+        // Start Game → 关卡选择(压栈) → 选关 → 简报(压栈) → Launch → 清栈进入 Playing。
+        // 每层 Return 按钮 / Esc 由各状态 onBack 处理：pop 回上一层。
+        auto levelSelect = std::make_unique<LevelSelectState>();
+        levelSelect->setWindow(&window);
+        levelSelect->setOnBack([&fsm]() { fsm.pop(); });   // 选关 Esc/Return → 回主菜单
+        levelSelect->setOnSelectLevel([&fsm, &window](int levelId) {
+            auto briefing = std::make_unique<BriefingState>(levelId);
+            briefing->setWindow(&window);
+            briefing->setOnBack([&fsm]() { fsm.pop(); });   // 简报 Esc/Return → 回关卡选择
+            briefing->setOnStart([&fsm, &window]() {
+                // 清空(主菜单/选关/简报)整栈后，Playing 作为根状态进入游戏；
+                // 之后暂停→回主菜单的既有 double-pop + buildMainMenu 逻辑可正常工作。
+                fsm.clear();
+                auto playing = std::make_unique<PlayingState>();
+                playing->setWindow(&window);
+                fsm.push(std::move(playing));
+            });
+            fsm.push(std::move(briefing));
+        });
+        fsm.push(std::move(levelSelect));
     });
     mainMenu->setOnSettings([&fsm, &window]() {
         auto settings = std::make_unique<SettingsState>();
@@ -41,10 +61,21 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
         fsm.push(std::move(settings));
     });
     mainMenu->setOnEditor([&fsm, &window]() {
-        auto editor = std::make_unique<EditorState>();
-        editor->layoutForWindow(window);
-        editor->setOnBack([&fsm]() { fsm.pop(); });
-        fsm.push(std::move(editor));
+        // Editor → 编辑器选择页(压栈) → Ship/Module → 编辑器(压栈)。
+        // 返回：编辑器的 Back / Esc pop 回选择页；选择页的 Return / Esc pop 回主菜单。
+        auto editorMenu = std::make_unique<EditorMenuState>();
+        editorMenu->setWindow(&window);
+        editorMenu->setOnBack([&fsm]() { fsm.pop(); });
+        auto pushEditor = [&fsm, &window](EditorKind kind) {
+            auto editor = std::make_unique<EditorState>();
+            editor->setKind(kind);
+            editor->layoutForWindow(window);
+            editor->setOnBack([&fsm]() { fsm.pop(); });
+            fsm.push(std::move(editor));
+        };
+        editorMenu->setOnShip([pushEditor]() { pushEditor(EditorKind::Ship); });
+        editorMenu->setOnModule([pushEditor]() { pushEditor(EditorKind::Module); });
+        fsm.push(std::move(editorMenu));
     });
     mainMenu->setOnExitGame([&window]() { window.close(); });
     fsm.replace(std::move(mainMenu));

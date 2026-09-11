@@ -1,11 +1,12 @@
 # Space STG ship config (written by ShipConfigIO::save)
-version = 5
+version = 7
 prefabId = "enemy_standard"
 name = "Enemy Fighter"
 baseClass = Rocket
 structureMass = 0
 maxAngularVel = 240
 angularAccel = 360
+reactionWheelTorque = 0
 blockWidth = 0.1
 armorSegmentLen = 10
 colliderW = 40
@@ -46,195 +47,75 @@ yStart = -48
 yEnd = 50
 wStart = 18
 wEnd = 18
-[module]
-name = "CIWS"
-role = Ciws
-shape = Rect
-cx = 10
-cy = -35
-rotation = 0
-hw = 4
-hh = 3
-bottomHW = 0
-material = Aluminum
-thickness = 0.02
-color = 200,200,200
-type = Attack
-canCookoff = false
-[module.ciws]
-cooldown = 0.03
-closingTime = 2
-rotSpeed = 360
-barrelLength = 3
-barrelRadius = 0.5
-firingArcStart = -90
-firingArcEnd = 90
-capacity = 9999
-name = "CIWS"
-material = Steel
-radius = 0.01
-length = 0.204
-speed = 2000
-color = 255,255,0
-ammoPerShot = 1
-tracerWidth = 4
-[module]
-name = "PropellantTank"
-role = Tank
-shape = Oct
+[mount]
+module = "tank_h2o"
 cx = 0
 cy = 10
 rotation = 0
 hw = 7
 hh = 20
-bottomHW = 0
-material = Steel
-thickness = 0.005
-color = 200,200,200
-type = PowerStorage
-canCookoff = false
-[module.tank]
-fluid = H2O
-capacity = 5439144.5
-priority = 0
-reserveFraction = 0.1
-[module]
-name = "Engine"
-role = Engine
-shape = Oct
+[mount]
+module = "engine_chem_eER"
 cx = 0
 cy = 35
 rotation = 0
-hw = 3
-hh = 3
-bottomHW = 0
-material = Titanium
-thickness = 0.08
-color = 200,200,200
-type = PowerGen
-canCookoff = false
-[module.engine]
-type = Chemical
-reactorVolume = 113.097
-expansionRatio = 0
-maxThrust = 16000000
-exhaustVelocity = 3000
-[module]
-name = "Launcher"
-role = Launcher
-shape = Rect
+[mount]
+module = "launcher_slow_eER"
 cx = -10
 cy = -15
 rotation = 0
-hw = 1
-hh = 4
-bottomHW = 0
-material = Steel
-thickness = 0.05
-color = 200,200,200
-type = Attack
-canCookoff = false
-[module.launcher]
-cooldown = 10
-[module]
-name = "Magazine"
-role = Magazine
-shape = Rect
+[mount]
+module = "mag_universal_eER"
 cx = 0
 cy = -19
 rotation = 0
-hw = 7
-hh = 8
-bottomHW = 0
-material = Aluminum
-thickness = 0.02
-color = 200,200,200
-type = Ammo
-canCookoff = false
-[module.magazine]
-mission = AntiShip
-canBeamRiding = false
-[module.magazine.slot]
+[mount.slot]
 missile = "N_ASV"
 count = 64
-navGain = 0.5
-fuze = Proximity
+navGain = 2
+fuze = Contact
 proxDist = 200
 contactStandoff = 10
-[module.magazine.slot]
+[mount.slot]
 missile = "KE_IV"
 count = 256
-navGain = 0.5
-fuze = Proximity
+navGain = 5
+fuze = Contact
 proxDist = 200
 contactStandoff = 10
-[module]
-name = "Launcher"
-role = Launcher
-shape = Rect
+[mount]
+module = "launcher_fast_eER"
 cx = 10
 cy = -15
 rotation = 0
-hw = 1
-hh = 4
-bottomHW = 0
-material = Steel
-thickness = 0.05
-color = 200,200,200
-type = Attack
-canCookoff = false
-[module.launcher]
-cooldown = 0.3
-[module]
-name = "NewModule"
-role = Nozzle
-shape = Trap
+[mount]
+module = "nozzle_eEG"
 cx = 0
 cy = 46
 rotation = 0
-hw = 1
-hh = 4
-bottomHW = 3
-material = Steel
-thickness = 0.05
-color = 200,200,200
-type = Structure
-canCookoff = false
-[module]
-name = "NewModule"
-role = Ciws
-shape = Rect
-cx = -10
-cy = -35
-rotation = 0
-hw = 4
-hh = 3
-bottomHW = 0
-material = Steel
-thickness = 0.05
-color = 200,200,200
-type = Structure
-canCookoff = false
-[module.ciws]
-cooldown = 0.03
-closingTime = 4
-rotSpeed = 360
-barrelLength = 3
-barrelRadius = 0.5
-firingArcStart = -90
-firingArcEnd = 90
-capacity = 0
-name = "AP"
-material = Steel
-radius = 0.04
-length = 0.025
-speed = 20000
-color = 0,255,0
-ammoPerShot = 1
-tracerWidth = 8
+[mount]
+module = "newmodule_2"
+cx = 11
+cy = -30
+rotation = 90
+arcStart = -90
+arcEnd = 90
+[mount.slot]
+ammo = 20000
+[mount]
+module = "newmodule_2"
+cx = -11
+cy = -30
+rotation = -90
+arcStart = -90
+arcEnd = 90
+[mount.slot]
+ammo = 20000
 [combat]
 phi = 0.2
 ciwsMaxTime = 4
+interceptorMinRange_m = 800
+gunAlignTolerance_deg = 15
 asmSalvoCount = 4
 maxBatchesPerShip = 1
 maxBatchesGlobal = 2
@@ -242,7 +123,7 @@ batchSize = 2
 [combat.nuke]
 proxDist = 300
 contactStandoff = 10
-navGain = 1
+navGain = 2
 [control]
 throttleMin = 0.25
 throttleMax = 4

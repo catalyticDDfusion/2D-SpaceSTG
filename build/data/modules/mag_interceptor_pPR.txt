@@ -1,0 +1,19 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 6
+[module]
+id = "mag_interceptor_pPR"
+name = "mag_interceptor_pPR"
+role = Magazine
+shape = Rect
+hw = 3
+hh = 3
+bottomHW = 0
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Ammo
+canCookoff = false
+[module.magazine]
+mission = Interceptor
+canBeamRiding = true
+candidates = "KE_IV", "N_ASV"

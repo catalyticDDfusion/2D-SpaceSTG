@@ -63,7 +63,10 @@ private:
     // doc 全程成员持有：cfg 的 const char* 指向 strings 池，
     // 舰船存续期间 doc 必须存活（Gun/Ciws/Magazine/ArmorSystem 拷贝了这些指针）。
     ShipConfigIO::ShipDocument m_playerCfgDoc;   // initWorld 落位的运行时文档
-    ShipConfigIO::ShipDocument m_enemyCfgDoc;
+    // 敌舰文档：每条敌舰一份（不同 prefab 的 const char* 各指向自己的 strings 池）。
+    // 元素必须先定容再 load —— 定容后不再扩容，strings(deque) 元素地址稳定，
+    // 敌舰存续期间本 vector 必须保持存活（Gun/Ciws/Magazine 拷贝了这些指针）。
+    std::vector<ShipConfigIO::ShipDocument> m_enemyCfgDocs;
 
     // ── Cmd 层 ──
     PlayerCmd m_playerCmd;
@@ -76,11 +79,15 @@ private:
     SimpleExhaustRenderer  m_simpleExhaust;
     ExhaustImpingement     m_impingement;
 
+    // 尾焰遮挡(阴影): 每帧由 m_impingement 数据重建, 玩家尾焰(JetExhaust)读取
+    std::vector<ExhaustOccluder> m_exhaustOccluders;
+
     // ── 瞄准框 ──
     enemyAimBox           m_enemyAimBox;
     enemyMissileAimBox    m_enemyMissileAimBox;
     playerMissileBox      m_playerMissileBox;
     playerBox             m_playerBox;
+    debrisBox             m_debrisBox;   // 残骸(敌舰死后中立目标)
     MouseCrosshair        m_mouseCrosshair;
 
     // ── FPS 统计（20 帧环形缓冲区）──

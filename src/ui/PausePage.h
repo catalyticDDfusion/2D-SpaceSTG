@@ -23,7 +23,7 @@ public:
 
 private:
     sf::RectangleShape overlay;   // 半透明遮罩
-    sf::Text pauseLabel;
+    TextRender pauseLabel;
     Button resumeButton;
     Button returnButton;
     MouseCrosshair mouseCrosshair;

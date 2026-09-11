@@ -27,6 +27,12 @@ uniform float purpleAlpha, purpleThresh;
 uniform vec4  purpleCore, purpleTip;
 uniform float L_purple;
 
+// 敌舰遮挡(阴影): 位置+半宽 (程序化 umbra, 引擎为点光源)
+uniform vec2  u_occCenter[16];
+uniform float u_occRadius[16];
+uniform int   u_occCount;
+uniform float u_occHalfDist;   // 纵向二次反比衰减半强度距离 (m)
+
 void main()
 {
     vec2 worldPos = gl_TexCoord[0].st;
@@ -94,6 +100,59 @@ void main()
         float pContrib = purpleAlpha * pFactor * axial_p * lateral_p;
         final_rgb   += purpRGB * pContrib;
         final_alpha += pContrib;
+    }
+
+    // ==========================================================
+    // 敌舰遮挡(阴影) — 镜像 exhaust_impinge.frag 的连续软分布 (手电筒阴影)
+    //   轴 = 敌舰→引擎; z>0=朝引擎(近侧软半圆帽), z<0=背引擎(软尾, 过引擎切线张开)
+    //   全程连续无硬边: 帽沿与尾缘强度=0, 与尾焰本体自然衔接
+    //   只乘 alpha: 乘数 = 1 - 0.5*strength ∈ [0.5,1], 永不遮死
+    // ==========================================================
+    if (u_occCount > 0) {
+        float occMul = 1.0;
+        float occLh  = max(u_occHalfDist, 1.0);   // 纵向二次反比半强度距离保护 (>0)
+        for (int i = 0; i < 16; ++i) {
+            if (i >= u_occCount) break;
+            vec2  occE = u_occCenter[i];
+            float sig  = u_occRadius[i];
+            if (sig <= 0.0) continue;
+            vec2  toEng = occE - nozzlePos;        // 引擎→敌舰中心
+            float occA2 = dot(toEng, toEng);
+            if (occA2 <= sig * sig) continue;      // 退化: 敌舰盖住光源
+            float occA  = sqrt(occA2);
+            vec2  occDir  = -toEng / occA;         // 敌舰→引擎 (轴, 手电筒光来向)
+            vec2  occPerp = vec2(-occDir.y, occDir.x);
+            vec2  occRel  = worldPos - occE;       // 敌舰中心→片元
+            float occZ = dot(occRel, occDir);      // >0=朝引擎(近侧)
+            float occD = abs(dot(occRel, occPerp));
+            float strength = 0.0;
+            if (occZ >= 0.0) {
+                // === 近侧软半圆帽 (同烧蚀): (1-(rho/sig)^2)^2 ===
+                float rho2 = occZ * occZ + occD * occD;
+                float sig2 = sig * sig;
+                if (rho2 < sig2) {
+                    float v = 1.0 - rho2 / sig2;
+                    strength = v * v;
+                }
+            } else {
+                // === 背引擎软尾: 过引擎切线张开 + 纵向二次反比淡出 ===
+                float s     = -occZ;               // 自敌舰中心背引擎的距离
+                float sigZ  = sig * (occA + s) / occA; // 半宽随距离张开(切线过引擎)
+                if (occD < sigZ) {
+                    float ratio = occD / sigZ;
+                    float lat   = 1.0 - ratio * ratio;
+                    lat *= lat;                    // (1-(d/sigZ)^2)^2
+                    float h2    = occLh * occLh;
+                    float axial = h2 / (h2 + s * s); // s=occHalfDist→0.5
+                    strength = lat * axial;
+                }
+            }
+            if (strength <= 0.0) continue;
+            if (strength > 1.0) strength = 1.0;
+            float m = 1.0 - 0.5 * strength;        // ∈[0.5,1] 永不遮死
+            if (m < occMul) occMul = m;            // 取最强遮挡
+        }
+        final_alpha *= occMul;
     }
 
     float clamped = clamp(final_alpha, 0.0, 1.0);

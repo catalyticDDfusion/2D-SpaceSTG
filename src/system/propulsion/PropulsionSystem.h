@@ -54,6 +54,8 @@ public:
 
     // ---- 尾焰渲染（转发到引擎内部 JetExhaust）----
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
+    // 尾焰遮挡(阴影): 转发到引擎内部 JetExhaust
+    void setExhaustOccluders(const std::vector<ExhaustOccluder>* occluders) { engine.setExhaustOccluders(occluders); }
     void drawExhaust(sf::RenderTarget& target);
     void drawSplashes(sf::RenderTarget& target,
                       const std::vector<EnemySplashInfo>& enemies) const;
