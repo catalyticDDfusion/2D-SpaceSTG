@@ -185,7 +185,7 @@ struct ShipCommand {
     sf::Vector2f aimPoint;        // 常开瞄准点（玩家鼠标，炮管预转）
     FireGun fireGun;              // 主炮: active + aimPoint
     LaunchASM launchASM;          // 对舰导弹批次 (C键)
-    LaunchNuke launchNuke;        // 核拦截弹 (V键)
+    LaunchNuke launchNuke;        // 鼠标制导核弹 (V键)
     DetonateNuke detonateNuke;    // 引爆驾束核弹 (空格)
     LaunchMissile launchMissile;  // 敌人AI导弹: active
     ReactorCmd reactor;           // 反应堆: STARTUP/STANDBY/COMBAT/SHUTDOWN/DEPRESS
@@ -536,7 +536,7 @@ GetSweptAABB(float dt):
 | Z / X | 油门增减 |
 | LShift / LCtrl | 加力燃烧室增减 |
 | C | 对舰导弹批次（锁定最近敌人） |
-| V | 核拦截弹 |
+| V | 鼠标制导核弹 |
 | 空格 | 引爆己方驾束核弹 |
 | 滚轮 | 缩放视野 (0.2x–20x) |
 | Esc | 暂停 |

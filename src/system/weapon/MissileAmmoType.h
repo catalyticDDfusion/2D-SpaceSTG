@@ -16,14 +16,35 @@ enum class FuzeMode : uint8_t {
 };
 
 // ============================================================
+// MissileTuning — 导弹调参（导引率 / 引信模式 / 近炸距离）
+// ============================================================
+// ★ 唯一来源是 ShipCommand（由各舰 cmd 层硬编码下发）—— 弹种定义与弹架槽位都不再持有。
+// ★ 哪几项真正生效由弹头类型自行决定，无需额外标志位：
+//     动能弹头 → 只吃 navGain（近炸被 Missile::resolveProximityFuse 的 isKinetic 早退挡掉）
+//     核弹头   → navGain + fuze + proxDist 三项全吃
+//   因此"动能 ASM 忽略引信/近炸"不是特例分支，而是弹头类型天然的选择结果。
+struct MissileTuning {
+    float    navGain  = 2.f;                 // 导引率（PN 增益；0 = 纯追踪）
+    FuzeMode fuze     = FuzeMode::Contact;   // 引信模式（近炸/碰炸）
+    float    proxDist = 200.f;               // 近炸距离 (m)（仅 fuze==Proximity 且非动能弹头生效）
+};
+
+// 碰炸距离 (m)：全弹统一写死，不进调参通道（引信模式与它无关 —— 两种弹头都走这条判定）。
+// 语义 = 命中判定的提前量；对核弹头它同时是爆心沿飞行方向的后退距离（见 SolidImpact）。
+inline constexpr float kMissileContactStandoff = 10.f;
+
+// ============================================================
 // LaunchCommand — 发射时的战术指令
 // ============================================================
+// ★ 调参三项由 ShipCommand::MissileTuning 填（下单时快照，挂载后冻结）。
+//   本结构的字段默认值仅为兜底：驾束核弹（无实体目标、空格引爆）不参与调参，
+//   其三项在该路径上无任何读取点（无目标 → 不制导、不能近炸、不进碰撞判定）。
 struct LaunchCommand {
     Body*        target          = nullptr;
     float        navGain         = 2.f;
     FuzeMode     fuze            = FuzeMode::Proximity;
     float        proxDist        = 200.f;
-    float        contactStandoff = 10.f;
+    float        contactStandoff = kMissileContactStandoff;
     bool         isInterceptor   = false;  // ★ 拦截弹标记（碰撞判定+飞越自毁）
     int          batchId         = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
     sf::Vector2f             aimPoint;   // 静态飞行方向点
@@ -53,10 +74,7 @@ struct MissileAmmoType {
     // ---- 战斗部定义（内嵌；导弹据此自造运行时实例）----
     WarheadDef     warheadDef;
 
-    // ---- 默认发射指令（引信/炸距随弹种走；导引率 navGain 在舰船弹架槽定义，动态可调）----
-    FuzeMode     defaultFuze       = FuzeMode::Proximity;
-    float        defaultProxDist   = 200.f;
-    float        defaultStandoff   = 10.f;
+    // 调参（导引率/引信/近炸距离）不在此定义 —— 唯一来源是 ShipCommand::MissileTuning。
 
     // ---- 弹体装甲 (等腰三角形甲片) ----
     const Material* bodyScheme    = &Materials::ALUMINUM;
