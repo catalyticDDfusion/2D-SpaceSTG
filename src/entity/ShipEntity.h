@@ -72,6 +72,13 @@ public:
     // 喷口尾缘世界锚点(原点+外法向)——供外部 exhaust 模块定位伤害；无 Nozzle → false
     bool plumeNozzle(sf::Vector2f& outPos, sf::Vector2f& outDir) const { return computeNozzleAnchor(outPos, outDir); }
 
+    // ── 出生定向（关卡生成用）──
+    // 设置初始朝向并同步装甲世界位姿。单位度: 0 = 船头朝 +x(屏幕右), 正值 = 屏幕顺时针。
+    // ★ 仅限出生时（构造后、首次物理积分前）调用 —— 运行中改朝向必须走力矩协议，
+    //   不得绕过刚体动力学。Body::setAngle 被 AngularMode 门控(舰船是 Simulated)，
+    //   故出生朝向不走它。
+    void setSpawnAngle(float deg);
+
     // ── 公开子系统 ──
     ArmorSystem armor;
     FluidSystem m_fluid;    // 全舰流体：推进反应质量(H2O)从储罐抽取

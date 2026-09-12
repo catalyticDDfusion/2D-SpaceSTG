@@ -40,7 +40,7 @@ struct ShipCommand {
     // ★ 拦截弹这套由 FireControl 读取后塞进拦截批次。引信/近炸距离当前用不上
     //   （拦截弹是动能弹头），一并发布是为了将来换核拦截弹时自动生效。
     MissileTuning asmTuning         { 2.f, FuzeMode::Contact,   200.f };
-    MissileTuning interceptorTuning { 5.f, FuzeMode::Proximity, 200.f };
+    MissileTuning interceptorTuning { 20.f, FuzeMode::Proximity, 200.f };
 
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
     struct LaunchASM {

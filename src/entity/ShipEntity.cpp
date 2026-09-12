@@ -75,6 +75,14 @@ void ShipEntity::syncVisuals() {
     armor.SetRotation(angle + 90.f);
 }
 
+// 出生定向：直写 Body::angle（public，Body.h「子类/友元可读写」段）+ 同步装甲世界位姿。
+// 必须 sync：装甲位姿由 hullOrigin()/angle 推导，不 sync 则首帧渲染/碰撞用的是旧位姿。
+// 玩家船构造函数不调 syncVisuals，此处顺带补上其出生位姿。
+void ShipEntity::setSpawnAngle(float deg) {
+    angle = deg;
+    syncVisuals();
+}
+
 void ShipEntity::integrateFrame(float dt) {
     recomputeMassFromFuel();
     Body::update(dt);
