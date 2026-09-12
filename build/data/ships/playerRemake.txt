@@ -20,7 +20,7 @@ hasDecoy = false
 canRepair = false
 forceNoRadar = false
 forceNoECM = false
-reflective = REF_off
+reflective = REF_on
 [layer]
 material = Steel
 thickness = 0.02

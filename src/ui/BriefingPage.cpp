@@ -1,6 +1,7 @@
 #include "BriefingPage.h"
 #include "Utility.h"
 #include "layout/DefaultLayout.h"
+#include "../levels/LevelDef.h"
 
 using namespace HUDLayout;
 
@@ -11,8 +12,9 @@ BriefingPage::BriefingPage(int levelId)
     titleText.setCharacterSize(FONT_SIZE_TITLE);
     titleText.setColor(sf::Color(220, 220, 255, 255));
 
-    // 当前关卡（纯英文）
-    levelText.setText(levelId == 2 ? "Level 02" : "Level 01");
+    // 当前关卡：显示名取自关卡表（id 查不到时回退占位文字）
+    const Levels::LevelDef* level = Levels::findLevel(levelId);
+    levelText.setText(level ? level->name : "Unknown Level");
     levelText.setCharacterSize(FONT_SIZE_LARGE);
     levelText.setColor(sf::Color(200, 200, 200, 255));
 

@@ -42,12 +42,14 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
             auto briefing = std::make_unique<BriefingState>(levelId);
             briefing->setWindow(&window);
             briefing->setOnBack([&fsm]() { fsm.pop(); });   // 简报 Esc/Return → 回关卡选择
-            briefing->setOnStart([&fsm, &window]() {
+            briefing->setOnStart([&fsm, &window, levelId]() {
+                // levelId 是外层 lambda 的形参 → 必须按值捕获（按引用会在外层返回后悬垂）。
                 // 清空(主菜单/选关/简报)整栈后，Playing 作为根状态进入游戏；
                 // 之后暂停→回主菜单的既有 double-pop + buildMainMenu 逻辑可正常工作。
                 fsm.clear();
                 auto playing = std::make_unique<PlayingState>();
                 playing->setWindow(&window);
+                playing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
                 fsm.push(std::move(playing));
             });
             fsm.push(std::move(briefing));

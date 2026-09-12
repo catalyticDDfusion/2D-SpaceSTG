@@ -15,6 +15,7 @@
 #include "../system/armor/ArmorSystem.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
+#include "../levels/LevelDef.h"
 #include "../world/ShipRenderer.h"
 #include "../world/RenderLayer.h"
 #include <cmath>
@@ -35,6 +36,20 @@ const MissileAmmoType& DebugEnemyASM() {
         return def;
     }();
     return ammo;
+}
+
+// ── 按文件名 key 加载一份舰船文档（玩家/敌舰共用）──
+// doc 必须由调用方长期持有：cfg 内的 const char* 指向 doc.strings，
+// 局部 doc 会在函数返回时销毁 → 悬空（A2）。
+bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
+    std::string p = ShipConfigIO::findShipFile(shipFile);
+    std::string ioErr;
+    if (!p.empty() && ShipConfigIO::load(doc, p, &ioErr)) return true;
+
+    std::cerr << "[ShipConfigIO] ship load failed: " << shipFile
+              << (p.empty() ? std::string(": not found in data/ships, assets/ships, ../data/ships")
+                            : ": " + ioErr) << "\n";
+    return false;
 }
 
 }  // namespace
@@ -69,25 +84,25 @@ void PlayingState::initWorld() {
     // ★ 新一局清空全局批次计数（防跨会话泄漏的计数压制拦截）
     FireControl::resetGlobalBatches();
 
-    // ★ 玩家/敌舰配置：始终从 data/ships/*.txt 加载
+    // ★ 关卡数据：id 由 Game 在 push 前设置；玩家与敌舰一律按表生成
+    const Levels::LevelDef* level = Levels::findLevel(m_levelId);
+    if (!level) {
+        std::cerr << "[Level] unknown level id: " << m_levelId << "\n";
+        return;
+    }
+
+    // ★ 玩家船配置：从 data/ships/*.txt 加载
     // doc 为成员持有——cfg 内 const char*（层名/弹种名）指向 strings 池，
     // 局部变量会在 initWorld 末尾销毁 → 悬空（A2）。
-    {
-        std::string ioErr;
-
-        std::string pPlayer = ShipConfigIO::findShipFile("playerRemake");
-        if (pPlayer.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
-        else if (!ShipConfigIO::load(m_playerCfgDoc, pPlayer, &ioErr)) ioErr = pPlayer + ": " + ioErr;
-        if (!ioErr.empty()) {
-            std::cerr << "[ShipConfigIO] player ship load failed: " << ioErr << "\n";
-            ioErr.clear();
-        }
-    }
+    // 加载失败也照常构造（用默认 cfg），与关卡数据接管前的行为一致。
+    loadShipDoc(m_playerCfgDoc, level->player.shipFile);
     const ShipConfigIO::ShipDocument& playerDoc = m_playerCfgDoc;
 
     m_playerShip = std::make_unique<ShipPlayer>(
-        playerDoc.cfg,
-        sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f));
+        playerDoc.cfg, level->player.pos, level->player.vel);
+
+    // 出生朝向（构造后立刻设：装甲位姿/渲染枢轴都由 angle 推导）
+    m_playerShip->setSpawnAngle(level->player.angleDeg);
 
     m_playerShip->setBloom(&m_bloom);
     m_playerShip->setParticles(&m_particles);
@@ -98,32 +113,19 @@ void PlayingState::initWorld() {
     m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
     m_playerCmd.setControl(playerDoc.cfg.control);
 
-    // ── 敌舰编队（临时硬编码：验证多敌兼容性，后续由关卡数据接管）──
-    // 常量为临时测试值：offset = 相对玩家出生点的世界偏移 (m)。
+    // ── 敌舰编队：由关卡表数据生成（空数组 = 空场）──
     // 每条敌舰一份文档——不同 prefab 的字符串各归自己的 strings 池。
-    struct EnemySpawn { const char* prefabId; sf::Vector2f offset; };
-    static const EnemySpawn kEnemySpawns[] = {
-        { "enemy_gunship", sf::Vector2f(8000.f,   0.f) },   // 主动交战（CIWS + 发射管）
-        { "enemy_remake",  sf::Vector2f(  8000.f, 400.f) },   // 主动交战
-    };
-    constexpr std::size_t kEnemyCount = sizeof(kEnemySpawns) / sizeof(kEnemySpawns[0]);
-
     m_enemies.clear();
     m_enemyCfgDocs.clear();
-    m_enemyCfgDocs.resize(kEnemyCount);   // 先定容：此后不再扩容，strings 元素地址稳定
-    for (std::size_t i = 0; i < kEnemyCount; ++i) {
+    m_enemyCfgDocs.resize(level->enemies.size());   // 先定容：此后不再扩容，strings 元素地址稳定
+    for (std::size_t i = 0; i < level->enemies.size(); ++i) {
+        const Levels::LevelSpawn& spawn = level->enemies[i];
         ShipConfigIO::ShipDocument& doc = m_enemyCfgDocs[i];
-        std::string p = ShipConfigIO::findShipFile(kEnemySpawns[i].prefabId);
-        std::string ioErr;
-        if (p.empty() || !ShipConfigIO::load(doc, p, &ioErr)) {
-            std::cerr << "[ShipConfigIO] enemy ship load failed: " << kEnemySpawns[i].prefabId
-                      << (p.empty() ? std::string(": not found in data/ships, assets/ships, ../data/ships")
-                                    : ": " + ioErr) << "\n";
-            continue;   // 加载失败 → 不生成该舰
-        }
-        m_enemies.emplace_back(doc.cfg,
-                               m_playerShip->getPosition() + kEnemySpawns[i].offset,
-                               sf::Vector2f(0.f, 0.f));
+        if (!loadShipDoc(doc, spawn.shipFile)) continue;   // 加载失败 → 不生成该舰
+
+        m_enemies.emplace_back(doc.cfg, spawn.pos, spawn.vel);
+        // 出生朝向：敌舰 ctor 末尾已 sync 过一次，故必须在其之后再设并重同步
+        m_enemies.back().setSpawnAngle(spawn.angleDeg);
         // 敌舰火控锁定玩家 —— ASM 投送的目标来源（triggerASM 要求 m_lockedShip）。
         // 玩家死亡只变残骸不 erase，指针长期有效；玩家死后 triggerASM 由 isDead 自行拦下。
         m_enemies.back().fireControl().lockShip(m_playerShip.get());

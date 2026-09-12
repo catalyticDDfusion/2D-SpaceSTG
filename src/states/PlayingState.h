@@ -39,11 +39,16 @@ public:
     sf::RenderWindow* getWindow()       { return m_window; }
     void setWindow(sf::RenderWindow* w) { m_window = w; }
 
+    // 关卡：由 Game 在 push 前设置，onEnter → initWorld 按此查表生成。
+    void setLevelId(int id) { m_levelId = id; }
+
     // 供 PlayingState::handleEvent 中 lambda 访问
     ShipPlayer* getPlayer() const { return m_playerShip.get(); }
 
 private:
     sf::RenderWindow* m_window = nullptr;
+
+    int m_levelId = 0;              // 关卡 id（Levels::findLevel 的查找键）
 
     sf::View m_gameView;
     sf::View m_uiView;
