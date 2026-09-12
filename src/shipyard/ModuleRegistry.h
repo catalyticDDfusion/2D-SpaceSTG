@@ -39,14 +39,10 @@ struct ModuleMount {
     // Gun / Ciws：逐槽初始备弹（-1 = 满弹，取定义 capacity）
     std::vector<int> ammo;
 
-    // Magazine：逐槽弹种 + 数量（槽级参数缺省 = 碰炸 / 2）
+    // Magazine：逐槽弹种 + 数量
     struct MSlot {
         std::string missileId;
         int   count = 0;
-        float navGain = 2.f;
-        FuzeMode fuze = FuzeMode::Contact;
-        float proxDist = 200.f;
-        float contactStandoff = 10.f;
     };
     std::vector<MSlot> mslots;
 };

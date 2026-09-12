@@ -189,10 +189,6 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
             s.missileId       = ammo->id;      // 注册表驻留 id（进程级存活）
             s.ammo            = *ammo;
             s.count           = ms.count < 0 ? 0 : ms.count;
-            s.navGain         = ms.navGain;
-            s.fuze            = ms.fuze;
-            s.proxDist        = ms.proxDist;
-            s.contactStandoff = ms.contactStandoff;
             m.magazine.slots.push_back(std::move(s));
         }
         break;

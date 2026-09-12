@@ -165,10 +165,10 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             // 逐槽装配：从配置槽拷贝弹种 → addSlot
             // ★ 战斗部实例不再在此装配/注入——导弹发射时凭槽内 warheadDef 自造自持
             //   （见 Missile 构造），避免"导弹借发射舰硬件生命周期"导致的 use-after-free。
+            // ★ 调参（导引率/引信/近炸距离）不随槽 —— 发射时由 cmd 层下发（见 ShipCommand）。
             for (const auto& cs : m.magazine.slots) {
                 MissileAmmoType resolved = cs.ammo;      // 弹种拷贝（含 id/warheadDef，id 驻留注册表池）
-                slot.mag.addSlot(resolved, cs.count, cs.navGain, cs.fuze,
-                                 cs.proxDist, cs.contactStandoff);   // 槽级导引率 + 引信
+                slot.mag.addSlot(resolved, cs.count);
             }
             slot.mag.bindModule(&armor, i);
             out.magazines.push_back(std::move(slot));

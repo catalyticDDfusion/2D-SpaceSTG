@@ -302,7 +302,7 @@ void PlayingState::update(float deltaTime) {
     // 2. PlayerCmd 生成 ShipCommand
     ShipCommand playerCmd = m_playerCmd.build(input, uiCmds);
 
-    // ★ FireControl：同步鼠标指向（核拦截弹瞄准方向）
+    // ★ FireControl：同步鼠标指向（鼠标制导核弹的驾束指向点）
     m_playerShip->fireControl().setNukeAim(m_mouseWorld);
 
     // ★ 锁定目标死亡 → 自动解锁

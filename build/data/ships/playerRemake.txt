@@ -20,7 +20,7 @@ hasDecoy = false
 canRepair = false
 forceNoRadar = false
 forceNoECM = false
-reflective = REF_on
+reflective = REF_off
 [layer]
 material = Steel
 thickness = 0.02
@@ -162,19 +162,11 @@ cx = 0
 cy = 8
 rotation = 0
 [mount.slot]
-missile = "KE_IV"
-count = 48
-navGain = 5
-fuze = Contact
-proxDist = 200
-contactStandoff = 10
-[mount.slot]
 missile = "N_ASV"
 count = 48
-navGain = 2
-fuze = Contact
-proxDist = 200
-contactStandoff = 10
+[mount.slot]
+missile = "KE_IV"
+count = 48
 [mount]
 module = "launcher_pPR"
 cx = 4.9
@@ -194,10 +186,6 @@ asmSalvoCount = 4
 maxBatchesPerShip = 1
 maxBatchesGlobal = 2
 batchSize = 2
-[combat.nuke]
-proxDist = 300
-contactStandoff = 10
-navGain = 2
 [control]
 throttleMin = 0.25
 throttleMax = 4
