@@ -29,8 +29,11 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
             if (ts.def.fluid == FluidType::Deut)      deutCap = ts.def.capacity_kg;
             else if (ts.def.fluid == FluidType::H2O)  h2oCap = ts.def.capacity_kg;
         }
+        // 喷口出口直径 = 2 × 尾缘半宽 (Nozzle 模块几何, ShipHardware::Build 已按形状推导)
+        const float exitDiameter = 2.f * m_hardware.nozzleTailHalfWidth;
         m_propulsion.init(m_hardware.engine.reactorVolume_m3,
                           m_hardware.engine.expansionRatio,
+                          exitDiameter,
                           deutCap, h2oCap);
         // ★ 引擎绑定自身模块（被摧毁 → 引擎失能）
         m_propulsion.bindModule(&armor, m_hardware.engineModuleId);

@@ -11,9 +11,10 @@ const sf::Font& getSharedFont() {
 
     if (!attempted) {
         attempted = true;
-        loaded = font.openFromFile("assets/arial.ttf");
+        // 微软雅黑（含中文）：.ttc 集合，FreeType 取 face 0 = "Microsoft YaHei"
+        loaded = font.openFromFile("assets/msyh.ttc");
         if (!loaded) {
-            std::cerr << "Failed to load font: arial.ttf" << std::endl;
+            std::cerr << "Failed to load font: msyh.ttc" << std::endl;
         }
     }
     return font;
