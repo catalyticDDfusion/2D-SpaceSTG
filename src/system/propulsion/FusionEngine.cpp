@@ -8,7 +8,7 @@
 static constexpr double T_OPT     = 20.0;
 static constexpr double T_STANDBY = 20.0;
 static constexpr double P_STANDBY = 10e6;
-static constexpr double T_PREHEAT = 5.0;
+static constexpr double T_PREHEAT = 8.0;
 static constexpr double A0        = 1e-4;
 static constexpr double EXPANSION = 50.0;
 
@@ -18,7 +18,8 @@ static constexpr double EXPANSION = 50.0;
 
 FusionEngine::FusionEngine()
     : reactor(new Reacter(1000.0))
-    , nozzle(new FusionNozzle(8.0, 0.85))
+    // ★ 喷口几何不在此预设: 0 = 未配置, 由 init() 用 Nozzle 模块几何 (setExitDiameter) 填入。
+    , nozzle(new FusionNozzle(0.0, 0.85))
     , expansionRatio(EXPANSION)
     , deutCapacity(50000.f), h2oCapacity(450000.f)
     , deutRemain(50000.f), h2oRemain(450000.f)
@@ -27,12 +28,25 @@ FusionEngine::FusionEngine()
 
 FusionEngine::~FusionEngine() { delete reactor; delete nozzle; }
 
-void FusionEngine::init(float vol, float expR, float deutCap, float h2oCap) {
+void FusionEngine::init(float vol, float expR, float exitDia,
+                        float deutCap, float h2oCap) {
     reactor->V = vol;
     expansionRatio = expR;
+    nozzle->setExitDiameter(static_cast<double>(exitDia));  // ★ 喷口几何来自 Nozzle 模块
     deutCapacity = deutCap; h2oCapacity = h2oCap;
     deutRemain = deutCap;  h2oRemain  = h2oCap;
 
+    igniteReactor();
+    // 初始: SHUTDOWN (冷堆) —— 只预置好点火初值, 等待 STARTUP
+    mode = EngineMode::SHUTDOWN;
+    cachedThrust = 0.f;
+}
+
+// ============================================================
+// 点火配方 (init 冷启动 / cmdStartup 复燃共用同一份, 避免两处不同步)
+// ============================================================
+void FusionEngine::igniteReactor() {
+    // 以预热线 T_PREHEAT 点火, 目标是待机工况 P_STANDBY
     double Tk = T_STANDBY * keV_to_J / k_B;
     double nD = P_STANDBY / (2.0 * k_B * Tk);
     double Tp = T_PREHEAT * keV_to_J / k_B;
@@ -41,9 +55,6 @@ void FusionEngine::init(float vol, float expR, float deutCap, float h2oCap) {
     reactor->reacterInit(T_PREHEAT, Pi, A0);
     reactor->reacterSetGoal(T_STANDBY, P_STANDBY);
     reactor->reacterSetNozzle(static_cast<double>(expansionRatio), 0.0);
-    // 初始: SHUTDOWN (冷堆)
-    mode = EngineMode::SHUTDOWN;
-    cachedThrust = 0.f;
 }
 
 // ============================================================
@@ -59,7 +70,7 @@ void FusionEngine::setAfterburner(float ab) { afterburner = std::clamp(ab, 0.f, 
 
 float FusionEngine::throttleToGoalP(float t) const {
     t = std::clamp(t, 0.25f, 4.0f);
-    return std::sqrt(t) * 100e6f;   // sqrt(0.25)=0.5→50MPa, sqrt(4)=2→200MPa
+    return std::sqrt(t) * 200e6f;   // sqrt(0.25)=0.5→50MPa, sqrt(4)=2→200MPa
 }
 
 float FusionEngine::computeWaterW() const {
@@ -208,13 +219,7 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
 void FusionEngine::cmdStartup() {
     if (mode == EngineMode::STARTUP) return;
     if (deutRemain <= 0.f) return;   // 无氘不能起堆（防空堆白烧 / 枯竭后未补料复燃）
-    double Tk = T_STANDBY * keV_to_J / k_B;
-    double nD = P_STANDBY / (2.0 * k_B * Tk);
-    double Tp = T_PREHEAT * keV_to_J / k_B;
-    double Pi = 2.0 * nD * k_B * Tp;
-    reactor->reacterInit(T_PREHEAT, Pi, A0);
-    reactor->reacterSetGoal(T_STANDBY, P_STANDBY);
-    reactor->reacterSetNozzle(static_cast<double>(expansionRatio), 0.0);
+    igniteReactor();
     reactor->reacterCtrlTrigger(1);  // STARTUP (a=b=0, 闭口爬升)
     mode = EngineMode::STARTUP;
 }

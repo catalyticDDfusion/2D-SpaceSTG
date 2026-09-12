@@ -103,8 +103,8 @@ void PlayingState::initWorld() {
     // 每条敌舰一份文档——不同 prefab 的字符串各归自己的 strings 池。
     struct EnemySpawn { const char* prefabId; sf::Vector2f offset; };
     static const EnemySpawn kEnemySpawns[] = {
-        { "enemy_gunship", sf::Vector2f(400.f,   0.f) },   // 主动交战（CIWS + 发射管）
-        { "enemy_remake",  sf::Vector2f(  0.f, 400.f) },   // 主动交战
+        { "enemy_gunship", sf::Vector2f(8000.f,   0.f) },   // 主动交战（CIWS + 发射管）
+        { "enemy_remake",  sf::Vector2f(  8000.f, 400.f) },   // 主动交战
     };
     constexpr std::size_t kEnemyCount = sizeof(kEnemySpawns) / sizeof(kEnemySpawns[0]);
 

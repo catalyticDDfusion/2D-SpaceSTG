@@ -36,9 +36,17 @@ inline constexpr double gamma_gas       = 5.0 / 3.0; // 单原子气体绝热指
 // ============================================================
 class FusionNozzle {
 public:
-    // 构造: 喷口直径 (m), 喷嘴效率 (0-1)
-    explicit FusionNozzle(double exit_diameter_m = 8.0,
+    // 构造: 喷口直径 (m) / 喷嘴效率 (0-1)
+    // ★ 直径无默认值: 喷口几何是数据, 只能由使用方给出 (游戏中来自 Nozzle 模块的
+    //   装配期推导, 见 ShipHardware::Build)。传 0 表示"未配置", 由 setExitDiameter 补。
+    explicit FusionNozzle(double exit_diameter_m,
                           double nozzle_efficiency = 0.85);
+
+    // --- 几何配置 ---
+    // 设定喷口出口直径 (m)。直径与出口面积是同一对不变量, 必须同改
+    // (面积 → 连续流密度/Kn; 直径 → Kn 分母), 故换算只在实现里定义一次。
+    // 非法值 (d <= 0) 忽略, 保持原值。
+    void setExitDiameter(double exit_diameter_m);
 
     // --- 输入 ---
     // 从 Reacter 快照读取等离子体逃逸状态

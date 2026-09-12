@@ -60,7 +60,7 @@ cx = 0
 cy = 35
 rotation = 0
 [mount]
-module = "launcher_slow_eER"
+module = "launcher_fast_eER"
 cx = -10
 cy = -15
 rotation = 0
@@ -101,7 +101,7 @@ rotation = 90
 arcStart = -90
 arcEnd = 90
 [mount.slot]
-ammo = 20000
+ammo = -1
 [mount]
 module = "newmodule_2"
 cx = -11
@@ -110,7 +110,7 @@ rotation = -90
 arcStart = -90
 arcEnd = 90
 [mount.slot]
-ammo = 20000
+ammo = -1
 [combat]
 phi = 0.2
 ciwsMaxTime = 4

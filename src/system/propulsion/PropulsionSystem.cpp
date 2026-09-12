@@ -78,8 +78,8 @@ const char* PropulsionSystem::getModeName() const { return engine.getModeName();
 
 // ---- 引擎初始化 ----
 
-void PropulsionSystem::init(float vol, float er, float dCap, float hCap) {
-    engine.init(vol, er, dCap, hCap);
+void PropulsionSystem::init(float vol, float er, float exitDia, float dCap, float hCap) {
+    engine.init(vol, er, exitDia, dCap, hCap);
 }
 
 // ---- 尾焰渲染（转发到引擎内部 JetExhaust）----

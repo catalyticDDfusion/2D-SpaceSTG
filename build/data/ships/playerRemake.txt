@@ -87,6 +87,19 @@ yStart = 26
 yEnd = 33
 wStart = 11
 wEnd = 7
+[layer]
+material = Steel
+thickness = 0.02
+[layer.section]
+yStart = -12
+yEnd = -10
+wStart = 4
+wEnd = 7
+[layer.section]
+yStart = -10
+yEnd = 20
+wStart = 7
+wEnd = 7
 [mount]
 module = "gun_main_pPR"
 cx = 0
