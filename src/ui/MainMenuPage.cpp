@@ -1,134 +1,141 @@
 #include "MainMenuPage.h"
-#include "Utility.h"
-#include "layout/DefaultLayout.h"
+#include "layout/MainMenuLayout.h"
+#include "../shipyard/ShipConfigIO.h"
+#include "../shipyard/ShipHardware.h"
+#include "../world/ShipRenderer.h"
+#include <algorithm>
+#include <filesystem>
+#include <random>
+#include <string>
+#include <vector>
 
-using namespace HUDLayout;
-
+// ============================================================
+// 构造
+// ============================================================
+// 菜单项顺序 = 扇面从选中位（0°）往下依次展开。
+// 每项的 lambda 只调用页面的 std::function 成员，回调由 Game 事后注入
+// （保持 MainMenuState/Game 的接线方式完全不变）。
 MainMenuPage::MainMenuPage()
 {
-    // 标题
-    titleText.setText("SPACE STG");
-    titleText.setCharacterSize(FONT_SIZE_TITLE);
-    titleText.setColor(sf::Color(220, 220, 255, 255));
-    // 居中（在 onEnter 中根据窗口大小调整位置）
+    m_radial.addItem("Start Game", [this]() { if (onStartGame) onStartGame(); });
+    m_radial.addItem("Editor",     [this]() { if (onEditor)    onEditor(); });
+    m_radial.addItem("Settings",   [this]() { if (onSettings)  onSettings(); });
+    m_radial.addItem("Exit",       [this]() { if (onExitGame)  onExitGame(); });
 
-    // 开始按钮
-    startButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    startButton.setText("Start Game");
-    startButton.setColors(
-        sf::Color(40, 80, 40, 200),
-        sf::Color(60, 120, 60, 220),
-        sf::Color(20, 40, 20, 240)
-    );
-
-    // 编辑器按钮（点击后进入编辑器选择页：舰船 / 模块）
-    editorButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    editorButton.setText("Editor");
-    editorButton.setColors(
-        sf::Color(30, 60, 90, 200),
-        sf::Color(45, 90, 130, 220),
-        sf::Color(18, 36, 55, 240)
-    );
-
-    // 设置按钮（预留，点击后回调由 Game 注入）
-    settingsButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    settingsButton.setText("Settings");
-    settingsButton.setColors(
-        sf::Color(60, 60, 60, 200),
-        sf::Color(100, 100, 100, 220),
-        sf::Color(40, 40, 40, 240)
-    );
-
-    // 退出按钮
-    exitButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    exitButton.setText("Exit");
-    exitButton.setColors(
-        sf::Color(80, 40, 40, 200),
-        sf::Color(140, 60, 60, 220),
-        sf::Color(50, 20, 20, 240)
-    );
-
-    // 半透明黑色背景
+    // 半透明黑色背景（保证转盘可读）
     backgroundDim.setFillColor(sf::Color(0, 0, 0, 180));
 }
 
+// ============================================================
+// 生命周期 / 回调
+// ============================================================
+
 void MainMenuPage::onEnter() {
-    // 布局由 Game 在构造时调用一次 layoutForWindow（或者在这里做）
-    // 实际布局放在 render 前由 Game 调用 setLayout 完成
+    loadRandomPreviewShip();   // 每次进入主菜单重新随机一艘
 }
 
-void MainMenuPage::onExit() {
-    // 离开主菜单时的清理（暂无需求）
+void MainMenuPage::onExit() {}
+
+void MainMenuPage::setOnStartGame(std::function<void()> callback) { onStartGame = std::move(callback); }
+void MainMenuPage::setOnExitGame(std::function<void()> callback)  { onExitGame  = std::move(callback); }
+void MainMenuPage::setOnSettings(std::function<void()> callback)  { onSettings  = std::move(callback); }
+void MainMenuPage::setOnEditor(std::function<void()> callback)    { onEditor    = std::move(callback); }
+
+// ============================================================
+// 右侧舰船展示：随机挑模板
+// ============================================================
+// 扫描候选目录（与 ShipConfigIO::findShipFile 搜索序一致）里的 *.txt，
+// 随机打乱后逐个尝试加载，第一个成功者用于预览。
+void MainMenuPage::loadRandomPreviewShip() {
+    namespace fs = std::filesystem;
+
+    static const char* const kDirs[] = {
+        "data/ships", "assets/ships", "ships", "../data/ships", "../assets/ships"
+    };
+
+    std::vector<std::string> candidates;
+    for (const char* dir : kDirs) {
+        std::error_code ec;
+        if (!fs::is_directory(dir, ec)) continue;
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (entry.is_regular_file() && entry.path().extension() == ".txt")
+                candidates.push_back(entry.path().string());
+        }
+    }
+    if (candidates.empty()) return;
+
+    std::mt19937 rng(std::random_device{}());
+    std::shuffle(candidates.begin(), candidates.end(), rng);
+
+    for (const auto& path : candidates) {
+        std::string err;
+        if (!ShipConfigIO::load(m_previewDoc, path, &err)) continue;
+
+        m_previewArmor.ClearGeometry();
+        ShipHardware::BuildArmorGeometry(m_previewArmor, m_previewDoc.cfg);
+        m_previewArmor.SetPosition({0.f, 0.f});
+        m_previewArmor.SetRotation(0.f);
+        m_previewAngle = 0.f;
+        m_previewReady = true;
+        return;
+    }
 }
 
-void MainMenuPage::setOnStartGame(std::function<void()> callback) {
-    onStartGame = std::move(callback);
-    startButton.setCallback([this]() {
-        if (onStartGame) onStartGame();
-    });
-}
+// ============================================================
+// 布局
+// ============================================================
 
-void MainMenuPage::setOnExitGame(std::function<void()> callback) {
-    onExitGame = std::move(callback);
-    exitButton.setCallback([this]() {
-        if (onExitGame) onExitGame();
-    });
-}
-
-void MainMenuPage::setOnSettings(std::function<void()> callback) {
-    onSettings = std::move(callback);
-    settingsButton.setCallback([this]() {
-        if (onSettings) onSettings();
-    });
-}
-
-void MainMenuPage::setOnEditor(std::function<void()> callback) {
-    onEditor = std::move(callback);
-    editorButton.setCallback([this]() {
-        if (onEditor) onEditor();
-    });
-}
-
-// 供 Game 调用，根据窗口大小布局元素
 void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
-    // 使用真实窗口尺寸（全窗 default view，UI 坐标 = 窗口像素）
-    sf::Vector2u winSize = window.getSize();
-    float cx = static_cast<float>(winSize.x) / 2.f;
-    float cy = static_cast<float>(winSize.y) / 2.f;
-
-    // 标题在窗口上半部分
-    titleText.setCentered(sf::Vector2f(cx, cy + MENU_TITLE_DY));
-
-    // 背景覆盖全窗口
+    const sf::Vector2u winSize = window.getSize();
     backgroundDim.setSize(sf::Vector2f(static_cast<float>(winSize.x),
-                                        static_cast<float>(winSize.y)));
-
-    // 按钮垂直排列（间距 MENU_BTN_DY，自 MENU_FIRST_DY 起）
-    const float bx = cx - MENU_BTN_W / 2.f;
-    startButton.setPosition(sf::Vector2f(bx, cy + MENU_FIRST_DY));
-    editorButton.setPosition(sf::Vector2f(bx, cy + MENU_FIRST_DY + MENU_BTN_DY));
-    settingsButton.setPosition(sf::Vector2f(bx, cy + MENU_FIRST_DY + MENU_BTN_DY * 2.f));
-    exitButton.setPosition(sf::Vector2f(bx, cy + MENU_FIRST_DY + MENU_BTN_DY * 3.f));
+                                       static_cast<float>(winSize.y)));
+    m_radial.layoutForWindow(window);
 }
+
+// ============================================================
+// 每帧
+// ============================================================
 
 void MainMenuPage::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
-    startButton.handleEvent(event, window);
-    editorButton.handleEvent(event, window);
-    settingsButton.handleEvent(event, window);
-    exitButton.handleEvent(event, window);
+    m_radial.handleEvent(event, window);
 }
 
 void MainMenuPage::update(float deltaTime) {
-    // 主菜单无动态内容
-    (void)deltaTime;
+    m_radial.update(deltaTime);
+
+    if (m_previewReady) {
+        m_previewAngle += MainMenuLayout::SHIP_SPIN_DPS * deltaTime;
+        if (m_previewAngle >= 360.f) m_previewAngle -= 360.f;
+    }
 }
 
 void MainMenuPage::render(sf::RenderWindow& window) {
     window.draw(backgroundDim);
-    titleText.draw(window);
-    startButton.render(window);
-    editorButton.render(window);
-    settingsButton.render(window);
-    exitButton.render(window);
+    m_radial.render(window);
+
+    // ── 右侧舰船展示（整窗 view，无 viewport 裁剪 → 没有"框"）──
+    if (m_previewReady) {
+        const sf::Vector2u ws = window.getSize();
+        const float w = static_cast<float>(ws.x);
+        const float h = static_cast<float>(ws.y);
+        const float s = MainMenuLayout::SHIP_PX_PER_M;   // 像素/米
+        const float cx = w * MainMenuLayout::SHIP_CX_FRAC;
+        const float cy = h * MainMenuLayout::SHIP_CY_FRAC;
+
+        // 全窗 viewport，靠 size/center 实现缩放 + 把船原点摆到 (cx, cy)
+        sf::View pv;
+        pv.setSize({w / s, h / s});
+        pv.setCenter({(w * 0.5f - cx) / s, (h * 0.5f - cy) / s});
+        pv.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
+
+        m_previewArmor.SetPosition({0.f, 0.f});
+        m_previewArmor.SetRotation(m_previewAngle);
+
+        const sf::View saved = window.getView();
+        window.setView(pv);
+        ShipRenderer::draw(window, m_previewArmor);
+        window.setView(saved);
+    }
+
     mouseCrosshair.drawAt(window, 1.f);
 }
