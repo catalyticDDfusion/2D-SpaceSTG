@@ -31,8 +31,8 @@ enum class ModField : uint8_t {
     // Magazine
     MagMission, MagCanBeamRiding,
     MagCandidateAdd,   // 定义：追加候选弹种（下拉选项 = MissileRegistry::ids()）
-    MagSlotMissile, MagSlotCount, MagSlotNavGain,   // 槽级：弹种 id 下拉 + 数量 + 导引率 (extra=槽)
-    MagSlotFuze, MagSlotProxDist, MagSlotContactStandoff,  // 槽级：引信模式 + 近炸炸高 + 碰炸炸距 (extra=槽)
+    MagSlotMissile, MagSlotCount,   // 槽级：弹种 id 下拉 + 数量 (extra=槽)
+    // 注：导引率/引信/近炸距离不在编辑器暴露 —— 唯一来源是 cmd 层（ShipCommand::MissileTuning）
     // Ciws
     CiwsCooldown, CiwsClosingTime, CiwsCapacity,
     CiwsMat, CiwsRadius, CiwsLength, CiwsSpeed, CiwsColor, CiwsPerShot, CiwsTracerWidth,

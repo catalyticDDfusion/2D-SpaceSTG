@@ -136,7 +136,7 @@ void PlayerCmd::buildMissileCmd(ShipCommand& cmd, const InputSnapshot& in) {
 void PlayerCmd::buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canLaunchMissile) return;
 
-    // V 键 — 边沿触发 → 核拦截弹
+    // V 键 — 边沿触发 → 鼠标制导核弹（无实体目标，指向点由 FireControl 从鼠标每帧同步）
     if (in.v && !m_vWasDown) {
         cmd.launchNuke.active = true;
         // aimPoint 由 ShipPlayer 从 FireControl 读取

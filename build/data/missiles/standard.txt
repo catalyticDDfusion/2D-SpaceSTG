@@ -1,6 +1,8 @@
 # Space STG missile types — read by MissileRegistry (data/missiles/*.txt)
 # Each [missile] block defines one globally-referenced missile type by unique id.
 # Ship magazine slots reference these ids:  [module.magazine.slot] missile = <id>
+# 注：导引率/引信/近炸距离不在此定义 —— 唯一来源是 cmd 层（ShipCommand::MissileTuning）。
+#     弹种只描述"弹体 + 战斗部"；哪种战斗部决定调参里哪几项生效。
 
 # ── HVAR 对舰核弹（驾束可用：被 beam-riding 弹架引用）──
 [missile]
@@ -10,9 +12,6 @@ dryMass = 100
 propellantMass = 200
 thrust = 30000
 exhaustVelocity = 5000
-defaultFuze = Proximity
-defaultProxDist = 200
-defaultStandoff = 10
 bodyMaterial = Aluminum
 bodyThickness = 0.00499999989
 bodyLength = 2
@@ -33,9 +32,6 @@ dryMass = 100
 propellantMass = 200
 thrust = 30000
 exhaustVelocity = 6000
-defaultFuze = Contact
-defaultProxDist = 50
-defaultStandoff = 5
 bodyMaterial = Aluminum
 bodyThickness = 0.00300000003
 bodyLength = 2

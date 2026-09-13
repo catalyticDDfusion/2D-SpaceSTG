@@ -44,7 +44,7 @@ constexpr int kFormatVersion = 7;
 //   [module.launcher]
 //   [module.magazine] / [module.magazine.slot]
 //   [module.ciws] / [module.tank] / [module.engine]
-//   [combat] / [combat.nuke] / [control]
+//   [combat] / [control]
 // 顶层标量直接写在文件根部（无名节）。
 // ★ [module] 系列 = 模块定义（data/modules/*.txt 用，固有属性）；
 //   [mount] 系列 = 舰船挂载实例（位置/朝向/射界/初始备弹/长宽），固有属性由
@@ -67,7 +67,8 @@ const EnumEntry kRole[]        = { {"Hull",0}, {"Gun",1}, {"Launcher",2}, {"Maga
                                    {"Ciws",4}, {"Tank",5}, {"Engine",6}, {"Nozzle",7} };
 const EnumEntry kEngineType[]  = { {"None",0}, {"Fusion",1}, {"Chemical",2} };
 const EnumEntry kWarheadKind[] = { {"Kinetic",0}, {"Nuclear",1} };
-const EnumEntry kFuze[]        = { {"Proximity",0}, {"Contact",1} };
+// 注：导弹调参（导引率/引信/近炸距离）没有文本键 —— 唯一来源是 cmd 层硬编码的
+//     ShipCommand::MissileTuning，弹种定义与弹架槽位都不再落盘。
 const EnumEntry kFluid[]       = { {"Deut",0}, {"H2O",1} };
 const EnumEntry kMission[]     = { {"AntiShip",0}, {"Interceptor",1} };
 
@@ -99,7 +100,7 @@ struct ParseCtx {
         ModuleLauncher,
         ModuleMagazine, ModuleMagazineSlot,
         ModuleCiws, ModuleTank, ModuleEngine,
-        Combat, CombatNuke, Control
+        Combat, Control
     };
 
     ShipConfigIO::ShipDocument* doc = nullptr;
@@ -272,10 +273,6 @@ bool applyMountSlot(ParseCtx& c, const std::string& k, const std::string& v) {
             return true;
         }
         if (k == "count")           { int n; if (!parseInt(v, n)) return c.fail("bad count: '" + v + "'"); s.count = n; return true; }
-        if (k == "navGain")         return setF(c, s.navGain, v);
-        if (k == "fuze")            { int e; if (!setE(c, e, kFuze, v)) return false; s.fuze = static_cast<FuzeMode>(e); return true; }
-        if (k == "proxDist")        return setF(c, s.proxDist, v);
-        if (k == "contactStandoff") return setF(c, s.contactStandoff, v);
         return c.fail("unknown [mount.slot] key: '" + k + "'");
     }
     // Gun / Ciws：每个 [mount.slot] = 定义里对应序号的弹种槽，值 = 初始备弹（-1 = 满弹）
@@ -356,10 +353,6 @@ bool applyModuleMagazineSlot(ParseCtx& c, const std::string& k, const std::strin
         if (!def) return c.fail("unknown missile type id: '" + id + "'");
         s.missileId = c.intern(id);
         s.ammo      = *def;                        // 注册表解析拷贝（warhead = null，Build 注入）
-        // 槽引信默认回落弹种内置默认（可被下方 fuze/proxDist/contactStandoff 显式覆盖）
-        s.fuze           = def->defaultFuze;
-        s.proxDist       = def->defaultProxDist;
-        s.contactStandoff = def->defaultStandoff;
         return true;
     }
     if (k == "count") {
@@ -367,14 +360,6 @@ bool applyModuleMagazineSlot(ParseCtx& c, const std::string& k, const std::strin
         s.count = std::max(0, n);
         return true;
     }
-    if (k == "navGain") return setF(c, s.navGain, v);
-    if (k == "fuze") {
-        int e; if (!setE(c, e, kFuze, v)) return false;
-        s.fuze = static_cast<FuzeMode>(e);
-        return true;
-    }
-    if (k == "proxDist")        return setF(c, s.proxDist, v);
-    if (k == "contactStandoff") return setF(c, s.contactStandoff, v);
     return c.fail("unknown [module.magazine.slot] key: '" + k + "'");
 }
 
@@ -432,14 +417,6 @@ bool applyCombat(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [combat] key: '" + k + "'");
 }
 
-bool applyCombatNuke(ParseCtx& c, const std::string& k, const std::string& v) {
-    CombatDef::NukeProfile& n = c.doc->cfg.combat.nuke;
-    if (k == "proxDist")       return setF(c, n.proxDist, v);
-    if (k == "contactStandoff")return setF(c, n.contactStandoff, v);
-    if (k == "navGain")        return setF(c, n.navGain, v);
-    return c.fail("unknown [combat.nuke] key: '" + k + "'");
-}
-
 bool applyControl(ParseCtx& c, const std::string& k, const std::string& v) {
     ControlDef& cd = c.doc->cfg.control;
     if (k == "throttleMin")    return setF(c, cd.throttleMin, v);
@@ -493,7 +470,6 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     if (name == "module.tank")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleTank; return true; }
     if (name == "module.engine")                  { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleEngine; return true; }
     if (name == "combat")                         { c.sub = ParseCtx::Sub::Combat; return true; }
-    if (name == "combat.nuke")                    { c.sub = ParseCtx::Sub::CombatNuke; return true; }
     if (name == "control")                        { c.sub = ParseCtx::Sub::Control; return true; }
     return c.fail("unknown section: [" + name + "]");
 }
@@ -515,7 +491,6 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
     case ParseCtx::Sub::ModuleTank:              return applyModuleTank(c, k, v);
     case ParseCtx::Sub::ModuleEngine:            return applyModuleEngine(c, k, v);
     case ParseCtx::Sub::Combat:                  return applyCombat(c, k, v);
-    case ParseCtx::Sub::CombatNuke:              return applyCombatNuke(c, k, v);
     case ParseCtx::Sub::Control:                 return applyControl(c, k, v);
     }
     return c.fail("internal: unhandled section");
@@ -889,10 +864,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
                 f << "[mount.slot]\n";
                 f << "missile = " << S(s.missileId) << "\n";
                 f << "count = "  << I(s.count) << "\n";
-                f << "navGain = " << F(s.navGain) << "\n";
-                f << "fuze = "            << enumStr(kFuze, static_cast<int>(s.fuze)) << "\n";
-                f << "proxDist = "        << F(s.proxDist) << "\n";
-                f << "contactStandoff = " << F(s.contactStandoff) << "\n";
             }
             break;
         }
@@ -917,10 +888,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "maxBatchesPerShip = " << I(cfg.combat.maxBatchesPerShip) << "\n";
     f << "maxBatchesGlobal = "  << I(cfg.combat.maxBatchesGlobal) << "\n";
     f << "batchSize = "         << I(cfg.combat.batchSize) << "\n";
-    f << "[combat.nuke]\n";
-    f << "proxDist = "        << F(cfg.combat.nuke.proxDist) << "\n";
-    f << "contactStandoff = " << F(cfg.combat.nuke.contactStandoff) << "\n";
-    f << "navGain = "         << F(cfg.combat.nuke.navGain) << "\n";
 
     f << "[control]\n";
     f << "throttleMin = "    << F(cfg.control.throttleMin) << "\n";

@@ -31,14 +31,16 @@ public:
     // ★ 导弹自持的战斗部实例（构造时由弹种 warheadDef 自造）。引爆经 detonate()。
     std::unique_ptr<Warhead> m_warhead;
 
-    // 制导 & 引信
+    // 制导 & 引信（构造时从 LaunchCommand 快照，挂载后冻结）
+    // ★ 前三项由 cmd 层下发（ShipCommand::MissileTuning），此处的默认值仅为占位 ——
+    //   Missile 构造一律从 cmd 覆盖。碰炸距离全弹统一，用共享常量。
     Body*        m_target         = nullptr;
     bool         m_targetDied     = false;  // cleanup 置位 → Missile::update 3s 自毁
     int          m_batchId        = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
     float        m_navGain        = 2.f;
     FuzeMode     m_fuze           = FuzeMode::Proximity;
     float        m_proxFuseDist   = 200.f;
-    float        m_contactStandoff = 10.f;
+    float        m_contactStandoff = kMissileContactStandoff;
     sf::Vector2f m_prevPos;
     sf::Vector2f        m_aimPoint;         // 静态飞行方向点
     const sf::Vector2f* m_aimSource = nullptr; // ★ 动态指向源（驾束制导）

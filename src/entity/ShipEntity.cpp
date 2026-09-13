@@ -75,6 +75,14 @@ void ShipEntity::syncVisuals() {
     armor.SetRotation(angle + 90.f);
 }
 
+// 出生定向：直写 Body::angle（public，Body.h「子类/友元可读写」段）+ 同步装甲世界位姿。
+// 必须 sync：装甲位姿由 hullOrigin()/angle 推导，不 sync 则首帧渲染/碰撞用的是旧位姿。
+// 玩家船构造函数不调 syncVisuals，此处顺带补上其出生位姿。
+void ShipEntity::setSpawnAngle(float deg) {
+    angle = deg;
+    syncVisuals();
+}
+
 void ShipEntity::integrateFrame(float dt) {
     recomputeMassFromFuel();
     Body::update(dt);
@@ -146,8 +154,9 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     if (cmd.launchNuke.active) m_fireControl.triggerNuke();
 
     // ── 4. 火控评估：每帧一次，拦截批次直接入 hw.interceptorQueue ──
+    // 拦截弹调参随 cmd 传入（FireControl 不持有配置，只按 cmd 快照成拦截请求）
     auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                           m_hardware);
+                                           m_hardware, cmd.interceptorTuning);
 
     // ── 5. CIWS（目标由 FireControl 分配, 所有存活炮台共享同一目标）──
     {
@@ -171,16 +180,15 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
             const int slotIdx = m_hardware.findSlotByRole(true, 1, &mag);   // 反舰 → 优先核战斗部槽
             const MissileAmmoType* ammo = mag ? mag->getSlotAmmo(slotIdx) : nullptr;
             if (ammo) {
-                const float navGain = mag->getSlotNavGain(slotIdx);   // ★ 导引率随槽（下单时快照）
-                const FuzeMode fuze = mag->getSlotFuze(slotIdx);      // ★ 引信模式随槽
+                // ★ 调参来自 cmd（下单时快照，挂载后冻结）；动能 ASM 会在弹内自行忽略引信/近炸
                 for (int i = 0; i < fcOrders.asmCount; ++i) {
                     LaunchCommand lc;
                     lc.target          = fcOrders.asmTarget;
                     lc.missileId       = ammo->id;
-                    lc.navGain         = navGain;
-                    lc.fuze            = fuze;
-                    lc.proxDist        = mag->getSlotProxDist(slotIdx);
-                    lc.contactStandoff = mag->getSlotContactStandoff(slotIdx);
+                    lc.navGain         = cmd.asmTuning.navGain;
+                    lc.fuze            = cmd.asmTuning.fuze;
+                    lc.proxDist        = cmd.asmTuning.proxDist;
+                    lc.contactStandoff = kMissileContactStandoff;
                     m_hardware.asmQueue.push_back(lc);
                 }
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
@@ -192,16 +200,15 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
         }
 
         // 驾束核弹 — 入 asmQueue（beam-riding 弹架）
+        // ★ 本弹不参与调参：无实体目标 → 不制导（navGain 无读取点）、不能近炸（proxDist 无读取点）、
+        //   不进碰撞判定（contactStandoff 无读取点）；引爆走空格（PlayingState::detonateBeamNukes）。
+        //   因此这里只给"驾束指向源 + 弹种"两项，其余留 LaunchCommand 兜底值。
         if (fcOrders.launchNuke) {
             if (const MissileMagazine* mag = m_hardware.findBeamRidingMagazine()) {
-                const MissileAmmoType* ammo = mag->getSlotAmmo(0);   // 驾束弹架第一个槽的弹种
+                const MissileAmmoType* ammo = mag->getSlotAmmo(0);   // 驾束弹架首槽（弹种由数据决定）
                 LaunchCommand lc;
                 lc.aimSource       = m_fireControl.nukeAimSource();  // ★ 驾束制导
                 lc.missileId       = ammo ? ammo->id : nullptr;
-                lc.navGain         = m_hardware.combat.nuke.navGain;
-                lc.fuze            = FuzeMode::Proximity;
-                lc.proxDist        = m_hardware.combat.nuke.proxDist;
-                lc.contactStandoff = m_hardware.combat.nuke.contactStandoff;
                 m_hardware.asmQueue.push_back(lc);
                 totalQueued++;
             }

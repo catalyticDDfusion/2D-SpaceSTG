@@ -60,7 +60,7 @@ cx = 0
 cy = 35
 rotation = 0
 [mount]
-module = "launcher_slow_eER"
+module = "launcher_fast_eER"
 cx = -10
 cy = -15
 rotation = 0
@@ -72,17 +72,9 @@ rotation = 0
 [mount.slot]
 missile = "N_ASV"
 count = 64
-navGain = 2
-fuze = Contact
-proxDist = 200
-contactStandoff = 10
 [mount.slot]
 missile = "KE_IV"
 count = 256
-navGain = 5
-fuze = Contact
-proxDist = 200
-contactStandoff = 10
 [mount]
 module = "launcher_fast_eER"
 cx = 10
@@ -101,7 +93,7 @@ rotation = 90
 arcStart = -90
 arcEnd = 90
 [mount.slot]
-ammo = 20000
+ammo = -1
 [mount]
 module = "newmodule_2"
 cx = -11
@@ -110,7 +102,7 @@ rotation = -90
 arcStart = -90
 arcEnd = 90
 [mount.slot]
-ammo = 20000
+ammo = -1
 [combat]
 phi = 0.2
 ciwsMaxTime = 4
@@ -120,10 +112,6 @@ asmSalvoCount = 4
 maxBatchesPerShip = 1
 maxBatchesGlobal = 2
 batchSize = 2
-[combat.nuke]
-proxDist = 300
-contactStandoff = 10
-navGain = 2
 [control]
 throttleMin = 0.25
 throttleMax = 4

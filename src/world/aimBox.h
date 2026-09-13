@@ -76,6 +76,32 @@ public:
               const ShipEntity& ship, sf::Vector2f mouseWorldPos = {}) override;
 };
 
+// ============================================================
+// levelTargetBox — 关卡目标空域
+// ============================================================
+// AimBox 家族的一员，但目标不是实体：没有 owner、没有速度、不参与点击命中。
+// 数据来自 Levels::Condition（point + radius），即"飞到这块空域去"的目标区。
+//
+// ★ 两套尺寸单位，别混：
+//   - 矩形本身是【世界尺寸】——长宽直接取自条件的 size。缩放时它跟地形一起
+//     变大变小，因为它标的是真实空域，不是界面装饰。
+//   - 角标笔画与箭头是【固定屏幕尺寸】——世界尺寸 × zoom = 屏幕常数（同本文件
+//     其余框的算法），不管缩放到哪一级，线都等粗、箭头都等大。
+// ============================================================
+class levelTargetBox : public AimBox {
+public:
+    // 设定目标空域：center = 矩形中心（世界坐标），size = 长宽（全宽/全高，世界单位）。
+    // 不走 AimBox::update —— 它要 vel/owner，此处两者皆无意义。
+    void setRegion(sf::Vector2f center, sf::Vector2f size);
+
+    // 目标空域整体在屏外时退回 AimBox 家族通用的边缘标记（否则玩家完全看不到目标）。
+    void draw(sf::RenderWindow& window, float zoom,
+              const ShipEntity& ship, sf::Vector2f = {}) override;
+
+private:
+    sf::Vector2f m_halfSize;   // 半长宽（世界单位）—— 绘制用，由 size × 0.5 预折算
+};
+
 // 鼠标十字指示器 — 非 AimBox 语义，独立方法
 class MouseCrosshair {
 public:

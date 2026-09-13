@@ -1,4 +1,5 @@
 #pragma once
+#include "../system/weapon/MissileAmmoType.h"   // MissileTuning / FuzeMode
 #include <SFML/System/Vector2.hpp>
 
 // ============================================================
@@ -33,13 +34,23 @@ struct ShipCommand {
         bool fire        = false;
     } gun;
 
+    // ── 导弹调参（cmd 是唯一来源；弹种定义 / 弹架槽位都不再持有）──
+    // ★ 按用途分两套预设。哪几项生效由弹头类型自行决定（动能弹头忽略引信与近炸距离，
+    //   核弹头三项全吃）—— 见 MissileTuning，不需要额外的标志位或分支。
+    // ★ 拦截弹这套由 FireControl 读取后塞进拦截批次。引信/近炸距离当前用不上
+    //   （拦截弹是动能弹头），一并发布是为了将来换核拦截弹时自动生效。
+    MissileTuning asmTuning         { 2.f, FuzeMode::Contact,   200.f };
+    MissileTuning interceptorTuning { 20.f, FuzeMode::Proximity, 200.f };
+
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
     struct LaunchASM {
         bool active = false;
         int  count  = 0;    // 单轮投送量(发)；0 = 用 ShipConfig.combat.asmSalvoCount
     } launchASM;
 
-    // ── 核拦截弹（玩家 V 键触发）──
+    // ── 鼠标制导核弹（玩家 V 键触发）──
+    // ★ 不是拦截弹：本弹没有实体目标，靠驾束制导 —— 玩家鼠标实时指定世界指向点，
+    //   由 PlayingState 每帧同步进 FireControl，再经 LaunchCommand::aimSource 交给导弹逐帧回读。
     struct LaunchNuke {
         bool active = false;
     } launchNuke;

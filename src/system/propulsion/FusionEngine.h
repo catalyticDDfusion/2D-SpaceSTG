@@ -53,7 +53,10 @@ public:
     FusionEngine();
     ~FusionEngine();
 
-    void init(float reactorVolume, float expansionRatio,
+    // 装配期初始化 (参数全部来自模块几何/储罐, 见 ShipHardware::Build):
+    //   反应堆容积 (Engine 模块) / 膨胀比 (Engine 模块) / 喷口出口直径 (Nozzle 模块)
+    //   / 氘、水容量 (Tank 模块)
+    void init(float reactorVolume, float expansionRatio, float exitDiameter_m,
               float deutCapacity_kg, float h2oCapacity_kg);
 
     // --- 每帧控制输入 ---
@@ -108,6 +111,9 @@ public:
 private:
     float throttleToGoalP(float t) const;
     float computeWaterW() const;      // w = P_esc / E_H2O
+
+    // 点火配方: 冷堆初值 + 待机目标 + 喷管参数。init() 冷启动与 cmdStartup() 复燃共用。
+    void igniteReactor();
 
     Reacter*      reactor;
     FusionNozzle* nozzle;
