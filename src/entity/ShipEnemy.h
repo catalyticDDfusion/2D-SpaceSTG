@@ -53,8 +53,14 @@ private:
     // 化学推进: 从储罐抽 H2O 反应质量, 按火箭方程施加推力
     void applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir);
 
+    // ── 尾焰（物理积分后提交: 此时装甲位姿已同步, 锚点才准）──
+    void submitExhaust();
+
     // ── 外观 ──
     SimpleExhaustRenderer* m_exhaust = nullptr;
+
+    // ── 尾焰状态（每帧由 executeCommand / applyThrustFromFluid 刷新）──
+    bool  m_thrustActive = false;  // 本帧真的抽到工质并施力 (储罐抽空 → 熄火；透明度写死不受油门影响)
 
     // ── 推进参数 (从引擎模块读) ──
     float m_maxThrust_N         = 0.f;   // 最大推力 (N)
