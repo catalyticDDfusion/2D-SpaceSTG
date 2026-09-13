@@ -39,12 +39,16 @@ void ExhaustImpingement::update(const ShipEntity& player,
                                  float tanO, float tanH) {
     if (thrustForce < 1.f) return;
 
-    float rad = player.angle * 3.14159265f / 180.f;
-    sf::Vector2f backDir(-std::cos(rad), -std::sin(rad));
-
-    int nid = player.armor.FindModule("Nozzle");
-    if (nid < 0) return;
-    sf::Vector2f nPos = player.armor.GetModuleWorldCenter(nid);
+    // ★ 喷口锚点必须与尾焰本体【同源】：走 ShipEntity::plumeNozzle()
+    //   (= m_hardware.nozzleModuleId，装配期按 ModuleRole::Nozzle 解析)。
+    //   旧写法 armor.FindModule("Nozzle") 是按【模块名】精确匹配字符串，而模块定义里
+    //   name = "nozzle_pPR" / "nozzle_eEG"（名字 = id），只有 role = Nozzle 标识喷管，
+    //   因此 FindModule("Nozzle") 恒返回 -1 → 本函数恒提前返回 →
+    //   m_data 恒为空 → 遮挡列表恒为空 → 尾焰阴影永不出现。
+    //   顺带收益：anchor 由「模块甲片质心」换成「喷口尾缘」（与 shader 的 nozzlePos
+    //   严格同点），backDir 也改用真实喷流轴向而非 player.angle 反推。
+    sf::Vector2f nPos, backDir;
+    if (!player.plumeNozzle(nPos, backDir)) return;
 
     float angleO   = std::atan(tanO);
     float angleH   = std::atan(tanH);
