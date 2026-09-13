@@ -2,7 +2,6 @@
 #include "PlayingState.h"
 #include "MainMenuState.h"
 #include "LevelSelectState.h"
-#include "BriefingState.h"
 #include "PausedState.h"
 #include "SettingsState.h"
 #include "EditorState.h"
@@ -34,26 +33,20 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
     auto mainMenu = std::make_unique<MainMenuState>();
     mainMenu->setWindow(&window);
     mainMenu->setOnStartGame([&fsm, &window]() {
-        // Start Game → 关卡选择(压栈) → 选关 → 简报(压栈) → Launch → 清栈进入 Playing。
-        // 每层 Return 按钮 / Esc 由各状态 onBack 处理：pop 回上一层。
+        // Start Game → 关卡选择(压栈) → 选关 → 直接清栈进入 Playing。
+        // （独立简报页已废弃：简报内容并入关卡选择页右侧，选关即进入。）
+        // Return / Esc 由各状态 onBack 处理：pop 回上一层。
         auto levelSelect = std::make_unique<LevelSelectState>();
         levelSelect->setWindow(&window);
         levelSelect->setOnBack([&fsm]() { fsm.pop(); });   // 选关 Esc/Return → 回主菜单
         levelSelect->setOnSelectLevel([&fsm, &window](int levelId) {
-            auto briefing = std::make_unique<BriefingState>(levelId);
-            briefing->setWindow(&window);
-            briefing->setOnBack([&fsm]() { fsm.pop(); });   // 简报 Esc/Return → 回关卡选择
-            briefing->setOnStart([&fsm, &window, levelId]() {
-                // levelId 是外层 lambda 的形参 → 必须按值捕获（按引用会在外层返回后悬垂）。
-                // 清空(主菜单/选关/简报)整栈后，Playing 作为根状态进入游戏；
-                // 之后暂停→回主菜单的既有 double-pop + buildMainMenu 逻辑可正常工作。
-                fsm.clear();
-                auto playing = std::make_unique<PlayingState>();
-                playing->setWindow(&window);
-                playing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
-                fsm.push(std::move(playing));
-            });
-            fsm.push(std::move(briefing));
+            // 清空(主菜单/选关)整栈后，Playing 作为根状态进入游戏；
+            // 之后暂停→回主菜单的既有 double-pop + buildMainMenu 逻辑可正常工作。
+            fsm.clear();
+            auto playing = std::make_unique<PlayingState>();
+            playing->setWindow(&window);
+            playing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
+            fsm.push(std::move(playing));
         });
         fsm.push(std::move(levelSelect));
     });

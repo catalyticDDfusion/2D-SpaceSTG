@@ -11,6 +11,9 @@
 !CMakeLists.txt
 !README.md
 !AGENT.md
+!build.sh
+!build.bat
+!Makefile
 
 # --- 第三步：白名单：源代码目录 ---
 !src/
