@@ -572,6 +572,14 @@ void PlayingState::update(float deltaTime) {
                 eArmors.push_back(&e.armor);
                 eVelocities.push_back(e.getVelocity());
             }
+            // ★ 非己方导弹（敌方弹）：与甲片损伤同一套逻辑 —— ProcessExhaust 逐甲片热剥蚀，
+            //   烧穿 FragileBreachThreshold(5%) → Missile::isDead() 自然失效，无需额外接线。
+            //   己方导弹免疫自己的尾焰；目标列表语义与 solidImpact::run / detonateBeamNukes 一致。
+            for (auto& m : m_missiles) {
+                if (m.isDead() || m.ownerType == 0) continue;
+                eArmors.push_back(&m.getArmor());
+                eVelocities.push_back(m.getVelocity());
+            }
             exhaust::applyArmorDamage(eArmors, eVelocities,
                                       nPos, backDir,
                                       m_playerShip->m_propulsion.getTanO(),
@@ -842,7 +850,8 @@ void PlayingState::render(sf::RenderWindow& window) {
         }
     }
     m_playerBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
-    m_mouseCrosshair.drawAt(window, m_currentZoom);
+    // ★ 自绘准星不在此处画：本层早于 UI / 结算面板，在此绘制会被面板盖住。
+    //   准星统一在本函数末尾（UI 之后）绘制。
 
     // ── 关卡目标空域（∟ 角标矩形 + 不随缩放的 ↓ 箭头）──
     // 只有带区域参数的条件（MoveTo / OutOfArea）才画得出；其余步骤类型无区域。
@@ -890,4 +899,12 @@ void PlayingState::render(sf::RenderWindow& window) {
             m_levelStepText.draw(window);
         }
     }
+
+    // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
+    // ★ 必须在 UI / 关卡结算面板之后：指针是交互主体，不能被面板盖住。
+    //   位置换算用 view（mapPixelToCoords）→ 切回世界 view 绘制（尺寸随 zoom），
+    //   画完恢复 uiView（保持本函数退出时的 view 与原有约定一致）。
+    window.setView(m_gameView);
+    m_mouseCrosshair.drawAt(window, m_currentZoom);
+    window.setView(m_uiView);
 }
