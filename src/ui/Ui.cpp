@@ -21,8 +21,9 @@ ReactorParamsInstrument::ReactorParamsInstrument(float x, float y)
     , m_pressure(5, 9, SLIDER_BAR_W, LOGBAR_H, "PRES", false, SLIDER_BAR, SLIDER_BACKING)
     , m_kevSlider(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0", 0,
                   false, SLIDER_BAR, SLIDER_BACKING)
+    , m_exhaustVel_mps(3, 7, SLIDER_BAR_W, LOGBAR_H, "Ve", false, SLIDER_BAR, SLIDER_BACKING)
+
 {
-    m_kevSlider.setShowValue(false);   // 无数值读数，只留血条
     // 左上角：自上而下位移排布（固定布局，不做动态适配）
     float yy = y;
     const float dx = x;
@@ -33,7 +34,8 @@ ReactorParamsInstrument::ReactorParamsInstrument(float x, float y)
     m_massFlow.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
     m_power.setPosition(sf::Vector2f(dx, yy));                  yy += LEFT_READOUT_DY;
     m_pressure.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
-    m_kevSlider.setPosition(sf::Vector2f(dx, yy));
+    m_kevSlider.setPosition(sf::Vector2f(dx, yy));              yy += LEFT_READOUT_DY;
+    m_exhaustVel_mps.setPosition(sf::Vector2f(dx, yy));
 }
 
 void ReactorParamsInstrument::bind(const TelemetrySnapshot& snap) {
@@ -53,9 +55,7 @@ void ReactorParamsInstrument::bind(const TelemetrySnapshot& snap) {
     m_power_W       = snap.fusionPower_MW   * 1e6f;
     m_pressure_Pa   = snap.reactorPressure_MPa * 1e6f;
     m_tempKeV       = snap.reactorTemp_keV;
-    m_overloading   = snap.overloading;
-    // 过载警示：血条转危险红（无数值读数，靠颜色表达状态）
-    m_kevSlider.setBarColor(m_overloading ? TEXT_DANGER : SLIDER_BAR);
+    m_exhaustVel = snap.exhaustVel_mps;
 }
 
 void ReactorParamsInstrument::render(sf::RenderWindow& window) {
@@ -69,7 +69,8 @@ void ReactorParamsInstrument::render(sf::RenderWindow& window) {
     m_massFlow.render(window, m_massFlow_kgs, "kg/s");
     m_power.render(window, m_power_W, "W", outputFormat::Style::Prefix);
     m_pressure.render(window, m_pressure_Pa, "Pa", outputFormat::Style::Prefix);
-    m_kevSlider.render(window, m_tempKeV);   // 线性条，无值文本，过载色在 bind 中已设
+    m_kevSlider.render(window, m_tempKeV, 0.f, m_tempKeV, "keV");
+    m_exhaustVel_mps.render(window, m_exhaustVel, "m/s", outputFormat::Style::Prefix);
 }
 
 // ============================================================
@@ -177,6 +178,9 @@ void SliderBankInstrument::bind(const TelemetrySnapshot& snap) {
     m_pwrVal   = snap.throttle * 100.f;
     m_abVal    = snap.afterburner * 100.f;
     m_accelVal = snap.accel_gees;
+    m_overloading   = snap.overloading;
+    // 过载警示：血条转危险红（无数值读数，靠颜色表达状态）
+    m_accelSlider.setBarColor(m_overloading ? TEXT_DANGER : SLIDER_BAR);
 }
 
 void SliderBankInstrument::render(sf::RenderWindow& window) {
