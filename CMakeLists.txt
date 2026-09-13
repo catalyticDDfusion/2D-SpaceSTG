@@ -21,22 +21,6 @@ list(APPEND SOURCES "addon/fusion/fusion.cpp" "addon/fusion/nozzle.cpp")
 # 告诉 CMake 我们要生成 main.exe
 add_executable(main WIN32 ${SOURCES})
 
-# 静态链接 SFML（无需外部 DLL）
-target_compile_definitions(main PRIVATE SFML_STATIC)
-
-# ★ 静态链接 MinGW 运行时（libstdc++/libgcc/winpthread），
-#   生成的 main.exe 不再依赖外置的 libstdc++-6.dll 等，
-#   发给别人只需 exe + 资源，避免"无法定位程序输入点"。
-#   想改回动态：删掉下面这几行重新编译即可。
-target_link_options(main PRIVATE
-    -static
-    -static-libgcc
-    -static-libstdc++
-)
-
-# SFML 头文件路径
-target_include_directories(main PRIVATE "${CMAKE_SOURCE_DIR}/SFML-3.1.0/include")
-
 # 项目源码路径（按子目录分层引用）
 target_include_directories(main PRIVATE
     "${CMAKE_SOURCE_DIR}/src"
@@ -58,23 +42,57 @@ target_include_directories(main PRIVATE
     "${CMAKE_SOURCE_DIR}/addon/fusion"
 )
 
-# SFML 库目录
-target_link_directories(main PRIVATE "${CMAKE_SOURCE_DIR}/SFML-3.1.0/lib")
+# ============================================================
+# SFML 依赖：两种来源自动切换（跨平台，不动同学的 Windows 工作流）
+#   1) vendored 静态包 SFML-3.1.0/（Windows/MinGW 发布用，静态链接无需 DLL）
+#   2) 系统安装的 SFML（Linux 开发机，find_package 导入 target）
+# ============================================================
+set(SFML_VENDORED_DIR "${CMAKE_SOURCE_DIR}/SFML-3.1.0")
+if(EXISTS "${SFML_VENDORED_DIR}/include" AND EXISTS "${SFML_VENDORED_DIR}/lib")
+    message(STATUS "SpaceSTG: 使用 vendored SFML（${SFML_VENDORED_DIR}）")
 
-# 链接 SFML 静态库（-s 后缀）+ 所有依赖
-target_link_libraries(main PRIVATE
-    sfml-main
-    sfml-graphics-s
-    sfml-window-s
-    sfml-system-s
-    sfml-audio-s
-    # SFML 音频依赖
-    flac vorbisenc vorbisfile vorbis ogg
-    # SFML 图形/窗口依赖
-    freetype harfbuzz
-    # 网络/系统依赖 (mbedTLS)
-    mbedcrypto mbedtls mbedx509
-    ssh2
-    # Windows 系统库
-    opengl32 winmm gdi32 ws2_32
-)
+    # 静态链接 SFML（无需外部 DLL）
+    target_compile_definitions(main PRIVATE SFML_STATIC)
+
+    # ★ 静态链接 MinGW 运行时（libstdc++/libgcc/winpthread），
+    #   生成的 main.exe 不再依赖外置的 libstdc++-6.dll 等，
+    #   发给别人只需 exe + 资源，避免"无法定位程序输入点"。
+    #   想改回动态：删掉下面这几行重新编译即可。
+    target_link_options(main PRIVATE
+        -static
+        -static-libgcc
+        -static-libstdc++
+    )
+
+    target_include_directories(main PRIVATE "${SFML_VENDORED_DIR}/include")
+    target_link_directories(main PRIVATE "${SFML_VENDORED_DIR}/lib")
+
+    # 链接 SFML 静态库（-s 后缀）+ 所有依赖
+    target_link_libraries(main PRIVATE
+        sfml-main
+        sfml-graphics-s
+        sfml-window-s
+        sfml-system-s
+        sfml-audio-s
+        # SFML 音频依赖
+        flac vorbisenc vorbisfile vorbis ogg
+        # SFML 图形/窗口依赖
+        freetype harfbuzz
+        # 网络/系统依赖 (mbedTLS)
+        mbedcrypto mbedtls mbedx509
+        ssh2
+        # Windows 系统库
+        opengl32 winmm gdi32 ws2_32
+    )
+else()
+    message(STATUS "SpaceSTG: 未发现 vendored SFML，改用系统 SFML (find_package)")
+
+    # 系统动态 SFML：SFML::* 导入 target 自带 include/lib/依赖，无需 SFML_STATIC
+    find_package(SFML 3 REQUIRED COMPONENTS Graphics Window System Audio)
+    target_link_libraries(main PRIVATE
+        SFML::Graphics
+        SFML::Window
+        SFML::System
+        SFML::Audio
+    )
+endif()

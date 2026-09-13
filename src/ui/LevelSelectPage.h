@@ -1,16 +1,20 @@
 #pragma once
 #include "Page.h"
 #include "Widget.h"
+#include "RadialMenu.h"          // 与主菜单一致的放射转盘
 #include "../world/aimBox.h"
 #include <functional>
 #include <vector>
 
+namespace Levels { struct LevelDef; }   // 前置声明（仅用指针）
+
 // ============================================================
-// LevelSelectPage — 关卡选择页面
+// LevelSelectPage — 关卡选择页面（主菜单一致的转盘风格）
 // ============================================================
-// 结构照抄 MainMenuPage：半透明背景 + 标题 + 按钮纵排 + 鼠标指示。
-// 关卡按钮【由 Levels::allLevels() 动态生成】（数量 = 关卡表条目数，顺序 = 表顺序），
-// 新增关卡只需改关卡表，无需改本页；再加一个 Return 按钮。
+// 转盘：关卡项（由 Levels::allLevels() 动态生成）+ 末尾一项 "Return"。
+// 选中项吸附在左侧固定位置，右侧显示【当前选中关卡】的简报（名字 + 正文）。
+// 交互：点击/回车选中项 = 进入该关（Return 则返回上一层）。
+// 原独立简报页已废弃，简报内容并入本页右侧。
 // ============================================================
 
 class LevelSelectPage : public Page {
@@ -23,7 +27,7 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // 回调设置接口：选中某关（传关卡表中该条的 id，即标识符而非下标）／返回上一层
+    // 回调设置接口：进入某关（传关卡 id）／返回上一层
     void setOnSelectLevel(std::function<void(int)> callback);
     void setOnBack(std::function<void()> callback);
 
@@ -31,11 +35,15 @@ public:
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:
-    TextRender titleText;
-    std::vector<Button> levelButtons;  // 每关一个，索引与 Levels::allLevels() 对齐
-    Button returnButton;
-    MouseCrosshair mouseCrosshair; // 鼠标指示
+    const Levels::LevelDef* previewLevel() const;   // 当前选中关卡（选中 Return 时为空）
+
+    RadialMenu m_radial;
+    MouseCrosshair mouseCrosshair;
     sf::RectangleShape backgroundDim;
+
+    // ── 右侧简报 ──
+    TextRender briefTitle;   // 关卡名
+    TextRender briefText;    // 简报正文（\n 换行）
 
     std::function<void(int)> onSelectLevel;
     std::function<void()> onBack;
