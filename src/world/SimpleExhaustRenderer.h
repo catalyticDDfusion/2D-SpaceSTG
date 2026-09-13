@@ -10,6 +10,7 @@ struct SimpleExhaustState {
     sf::Vector2f direction;      // 喷流方向（单位向量，背离船体）
     float length       = 30.f;   // 可见长度（世界单位 m）
     float halfAngleDeg = 45.f;   // 扩散半角（度，默认 45°→全角 90°）
+    float nearHalf     = 1.5f;   // 近端(喷口)半宽 = 梯形短边/2（世界单位 m）
     float opacity      = 0.7f;   // 初始透明度 (0~1)
     sf::Color color    = sf::Color::White;
     bool   active      = false;
