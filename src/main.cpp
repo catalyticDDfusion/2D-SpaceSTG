@@ -1,14 +1,15 @@
-#include <SFML/Graphics.hpp>
-#include <SFML/Window.hpp>
-#include <cstdlib>
-#include <ctime>
 #include "Game.h"
 #include "world/music.h"
+#include <SFML/Graphics.hpp>
+#include <SFML/Window.hpp>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
 
 // ==== [TEST] 分配控制台查看 printf 输出 发布前删除 ====
 #ifdef _WIN32
 #include <windows.h>
-#include <cstdio>
 #endif
 // ==== [TEST END] ====
 
@@ -32,45 +33,98 @@ extern "C" {
 }
 #endif
 
-int main() {
-    // ==== [TEST] ====
+// ============================================================
+// CLI 帮助（-h / --help）
+// ============================================================
+// 在创建窗口前打印玩法说明并退出。
+// ★ 内容以实际输入代码为准，不要抄 README（README 操控表已过时）：
+//   船体旋转/推进  → src/cmd/PlayerCmd.cpp（buildRotationCmd/buildThrustCmd）
+//   开火/锁定/缩放/暂停/线框 → src/states/PlayingState.cpp（handleEvent）
+//   反应堆模式     → src/ui/ReactorTelegraph.cpp（右上角车钟扇弧，非键盘）
+// 改动键位时，本函数与上述文件需同步。
+namespace {
+
+void printHelp(const char *exeName) {
+  std::printf(
+      "Space STG - 2D 太空射击游戏（刚体物理模拟）\n"
+      "\n"
+      "用法:\n"
+      "  %s              启动游戏\n"
+      "  %s -h | --help  显示本帮助并退出\n"
+      "\n"
+      "运行前请确保当前目录下存在 assets/ 与 data/（编译产物在 build/，\n"
+      "请先 cd build 再运行，否则资源与着色器会加载失败）。\n"
+      "\n"
+      "飞船操控:\n"
+      "  Q / E           船体左转 / 右转（船头朝向由 Q/E 控制）\n"
+      "  W               沿船头方向推进（松开即停推）\n"
+      "  Z / X           油门增减\n"
+      "  LShift / LCtrl  加力燃烧室增减\n"
+      "  鼠标移动        炮塔指向鼠标（不改变船头朝向）\n"
+      "  鼠标左键        按住开火；单击可锁定光标下的敌舰\n"
+      "  鼠标滚轮        缩放视野\n"
+      "\n"
+      "武器:\n"
+      "  C               对舰导弹批次（锁定最近敌人）\n"
+      "  V               发射核拦截弹\n"
+      "  空格            引爆己方驾束核弹（当前位置空爆）\n"
+      "\n"
+      "系统:\n"
+      "  反应堆模式      点击右上角车钟扇弧切换档位\n"
+      "  Esc             暂停\n"
+      "  F9              切换舰船渲染 / 线框调试\n"
+      "  鼠标右键        调试：在光标处生成一枚敌方核导弹\n",
+      exeName, exeName);
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  // ==== [TEST] ====
 #ifdef _WIN32
-    AllocConsole();
-    FILE* fp;
-    freopen_s(&fp, "CONOUT$", "w", stdout);
-    freopen_s(&fp, "CONOUT$", "w", stderr);
+  AllocConsole();
+  FILE *fp;
+  freopen_s(&fp, "CONOUT$", "w", stdout);
+  freopen_s(&fp, "CONOUT$", "w", stderr);
 #endif
-    // ==== [TEST END] ====
+  // ==== [TEST END] ====
 
-    // 初始化随机数种子
-    std::srand(static_cast<unsigned>(std::time(nullptr)));
+  // CLI: -h / --help → 打印玩法说明后退出（不创建窗口、不初始化音频）
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "-h") == 0 ||
+        std::strcmp(argv[i], "--help") == 0) {
+      printHelp(argv[0]);
+      return 0;
+    }
+  }
 
-    // 预载音效
-    SoundEffectPlayer& sfx = SoundEffectPlayer::getInstance();
-    sfx.loadSound("shoot",  "assets/shoot.ogg");
-    sfx.loadSound("hit",    "assets/hit.ogg");
-    sfx.loadSound("launch", "assets/launch.ogg");
-    sfx.loadSound("ciws",   "assets/ciws.ogg");
-    sfx.loadSound("nuke",   "assets/nuke.ogg");
-    sfx.loadSound("thrust", "assets/thrust.ogg");
+  // 初始化随机数种子
+  std::srand(static_cast<unsigned>(std::time(nullptr)));
 
-    sf::RenderWindow window(sf::VideoMode({1600, 1200}), "Space STG - Rocket Physics");
-    // ★ 垂直同步: 消除撕裂。切独显后帧要跨适配器拷给核显扫描输出, present 时刻相对
-    //   扫描线自由漂移 → 出现水平错位接缝。sleep 限帧只知"距上次显示过了多久", 不知道
-    //   扫描到哪一行, 治不了撕裂; 只有把 present 锁到垂直消隐才行。
-    //   SFML 文档明确要求 setVerticalSyncEnabled 与 setFramerateLimit 不要同时用
-    //   (两者都限帧, 叠加会让 sleep 和 vsync 互相拖累), 故此处替换掉原来的 120 限帧。
-    // ★ 副作用: dt 由 1/120 变为 1/刷新率(见 Game.cpp:114)。
-    //   60Hz → 16.7ms (物理更省); 120Hz → 8.33ms (与原来相同); 165/240Hz → 更小 (物理更费)。
-    window.setVerticalSyncEnabled(true);
-    window.setMouseCursorVisible(false);
+  // 预载音效
+  SoundEffectPlayer &sfx = SoundEffectPlayer::getInstance();
+  sfx.loadSound("shoot", "assets/shoot.ogg");
+  sfx.loadSound("hit", "assets/hit.ogg");
+  sfx.loadSound("launch", "assets/launch.ogg");
+  sfx.loadSound("ciws", "assets/ciws.ogg");
+  sfx.loadSound("nuke", "assets/nuke.ogg");
+  sfx.loadSound("thrust", "assets/thrust.ogg");
 
-    auto& bgm = MusicPlayer::getInstance();
-    bgm.play("assets/bgm.ogg", true);
-    bgm.setVolume(10.f);
+  sf::RenderWindow window(sf::VideoMode({1600, 1200}), "Space STG - Rocket Physics");
+  // ★ 垂直同步: 消除撕裂。切独显后帧要跨适配器拷给核显扫描输出, present 时刻相对
+  //   扫描线自由漂移 → 出现水平错位接缝。sleep 限帧只知"距上次显示过了多久", 不知道
+  //   扫描到哪一行, 治不了撕裂; 只有把 present 锁到垂直消隐才行。
+  //   SFML 文档明确要求 setVerticalSyncEnabled 与 setFramerateLimit 不要同时用
+  //   (两者都限帧, 叠加会让 sleep 和 vsync 互相拖累), 故此处替换掉原来的 120 限帧。
+  window.setVerticalSyncEnabled(true);
+  window.setMouseCursorVisible(false);
 
-    Game game(window);
-    game.run();
+  auto &bgm = MusicPlayer::getInstance();
+  bgm.play("assets/bgm.ogg", true);
+  bgm.setVolume(10.f);
 
-    return 0;
+  Game game(window);
+  game.run();
+
+  return 0;
 }

@@ -47,6 +47,14 @@ sf::FloatRect HudWindow::arrowRect() const {
         {HUD_ARROW_W, HUD_ARROW_H});
 }
 
+sf::FloatRect HudWindow::lockRect() const {
+    const sf::FloatRect ar = arrowRect();   // 锁位于三角左侧
+    return sf::FloatRect(
+        {ar.position.x - HUD_LOCK_GAP - HUD_LOCK_W,
+         ar.position.y + (ar.size.y - HUD_LOCK_H) * 0.5f},
+        {HUD_LOCK_W, HUD_LOCK_H});
+}
+
 // ── 动画 ──
 
 void HudWindow::setCollapsed(bool collapsed) {
@@ -96,8 +104,13 @@ void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
                 m_collapsed = !m_collapsed;
                 return;
             }
-            // 框内其余处 → 拖动整块
-            if (boxRect().contains(mouse)) {
+            // 锁按钮 → 切换锁定/解锁
+            if (lockRect().contains(mouse)) {
+                m_locked = !m_locked;
+                return;
+            }
+            // 未锁定时，框内其余处 → 拖动整块
+            if (!m_locked && boxRect().contains(mouse)) {
                 m_dragging = true;
                 m_dragMouse = mouse;
                 return;
@@ -118,6 +131,30 @@ void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
 }
 
 // ── 渲染 ──
+
+// 锁图标：圆环（锁环）+ 矩形（锁体）。锁定亮色、解锁暗色。
+void HudWindow::drawLock(sf::RenderWindow& window) const {
+    const sf::FloatRect lr = lockRect();
+    const sf::Color col = m_locked ? HUD_LOCK_ON : HUD_LOCK_OFF;
+
+    const float ringR = HUD_LOCK_W * 0.30f;
+    sf::CircleShape shackle(ringR);
+    shackle.setOrigin({ringR, ringR});
+    shackle.setPosition({lr.position.x + lr.size.x * 0.5f,
+                         lr.position.y + lr.size.y * 0.42f});
+    shackle.setFillColor(sf::Color::Transparent);
+    shackle.setOutlineThickness(1.5f);
+    shackle.setOutlineColor(col);
+    window.draw(shackle);
+
+    const float bodyW = HUD_LOCK_W * 0.72f;
+    const float bodyH = HUD_LOCK_H * 0.52f;
+    sf::RectangleShape body({bodyW, bodyH});
+    body.setPosition({lr.position.x + (lr.size.x - bodyW) * 0.5f,
+                      lr.position.y + lr.size.y - bodyH});
+    body.setFillColor(col);
+    window.draw(body);
+}
 
 void HudWindow::render(sf::RenderWindow& window) {
     const sf::FloatRect box = boxRect();
@@ -167,4 +204,7 @@ void HudWindow::render(sf::RenderWindow& window) {
         m_arrow.setPoint(2, {cx + HUD_ARROW_W * 0.5f, cy});
     }
     window.draw(m_arrow);
+
+    // 锁定按钮（折叠三角左侧）
+    drawLock(window);
 }

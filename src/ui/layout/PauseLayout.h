@@ -12,7 +12,8 @@
 namespace PauseLayout {
 
 // ── 全屏发灰 ──
-inline const sf::Color OVERLAY(58, 62, 70, 90);
+// ── 全屏发灰（暂停 / 结算共用；alpha 越小越透）──
+inline const sf::Color OVERLAY(58, 62, 70, 60);
 
 // ── 角落 / 斜向 ──
 constexpr bool CORNER_RIGHT = true;       // true = 右下角, false = 左下角

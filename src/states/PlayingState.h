@@ -5,6 +5,7 @@
 #include "../entities/Bullet.h"
 #include "../entities/Missile.h"
 #include "../ui/Ui.h"
+#include "../ui/LevelEndPanel.h"
 #include "../world/Bloom.h"
 #include "../world/aimBox.h"
 
@@ -119,10 +120,9 @@ private:
     MouseCrosshair        m_mouseCrosshair;
 
     // ── 关卡文字 ──
-    // m_levelStepText 画当前教学步骤；m_levelEndText 画结算面板
-    // （粗排版占位：对齐/配色/评级/胜败标题待前端重做）。
-    TextRender            m_levelEndText;
+    // m_levelStepText 画当前教学步骤；m_endPanel 画结算面板（右下大斜切 + 飞入）。
     TextRender            m_levelStepText;
+    LevelEndPanel         m_endPanel;
 
     // ── FPS 统计（20 帧环形缓冲区）──
     sf::Clock m_fpsClock;         // 真实帧时间（含渲染耗时）
@@ -142,7 +142,6 @@ private:
     void updateEntities(float deltaTime);
     void detonateBeamNukes();  // 空格：引爆己方驾束核弹（当前位置空爆）
     void captureLevelResult(); // 终局采样：双方甲片/模块战损 + 弹药消耗 + 用时，一局一次
-    std::string buildResultText() const;  // 结算面板文字（多行，粗排版占位）
     void cleanupDeadEntities();
     static float getDist(sf::Vector2f a, sf::Vector2f b);
 };
