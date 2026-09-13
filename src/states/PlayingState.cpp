@@ -23,7 +23,20 @@
 #include <array>
 #include <iostream>
 
+// ============================================================
+// 编译开关：鼠标 look-ahead 阻尼相机
+// ============================================================
+// ★ 当前：已启用（调试相机手感用）；注释掉下面一行即回到硬跟随。
+// 相机手感尚未定稿，故保留此开关便于随时回退对比。
+#define ENABLE_MOUSE_CAMERA_LOOKAHEAD
+
 namespace {
+
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
+// 相机鼠标 look-ahead / 阻尼（可调）
+constexpr float CAM_LOOK_AHEAD = 0.40f;  // 鼠标到屏幕边缘时，相机朝该方向偏移视野的比例
+constexpr float CAM_DAMP_TAU   = 0.18f;  // 阻尼时间常数（秒，越大越慢）
+#endif
 
 // 调试用：右键生成敌方核导弹（仅测试路径，非舰船配置）
 const MissileAmmoType& DebugEnemyASM() {
@@ -159,7 +172,8 @@ void PlayingState::initWorld() {
 
     m_bulletId = 0;
     m_currentZoom = 1.0f;
-    m_gameView.setCenter(m_playerShip->getPosition());
+    m_camCenter = m_playerShip->getPosition();
+    m_gameView.setCenter(m_camCenter);
 
     // 视野每帧由 update 按窗口像素设定；uiView 全窗 + 初次 UI 四角锚定 layout
     rebuildUiView();
@@ -298,13 +312,38 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 void PlayingState::update(float deltaTime) {
     if (!m_playerShip) return;
 
+    // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
+    InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
+
     // 视图跟随：世界视图尺寸 = 窗口像素 × zoom（视野随窗口变大）；
     // uiView 显式对齐窗口像素（UI 坐标 = 窗口像素，固定大小不缩放）。
-    m_gameView.setCenter(m_playerShip->getPosition());
     if (m_window) {
-        sf::Vector2u ws = m_window->getSize();
-        sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
-        m_gameView.setSize(winSizeF * m_currentZoom);
+        const sf::Vector2u ws = m_window->getSize();
+        const sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
+        const sf::Vector2f viewSize = winSizeF * m_currentZoom;
+
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
+        // 相机中心 = 玩家 + 鼠标 look-ahead 偏移，再按指数阻尼平滑趋近。
+        // 鼠标屏幕偏移归一化到 [-0.5, 0.5]（屏幕中心 = 0 → 相机锁玩家）
+        // 注：SFML 3 的 Vector2f 不支持逐分量乘除，这里手动展开
+        const sf::Vector2f mouseF(static_cast<float>(input.mousePixel.x),
+                                  static_cast<float>(input.mousePixel.y));
+        const sf::Vector2f norm((mouseF.x - winSizeF.x * 0.5f) / winSizeF.x,
+                                (mouseF.y - winSizeF.y * 0.5f) / winSizeF.y);
+        const sf::Vector2f playerPos = m_playerShip->getPosition();
+        const sf::Vector2f target(
+            playerPos.x + norm.x * viewSize.x * CAM_LOOK_AHEAD,
+            playerPos.y + norm.y * viewSize.y * CAM_LOOK_AHEAD);
+
+        const float k = 1.f - std::exp(-deltaTime / CAM_DAMP_TAU);   // 指数阻尼
+        m_camCenter += (target - m_camCenter) * k;
+
+        m_gameView.setCenter(m_camCenter);
+#else
+        // 默认：相机硬跟随玩家（无 look-ahead / 无阻尼）
+        m_gameView.setCenter(m_playerShip->getPosition());
+#endif
+        m_gameView.setSize(viewSize);
         m_uiView.setSize(winSizeF);
         m_uiView.setCenter(winSizeF / 2.f);
         m_window->setView(m_gameView);
@@ -312,8 +351,6 @@ void PlayingState::update(float deltaTime) {
 
     // ── ★ 新流程: 输入 → Cmd → 执行 → 物理 ──
 
-    // 1. 采集输入
-    InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
     // ★ 鼠标世界坐标（本次用积分前的相机中心，仅供下方 setNukeAim 这类前置消费者；
@@ -355,10 +392,15 @@ void PlayingState::update(float deltaTime) {
     }
     m_playerShip->updatePhysics(deltaTime);          // 残骸也积分（内部已关掉执行部分）
 
-    // ★ 物理后重算鼠标世界点：相机本帧用积分后的位置对准船体（与 render 的 setCenter 同源），
-    //   若沿用上面那次积分前的换算，gun.aimPos 会与 hullOrigin() 差一整帧位移 v·dt
-    //   —— 坐标系有速度时炮管追不上鼠标，速度越高偏得越多。绘制复用同一值 → 与准星一致。
+    // ★ 物理后重算鼠标世界点：换算基准必须与本帧 render 的 setCenter 同源，
+    //   否则 gun.aimPos 与绘制/准星不在同一坐标系。
+    //   硬跟随 → 用积分后的船体位置（消除 v·dt 的一帧位移，炮管才追得上鼠标）；
+    //   look-ahead → 用阻尼相机中心 m_camCenter（相机本就滞后，准星须与之同源）。
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
+    m_gameView.setCenter(m_camCenter);
+#else
     m_gameView.setCenter(m_playerShip->getPosition());
+#endif
     m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
     playerCmd.gun.aimPos = m_mouseWorld;
 
@@ -526,7 +568,7 @@ void PlayingState::update(float deltaTime) {
     for (const ShipEnemy& e : m_enemies) {
         if (!e.isDead()) ++snap.aliveEnemies;
     }
-    m_ui.update(snap);
+    m_ui.update(deltaTime, snap);
 
     // ── 关卡推进（并行双轨 + 结束判定）──
     // 放在 snap 之后：判定器只吃这一份快照，不再额外 snapshot() 一次。
@@ -629,11 +671,17 @@ void PlayingState::cleanupDeadEntities() {
 // ============================================================
 
 void PlayingState::render(sf::RenderWindow& window) {
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
+    // 相机中心已在 update 中按鼠标 look-ahead + 阻尼更新；此处不再硬对齐玩家，
+    // 保留柔和跟随（滞后是阻尼的特性）。
+    window.setView(m_gameView);
+#else
     // ★ 相机在物理更新后、绘制前对准舰船当前位置（消除"相机滞后一帧"导致的
     //   高速度画面抖动）：update 在物理后已用同源位置设过一次（供鼠标换算/炮塔瞄准），
     //   此处再设一次以吸收两者之间的位移（碰撞解算）——正常情况下与后者相等。
     m_gameView.setCenter(m_playerShip->getPosition());
     window.setView(m_gameView);
+#endif
 
     // ══ RenderLayer::ShipBody — 船体（不透明填充+甲带），在玩法元素背面 ══
     m_playerShip->draw(window);                      // 玩家船（尾焰已拆出，见 WorldEffect）
