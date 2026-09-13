@@ -29,7 +29,7 @@ public:
 
     // ---- 层管理 ----
     int  AddLayer(const Material* mat, float thickness);
-    void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射免疫，船级）
+    void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射 99% 减免，船级）
     const LayerInfo& GetLayer(int id) const;
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
 
@@ -126,7 +126,7 @@ private:
     std::vector<LayerInfo>  m_layers;
     float m_blockWidth = 0.1f;   // 默认 0.1m (Enemy), Player 覆盖为 0.01m
     float m_segmentLen = 10.f;   // 默认 10m (Enemy), Player 覆盖为 1m
-    bool  m_reflective = false;  // 整船反射开关（热辐射免疫）
+    bool  m_reflective = false;  // 整船反射开关（热辐射 99% 减免；残余穿透率见 ArmorSystem.cpp 的 kReflectiveTransmit）
     sf::Vector2f m_pos;
     float        m_rot = 0.f;
     sf::Vector2f m_vel;

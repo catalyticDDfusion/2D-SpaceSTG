@@ -4,6 +4,14 @@
 #include <algorithm>
 
 // ============================================================
+// 可调参数
+// ============================================================
+// 反射层（整船开关）对热辐射的【残余穿透率】：1% 进入甲片 = 99% 免疫。
+//   0 = 旧行为（绝对无敌）；1 = 完全无减伤。想调强弱改这一个数。
+//   适用范围 = 所有走 AccumulateDamage 的热辐射伤害（核弹射线 / 尾焰射线）。
+static constexpr float kReflectiveTransmit = 0.01f;
+
+// ============================================================
 // 内部: 甲片物理参数初始化
 // ============================================================
 void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness) {
@@ -377,11 +385,14 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J) {
     auto& p = m_plates[idx];
     if (p.IsDestroyed()) return;
 
-    // 反射层免疫热辐射（整船开关）
-    if (m_reflective)
-        return;
-
     if (!(energy_J > 0.f) || !std::isfinite(energy_J)) return;   // 拒绝 NaN/Inf
+
+    // ★ 反射层（整船开关）：反射掉绝大部分热辐射，但【不是绝对无敌】——
+    //   仍有 kReflectiveTransmit(1%) 的能量打进甲片。
+    //   原实现在这里直接 return（100% 免疫）→ 反射舰对核弹完全无感。
+    //   现在核弹/尾焰这类热辐射武器对反射舰是"慢速侵蚀"而非无效。
+    if (m_reflective)
+        energy_J *= kReflectiveTransmit;
 
     // ── 热辐射均匀剥蚀所有甲块 (两面各剥一半, 保持总扣除不变; 面感知热源留待扩展) ──
     float energyPerMeter = p.material->eFail * p.material->density * p.length * 1e6f;

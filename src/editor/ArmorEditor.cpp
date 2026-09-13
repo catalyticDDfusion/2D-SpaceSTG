@@ -51,7 +51,7 @@ ArmorEditor::ArmorEditor()
     m_armorHint.setCharacterSize(15);
     m_armorHint.setColor(sf::Color(130, 145, 170, 255));
     m_armorHint.setText(
-        "Reflective: ON = whole-ship thermal-radiation immunity\n"
+        "Reflective: ON = whole-ship thermal-radiation 99% reduction\n"
         "Layer:   Del | material | thickness    (click row = highlight)\n"
         "Segment: Del | yStart yEnd wStart wEnd   (segment count auto)");
 }

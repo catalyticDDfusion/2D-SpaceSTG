@@ -2,6 +2,7 @@
 #include "../../armor/ArmorSystem.h"       // ArmorSystem (complete type)
 #include "../../../entities/Missile.h"     // Missile
 #include "../../../world/AreaDamage.h"   // AreaDamage::ProcessNuke
+#include "../../../world/ScreenFlash.h" // ScreenFlash (核爆白屏)
 #include "../../../world/music.h"        // SoundEffectPlayer (核弹音效内置)
 #include <cmath>
 #include <algorithm>
@@ -18,6 +19,10 @@ NuclearWarhead::NuclearWarhead(float yield_J, float mass_kg,
 void NuclearWarhead::detonate(const DetonationContext& ctx) const {
     // 视听效果内置到战斗部：核弹音效
     SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
+
+    // ★ 核爆白屏（全屏致盲）：这里是全项目唯一的核爆入口，所以触发点放这。
+    //   峰值按【引爆瞬间】到玩家（观察点）的距离一次反比，0.5 s 内散尽。
+    ScreenFlash::getInstance().trigger(ctx.position);
 
     // --- 收集范围内所有装甲 (平等遍历) ---
     std::vector<ArmorSystem*> inRange;

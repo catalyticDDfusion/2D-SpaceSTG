@@ -44,6 +44,6 @@ inline const sf::Color ARC_ACTIVE(120, 200, 255,
                                   TELEGRAPH_ARC_ALPHA); // 当前档位扇弧
 inline const sf::Color TEXT_IDLE(200, 210, 225, 170);          // 未激活档位名
 inline const sf::Color TEXT_ACTIVE(200, 210, 225, 255);        // 当前档位名
-inline const sf::Color CURSOR(255, 220, 120, 255);             // 游标
+inline const sf::Color CURSOR(255, 255, 255, 255);             // 游标（白）
 
 } // namespace TelegraphLayout

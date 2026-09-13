@@ -72,7 +72,7 @@ constexpr float HUD_ARROW_MARGIN = 8.f;    // 三角距标题栏右缘
 constexpr float HUD_LOCK_W = 12.f;         // 锁按钮宽
 constexpr float HUD_LOCK_H = 12.f;         // 锁按钮高
 constexpr float HUD_LOCK_GAP = 8.f;        // 锁与折叠三角的间距
-inline const sf::Color HUD_LOCK_ON(255, 210, 110, 235);   // 锁定（亮）
+inline const sf::Color HUD_LOCK_ON(255, 255, 255, 235);   // 锁定（白）
 inline const sf::Color HUD_LOCK_OFF(140, 150, 170, 150);  // 解锁（暗）
 inline const sf::Color HUD_TITLE_TEXT(230, 235, 245, 230); // 标题文字
 inline const sf::Color HUD_ARROW(200, 210, 225, 220);      // 斜切三角
