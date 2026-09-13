@@ -213,8 +213,7 @@ GameUI::GameUI() {
     // 标题栏文字（信息组名，折叠后仍可见）
     m_reactorWin->setTitle("Reactor");
     m_controlWin->setTitle("Kinematics");
-    m_weaponsWin->setTitle("Weapons");
-    m_weaponsWin->setCollapsed(true);   // 弹药窗默认折叠（左侧第二列，需要时点开）
+    m_weaponsWin->setTitle("Weapons");   // 默认展开（不调用 setCollapsed）
 
     // 左上：反应堆/消耗品
     m_reactorParams = std::make_unique<ReactorParamsInstrument>(LEFT_READOUT_X, LEFT_READOUT_Y0);

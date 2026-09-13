@@ -26,7 +26,7 @@ constexpr float ANGLE_START = 90.f;                  // 起始角（正下方）
 constexpr float ANGLE_SWEEP = 90.f;                  // 张角（扫到正左）
 constexpr int SLOT_COUNT = 5;                        // 档位数
 constexpr float SLOT_DEG = ANGLE_SWEEP / SLOT_COUNT; // 每档角宽 = 18°
-constexpr float GAP_DEG = 3.f; // 相邻扇弧之间的角度间隙（不紧密排列）
+constexpr float GAP_DEG = 1.5f; // 相邻扇弧之间的角度间隙（不紧密排列）
 
 // ── 游标（细等腰三角，尖朝圆心）──
 constexpr float CURSOR_LEN = 26.f;   // 三角高（径向）

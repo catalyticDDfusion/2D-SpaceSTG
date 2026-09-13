@@ -1,0 +1,35 @@
+#pragma once
+#include <string>
+
+// ============================================================
+// GameSettings — 全局可配置项（单例，运行时读写 + 存盘）
+// ============================================================
+// 目前只有「视野随动偏移（相机 look-ahead）」一组；后续设置项在此扩展。
+// 设置页负责编辑，游戏侧（PlayingState）只读。
+// 存储格式：data/settings.txt，每行 key=value。
+// ============================================================
+class GameSettings {
+public:
+    static GameSettings& getInstance();
+
+    GameSettings(const GameSettings&) = delete;
+    GameSettings& operator=(const GameSettings&) = delete;
+
+    // ── 视野随动（相机 look-ahead）──
+    bool  cameraLookAheadEnabled()  const { return m_camLookEnabled; }
+    float cameraLookAheadStrength() const { return m_camLookStrength; }   // 0..1
+    void  setCameraLookAheadEnabled(bool on) { m_camLookEnabled = on; }
+    void  setCameraLookAheadStrength(float s);   // 内部 clamp 到 [0,1]
+
+    // ── 存盘 / 读盘 ──
+    void load(const std::string& path);   // 记下路径并读取；文件不存在则保持默认
+    void save() const;                    // 写回 m_path
+
+private:
+    GameSettings() = default;
+    ~GameSettings() = default;
+
+    std::string m_path = "data/settings.txt";
+    bool  m_camLookEnabled  = true;    // 视野随动默认开启
+    float m_camLookStrength = 0.40f;   // 默认强度 40%
+};

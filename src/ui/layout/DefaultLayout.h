@@ -65,9 +65,15 @@ constexpr float HUD_TITLE_H = 24.f;         // 标题栏高度（折叠后框高
 constexpr unsigned int HUD_TITLE_FONT = 18; // 标题文字字号
 constexpr float HUD_TITLE_TEXT_DX = 10.f;   // 标题文字距标题栏左缘
 constexpr float HUD_FOLD_SECONDS = 0.18f;   // 折叠/展开动画时长（秒）
-constexpr float HUD_ARROW_W = 12.f;         // 斜切三角宽
-constexpr float HUD_ARROW_H = 12.f;         // 斜切三角高
-constexpr float HUD_ARROW_MARGIN = 8.f;     // 三角距标题栏右缘
+constexpr float HUD_ARROW_W = 12.f;        // 斜切三角宽
+constexpr float HUD_ARROW_H = 12.f;        // 斜切三角高
+constexpr float HUD_ARROW_MARGIN = 8.f;    // 三角距标题栏右缘
+// 锁定按钮（位于折叠三角左侧；锁定 = 不可拖动，默认锁定）
+constexpr float HUD_LOCK_W = 12.f;         // 锁按钮宽
+constexpr float HUD_LOCK_H = 12.f;         // 锁按钮高
+constexpr float HUD_LOCK_GAP = 8.f;        // 锁与折叠三角的间距
+inline const sf::Color HUD_LOCK_ON(255, 210, 110, 235);   // 锁定（亮）
+inline const sf::Color HUD_LOCK_OFF(140, 150, 170, 150);  // 解锁（暗）
 inline const sf::Color HUD_TITLE_TEXT(230, 235, 245, 230); // 标题文字
 inline const sf::Color HUD_ARROW(200, 210, 225, 220);      // 斜切三角
 
