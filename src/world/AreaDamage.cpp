@@ -9,27 +9,68 @@
 namespace AreaDamage {
 
 // ============================================================
+// 内部: 角区间扫描线的复用缓冲（单线程；每帧每目标复用，热路径零分配）
+// ============================================================
+namespace {
+constexpr float kPi     = 3.14159265f;
+constexpr float kTwoPi  = 6.28318531f;
+// 角区间外扩容差：抵消 atan2 / 局部变换往返的浮点误差，并兜住"射线正好掠过甲片端点"
+constexpr float kAngEps = 1e-4f;
+
+struct SweepEvent {
+    float angle;   // 相对扇区中心线的角度
+    int   idx;     // 甲片索引
+    bool  add;     // true = 进入活跃集, false = 离开
+};
+
+struct AngleSweep {
+    std::vector<SweepEvent> events;   // 每目标重建
+    std::vector<int>        active;   // 当前角度上的活跃甲片（含恒参与兜底项）
+};
+
+AngleSweep& angleSweep() {
+    static AngleSweep s;
+    return s;
+}
+} // namespace
+
+// ============================================================
 // 内部: 单条射线处理
 // 能量立即结算 (穿透), 冲量延迟到帧末统一结算
 // ============================================================
 
 static void ApplyRay(ArmorSystem& armor, const Ray& ray,
                      sf::Vector2f enemyVel,
-                     ParticleSystem* particles) {
+                     ParticleSystem* particles,
+                     const int* cand = nullptr, int nCand = 0) {
     sf::Vector2f lp  = armor.WorldToLocal(ray.origin);
     sf::Vector2f lp2 = armor.WorldToLocal(ray.origin + ray.dir * ray.maxDist);
     sf::Vector2f lv  = lp2 - lp;
 
     struct Hit { float t; int idx; };
-    // ★ 栈上定长缓冲：避免每条射线堆分配 + sort（热路径，尾焰每帧可达数百射线）
-    std::array<Hit, 32> hitBuf;
+    // ★ 栈上定长缓冲：避免每条射线堆分配 + sort（热路径，尾焰每帧可达上千射线）。
+    //   容量 64：角扫描下候选 = 精确命中集合（典型 6~20），留余量避免截断
+    //   （截断会丢掉最近甲片，结果变得不确定）。cand==nullptr 时走全扫描。
+    std::array<Hit, 64> hitBuf;
     int nHits = 0;
     const auto& plates = armor.GetPlates();
-    for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
-        if (plates[i].IsDestroyed()) continue;
-        auto hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
-        if (hr.hit && hr.time > 1e-6f && nHits < 32)
-            hitBuf[nHits++] = {hr.time, i};
+    if (cand) {
+        // ★ 角区间扫描给出的候选：只测这个角度的活跃甲片，而不是全部 P 片
+        //   （nRays×P → nRays×活跃数，尾焰路径实测 20× 以上）。
+        for (int c = 0; c < nCand; ++c) {
+            const int i = cand[c];
+            if (plates[i].IsDestroyed()) continue;
+            auto hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
+            if (hr.hit && hr.time > 1e-6f && nHits < static_cast<int>(hitBuf.size()))
+                hitBuf[nHits++] = {hr.time, i};
+        }
+    } else {
+        for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
+            if (plates[i].IsDestroyed()) continue;
+            auto hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
+            if (hr.hit && hr.time > 1e-6f && nHits < static_cast<int>(hitBuf.size()))
+                hitBuf[nHits++] = {hr.time, i};
+        }
     }
     if (nHits == 0) return;
 
@@ -200,9 +241,64 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
         sf::Vector2f enemyVel = (ti < targetVelocities.size())
             ? targetVelocities[ti] : sf::Vector2f(0.f, 0.f);
 
+        // ══ 角区间扫描线：把「每射线 × 全部甲片」换成「每射线 × 活跃甲片」══
+        //   线段相对原点张开的角区间 [∠A,∠B] 精确等于"能命中它的射线方向集合"
+        //   （凸集性质：线段不在原点背后时，射线命中 ⟺ 方向落在该区间内）。
+        //   于是把 2P 个端点事件按角排序、随射线角递增扫描，任意时刻的活跃集
+        //   就是该角度所有可能被命中的甲片（典型 6~20 片，而非 P≈175 片）。
+        //   ★ 射线密度、能量分配、衰减权重全部不变；候选仍交给
+        //     LineSegmentIntersect 判定，所以平行拒绝 / u∈[0,1] / t>1e-6 逐字保留。
+        auto& sw = angleSweep();
+        sw.events.clear();
+        sw.active.clear();
+        {
+            const sf::Vector2f lp    = armor->WorldToLocal(origin);
+            const sf::Vector2f ldir  = armor->WorldToLocal(origin + thrustDir) - lp;
+            const float        lbase = std::atan2(ldir.y, ldir.x);   // 刚体变换保角
+            const auto& plates = armor->GetPlates();
+            for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
+                if (plates[i].IsDestroyed()) continue;   // 与旧行为一致：已毁甲片不参与
+                const sf::Vector2f dA = plates[i].localA - lp;
+                const sf::Vector2f dB = plates[i].localB - lp;
+                float tA = std::remainder(std::atan2(dA.y, dA.x) - lbase, kTwoPi);
+                float tB = std::remainder(std::atan2(dB.y, dB.x) - lbase, kTwoPi);
+                float lo = std::min(tA, tB), hi = std::max(tA, tB);
+                if (hi - lo > kPi) {
+                    // 角区间跨过背面（原点极近甲片或在线上）→ 区间不可靠，
+                    // 该甲片恒参与本目标所有射线（兜底，宁多测不漏）
+                    sw.active.push_back(i);
+                    continue;
+                }
+                if (hi < -halfRadH || lo > halfRadH) continue;   // 完全在扇区外 → 永不命中
+                sw.events.push_back({std::max(lo, -halfRadH) - kAngEps, i, true});
+                sw.events.push_back({std::min(hi,  halfRadH) + kAngEps, i, false});
+            }
+            std::sort(sw.events.begin(), sw.events.end(),
+                [](const SweepEvent& x, const SweepEvent& y) { return x.angle < y.angle; });
+        }
+        size_t evCursor = 0;
+
         for (int i = 0; i < nRays; ++i) {
             float a = baseAngle - halfRadH + angularStep * static_cast<float>(i);
             float alpha = std::abs(a - baseAngle);  // 偏离中心线的角度
+            const float rel = a - baseAngle;        // 与射线方向同一算式，边界判定完全一致
+
+            // 推进扫描线到本射线角度：进入/离开活跃集
+            while (evCursor < sw.events.size() && sw.events[evCursor].angle <= rel) {
+                const SweepEvent& e = sw.events[evCursor++];
+                if (e.add) {
+                    sw.active.push_back(e.idx);
+                } else {
+                    for (size_t k = 0; k < sw.active.size(); ++k) {
+                        if (sw.active[k] == e.idx) {
+                            sw.active[k] = sw.active.back();
+                            sw.active.pop_back();
+                            break;
+                        }
+                    }
+                }
+            }
+            if (sw.active.empty()) continue;   // 该角度无任何可命中甲片（能量无归属，与旧行为一致）
 
             // 权重: 氧内=1.0, 氢区=二次反比衰减至~0.01
             float w;
@@ -217,7 +313,8 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
 
             sf::Vector2f d(std::cos(a), std::sin(a));
             Ray r{origin, d, maxD, E_ray, 0.f};  // 尾焰纯热辐射, 冲量为0
-            ApplyRay(*armor, r, enemyVel, particles);
+            ApplyRay(*armor, r, enemyVel, particles,
+                     sw.active.data(), static_cast<int>(sw.active.size()));
         }
 
         // 帧末统一结算冲量

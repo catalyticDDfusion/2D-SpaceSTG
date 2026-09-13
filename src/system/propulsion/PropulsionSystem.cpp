@@ -73,6 +73,7 @@ void PropulsionSystem::cmdStandby()  { engine.cmdStandby(); }
 void PropulsionSystem::cmdCombat()   { engine.cmdCombat(); }
 void PropulsionSystem::cmdShutdown() { engine.cmdShutdown(); }
 void PropulsionSystem::cmdDepress()  { engine.cmdDepress(); }
+void PropulsionSystem::cmdHotFlank() { engine.cmdHotFlank(); }
 EngineMode PropulsionSystem::getMode() const     { return engine.getMode(); }
 const char* PropulsionSystem::getModeName() const { return engine.getModeName(); }
 

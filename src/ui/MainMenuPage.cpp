@@ -11,6 +11,14 @@
 #include <vector>
 
 // ============================================================
+// 发布开关：主菜单是否提供 Ship / Module Editor 入口
+//   0 = 面向玩家的发布版（不希望玩家自己改舰船 / 模块）
+//   1 = 开发用，拿回入口。编辑器代码一直保留可编译，只控制这一个菜单项。
+//   （与 PlayingState.cpp 的 ENABLE_MOUSE_CAMERA_LOOKAHEAD 同一套局部 #define 风格）
+// ============================================================
+#define ENABLE_SHIP_EDITOR_UI 0
+
+// ============================================================
 // 构造
 // ============================================================
 // 菜单项顺序 = 扇面从选中位（0°）往下依次展开。
@@ -20,7 +28,9 @@ MainMenuPage::MainMenuPage()
     : m_previewHardware(std::make_unique<ShipHardware>())
 {
     m_radial.addItem("Start Game", [this]() { if (onStartGame) onStartGame(); });
+#if ENABLE_SHIP_EDITOR_UI
     m_radial.addItem("Editor",     [this]() { if (onEditor)    onEditor(); });
+#endif
     m_radial.addItem("Settings",   [this]() { if (onSettings)  onSettings(); });
     m_radial.addItem("Exit",       [this]() { if (onExitGame)  onExitGame(); });
 

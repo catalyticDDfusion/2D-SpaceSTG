@@ -14,7 +14,7 @@ color = 200,200,200
 type = Attack
 canCookoff = false
 [module.gun]
-cooldown = 0.5
+cooldown = 0.75
 rotSpeed = 90
 barrelLength = 10
 barrelRadius = 0.5
@@ -23,7 +23,7 @@ name = "AP"
 material = Steel
 radius = 0.03
 length = 0.12
-speed = 7000
+speed = 5500
 color = 255,0,0
 ammoPerShot = 1
 tracerWidth = 8

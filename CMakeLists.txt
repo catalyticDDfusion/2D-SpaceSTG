@@ -19,6 +19,8 @@ file(GLOB_RECURSE SOURCES "src/*.cpp")
 list(APPEND SOURCES "addon/fusion/fusion.cpp" "addon/fusion/nozzle.cpp")
 
 # 告诉 CMake 我们要生成 main.exe
+# ★ WIN32 = GUI 子系统（MinGW 下即 -mwindows）：链接出来的 exe 不带控制台。
+#   发布时若想要黑窗调试，看 src/main.cpp 顶部的“附着父进程控制台”说明。
 add_executable(main WIN32 ${SOURCES})
 
 # 项目源码路径（按子目录分层引用）

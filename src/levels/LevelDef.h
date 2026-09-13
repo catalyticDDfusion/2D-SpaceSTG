@@ -68,7 +68,19 @@ struct Condition {
     EndResult    result = EndResult::Win; // 仅 endConds 读；steps 忽略
 };
 
+// ── 关卡初始化选项（开局状态覆写）──
+//   与 LevelSpawn 的 pos/vel 同性质：只在出生那一刻生效。
+//   这里的每一项都必须在【玩家实体构造完成之后】应用（构造链会把状态置回默认）。
+struct LevelInit {
+    // 反应堆热启：开局即 FLANK(COMBAT) 档 + 预加压到该档满油门稳态
+    //   （T = T_OPT = 20 keV、P = √1×200 MPa = 200 MPa），跳过 STARTUP 冷堆爬升。
+    //   用于"开局即高压"的高难关卡 —— 首帧就有满功率推力与尾焰。
+    bool reactorHotStart = false;
+};
+
 // ── 关卡 ──
+// ★ 本表按【位置聚合初始化】书写：新增字段一律追加在末尾，
+//   既有关卡条目省略即取默认值（在中间插入会静默错位）。
 struct LevelDef {
     int          id;           // 查找键（标识符，非下标）
     const char*  name;         // 显示名：选关页按钮文字 + 简报页标题（两处共用同一字段）
@@ -77,6 +89,7 @@ struct LevelDef {
     std::vector<LevelSpawn> enemies;
     std::vector<Condition>  steps;     // track 1：有序教学步骤，可空
     std::vector<Condition>  endConds;  // track 2：结束判定，空 = 无独立结束判定
+    LevelInit    init;                 // ★ 初始化选项（末尾追加，可省略）
 };
 
 // 全部关卡表。函数内静态：首次调用时构造，规避静态初始化顺序问题；
