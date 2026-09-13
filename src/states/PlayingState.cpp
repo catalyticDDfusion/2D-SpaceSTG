@@ -24,6 +24,10 @@
 
 namespace {
 
+// 相机鼠标 look-ahead / 阻尼（可调）
+constexpr float CAM_LOOK_AHEAD = 0.40f;  // 鼠标到屏幕边缘时，相机朝该方向偏移视野的比例
+constexpr float CAM_DAMP_TAU   = 0.18f;  // 阻尼时间常数（秒，越大越慢）
+
 // 调试用：右键生成敌方核导弹（仅测试路径，非舰船配置）
 const MissileAmmoType& DebugEnemyASM() {
     static const MissileAmmoType ammo = [] {
@@ -98,15 +102,17 @@ void PlayingState::initWorld() {
     m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
     m_playerCmd.setControl(playerDoc.cfg.control);
 
-    // ── 敌舰编队（临时硬编码：验证多敌兼容性，后续由关卡数据接管）──
-    // 常量为临时测试值：offset = 相对玩家出生点的世界偏移 (m)。
+    // ── 敌舰编队 ──
+    // ★ 临时：关卡系统尚未统一，先做空测试关卡（不生成任何敌人），
+    //   避免开局被敌 AI 交战干扰调试。关卡数据接管后在此填回。
+    // 原硬编码测试编队（留档）：
+    //   { "enemy_gunship", sf::Vector2f(400.f,   0.f) }   // 主动交战（CIWS + 发射管）
+    //   { "enemy_remake",  sf::Vector2f(  0.f, 400.f) }   // 主动交战
+    // offset = 相对玩家出生点的世界偏移 (m)。
     // 每条敌舰一份文档——不同 prefab 的字符串各归自己的 strings 池。
     struct EnemySpawn { const char* prefabId; sf::Vector2f offset; };
-    static const EnemySpawn kEnemySpawns[] = {
-        { "enemy_gunship", sf::Vector2f(400.f,   0.f) },   // 主动交战（CIWS + 发射管）
-        { "enemy_remake",  sf::Vector2f(  0.f, 400.f) },   // 主动交战
-    };
-    constexpr std::size_t kEnemyCount = sizeof(kEnemySpawns) / sizeof(kEnemySpawns[0]);
+    const std::vector<EnemySpawn> kEnemySpawns = {};   // 空列表 = 空测试关卡
+    const std::size_t kEnemyCount = kEnemySpawns.size();
 
     m_enemies.clear();
     m_enemyCfgDocs.clear();
@@ -139,7 +145,8 @@ void PlayingState::initWorld() {
 
     m_bulletId = 0;
     m_currentZoom = 1.0f;
-    m_gameView.setCenter(m_playerShip->getPosition());
+    m_camCenter = m_playerShip->getPosition();
+    m_gameView.setCenter(m_camCenter);
 
     // 视野每帧由 update 按窗口像素设定；uiView 全窗 + 初次 UI 四角锚定 layout
     rebuildUiView();
@@ -278,13 +285,33 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 void PlayingState::update(float deltaTime) {
     if (!m_playerShip) return;
 
+    // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
+    InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
+
     // 视图跟随：世界视图尺寸 = 窗口像素 × zoom（视野随窗口变大）；
     // uiView 显式对齐窗口像素（UI 坐标 = 窗口像素，固定大小不缩放）。
-    m_gameView.setCenter(m_playerShip->getPosition());
+    // 相机中心 = 玩家 + 鼠标 look-ahead 偏移，再按指数阻尼平滑趋近。
     if (m_window) {
-        sf::Vector2u ws = m_window->getSize();
-        sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
-        m_gameView.setSize(winSizeF * m_currentZoom);
+        const sf::Vector2u ws = m_window->getSize();
+        const sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
+        const sf::Vector2f viewSize = winSizeF * m_currentZoom;
+
+        // 鼠标屏幕偏移归一化到 [-0.5, 0.5]（屏幕中心 = 0 → 相机锁玩家）
+        // 注：SFML 3 的 Vector2f 不支持逐分量乘除，这里手动展开
+        const sf::Vector2f mouseF(static_cast<float>(input.mousePixel.x),
+                                  static_cast<float>(input.mousePixel.y));
+        const sf::Vector2f norm((mouseF.x - winSizeF.x * 0.5f) / winSizeF.x,
+                                (mouseF.y - winSizeF.y * 0.5f) / winSizeF.y);
+        const sf::Vector2f playerPos = m_playerShip->getPosition();
+        const sf::Vector2f target(
+            playerPos.x + norm.x * viewSize.x * CAM_LOOK_AHEAD,
+            playerPos.y + norm.y * viewSize.y * CAM_LOOK_AHEAD);
+
+        const float k = 1.f - std::exp(-deltaTime / CAM_DAMP_TAU);   // 指数阻尼
+        m_camCenter += (target - m_camCenter) * k;
+
+        m_gameView.setCenter(m_camCenter);
+        m_gameView.setSize(viewSize);
         m_uiView.setSize(winSizeF);
         m_uiView.setCenter(winSizeF / 2.f);
         m_window->setView(m_gameView);
@@ -292,11 +319,9 @@ void PlayingState::update(float deltaTime) {
 
     // ── ★ 新流程: 输入 → Cmd → 执行 → 物理 ──
 
-    // 1. 采集输入
-    InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
-    // ★ 预计算鼠标世界坐标（每帧一次，后续消费者复用）
+    // ★ 预计算鼠标世界坐标（每帧一次，后续消费者复用；用带 look-ahead 的相机）
     m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
 
     // 2. PlayerCmd 生成 ShipCommand
@@ -490,7 +515,7 @@ void PlayingState::update(float deltaTime) {
     // ── UI ──
     TelemetrySnapshot snap = m_playerShip->snapshot();
     snap.lastFeedbacks = results;
-    m_ui.update(snap);
+    m_ui.update(deltaTime, snap);
 }
 
 // ============================================================
@@ -589,9 +614,8 @@ void PlayingState::cleanupDeadEntities() {
 // ============================================================
 
 void PlayingState::render(sf::RenderWindow& window) {
-    // ★ 相机在物理更新后、绘制前对准舰船当前位置（消除"相机滞后一帧"导致的
-    //   高速度画面抖动）：update 开头的 setCenter 供鼠标世界映射用，此处用最新位置。
-    m_gameView.setCenter(m_playerShip->getPosition());
+    // 相机中心已在 update 中按鼠标 look-ahead + 阻尼更新；此处不再硬对齐玩家，
+    // 保留柔和跟随（滞后是阻尼的特性）。
     window.setView(m_gameView);
 
     // ══ RenderLayer::ShipBody — 船体（不透明填充+甲带），在玩法元素背面 ══

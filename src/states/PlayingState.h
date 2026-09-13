@@ -48,6 +48,7 @@ private:
     sf::View m_gameView;
     sf::View m_uiView;
     float m_currentZoom = 1.0f;
+    sf::Vector2f m_camCenter{0.f, 0.f};   // 相机平滑中心（鼠标 look-ahead + 阻尼）
 
     // ── 游戏世界 ──
     std::unique_ptr<ShipPlayer> m_playerShip;
