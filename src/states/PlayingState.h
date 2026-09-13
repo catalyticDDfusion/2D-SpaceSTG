@@ -121,6 +121,9 @@ private:
     levelTargetBox        m_levelTargetBox;  // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
     MouseCrosshair        m_mouseCrosshair;
 
+    // 核爆白屏：全屏白幕（峰值/衰减由 ScreenFlash 单例算，这里只管铺满窗口）
+    sf::RectangleShape    m_flashRect;
+
     // ── 关卡文字 ──
     // m_levelStepText 画当前教学步骤；m_endPanel 画结算面板（右下大斜切 + 飞入）。
     TextRender            m_levelStepText;

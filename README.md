@@ -352,7 +352,7 @@ ArmorSystem (一艘船的全部防护)
 **甲块损伤模型**（韧性/冲量通道已移除，全部走厚度）:
 - **局部厚度** — `blocks[].thickness_m`: 动能 crater（Holsapple π-定理）经 `ApplyImpactCrater` 抛物线轮廓切削, 单块 ≤0 → 死, >75% 块死 → 甲片死 (`IsDestroyed`)
 - **命中点厚度** — `GetBlockThicknessAt(localPoint)` 把命中点映射到甲块索引取当前厚度
-- **热剥蚀** — 非动能 (`AccumulateDamage(plateIdx, energy_J)`) 均匀剥蚀所有甲块: `removed = E/(eFail·ρ·L)`; 反射层(惠盾)免疫热辐射
+- **热剥蚀** — 非动能 (`AccumulateDamage(plateIdx, energy_J)`) 均匀剥蚀所有甲块: `removed = E/(eFail·ρ·L)`; 反射层(惠盾) 减免 99% 热辐射（残余 1% 仍剥蚀，见 `ArmorSystem.cpp` 的 `kReflectiveTransmit`）
 - **塌板→模块摧毁** — `CrumplePlate` 整板塌毁后若甲块损失超阈值则 `DestroyModule` 连带摧毁所属模块（碰撞/弹道/热剥蚀共用同一判定，幂等）
 
 **物理模型** (ArmorFragmentation):
@@ -512,7 +512,7 @@ GetSweptAABB(float dt):
 
 **热伤害**（核弹 `ProcessNuke` / 尾焰 `ProcessExhaust`）:
 - `AccumulateDamage(plateIdx, energy_J)` 均匀剥蚀所有甲块: `removed = E/(eFail·ρ·L)`
-- 反射层（惠盾 isReflective）免疫热辐射
+- 反射层（惠盾 isReflective）减免 99% 热辐射（残余 1% 穿透 ⇒ 核弹/尾焰对反射舰是慢速侵蚀，不是无敌）
 - 甲片死亡后剩余能量继续穿透下一板
 
 ### 尾焰 AreaDamage（O/H 角度加权）

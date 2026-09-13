@@ -13,6 +13,7 @@
 #include "../world/SolidImpact.h"
 #include "../world/exhaust.h"
 #include "../world/FireControl.h"
+#include "../world/ScreenFlash.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
@@ -147,6 +148,9 @@ void PlayingState::initWorld() {
     m_playerShip->setParticles(&m_particles);
     // 玩家尾焰(JetExhaust) 需要敌舰遮挡列表: 指向本状态成员(每帧 update 重建)
     m_playerShip->m_propulsion.setExhaustOccluders(&m_exhaustOccluders);
+
+    // 核爆白屏的观察点（首帧就位；之后每帧在 update 里跟随玩家）
+    ScreenFlash::getInstance().setObserver(m_playerShip->getPosition());
 
     // ★ 关卡初始化选项：反应堆热启 —— 开局即 FLANK(COMBAT) 档 + 预加压到
     //   20 keV / 200 MPa（跳过 STARTUP 冷堆爬升，首帧就是满功率推力与尾焰）。
@@ -356,6 +360,11 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
 void PlayingState::update(float deltaTime) {
     if (!m_playerShip) return;
+
+    // 核爆白屏的观察点 = 玩家位置（峰值在引爆瞬间取用）。
+    // ★ 白幕的时间轴在 ScreenFlash 内部走墙上时钟，这里不推进 ——
+    //   所以暂停 / 结算定格时白幕也能正常散尽。
+    ScreenFlash::getInstance().setObserver(m_playerShip->getPosition());
 
     // ★ 结算定格：世界整体停摆 —— 不采输入、不积分、不推进判定、不刷 HUD。
     //   render 每帧照常跑（面板就是它画的），状态全部停在定格那一刻。
@@ -935,4 +944,16 @@ void PlayingState::render(sf::RenderWindow& window) {
     //   结算面板（同为屏幕坐标）之上。
     window.setView(m_uiView);
     m_mouseCrosshair.drawAt(window, 1.f);
+
+    // ── 核爆白屏：比准星还高一层（连指针一起盖住）──
+    //   峰值 = 一次反比(1 km→128，0 km→255)，0.5 s 内 (1−u)² 归零；见 ScreenFlash.h。
+    //   view 仍是上面的 m_uiView（窗口像素空间），所以直接铺满整窗即可。
+    if (const float flashA = ScreenFlash::getInstance().alpha(); flashA > 0.5f) {
+        const sf::Vector2u ws = window.getSize();
+        m_flashRect.setSize({static_cast<float>(ws.x), static_cast<float>(ws.y)});
+        m_flashRect.setPosition({0.f, 0.f});
+        m_flashRect.setFillColor(
+            sf::Color(255, 255, 255, static_cast<std::uint8_t>(flashA)));
+        window.draw(m_flashRect);
+    }
 }

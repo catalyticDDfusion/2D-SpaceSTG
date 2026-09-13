@@ -227,7 +227,7 @@ struct ShipConfig {
     // ── 船壳段长（Player 1m, Enemy 10m）：段按此向上取整切片成多边形边数 ──
     float armorSegmentLen_m = 10.f;
 
-    // ── 反射层开关（整船：REF_on/REF_off；对所有船壳层生效 → 装甲热辐射免疫）──
+    // ── 反射层开关（整船：REF_on/REF_off；对所有船壳层生效 → 装甲热辐射 99% 减免）──
     bool isReflective = false;
 
     // ── 船壳层（纯几何）──

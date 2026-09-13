@@ -82,7 +82,7 @@ void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg)
         if (!layer.hullSections.empty())
             armor.BuildHull(static_cast<int>(li), layer.hullSections);
     }
-    // 整船反射开关（船级，非逐层）：对所有装甲统一热辐射免疫
+    // 整船反射开关（船级，非逐层）：对所有装甲统一热辐射 99% 减免
     armor.SetReflective(cfg.isReflective);
     // 模块几何：顺序 = cfg.modules 顺序 → 装甲模块索引与配置下标对齐
     std::vector<ModuleSpec> specs;
