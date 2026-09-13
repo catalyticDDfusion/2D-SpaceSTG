@@ -901,10 +901,9 @@ void PlayingState::render(sf::RenderWindow& window) {
     }
 
     // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
-    // ★ 必须在 UI / 关卡结算面板之后：指针是交互主体，不能被面板盖住。
-    //   位置换算用 view（mapPixelToCoords）→ 切回世界 view 绘制（尺寸随 zoom），
-    //   画完恢复 uiView（保持本函数退出时的 view 与原有约定一致）。
-    window.setView(m_gameView);
-    m_mouseCrosshair.drawAt(window, m_currentZoom);
+    // ★ 必须在 UI / 关卡结算面板之后绘制：指针是交互主体，不能被面板盖住。
+    //   改用 uiView（窗口像素空间）绘制 → 准星恒为屏幕固定尺寸，且一定盖在
+    //   结算面板（同为屏幕坐标）之上。
     window.setView(m_uiView);
+    m_mouseCrosshair.drawAt(window, 1.f);
 }

@@ -25,15 +25,15 @@ constexpr float kReturnInset = 140.f;  // 斜边中点向内部偏移
 constexpr float kReturnHitR = 120.f;   // 点击命中半径
 
 // ── 文字层级（字号 + 间距 = 排版节奏）──
-constexpr unsigned kTitleSize = 64; // 主标题
-constexpr unsigned kTimeSize = 34;  // 用时
-constexpr unsigned kGroupSize = 28; // 分组标题
-constexpr unsigned kDataSize = 22;  // 数据行
-constexpr float kTitleToTime = 92.f;
-constexpr float kTimeToGroup = 96.f;
-constexpr float kGroupToData = 46.f;
-constexpr float kDataLineH = 30.f;
-constexpr float kBodyToNextGrp = 34.f;
+constexpr unsigned kTitleSize = 52; // 主标题
+constexpr unsigned kTimeSize = 30;  // 用时
+constexpr unsigned kGroupSize = 26; // 分组标题
+constexpr unsigned kDataSize = 20;  // 数据行
+constexpr float kTitleToTime = 64.f;
+constexpr float kTimeToGroup = 64.f;
+constexpr float kGroupToData = 32.f;
+constexpr float kDataLineH = 26.f;
+constexpr float kBodyToNextGrp = 28.f;
 
 // ── 配色 ──
 inline const sf::Color kWedgeOuter(40, 44, 52, 235);
@@ -126,10 +126,9 @@ void LevelEndPanel::layoutForWindow(const sf::RenderWindow &window) {
     m_innerPts[2] = m_innerPts[1] + nIn * Wi;
     m_innerPts[3] = m_innerPts[0] + nIn * Wi;
 
-    // 文字块：楔形内靠右下（dx/cutX + dy/cutY ≤ 1 保证落在三角形内），
-    // 自上而下按层级排布，间距形成节奏。
-    const float bx = w - cutX * 0.25f; // 文字整体稍向左
-    m_titlePos = {bx, h - cutY * 0.55f};
+    // 文字块：楔形内靠右下（dx/cutX + dy/cutY ≤ 1 保证落在三角形内）
+    const float bx = w - cutX * 0.37f;
+    m_titlePos = {bx, h - cutY * 0.61f};
     m_timePos = {bx, m_titlePos.y + kTitleToTime};
     m_playerTitlePos = {bx, m_timePos.y + kTimeToGroup};
     m_playerBodyPos = {bx, m_playerTitlePos.y + kGroupToData};
