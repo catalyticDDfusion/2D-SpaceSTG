@@ -1,6 +1,7 @@
 #include "Ui.h"
 #include "layout/DefaultLayout.h"
 #include "Utility.h"
+#include <algorithm>
 #include <cstdio>
 
 using namespace HUDLayout;
@@ -153,9 +154,10 @@ void AmmoPanel::render(sf::RenderWindow& window) {
 }
 
 void AmmoPanel::layoutForWindow(const sf::RenderWindow& window) {
-    // 右上角锚定：m_x 贴右（距右缘 RIGHT_PANEL_MARGIN），m_y 顶部固定。
+    // 左侧锚定：m_x 贴左（距左缘 AMMO_LEFT_X），m_y 顶部固定。
     // 行位置由 bind() 每帧用 m_x 重排，此处仅更新 m_x 即可。
-    m_x = static_cast<float>(window.getSize().x) - RIGHT_PANEL_MARGIN;
+    (void)window;
+    m_x = AMMO_LEFT_X;
 }
 
 // ============================================================
@@ -194,108 +196,103 @@ void SliderBankInstrument::layoutForWindow(const sf::RenderWindow& window) {
 }
 
 // ============================================================
-// ReactorButtonControl
+// ReactorButtonControl 已由 ReactorTelegraphControl（车钟）取代，
+// 实现见 ReactorTelegraph.h / ReactorTelegraph.cpp
 // ============================================================
-
-ReactorButtonControl::ReactorButtonControl() {
-    const float w = BTN_W;
-    const float h = BTN_H;
-
-    // 位置由 layoutForWindow 统一右锚定，构造只建样式与回调
-    auto mkBtn = [&](Button& b, const char* label,
-                     sf::Color hov, sf::Color prs) {
-        b.setText(label);
-        b.setSize(sf::Vector2f(w, h));
-        b.setColors(BTN_IDLE, hov, prs);
-    };
-
-    mkBtn(m_btnStartup,  "STARTUP",  BTN_START_HOVER,  BTN_START_PRESS);
-    mkBtn(m_btnStandby,  "STANDBY",  BTN_START_HOVER,  BTN_START_PRESS);
-    mkBtn(m_btnCombat,   "COMBAT",   BTN_COMBAT_HOVER, BTN_COMBAT_PRESS);
-    mkBtn(m_btnShutdown, "SHUTDOWN", BTN_DANGER_HOVER, BTN_DANGER_PRESS);
-    mkBtn(m_btnDepress,  "DEPRESS",  BTN_DANGER_HOVER, BTN_DANGER_PRESS);
-
-    m_btnStartup.setCallback([this]()  { if (m_queue) m_queue->push(UICommandType::ReactorStartup); });
-    m_btnStandby.setCallback([this]()  { if (m_queue) m_queue->push(UICommandType::ReactorStandby); });
-    m_btnCombat.setCallback([this]()   { if (m_queue) m_queue->push(UICommandType::ReactorCombat); });
-    m_btnShutdown.setCallback([this]() { if (m_queue) m_queue->push(UICommandType::ReactorShutdown); });
-    m_btnDepress.setCallback([this]()  { if (m_queue) m_queue->push(UICommandType::ReactorDepress); });
-}
-
-void ReactorButtonControl::handleEvent(const sf::Event& event,
-                                        const sf::RenderWindow& window,
-                                        CommandQueue& cmdQueue) {
-    m_queue = &cmdQueue;
-    m_btnStartup.handleEvent(event, window);
-    m_btnStandby.handleEvent(event, window);
-    m_btnCombat.handleEvent(event, window);
-    m_btnShutdown.handleEvent(event, window);
-    m_btnDepress.handleEvent(event, window);
-}
-
-void ReactorButtonControl::render(sf::RenderWindow& window) {
-    m_btnStartup.render(window);
-    m_btnStandby.render(window);
-    m_btnCombat.render(window);
-    m_btnShutdown.render(window);
-    m_btnDepress.render(window);
-}
-
-void ReactorButtonControl::layoutForWindow(const sf::RenderWindow& window) {
-    // 右上角锚定：整组右缘贴右（距右缘 BTN_RIGHT_MARGIN），y 顶部固定
-    float x0 = static_cast<float>(window.getSize().x) - BTN_GROUP_W - BTN_RIGHT_MARGIN;
-    const float y = BTN_ROW_Y;
-    m_btnStartup.setPosition(sf::Vector2f(x0, y));
-    m_btnStandby.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP), y));
-    m_btnCombat.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP) * 2.f, y));
-    m_btnShutdown.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP) * 3.f, y));
-    m_btnDepress.setPosition(sf::Vector2f(x0 + (BTN_W + BTN_GAP) * 4.f, y));
-}
 
 // ============================================================
 // GameUI
 // ============================================================
 
 GameUI::GameUI() {
-    // 左上角：消耗品 + 反应堆参数（固定布局）
+    // 三个可拖拽的半透明灰色信息框（只装只读信息）
+    m_reactorWin = std::make_unique<HudWindow>(sf::FloatRect());
+    m_controlWin = std::make_unique<HudWindow>(sf::FloatRect());
+    m_weaponsWin = std::make_unique<HudWindow>(sf::FloatRect());
+
+    // 标题栏文字（信息组名，折叠后仍可见）
+    m_reactorWin->setTitle("Reactor");
+    m_controlWin->setTitle("Kinematics");
+    m_weaponsWin->setTitle("Weapons");
+    m_weaponsWin->setCollapsed(true);   // 弹药窗默认折叠（左侧第二列，需要时点开）
+
+    // 左上：反应堆/消耗品
     m_reactorParams = std::make_unique<ReactorParamsInstrument>(LEFT_READOUT_X, LEFT_READOUT_Y0);
-    m_leftPanel.instruments().push_back(std::move(m_reactorParams));
+    m_reactorWin->panel().instruments().push_back(std::move(m_reactorParams));
 
-    // 左下角：玩家控制运动学（加速度/加力/引擎功率）
+    // 左下：运动学滑条
     m_sliderBank = std::make_unique<SliderBankInstrument>();
-    m_sliderPanel.instruments().push_back(std::move(m_sliderBank));
+    m_controlWin->panel().instruments().push_back(std::move(m_sliderBank));
 
-    // 右上角：弹药面板（动态）+ 反应堆控制按钮（位置由 layoutForWindow 锚定）
-    m_ammoPanel      = std::make_unique<AmmoPanel>(RIGHT_PANEL_Y0, 1);   // 弹药条（右锚定）
-    m_reactorButtons = std::make_unique<ReactorButtonControl>();
-    m_rightPanel.instruments().push_back(std::move(m_ammoPanel));
-    m_rightPanel.controls().push_back(std::move(m_reactorButtons));
+    // 右上：弹药
+    m_ammoPanel = std::make_unique<AmmoPanel>(AMMO_TOP_Y, 1);
+    m_ammoObs   = m_ammoPanel.get();   // 观察指针：对象随后归 Panel 所有
+    m_weaponsWin->panel().instruments().push_back(std::move(m_ammoPanel));
+
+    // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
+    m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
 
     m_fpsText.setText("FPS: --");   // 位置由 layoutForWindow 右下锚定
 }
 
-void GameUI::update(const TelemetrySnapshot& snap) {
-    m_leftPanel.bind(snap);
-    m_sliderPanel.bind(snap);
-    m_rightPanel.bind(snap);
+void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
+    // 先推进折叠动画，再绑定数据（折叠态不影响数据采集）
+    m_reactorWin->update(deltaTime);
+    m_controlWin->update(deltaTime);
+    m_weaponsWin->update(deltaTime);
+
+    m_reactorWin->panel().bind(snap);
+    m_controlWin->panel().bind(snap);
+    m_weaponsWin->panel().bind(snap);
+    refreshWindowBases();   // 弹药行数可能变 → 窗口基区跟随
+
+    // 车钟：读当前档位 + 推进游标动画（与矩形信息框互不干扰）
+    m_reactorTelegraph->bind(snap);
+    m_reactorTelegraph->update(deltaTime);
 }
 
 void GameUI::render(sf::RenderWindow& window) {
-    m_leftPanel.render(window);
-    m_sliderPanel.render(window);
-    m_rightPanel.render(window);
+    m_reactorWin->render(window);
+    m_controlWin->render(window);
+    m_weaponsWin->render(window);
+    m_reactorTelegraph->render(window);
     m_fpsText.draw(window);
 }
 
 void GameUI::layoutForWindow(const sf::RenderWindow& window) {
-    m_leftPanel.layoutForWindow(window);    // 左上角（绝对偏移，内部 no-op）
-    m_sliderPanel.layoutForWindow(window);  // 左下角滑条组
-    m_rightPanel.layoutForWindow(window);   // 右上角弹药 + 反应堆按钮
-    // FPS 右下角锚定
-    sf::Vector2u ws = window.getSize();
-    m_fpsText.setPosition(sf::Vector2f(
-        static_cast<float>(ws.x) - FPS_RIGHT_MARGIN,
-        static_cast<float>(ws.y) - FPS_BOTTOM_MARGIN));
+    m_winSize = window.getSize();
+    m_reactorWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
+    m_controlWin->panel().layoutForWindow(window);
+    m_weaponsWin->panel().layoutForWindow(window);
+    m_reactorTelegraph->layoutForWindow(window);
+    refreshWindowBases();
+    // FPS 底部居中
+    m_fpsText.setCentered(sf::Vector2f(
+        static_cast<float>(m_winSize.x) * 0.5f,
+        static_cast<float>(m_winSize.y) - FPS_BOTTOM_MARGIN));
+}
+
+// 各窗口内容基区（未拖动时的包围盒）——窗口只负责把它框起来
+void GameUI::refreshWindowBases() {
+    const float h = static_cast<float>(m_winSize.y);
+
+    // 左上：反应堆面板（8 行堆叠）。base 左取 HUD_WINDOW_PAD → 框左紧贴窗口左缘(0)
+    m_reactorWin->setBase(sf::FloatRect(
+        {HUD_WINDOW_PAD, LEFT_READOUT_Y0 - 40.f},
+        {SLIDER_BAR_W + 130.f, 7.f * LEFT_READOUT_DY + 70.f}));
+
+    // 左下：滑条组（3 行，底锚定）。base 左同取 HUD_WINDOW_PAD → 框左贴 0
+    const float bottom = h - SLIDER_BOTTOM_MARGIN;
+    m_controlWin->setBase(sf::FloatRect(
+        {HUD_WINDOW_PAD, bottom - 2.f * SLIDER_ROW_GAP - 40.f},
+        {SLIDER_BAR_W + 130.f, 2.f * SLIDER_ROW_GAP + 70.f}));
+
+    // 左侧：弹药（动态行数）
+    const int rows = std::max(1, m_ammoObs ? m_ammoObs->rowCount() : 1);
+    const float top = AMMO_TOP_Y - 40.f;
+    const float bot = AMMO_TOP_Y + static_cast<float>(rows) * AMMO_ROW_GAP;
+    m_weaponsWin->setBase(sf::FloatRect(
+        {AMMO_LEFT_X - 80.f, top}, {AMMO_BAR_W + 200.f, bot - top}));
 }
 
 void GameUI::setFPS(float fps) {
@@ -305,5 +302,8 @@ void GameUI::setFPS(float fps) {
 }
 
 void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
-    m_rightPanel.handleEvent(event, window, m_cmdQueue);
+    m_reactorTelegraph->handleEvent(event, window, m_cmdQueue);
+    m_reactorWin->handleEvent(event, window);
+    m_controlWin->handleEvent(event, window);
+    m_weaponsWin->handleEvent(event, window);
 }

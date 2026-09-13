@@ -436,8 +436,9 @@ void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
         const float tx = pos.x + fx * barWidth;
         m_tickLine.setPosition(sf::Vector2f(tx, pos.y + barHeight - 8.f));
         window.draw(m_tickLine);
-        // 标签水平居中于刻度线，露在血条下方
-        m_tickTexts[i].setCentered(sf::Vector2f(tx, pos.y + barHeight + 3.f));
+        // 标签水平居中于刻度线；中心再下移半个字高，保证整字露在血条下方（不与条重合）
+        m_tickTexts[i].setCentered(sf::Vector2f(
+            tx, pos.y + barHeight + 3.f + static_cast<float>(TICK_SIZE) * 0.5f));
         m_tickTexts[i].draw(window);
     }
 
