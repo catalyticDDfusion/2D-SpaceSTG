@@ -35,14 +35,14 @@ private:
     float    m_h2oRaw_kg = 0.f, m_deutRaw_kg = 0.f;
     // 对数条：水/氘/合流率、功率、压强
     LogBar   m_waterFlow, m_deutFlow, m_massFlow;
-    LogBar   m_power, m_pressure;
+    LogBar   m_power, m_pressure, m_exhaustVel_mps;
     // 反应堆温度：线性条 (0..40 keV)，无数值读数，过载变红
     slider   m_kevSlider;
     float    m_tempKeV = 0.f;
-    bool     m_overloading = false;
     // LogBar 输入缓存（bind 写入，render 读取）——功率/压强转基本单位(W/Pa)，Prefix 自动换档
     float    m_waterFlow_kgs = 0.f, m_deutFlow_kgs = 0.f, m_massFlow_kgs = 0.f;
     float    m_power_W = 0.f, m_pressure_Pa = 0.f;
+    float    m_exhaustVel = 0.f;
 };
 
 // ============================================================
@@ -59,6 +59,7 @@ public:
 private:
     slider m_pwrSlider, m_abSlider, m_accelSlider;
     float m_pwrVal = 100.f, m_abVal = 0.f, m_accelVal = 0.f;
+    bool     m_overloading = false;
 };
 
 // ============================================================

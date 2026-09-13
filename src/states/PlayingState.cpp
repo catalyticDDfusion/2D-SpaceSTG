@@ -298,7 +298,8 @@ void PlayingState::update(float deltaTime) {
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
-    // ★ 预计算鼠标世界坐标（每帧一次，后续消费者复用）
+    // ★ 鼠标世界坐标（本次用积分前的相机中心，仅供下方 setNukeAim 这类前置消费者；
+    //   炮塔瞄准与绘制要用物理后的第二次换算，见 update 末段）
     m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
 
     // 2. PlayerCmd 生成 ShipCommand
@@ -315,11 +316,12 @@ void PlayingState::update(float deltaTime) {
         }
     }
 
-    // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄); 复用预计算的世界坐标。
+    // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄)。
     // gun.fire(扣扳机) 已由 PlayerCmd.buildGunCmd 从 mouseLeft 填入。
+    // ★ aimPos 不在此填: 此刻的 m_mouseWorld 由积分前的相机算出，与开火时的
+    //   hullOrigin()(积分后) 差一整帧位移 → 见物理后的重算。
     playerCmd.gun.fireControl = true;
     playerCmd.gun.mode        = 0;
-    playerCmd.gun.aimPos      = m_mouseWorld;
 
     // 3. 玩家: 存活 → 设状态→物理积分→开火; 死亡 → 残骸(停指令/开火, 仍跑物理→惯性漂移)
     std::vector<TelemetrySnapshot::Feedback> results;
@@ -334,6 +336,14 @@ void PlayingState::update(float deltaTime) {
         results = m_playerShip->executeCommand(playerCmd, deltaTime);
     }
     m_playerShip->updatePhysics(deltaTime);          // 残骸也积分（内部已关掉执行部分）
+
+    // ★ 物理后重算鼠标世界点：相机本帧用积分后的位置对准船体（与 render 的 setCenter 同源），
+    //   若沿用上面那次积分前的换算，gun.aimPos 会与 hullOrigin() 差一整帧位移 v·dt
+    //   —— 坐标系有速度时炮管追不上鼠标，速度越高偏得越多。绘制复用同一值 → 与准星一致。
+    m_gameView.setCenter(m_playerShip->getPosition());
+    m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
+    playerCmd.gun.aimPos = m_mouseWorld;
+
     if (!m_playerShip->isWreck()) {
         auto fireRes = m_playerShip->fireWeapons(
             playerCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
@@ -592,7 +602,8 @@ void PlayingState::cleanupDeadEntities() {
 
 void PlayingState::render(sf::RenderWindow& window) {
     // ★ 相机在物理更新后、绘制前对准舰船当前位置（消除"相机滞后一帧"导致的
-    //   高速度画面抖动）：update 开头的 setCenter 供鼠标世界映射用，此处用最新位置。
+    //   高速度画面抖动）：update 在物理后已用同源位置设过一次（供鼠标换算/炮塔瞄准），
+    //   此处再设一次以吸收两者之间的位移（碰撞解算）——正常情况下与后者相等。
     m_gameView.setCenter(m_playerShip->getPosition());
     window.setView(m_gameView);
 
