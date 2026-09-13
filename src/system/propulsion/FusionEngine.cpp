@@ -258,7 +258,7 @@ const char* FusionEngine::getModeName() const {
         case EngineMode::SHUTDOWN: return "SHUTDOWN";
         case EngineMode::STARTUP:  return "STARTUP";
         case EngineMode::STANDBY:  return "IDLE";
-        case EngineMode::COMBAT:   return "FULL";
+        case EngineMode::COMBAT:   return "FLANK";
         case EngineMode::DEPRESS:  return "DEPRESS";
         default:                   return "???";
     }
