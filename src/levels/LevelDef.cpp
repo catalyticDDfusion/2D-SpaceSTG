@@ -24,14 +24,16 @@ const std::vector<LevelDef>& allLevels() {
         {
             1,
             "Level 01",   // 占位名，可改
-            "空域试飞：本空域无敌方单位。\n熟悉推进、转向与武器操作。",   // 简报正文（占位，\n 换行）
+            "基础移动\n熟悉推进、转向。",   // 简报正文（占位，\n 换行）
             { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
             {},           // 不生成敌人
             // track 1：教学步骤（占位内容，按需增删）
             {
                 { CondType::ReactorStart, "先启动反应堆", {}, {} },
                 // 目标空域：中心 + 长宽（全宽/全高）。600×600 与原 radius=300 的覆盖面相当。
-                { CondType::MoveTo,       "飞到标记点", sf::Vector2f(9000.f, 400.f),
+                { CondType::MoveTo,       "qe转向, w启动加力,\nshift ctrl调整加力\nz x调整反应堆功率\n飞到标记点", sf::Vector2f(9000.f, 400.f),
+                                                        sf::Vector2f(600.f, 600.f) },
+                { CondType::MoveTo,       "飞到下一个标记点", sf::Vector2f(8000.f, 1000.f),
                                                         sf::Vector2f(600.f, 600.f) },
             },
             {},           // track 2：留空 —— 本关无独立结束判定，步骤走完即结束
@@ -42,18 +44,62 @@ const std::vector<LevelDef>& allLevels() {
         {
             2,
             "Level 02",   // 占位名，可改
-            "遭遇战：前方发现两艘敌舰。\n他们已锁定你，准备交战。",   // 简报正文（占位，\n 换行）
+            "武器操作",   // 简报正文（占位，\n 换行）
             { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
             {
-                { "enemy_gunship", sf::Vector2f(400.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },  // 旧偏移 (8000,   0)
-                { "enemy_remake",  sf::Vector2f(400.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f },  // 旧偏移 (8000, 400)
+                { "enemy_target",  sf::Vector2f(400.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f },  // 旧偏移 (8000, 400)
             },
-            {},           // track 1：暂无教学步骤
+            {
+                { CondType::FireGun, "左键开火", {}, {} },
+                { CondType::LockTarget, "右键选中目标", {}, {} },
+                { CondType::LaunchMissile, "按c对标记的敌人发射导弹", {}, {} },
+                //消灭敌人
+                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
+                
+            },
             // track 2：敌方全灭 → 胜利
             {
                 { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
             },
         },
+        //正常关卡
+        {
+            3,
+            "Level 03",   // 占位名，可改
+            "交战",   // 简报正文（占位，\n 换行）
+            { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
+            {
+                { "enemy_remake",  sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f },  
+                { "enemy_remake",  sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },  
+
+            },
+            {
+                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
+            },
+            {
+                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
+            },
+        },
+        //超级高难关卡
+        {
+            4,
+            "Level 04",   // 占位名，可改
+            "高难度交战",   // 简报正文（占位，\n 换行）
+            { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
+            {
+                { "enemy_remake",  sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f },  
+                { "enemy_remake",  sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },  
+                { "enemy_remake",  sf::Vector2f(6000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f },  
+                { "enemy_gunship",  sf::Vector2f(6000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f },  
+            },
+            {
+                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
+            },
+            {
+                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
+            },
+        },
+
 
     };
     return kLevels;

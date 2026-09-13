@@ -278,9 +278,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         }
     }
 
-    // ★ 鼠标左键点击 → 锁定/解锁敌舰（前端 AimBox 屏幕空间判定）
+    // ★ 鼠标右键点击 → 锁定/解锁敌舰（前端 AimBox 屏幕空间判定）
+    //   左键是开火（PlayerCmd::buildGunCmd 读 mouseLeft），锁定让位给右键，两者不再抢同一个键。
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-        if (mb->button == sf::Mouse::Button::Left && m_playerShip && !m_playerShip->isDead()) {
+        if (mb->button == sf::Mouse::Button::Right && m_playerShip && !m_playerShip->isDead()) {
             sf::Vector2i screenPos(mb->position.x, mb->position.y);
             Body* clicked = m_enemyAimBox.hitTest(screenPos);
             if (clicked && !clicked->isDead()) {
@@ -289,9 +290,9 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         }
     }
 
-    // 测试: 右键生成敌方导弹
+    // 测试: 中键生成敌方导弹（原绑右键，右键改作锁定后挪到中键）
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-        if (mb->button == sf::Mouse::Button::Right && m_playerShip && !m_playerShip->isDead()) {
+        if (mb->button == sf::Mouse::Button::Middle && m_playerShip && !m_playerShip->isDead()) {
             sf::Vector2i pixel(mb->position.x, mb->position.y);
             sf::Vector2f worldPos = window.mapPixelToCoords(pixel, m_gameView);
 
@@ -586,6 +587,10 @@ void PlayingState::update(float deltaTime) {
     for (const ShipEnemy& e : m_enemies) {
         if (!e.isDead()) ++snap.aliveEnemies;
     }
+    // 锁定状态：直接取火控当前锁的那个。死目标不会残留在这里 ——
+    // cleanupDeadEntities 已在上方把锁定清成 nullptr（敌舰转残骸时同步解锁），
+    // 故此处无需再判 isDead()。
+    snap.hasLockTarget = (m_playerShip->fireControl().lockedShip() != nullptr);
     m_ui.update(deltaTime, snap);
 
     // ── 关卡推进（并行双轨 + 结束判定）──
