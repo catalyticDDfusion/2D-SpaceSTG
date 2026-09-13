@@ -1,9 +1,19 @@
 #pragma once
 #include "Page.h"
-#include "Widget.h"
-#include "../world/aimBox.h"
+#include "RadialMenu.h"
+#include "../world/aimBox.h"              // MouseCrosshair
+#include "../shipyard/ShipConfigIO.h"     // 舰船文档（预览）
+#include "../system/armor/ArmorSystem.h"  // 预览装甲几何
+#include <SFML/Graphics.hpp>
 #include <functional>
 
+// ============================================================
+// MainMenuPage — 主菜单页面（放射式转盘 + 右侧随机舰船展示）
+// ============================================================
+// 菜单项由 RadialMenu 承载：轴心在左，选项绕轴心放射展开，选中项高亮。
+// 右侧从 data/ships/*.txt 随机挑一艘船，固定位置缓慢自转展示。
+// 页面只负责背景 + 展示 + 准星 + 转发事件，回调仍由 Game 注入（API 不变）。
+// ============================================================
 class MainMenuPage : public Page {
 public:
     MainMenuPage();
@@ -24,13 +34,17 @@ public:
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:
-    TextRender titleText;
-    Button startButton;
-    Button editorButton;
-    Button settingsButton;
-    Button exitButton;
-    MouseCrosshair mouseCrosshair; // 鼠标指示
+    void loadRandomPreviewShip();   // 扫描舰船模板 → 随机挑一艘 → 构建预览装甲
+
+    RadialMenu     m_radial;
+    MouseCrosshair mouseCrosshair; // 鼠标指示（OS 光标已隐藏）
     sf::RectangleShape backgroundDim;
+
+    // ── 右侧随机舰船展示 ──
+    ShipConfigIO::ShipDocument m_previewDoc;   // 承载 cfg 的 const char* 字符串池
+    ArmorSystem m_previewArmor;
+    float m_previewAngle = 0.f;                // 自转角度（度）
+    bool  m_previewReady = false;
 
     std::function<void()> onStartGame;
     std::function<void()> onExitGame;
