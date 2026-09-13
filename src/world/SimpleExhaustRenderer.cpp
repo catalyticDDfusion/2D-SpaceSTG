@@ -68,7 +68,9 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
         sf::Vector2f perp(-dir.y, dir.x);
 
         float halfRad = s.halfAngleDeg * 3.14159265f / 180.f;
-        float nearHalf = 1.5f;
+        // 近端半宽 (梯形短边/2)：默认 1.5 保持导弹尾焰逐字不变；
+        // 敌舰由喷管宽度给定 (见 ShipEnemy::submitExhaust)
+        float nearHalf = (s.nearHalf > 0.01f) ? s.nearHalf : 1.5f;
         float farHalf  = nearHalf + s.length * std::tan(halfRad);
 
         sf::Vector2f nPos = s.nozzlePos;
@@ -110,8 +112,19 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
     sprite.setPosition(vc - vs * 0.5f);
     sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
 
+    // ★ 合成必须【直接相加 RT 的 rgb】，不能再乘一次 sprite 的 alpha。
+    //   Pass 1 用的是 sf::BlendAdd = (SrcAlpha, One)，已把 RT 写成预乘形式
+    //   (rgb = 顶点色·α, a = α)；若此处再用 BlendAdd，最终亮度 = 顶点色·α²
+    //   —— alpha=64 只剩 ~16/255 ≈ 6%，尾焰会近乎不可见（这也正是"看不见敌人尾焰"的原因）。
+    //   改用 One/One 相加后，屏幕增量 = 顶点色·α，与「四顶点 alpha」语义一致。
+    const sf::BlendMode premulAdd(sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Equation::Add,
+                                  sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Equation::Add);
     sf::RenderStates blurStates;
     blurStates.shader    = &m_blurShader;
-    blurStates.blendMode = sf::BlendAdd;
+    blurStates.blendMode = premulAdd;
     target.draw(sprite, blurStates);
 }

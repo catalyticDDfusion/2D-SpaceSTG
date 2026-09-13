@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <array>
 #include <iostream>
+#include <string>
+#include <cstdio>
 
 // ============================================================
 // 编译开关：鼠标 look-ahead 阻尼相机
@@ -68,6 +70,10 @@ bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
 // 教学步骤提示的纵向位置（UI 视图像素空间，y 自顶向下；顶部居中，避开 HUD 面板）
 constexpr float kStepTextY = 90.f;
 
+// 结算定格延迟（秒）：判定结束后世界再正常跑这么久（余韵：让最后的爆炸/漂移播完），
+// 到点即定格，然后才画结算面板。
+constexpr float kEndFreezeDelay_s = 1.f;
+
 }  // namespace
 
 // ============================================================
@@ -75,10 +81,10 @@ constexpr float kStepTextY = 90.f;
 // ============================================================
 
 PlayingState::PlayingState() {
-    // 关卡结束提示：全量结算 UI（胜/负、评级、统计）未做，先一行字顶替。
-    // 位置每帧在 render 里按窗口尺寸居中，此处只定样式。
-    m_levelEndText.setText("LEVEL COMPLETE");
-    m_levelEndText.setCharacterSize(48);
+    // 结算面板：粗排版占位（对齐/配色/评级/胜败标题由前端重做）。
+    // 内容在"定格"那一刻由 buildResultText() 填一次，之后不再变。
+    m_levelEndText.setText("");
+    m_levelEndText.setCharacterSize(22);
     m_levelEndText.setColor(sf::Color(255, 235, 170, 255));
 
     // 教学步骤提示：显示当前步文字，该步完成即换成下一步（指针在 LevelDirector 里前移）
@@ -121,6 +127,14 @@ void PlayingState::initWorld() {
     // 推进器绑定本关并清空上局的锁存/指针。
     // level 指向进程级 static 表，存活期覆盖本状态，可安全持有裸指针。
     m_levelDirector.reset(*level);
+
+    // 结算数据归零：本状态可能被复用重开，上一局的战损不能带进本局。
+    m_elapsed_s   = 0.f;
+    m_levelResult = Levels::LevelResult{};
+    m_endDelay_s  = 0.f;
+    m_worldFrozen = false;
+    m_endTriggered = false;
+    m_playerLost   = false;
 
     // ★ 玩家船配置：从 data/ships/*.txt 加载
     // doc 为成员持有——cfg 内 const char*（层名/弹种名）指向 strings 池，
@@ -311,6 +325,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
 void PlayingState::update(float deltaTime) {
     if (!m_playerShip) return;
+
+    // ★ 结算定格：世界整体停摆 —— 不采输入、不积分、不推进判定、不刷 HUD。
+    //   render 每帧照常跑（面板就是它画的），状态全部停在定格那一刻。
+    if (m_worldFrozen) return;
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
@@ -572,7 +590,99 @@ void PlayingState::update(float deltaTime) {
 
     // ── 关卡推进（并行双轨 + 结束判定）──
     // 放在 snap 之后：判定器只吃这一份快照，不再额外 snapshot() 一次。
-    m_levelDirector.update(snap);
+    const bool levelDone = m_levelDirector.update(snap);
+
+    // ── 本局结束：关卡条件达成【或】玩家阵亡，先到先算 ──
+    // ★ 玩家阵亡不是一条 endCond（CondType 里没有表达它的类型），故在此补一路。
+    //   玩家死后成为残骸但装甲几何完整保留 → captureLevelResult 照采无误。
+    // ★ 玩家阵亡即任务失败（结算规则）：只要这一帧玩家是死的，就判败 ——
+    //   同帧互毁（也刚好全灭敌舰）也算败，关卡条件不翻盘。
+    const bool playerDown = m_playerShip->isDead();
+    if (!m_endTriggered && (levelDone || playerDown)) {
+        m_endTriggered = true;
+        m_playerLost   = playerDown;
+        captureLevelResult();
+        m_endDelay_s = kEndFreezeDelay_s;   // 余韵：世界再正常跑 1s 才定格
+    }
+
+    // ── 用时累计 ──
+    // 走模拟 dt（已被 Game cap 在 0.1s），与物理推进同源，不用真实帧时间 m_fpsClock。
+    // 暂停期间 StateMachine 只更新栈顶状态（PausedState 压栈）→ 本函数不被调用 → 不计。
+    // 结束帧起停止累计：之后世界仍在演，但结算数据已冻结。
+    if (!m_endTriggered)
+        m_elapsed_s += deltaTime;
+
+    // ── 定格倒计时 ──
+    // 到点那一刻才生成结算文字（一局只生成一次，之后 m_worldFrozen 恒真）。
+    if (m_endDelay_s > 0.f) {
+        m_endDelay_s -= deltaTime;
+        if (m_endDelay_s <= 0.f) {
+            m_endDelay_s  = 0.f;
+            m_worldFrozen = true;
+            m_levelEndText.setText(buildResultText());
+        }
+    }
+}
+
+// ============================================================
+// buildResultText — 结算面板文字（粗排版占位，前端会重做）
+// ============================================================
+// 只读 m_levelResult（已在定格前采好），故可放心做成 const。
+// 不用 std::ostringstream：这里只有几种固定格式，to_string + 一个 snprintf 足够。
+
+std::string PlayingState::buildResultText() const {
+    const Levels::LevelResult& r = m_levelResult;
+
+    // 用时 mm:ss.d —— 先把秒化成分秒，再补一位小数（避免浮点取模）
+    const int tenths = static_cast<int>(r.elapsed_s * 10.f + 0.5f);
+    char timeBuf[32];
+    std::snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d.%d",
+                  tenths / 600, (tenths / 10) % 60, tenths % 10);
+
+    // 一方一块。模块只给总存活比 —— 七个 ModuleType 分档在 m_levelResult 里，
+    // 要不要展开由前端定。
+    auto side = [](const char* title, const Levels::SideStats& s) {
+        std::string out = std::string("\n-- ") + title + " --\n";
+        out += "PLATES    " + std::to_string(s.plates.alive) + " / "
+                             + std::to_string(s.plates.total) + "\n";
+        out += "MODULES   " + std::to_string(s.modules.aliveAll()) + " / "
+                             + std::to_string(s.modules.totalAll()) + "\n";
+        out += "ROUNDS    " + std::to_string(s.roundsFired) + "\n";
+        out += "MISSILES  " + std::to_string(s.missilesLaunched) + "\n";
+        return out;
+    };
+
+    // ★ 标题是占位。真正的胜/负/评级归结算规则（EndResult 目前零消费），
+    //   这里只区分"关卡条件达成"与"本舰阵亡" —— 否则被打死了还显示 LEVEL COMPLETE。
+    std::string t = m_playerLost ? "MISSION FAILED\n\nTIME  "
+                                 : "LEVEL COMPLETE\n\nTIME  ";
+    t += timeBuf;
+    t += "\n";
+    t += side("PLAYER", r.player);
+    t += side("ENEMY",  r.enemy);
+    return t;
+}
+
+// ============================================================
+// captureLevelResult — 终局采样（一局一次，之后冻结）
+// ============================================================
+
+void PlayingState::captureLevelResult() {
+    m_levelResult.levelId   = m_levelId;
+    m_levelResult.elapsed_s = m_elapsed_s;
+
+    // ── 玩家一方（1 艘）──
+    // 玩家死了也照采：becomeWreck 只把 ownerType 改成 −1，装甲几何完整保留。
+    if (m_playerShip)
+        m_levelResult.player =
+            Levels::sampleSide(m_playerShip->armor, m_playerShip->hardware());
+
+    // ── 敌方一方（多艘累加）──
+    // cleanupDeadEntities 已把死舰转残骸（不 erase），故此处遍历到的含残骸；
+    // 残骸的总甲片数即"敌军原有总数"，被打掉的部分记为不存活 —— 正是要的口径。
+    for (const ShipEnemy& e : m_enemies)
+        Levels::accumulate(m_levelResult.enemy,
+                           Levels::sampleSide(e.armor, e.hardware()));
 }
 
 // ============================================================
@@ -771,8 +881,10 @@ void PlayingState::render(sf::RenderWindow& window) {
     if (m_window) {
         const sf::Vector2f winSize(static_cast<float>(m_window->getSize().x),
                                    static_cast<float>(m_window->getSize().y));
-        if (m_levelDirector.finished()) {
-            // 结算 UI（胜/负、评级）未做，先居中一行顶替
+        if (m_worldFrozen) {
+            // 结算面板：文字已在定格那一刻填好，此处只对齐 + 画。
+            // ★ 门控是 m_worldFrozen 而不是 finished()：结束后先留 kEndFreezeDelay_s
+            //   的余韵（世界照跑、面板不出现），到点才定格显示。
             m_levelEndText.setCentered(winSize * 0.5f);
             m_levelEndText.draw(window);
         } else if (const Levels::Condition* step = m_levelDirector.currentStep()) {

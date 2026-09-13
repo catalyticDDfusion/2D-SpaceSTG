@@ -15,11 +15,13 @@
 #include "../cmd/EnemyCmd.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../levels/LevelDirector.h"
+#include "../levels/LevelResult.h"
 #include <SFML/System/Clock.hpp>
 #include <list>
 #include <vector>
 #include <memory>
 #include <random>
+#include <string>
 
 // ============================================================
 // PlayingState — 游戏本体状态
@@ -54,6 +56,20 @@ private:
     // 关卡推进器：并行双轨（教学步骤 + 结束判定），运行状态由它自己持有，
     // 不写回关卡表（表是进程级 static，重开关卡会残留）。
     Levels::LevelDirector m_levelDirector;
+
+    // ── 关卡结算统计 ──
+    // 采样点 = 关卡刚结束的那一帧（LevelDirector::update 返回 true），一局只采一次，
+    // 之后冻结。数据的消费（结算界面）未做 —— 本状态只负责填好并留住它。
+    float               m_elapsed_s = 0.f;   // 模拟时间累计（暂停期间本状态不更新 → 不计）
+    Levels::LevelResult m_levelResult;
+
+    // ── 结算定格 ──
+    // 本局结束 → 世界再正常跑 m_endDelay_s（余韵）→ 归零即 m_worldFrozen
+    // → update 整体短路（世界停摆，只走 render）→ 画结算面板。
+    float m_endDelay_s   = 0.f;     // 距定格的剩余秒数，>0 表示还在余韵里
+    bool  m_worldFrozen  = false;   // 已定格：世界不再推进
+    bool  m_endTriggered = false;   // 本局结束已触发（防重复采数/重起倒计时）
+    bool  m_playerLost   = false;   // 触发时玩家已阵亡 → 任务失败（阵亡即败，互毁也算败）
 
     sf::View m_gameView;
     sf::View m_uiView;
@@ -103,8 +119,8 @@ private:
     MouseCrosshair        m_mouseCrosshair;
 
     // ── 关卡文字 ──
-    // 全量结算 UI（胜/负、评级、统计）未做，先两行字顶替：
-    // m_levelStepText 画当前教学步骤，m_levelEndText 画结束提示。
+    // m_levelStepText 画当前教学步骤；m_levelEndText 画结算面板
+    // （粗排版占位：对齐/配色/评级/胜败标题待前端重做）。
     TextRender            m_levelEndText;
     TextRender            m_levelStepText;
 
@@ -125,6 +141,8 @@ private:
     void rebuildUiView();  // 全窗 uiView（UI 坐标 = 窗口像素）+ 重建模糊 RT
     void updateEntities(float deltaTime);
     void detonateBeamNukes();  // 空格：引爆己方驾束核弹（当前位置空爆）
+    void captureLevelResult(); // 终局采样：双方甲片/模块战损 + 弹药消耗 + 用时，一局一次
+    std::string buildResultText() const;  // 结算面板文字（多行，粗排版占位）
     void cleanupDeadEntities();
     static float getDist(sf::Vector2f a, sf::Vector2f b);
 };

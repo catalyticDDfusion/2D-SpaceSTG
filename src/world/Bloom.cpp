@@ -287,6 +287,10 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     hSprite.setPosition({0.f, 0.f});
     sf::RenderStates hStates;
     hStates.shader = &m_batchBlurShader;
+    // ★ 全屏 pass = 覆盖整个 RT → 用 BlendNone 直接覆写。
+    //   默认 BlendAlpha 会把源色再乘一次源 alpha，而 RT 里存的已是预乘数据
+    //   (rgb = 顶点色·α)，于是细线的 rgb 被多乘一遍 α → 模糊后亮度塌成 α²。
+    hStates.blendMode = sf::BlendNone;
     m_blurTex.draw(hSprite, hStates);
     m_blurTex.display();
 
@@ -303,6 +307,7 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     vSprite.setPosition({0.f, 0.f});
     sf::RenderStates vStates;
     vStates.shader = &m_batchBlurShader;
+    vStates.blendMode = sf::BlendNone;   // 同上：全屏覆写，不得再乘 α
     m_batchTex.draw(vSprite, vStates);
     m_batchTex.display();
 
@@ -312,7 +317,17 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     sprite.setPosition(vc - vs * 0.5f);
     sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
 
+    // ★ 合成直接相加 RT 的 rgb：RT 已是预乘 (rgb = 顶点色·α)，
+    //   若用 sf::BlendAdd (SrcAlpha, One) 会再乘一次 α → 屏幕增量 = 顶点色·α²，
+    //   细/暗源（子弹曳光、碎片）被压得很暗。One/One 相加后增量 = 顶点色·α，
+    //   亮度与线宽、缩放无关（细条不再因模糊掉亮）。
+    const sf::BlendMode premulAdd(sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Equation::Add,
+                                  sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Factor::One,
+                                  sf::BlendMode::Equation::Add);
     sf::RenderStates blurStates;
-    blurStates.blendMode = sf::BlendAdd;
+    blurStates.blendMode = premulAdd;
     target.draw(sprite, blurStates);
 }

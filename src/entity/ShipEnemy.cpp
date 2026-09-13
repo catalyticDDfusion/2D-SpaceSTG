@@ -21,6 +21,15 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     return c;
 }
 
+// ── 尾焰美术规格（敌人尾焰: 等腰梯形 + 顶点色线性填充 + 白色）──
+// 短边 = 喷管宽度(尾缘出口全宽 S)；长边 = 10×短边；斜边与喷流轴向夹角 30°。
+// 自洽：轴向长 L = ((10S − S)/2) / tan30° = 7.794·S，
+//       渲染器按 nearHalf + L·tan(半角) 反推远端半宽 = 5S (长边 10S)。
+// 四顶点 alpha: 短边(近端)两点 = 64, 长边(远端)两点 = 0（写死, 不随油门）。
+constexpr float kFlameSlantDeg  = 30.f;    // 斜边与喷流轴向夹角
+constexpr float kFlameLongRatio = 10.f;    // 长边 / 短边
+constexpr float kFlameAlpha     = 64.f;    // 近端 alpha (0~255)
+
 }  // namespace
 
 // ============================================================
@@ -66,6 +75,10 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
 std::vector<TelemetrySnapshot::Feedback>
 ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
     // 敌舰无反馈子系统 → 恒空返回（Feedback 通道玩家专属；此处仅满足统一纯虚签名）
+
+    // ── 尾焰状态：本帧先清，推进分支里据实置位（物理后由 submitExhaust 提交）──
+    m_thrustActive = false;
+
     // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向；反应质量从储罐抽取 ──
     if (cmd.thrustRequest > 0.f) {   // 开关 (thrustRequest=0/1)；节流量在 throttleTarget
         // ★ 引擎模块被摧毁 → 停止推进
@@ -132,7 +145,10 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
 // ============================================================
 
 void ShipEnemy::updatePhysics(float dt) {
+    // 死亡(含残骸)：执行核已停 → 本帧不会推进 → 熄火（残骸仍跑本函数做惯性积分）
+    if (isDead()) m_thrustActive = false;
     integrateFrame(dt);
+    submitExhaust();   // ★ 必须在 integrateFrame 之后：装甲位姿已同步，锚点/朝向才准
 }
 
 // ============================================================
@@ -156,8 +172,47 @@ void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir)
     sf::Vector2f nozzle = (m_hardware.nozzleModuleId >= 0)
         ? armor.LocalToWorld(m_hardware.nozzleTailLocal) : hullOrigin();
     applyForceAt(d * thrustN, nozzle);
+    m_thrustActive = true;   // 真的有工质流出 → 本帧点亮尾焰
     // fuelMass 无需在此手写求和 —— 本帧稍后 integrateFrame→recomputeMassFromFuel
     // 已按储罐总量重算并推质心/惯量（求和的唯一实现）。
+}
+
+// ============================================================
+// 尾焰提交（物理积分后）
+// ============================================================
+// 形状：等腰梯形。短边 = 喷管宽度(尾缘出口全宽)，长边 = 10×短边，
+//       斜边与喷流轴向夹角 30° → 轴向长度 = ((10S−S)/2)/tan30° = 7.794·S。
+// 填充：四顶点线性插值 —— 短边两点 alpha=64（初始值），长边两点 alpha=0；白色。
+//       经 SimpleExhaustRenderer 批量模糊 + 加性合成（与导弹尾焰同一条管线）。
+void ShipEnemy::submitExhaust() {
+    if (!m_exhaust || !m_thrustActive || isWreck()) return;
+
+    // 锚点：喷管尾缘世界坐标 + 外法向（无 Nozzle 模块 → 回退船中心 + 船尾向）
+    sf::Vector2f nPos, nDir;
+    if (!computeNozzleAnchor(nPos, nDir)) {
+        float rad = angle * 3.14159265f / 180.f;
+        nPos = hullOrigin();
+        nDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
+    }
+
+    // 短边 = 喷管宽度（尾缘出口全宽，Build 期已按模块形状推导并存入硬件表）
+    const float shortSide = 2.f * m_hardware.nozzleTailHalfWidth;
+    if (shortSide <= 0.f) return;
+
+    constexpr float kDeg2Rad = 3.14159265f / 180.f;
+    const float slantTan = std::tan(kFlameSlantDeg * kDeg2Rad);
+    const float length   = (kFlameLongRatio * shortSide - shortSide) * 0.5f / slantTan;
+
+    SimpleExhaustState es;
+    es.nozzlePos    = nPos;
+    es.direction    = nDir;
+    es.length       = length;
+    es.halfAngleDeg = kFlameSlantDeg;
+    es.nearHalf     = shortSide * 0.5f;
+    es.opacity      = kFlameAlpha / 255.f;   // 写死 alpha=64, 不随油门
+    es.color        = sf::Color::White;
+    es.active       = true;
+    m_exhaust->submit(es);
 }
 
 // ============================================================
