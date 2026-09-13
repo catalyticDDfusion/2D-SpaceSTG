@@ -873,7 +873,9 @@ void PlayingState::render(sf::RenderWindow& window) {
     m_bloom.clear();
 
     // ══ RenderLayer::ParticleGlow — 粒子 VFX 光晕层（世界最前端，bloom 之上）══
-    //   方案 B：additive 光晕 + 不透明亮核，置于 bloom 后、UI 前，视觉盖住全场景。
+    //   单批次 additive 光晕（1 个 draw call，几何走持久顶点缓冲）。
+    //   ★ 粒子尺寸是【屏幕像素】语义：成本与 zoom 解耦，放大画面不会再让覆盖
+    //     面积按 1/zoom² 爆炸 —— 这是该层唯一的真实成本项（fill）。详见 effects.cpp。
     m_particles.draw(window);
 
     // ══ RenderLayer::UI ══
