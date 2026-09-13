@@ -7,7 +7,6 @@
 #include <array>
 #include <algorithm>
 #include <random>
-#include <iostream>
 
 namespace {
 
@@ -148,26 +147,14 @@ void run(World& w, float dt) {
         return b.getOwnerType() == 0;
     };
     auto hits_playerToEnemy = cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter, dt);
-    for (const auto& hi : hits_playerToEnemy) {
-        if (hi.moduleDestroyed && hi.moduleId >= 0) {
-            auto* def = hi.armor->GetModuleDef(hi.moduleId);
-            if (def) std::cout << "[ENEMY MODULE DESTROYED] "
-                               << def->name << std::endl;
-        }
-    }
 
     std::function<bool(const Bullet&)> enemyBulletFilter = [](const Bullet& b) {
         return b.getOwnerType() != 0;
     };
     auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmorList, enemyBulletFilter, dt);
-    for (const auto& hi : hits_enemyToPlayer) {
-        if (hi.moduleDestroyed && hi.moduleId >= 0) {
-            auto* def = hi.armor->GetModuleDef(hi.moduleId);
-            if (def) std::cout << "[PLAYER MODULE DESTROYED] "
-                               << def->name << std::endl;
-        }
+    // 命中音效：每个命中播一次
+    for (int i = 0; i < static_cast<int>(hits_enemyToPlayer.size()); ++i)
         SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
-    }
 
     // ── 残骸命中：残骸 owner −1 ≠ 任何弹 owner → 双方弹丸都能打（玩家/敌各一 pass）──
     // 己方活舰免伤由"仅喂对方存活列表"保持；残骸是中立目标，两类弹都测。

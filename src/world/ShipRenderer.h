@@ -44,10 +44,12 @@ namespace ShipRenderer {
     //   模块板 layerId 不可靠,必须按 moduleId 高亮(与 cfg.modules 下标对齐)。
     // barrels: 炮管列表(世界坐标)。层序: 体积 → 炮管 → 模块填充 → 甲带,
     //   模块填充盖住炮管根部 (炮管装在模块下方)。
-    // wreck: 残骸(ownerType −1)。★ 残骸的【模块填充】不再加烧毁红/受损压暗，
-    //   直接恢复原填充色 —— 模块加红只用于存活舰船表达"该模块已被击毁"；
-    //   残骸的整体破碎已由甲带缺口 + 甲片损伤色表达，填充再变红只会糊成一片。
-    //   ★ 只影响模块填充，甲片(甲带)的受损红橙不受影响。
+    // wreck: 残骸(ownerType −1)。★ 残骸的【模块填充】与【模块甲带】都不再表达
+    //   "该模块已被击毁"（填充撤销烧毁红/压暗，甲带撤销 IsModuleDestroyed 的烧灼红）。
+    //   模块加红只用于存活舰船表达"这个模块没了"；残骸的整体破碎已由甲带缺口 +
+    //   甲片损伤色表达，模块再变红只会糊成一片。
+    //   ★ 两条"真实损伤"通道不受影响：甲块剩余厚度(rem)驱动的受击红橙渐变、
+    //     以及外壳甲片(moduleId<0)的全部配色 —— 残骸照样按实际破损程度泛红。
     void draw(sf::RenderTarget& target, const ArmorSystem& armor,
               const std::vector<int>& highlightLayers = {},
               const std::vector<int>& highlightModules = {},

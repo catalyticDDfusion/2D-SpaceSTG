@@ -6,6 +6,7 @@
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
 #include "../cmd/ShipCapabilities.h"
+#include "../world/ShipRenderer.h"   // BarrelRenderInfo (炮管视觉描述)
 #include <vector>
 #include <list>
 #include <deque>
@@ -92,6 +93,19 @@ struct ShipHardware {
     int findSlotByRole(bool antiShip, int need, MissileMagazine** outMag);
     const MissileMagazine* findBeamRidingMagazine() const;
     const Gun* primaryGun() const;
+
+    // ── 炮管视觉组装（纯视觉，无碰撞）──
+    // 从运行时 Gun/Ciws 收集渲染描述，追加到 out。
+    //   主炮: 根 = 炮台挂架点 (mountPoint)，方向 = 船头角 + 炮台安装朝向 + 瞄准偏角
+    //         (localBearing 由 trackTurret 步进; 未追瞄时 = 安装朝向)
+    //   CIWS: 根 = CIWS 模块中心 (内部 Gun 未绑模块)，其余同上
+    // ★ 单一映射真源: ShipEntity::draw(游戏内) 与 MainMenuPage(预览) 都走这里，
+    //   任何字段语义变更只需改这一处，预览与游戏所见不会失配。
+    // hullFallback: 未绑定模块时的回退挂架点 (游戏内传 hullOrigin(), 预览传 armor 位置)。
+    // shipWorldAngle_deg: 船头世界角(度, 正值=屏幕顺时针)，与 armor 旋转同约定
+    //   (= armor 旋转角 − 90, 见 ShipEntity::syncVisuals)。
+    void collectBarrels(std::vector<BarrelRenderInfo>& out,
+                        sf::Vector2f hullFallback, float shipWorldAngle_deg) const;
 
     // ── 发射管每帧驱动：各管自取双队列（先拦截后对舰）发射 ──
     void updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,

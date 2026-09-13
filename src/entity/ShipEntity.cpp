@@ -231,29 +231,11 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
 void ShipEntity::draw(sf::RenderWindow& window) {
     if (ShipRenderer::isWireframe()) { armor.Draw(window); return; }
 
-    // ── 炮管: 主炮 + CIWS, 根部=炮台挂架点 ──
+    // ── 炮管: 主炮 + CIWS ──
+    // 组装逻辑与主菜单预览逐字共享 (ShipHardware::collectBarrels)。
+    // shipWorldAngle 传 angle(度)：与 syncVisuals 的 armor 旋转 (angle+90) 同约定。
     std::vector<BarrelRenderInfo> barrels;
-    const float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角
-    for (const auto& g : m_hardware.guns) {
-        BarrelRenderInfo b;
-        b.root        = g.mountPoint(hullOrigin());
-        b.dir         = g.barrelWorldDir(shipAng);
-        b.length_m    = g.barrel().length_m;
-        b.halfWidth_m = g.barrel().radius_m;
-        b.moduleId    = g.boundModuleId();
-        b.alive       = g.isAlive();
-        barrels.push_back(b);
-    }
-    for (const auto& c : m_hardware.ciws) {
-        BarrelRenderInfo b;
-        b.root        = c.mountCenter(hullOrigin());   // CIWS 内部 Gun 未绑模块 → 根取 CIWS 模块中心
-        b.dir         = c.getGun().barrelWorldDir(shipAng);
-        b.length_m    = c.getGun().barrel().length_m;
-        b.halfWidth_m = c.getGun().barrel().radius_m;
-        b.moduleId    = c.boundModuleId();
-        b.alive       = c.isAlive();
-        barrels.push_back(b);
-    }
+    m_hardware.collectBarrels(barrels, hullOrigin(), angle);
 
     ShipRenderer::draw(window, armor, {}, {}, barrels, isWreck());
 }

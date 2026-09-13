@@ -260,6 +260,35 @@ const EngineDef* ShipHardware::FindEngine(const ShipConfig& cfg) {
 // 查询
 // ============================================================
 
+// 炮管视觉组装：Gun/Ciws 运行时状态 → BarrelRenderInfo（世界坐标，根部枢转）。
+// 层序由 ShipRenderer::draw 决定（炮管画在体积之上、模块填充之下），此处只管数据。
+void ShipHardware::collectBarrels(std::vector<BarrelRenderInfo>& out,
+                                  sf::Vector2f hullFallback,
+                                  float shipWorldAngle_deg) const {
+    const float shipAng = shipWorldAngle_deg * 3.14159265f / 180.f;   // 船头世界角(rad)
+
+    for (const auto& g : guns) {
+        BarrelRenderInfo b;
+        b.root        = g.mountPoint(hullFallback);
+        b.dir         = g.barrelWorldDir(shipAng);
+        b.length_m    = g.barrel().length_m;
+        b.halfWidth_m = g.barrel().radius_m;
+        b.moduleId    = g.boundModuleId();
+        b.alive       = g.isAlive();
+        out.push_back(b);
+    }
+    for (const auto& c : ciws) {
+        BarrelRenderInfo b;
+        b.root        = c.mountCenter(hullFallback);   // CIWS 内部 Gun 未绑模块 → 根取模块中心
+        b.dir         = c.getGun().barrelWorldDir(shipAng);
+        b.length_m    = c.getGun().barrel().length_m;
+        b.halfWidth_m = c.getGun().barrel().radius_m;
+        b.moduleId    = c.boundModuleId();
+        b.alive       = c.isAlive();
+        out.push_back(b);
+    }
+}
+
 const MissileMagazine* ShipHardware::findBeamRidingMagazine() const {
     for (const auto& s : magazines)
         if (s.canBeamRiding) return &s.mag;

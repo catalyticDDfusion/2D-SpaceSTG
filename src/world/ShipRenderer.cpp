@@ -94,7 +94,8 @@ static sf::Vector2f norm2(const sf::Vector2f& v) {
 
 void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMeter,
                   const std::vector<int>& highlightLayers,
-                  const std::vector<int>& highlightModules) {
+                  const std::vector<int>& highlightModules,
+                  bool wreck) {
     const auto& plates = armor.GetPlates();
 
     // 高亮查找表（每层/每模块一次标记，板内 O(1) 判断，避免逐板线性查找）
@@ -149,8 +150,14 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
             colBase = highlightTint(colBase);        // 外壳层高亮
         else if (p.moduleId >= 0 && p.moduleId < moduleCount && hm[p.moduleId])
             colBase = highlightTint(colBase);        // 模块高亮
+        // ★ 残骸：不再因"模块被标记为毁"而变红 —— 与模块填充同一口径（见 buildModuleFills）。
+        //   模块甲带不是细描边：带宽 = 板厚×pxPerMeter 朝内压，Rect 模块四条带几乎铺满整块，
+        //   所以这条 burn 在残骸上看起来就是"死亡模块整体是红的"。
+        //   ★ 但 rem(甲块剩余厚度)驱动的受击红渐变保留 —— 那是真实损伤，与外壳甲片同一套表达；
+        //     模块被 DestroyModule 标记时甲块并未被打掉（只写 health），故此处关掉 burn
+        //     不会误伤"被打薄"的视觉。
         const bool burn = p.IsDestroyed()
-                       || (p.moduleId >= 0 && armor.IsModuleDestroyed(p.moduleId));
+                       || (!wreck && p.moduleId >= 0 && armor.IsModuleDestroyed(p.moduleId));
 
         if (p.blocks.empty() || p.blockWidth_m <= 0.f) {
             // 无甲块兜底: 整带一条
@@ -426,7 +433,7 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor,
     buildVolumeFill(vol, armor);
     buildBarrels(barrelVA, armor, barrels, pxPerMeter);
     buildModuleFills(modFills, armor, highlightModules, wreck);
-    buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules);
+    buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules, wreck);
 
     // 本地 → 世界(统一过 armor 变换; 炮管已是世界坐标, 不变换)
     for (sf::Vertex& v : vol)      v.position = armor.LocalToWorld(v.position);

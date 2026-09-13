@@ -6,6 +6,9 @@
 #include "../system/armor/ArmorSystem.h"  // 预览装甲几何
 #include <SFML/Graphics.hpp>
 #include <functional>
+#include <memory>
+
+struct ShipHardware;   // 预览硬件（装配器输出；仅 .cpp 使用，避免头依赖）
 
 // ============================================================
 // MainMenuPage — 主菜单页面（放射式转盘 + 右侧随机舰船展示）
@@ -17,6 +20,7 @@
 class MainMenuPage : public Page {
 public:
     MainMenuPage();
+    ~MainMenuPage();   // 定义在 .cpp：unique_ptr<ShipHardware> 需要完整类型
 
     void handleEvent(const sf::Event& event, sf::RenderWindow& window) override;
     void update(float deltaTime) override;
@@ -43,6 +47,9 @@ private:
     // ── 右侧随机舰船展示 ──
     ShipConfigIO::ShipDocument m_previewDoc;   // 承载 cfg 的 const char* 字符串池
     ArmorSystem m_previewArmor;
+    // 预览硬件（与 m_previewDoc 同寿命：弹种描述指向 doc 字符串池）。
+    // 只作视觉数据源（炮管），不参与任何物理/逻辑更新。
+    std::unique_ptr<ShipHardware> m_previewHardware;
     float m_previewAngle = 0.f;                // 自转角度（度）
     bool  m_previewReady = false;
 
