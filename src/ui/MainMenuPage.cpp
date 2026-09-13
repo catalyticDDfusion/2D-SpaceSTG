@@ -5,6 +5,7 @@
 #include "../world/ShipRenderer.h"
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 // 每项的 lambda 只调用页面的 std::function 成员，回调由 Game 事后注入
 // （保持 MainMenuState/Game 的接线方式完全不变）。
 MainMenuPage::MainMenuPage()
+    : m_previewHardware(std::make_unique<ShipHardware>())
 {
     m_radial.addItem("Start Game", [this]() { if (onStartGame) onStartGame(); });
     m_radial.addItem("Editor",     [this]() { if (onEditor)    onEditor(); });
@@ -25,6 +27,8 @@ MainMenuPage::MainMenuPage()
     // 半透明黑色背景（保证转盘可读）
     backgroundDim.setFillColor(sf::Color(0, 0, 0, 180));
 }
+
+MainMenuPage::~MainMenuPage() = default;   // 见头文件：unique_ptr 需完整类型
 
 // ============================================================
 // 生命周期 / 回调
@@ -71,8 +75,10 @@ void MainMenuPage::loadRandomPreviewShip() {
         std::string err;
         if (!ShipConfigIO::load(m_previewDoc, path, &err)) continue;
 
+        // 全量装配（Build 内含 BuildArmorGeometry）：预览与游戏共用同一个装配器，
+        // 炮管等视觉数据的来源与游戏完全一致（见 ShipHardware::collectBarrels）。
         m_previewArmor.ClearGeometry();
-        ShipHardware::BuildArmorGeometry(m_previewArmor, m_previewDoc.cfg);
+        ShipHardware::Build(*m_previewHardware, m_previewArmor, m_previewDoc.cfg, /*ownerType=*/0);
         m_previewArmor.SetPosition({0.f, 0.f});
         m_previewArmor.SetRotation(0.f);
         m_previewAngle = 0.f;
@@ -111,9 +117,10 @@ void MainMenuPage::update(float deltaTime) {
 
 void MainMenuPage::render(sf::RenderWindow& window) {
     window.draw(backgroundDim);
-    m_radial.render(window);
 
     // ── 右侧舰船展示（整窗 view，无 viewport 裁剪 → 没有"框"）──
+    // ★ 层序: 背景 dim → 舰船预览 → 转盘菜单 → 准星。
+    //   预览是 UI 元素里的最底层（放到 dim 之前会被压暗）；转盘/准星均盖在它之上。
     if (m_previewReady) {
         const sf::Vector2u ws = window.getSize();
         const float w = static_cast<float>(ws.x);
@@ -129,13 +136,23 @@ void MainMenuPage::render(sf::RenderWindow& window) {
         pv.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
 
         m_previewArmor.SetPosition({0.f, 0.f});
-        m_previewArmor.SetRotation(m_previewAngle);
+        // ★ +90 与 ShipEntity::syncVisuals() 同约定（几何船头朝装甲局部 −y）；
+        //   于是船头世界角 = 装甲旋转角 − 90 = m_previewAngle。
+        m_previewArmor.SetRotation(m_previewAngle + 90.f);
+
+        // 炮管：与游戏共用同一段组装（未追瞄 → localBearing=0 → 朝炮台安装朝向）
+        std::vector<BarrelRenderInfo> barrels;
+        if (m_previewHardware)
+            m_previewHardware->collectBarrels(barrels, m_previewArmor.GetPosition(),
+                                              m_previewAngle);
 
         const sf::View saved = window.getView();
         window.setView(pv);
-        ShipRenderer::draw(window, m_previewArmor);
+        ShipRenderer::draw(window, m_previewArmor, {}, {}, barrels);
         window.setView(saved);
     }
+
+    m_radial.render(window);
 
     mouseCrosshair.drawAt(window, 1.f);
 }
