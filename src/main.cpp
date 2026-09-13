@@ -7,11 +7,10 @@
 #include <cstring>
 #include <ctime>
 
-// ==== [TEST] 分配控制台查看 printf 输出 发布前删除 ====
+// Win32 API：用于“附着父进程控制台”（发布版不再 AllocConsole，见 main() 顶部说明）
 #ifdef _WIN32
 #include <windows.h>
 #endif
-// ==== [TEST END] ====
 
 // ============================================================
 // 强制使用独立显卡 (NVIDIA Optimus / AMD PowerXpress)
@@ -80,14 +79,19 @@ void printHelp(const char *exeName) {
 } // namespace
 
 int main(int argc, char **argv) {
-  // ==== [TEST] ====
 #ifdef _WIN32
-  AllocConsole();
-  FILE *fp;
-  freopen_s(&fp, "CONOUT$", "w", stdout);
-  freopen_s(&fp, "CONOUT$", "w", stderr);
+  // ★ 发布：不再 AllocConsole()（那会在玩家双击运行时弹出一个黑色终端窗口）。
+  //   改为【附着到父进程已有的控制台】：
+  //     · 从 cmd / PowerShell 启动 → 附着成功，-h/--help 与 printf 诊断正常输出；
+  //     · 双击启动（无父控制台）→ 附着失败，什么都不做，只剩游戏窗口。
+  //   ★ 别裸删这段：exe 是 GUI 子系统（CMake 的 add_executable(... WIN32 ...)），
+  //     没有附着时 GUI 进程的 stdio 是断开的 → 命令行 -h 会“什么都不打印”。
+  if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    FILE* fp = nullptr;
+    freopen_s(&fp, "CONOUT$", "w", stdout);
+    freopen_s(&fp, "CONOUT$", "w", stderr);
+  }
 #endif
-  // ==== [TEST END] ====
 
   // CLI: -h / --help → 打印玩法说明后退出（不创建窗口、不初始化音频）
   for (int i = 1; i < argc; ++i) {

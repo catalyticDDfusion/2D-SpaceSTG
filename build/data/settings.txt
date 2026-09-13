@@ -1,2 +1,2 @@
-camera_lookahead_enabled=0
+camera_lookahead_enabled=1
 camera_lookahead_strength=0.5675

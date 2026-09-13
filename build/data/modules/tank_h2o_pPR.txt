@@ -9,7 +9,7 @@ bottomHW = 0
 material = Aluminum
 thickness = 0.003
 color = 200,200,200
-type = Propulsion
+type = PowerStorage
 canCookoff = false
 [module.tank]
 fluid = H2O

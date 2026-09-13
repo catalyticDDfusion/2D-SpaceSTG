@@ -333,6 +333,7 @@ void ArmorSystem::CrumplePlate(int plateIdx) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
     for (auto& b : p.blocks) b.destroyed = true;   // >75% 块毁 → IsDestroyed() → 碰撞/渲染自动跳过
+    p.destroyedBlocks = static_cast<int>(p.blocks.size());   // 同步 O(1) 计数器
 
     // ★ 塌板 → 模块判定（与子弹/热路径同语义）：模块甲片塌毁必然超阈值 → 摧毁所属模块。
     //   甲片损失 + 受损比例共同生效：CrumplePlate 毁到 100%, 必超 ModuleBreachThreshold。
@@ -392,8 +393,10 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J) {
             blk.frontErosion_m += half;
             blk.backErosion_m  += half;
             // 总厚度 − 两侧 ≤ 0 → 甲块归零
-            if (blk.remaining_m(p.originalThickness_m) <= 0.f)
+            if (blk.remaining_m(p.originalThickness_m) <= 0.f) {
                 blk.destroyed = true;
+                ++p.destroyedBlocks;   // 同步 O(1) 计数器
+            }
         }
     }
 }
@@ -431,8 +434,10 @@ static void applyFaceProfile(ArmorPlate& plate, sf::Vector2f localHitPoint,
         float& erosion = toFront ? blk.frontErosion_m : blk.backErosion_m;
         erosion += removal;
         // 总厚度 − 两侧 ≤ 0 → 甲块归零
-        if (blk.remaining_m(plate.originalThickness_m) <= 0.f)
+        if (blk.remaining_m(plate.originalThickness_m) <= 0.f) {
             blk.destroyed = true;
+            ++plate.destroyedBlocks;   // 同步 O(1) 计数器
+        }
     }
 }
 
@@ -542,6 +547,7 @@ void ArmorSystem::Reset() {
             b.backErosion_m  = 0.f;
             b.destroyed      = false;
         }
+        p.destroyedBlocks = 0;   // 同步 O(1) 计数器
     }
     for (auto& m : m_modules) m.health = ModuleHealth::HEALTHY;
 }

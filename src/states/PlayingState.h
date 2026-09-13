@@ -75,7 +75,9 @@ private:
     sf::View m_gameView;
     sf::View m_uiView;
     float m_currentZoom = 1.0f;
-    sf::Vector2f m_camCenter{0.f, 0.f};   // 相机平滑中心（鼠标 look-ahead + 阻尼）
+    sf::Vector2f m_camOffset{0.f, 0.f};   // ★ 阻尼后的鼠标 look-ahead 偏移（相对玩家，不是绝对中心）
+                                          //   只阻尼偏移量：若改成阻尼绝对中心，一阶滞后会产生 v·τ 的
+                                          //   稳态偏移（方向 = 速度方向）→ 船朝世界速度方向漂。
 
     // ── 游戏世界 ──
     std::unique_ptr<ShipPlayer> m_playerShip;

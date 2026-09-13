@@ -41,9 +41,9 @@ if errorlevel 1 goto fail
 
 echo ==^> 完成: build\main.exe
 if /I "%ACTION%"=="run" (
-    echo ==^> 运行
+    echo ==^> 运行（分离启动：不占用控制台，只留游戏窗口）
     cd build
-    main.exe
+    start "" main.exe
 )
 goto end
 

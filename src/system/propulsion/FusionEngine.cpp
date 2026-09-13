@@ -250,6 +250,29 @@ void FusionEngine::cmdDepress() {
     mode = EngineMode::DEPRESS;
 }
 
+// ============================================================
+// 关卡初始化: 反应堆热启（FLANK + 预加压）
+// ============================================================
+// 直接落在 COMBAT 稳态工况上，而不是从冷堆点火爬升：
+//   reacterInit(T_OPT, P0, A0) 一次性把 T/P 置为 20 keV / 200 MPa
+//   （nD 由 P、T 反算、PI 积分清零、a=a0、b=1）；随后 reacterSetGoal
+//   的目标与当前状态完全重合 ⇒ PI 误差为 0。
+//   ★ 因为初值就是目标，不会出现 STARTUP→STEADY 交接那种“瞬时到 a=a0,b=1
+//   导致 T/P 过冲 → P_esc 尖峰 → 巨型尾焰”的现象（见 fusion.md 稳定性说明）。
+// P0 = throttleToGoalP(1.0) = √1 × 200 MPa = 200 MPa（FLANK 档满油门目标）。
+void FusionEngine::cmdHotFlank() {
+    if (deutRemain <= 0.f) return;   // 无氘不能起堆（与其它 cmd* 同一门锁）
+
+    const double P0 = static_cast<double>(throttleToGoalP(1.0f));
+    reactor->reacterInit(T_OPT, P0, A0);
+    reactor->reacterSetGoal(T_OPT, P0);
+    reactor->reacterSetNozzle(static_cast<double>(expansionRatio), 0.0);
+    reactor->reacterCtrlTrigger(2);  // STEADY: PI 接管
+
+    throttle = 1.0f;                 // 保证 update() 每帧 goalP == 200 MPa
+    mode = EngineMode::COMBAT;       // 玩家可见名 = FLANK
+}
+
 const char* FusionEngine::getModeName() const {
     // ★ 这些串是【玩家可见文字】：车钟 bind() 拿 snap.reactorMode 与档位标签字符串比对，
     //   改名必须与 src/ui/ReactorTelegraph.cpp 的 kSlots 成对改，否则游标失位。

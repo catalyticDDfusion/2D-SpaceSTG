@@ -75,6 +75,10 @@ public:
     void cmdCombat();
     void cmdShutdown();
     void cmdDepress();
+    // ★ 关卡初始化：反应堆热启 —— 直接落在 FLANK(COMBAT) 稳态
+    //   （T = T_OPT = 20 keV、P = 满油门目标 200 MPa），跳过 STARTUP 冷堆爬升。
+    //   与其它 cmd* 一致：无氘则拒绝。
+    void cmdHotFlank();
     EngineMode getMode() const       { return mode; }
     const char* getModeName() const;
 

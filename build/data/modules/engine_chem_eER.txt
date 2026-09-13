@@ -1,5 +1,5 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 6
+version = 7
 [module]
 id = "engine_chem_eER"
 name = "engine_chem_eER"
@@ -17,5 +17,5 @@ canCookoff = false
 type = Chemical
 reactorVolume = 113.097
 expansionRatio = 0
-maxThrust = 16000000
+maxThrust = 32000000
 exhaustVelocity = 3000

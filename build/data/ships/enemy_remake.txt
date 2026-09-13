@@ -57,7 +57,7 @@ hh = 20
 [mount]
 module = "engine_chem_eER"
 cx = 0
-cy = 35
+cy = 39
 rotation = 0
 [mount]
 module = "launcher_fast_eER"

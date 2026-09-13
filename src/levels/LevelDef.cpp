@@ -48,10 +48,15 @@ const std::vector<LevelDef> &allLevels() {
             "武器操作", // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_gunship", sf::Vector2f(8800.f, 400.f), sf::Vector2f(0.f, 0.f),
-                 0.f}, // 玩家(800,400) + 旧偏移 (8000,   0)
-                {"enemy_remake", sf::Vector2f(8800.f, 800.f), sf::Vector2f(0.f, 0.f),
-                 0.f}, // 玩家(800,400) + 旧偏移 (8000, 400)
+                {"enemy_target", sf::Vector2f(2000.f, 400.f), sf::Vector2f(0.f, 0.f),
+                 0.f}, // 玩家(800,400) + 旧偏移 (4000,   0)
+            },
+            {
+                // track 1：教学步骤（占位内容，按需增删）
+                {CondType::FireGun, "左键开火", {}, {}},
+                {CondType::LockTarget, "右键锁定目标", {}, {}},
+                {CondType::LaunchMissile, "c发射导弹\nv发射鼠标制导;空格引爆", {}, {}},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
             // track 2：敌方全灭 → 胜利
             {
@@ -94,6 +99,8 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
+            // ★ 初始化选项：反应堆热启 —— 开局即 FLANK(COMBAT) 档 + 预加压到 20 keV/200 MPa
+            {true},
         },
 
     };

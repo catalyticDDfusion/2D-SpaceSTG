@@ -40,6 +40,7 @@ public:
     void cmdCombat();
     void cmdShutdown();
     void cmdDepress();
+    void cmdHotFlank();          // 关卡初始化热启（FLANK 稳态，见 FusionEngine::cmdHotFlank）
     EngineMode getMode() const;
     const char* getModeName() const;
 

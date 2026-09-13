@@ -148,6 +148,12 @@ void PlayingState::initWorld() {
     // 玩家尾焰(JetExhaust) 需要敌舰遮挡列表: 指向本状态成员(每帧 update 重建)
     m_playerShip->m_propulsion.setExhaustOccluders(&m_exhaustOccluders);
 
+    // ★ 关卡初始化选项：反应堆热启 —— 开局即 FLANK(COMBAT) 档 + 预加压到
+    //   20 keV / 200 MPa（跳过 STARTUP 冷堆爬升，首帧就是满功率推力与尾焰）。
+    //   ★ 必须放在 ShipPlayer 构造【之后】：构造链里的 m_propulsion.init() 会把引擎置回 SHUTDOWN。
+    if (level->init.reactorHotStart)
+        m_playerShip->m_propulsion.cmdHotFlank();
+
     // 绑定 PlayerCmd 能力 + 操控手感（来自配置）
     m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
     m_playerCmd.setControl(playerDoc.cfg.control);
@@ -180,8 +186,8 @@ void PlayingState::initWorld() {
 
     m_bulletId = 0;
     m_currentZoom = 1.0f;
-    m_camCenter = m_playerShip->getPosition();
-    m_gameView.setCenter(m_camCenter);
+    m_camOffset = sf::Vector2f(0.f, 0.f);
+    m_gameView.setCenter(m_playerShip->getPosition());
 
     // 视野每帧由 update 按窗口像素设定；uiView 全窗 + 初次 UI 四角锚定 layout
     rebuildUiView();
@@ -233,6 +239,18 @@ void PlayingState::rebuildUiView() {
 // ============================================================
 
 void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
+    // ★ 窗口拉伸必须【最先处理、且不受定格早退影响】（同 PausedState 思路）：
+    //   结算定格期间 update() 会早退，m_uiView / m_gameView 尺寸若不在这里刷新，
+    //   就会停在旧尺寸 → 面板与 HUD 被拉伸、内容不跟窗口。
+    if (event.is<sf::Event::Resized>()) {
+        rebuildUiView();                     // uiView viewport + 模糊 RT 重建（分辨率跟随窗口）
+        m_ui.layoutForWindow(window);        // HUD 四角锚定重排
+        m_endPanel.layoutForWindow(window);  // 结算面板重排（楔形/文字/飞入距离全按新尺寸算）
+        const sf::Vector2u ws = window.getSize();
+        const sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
+        m_gameView.setSize(winSizeF * m_currentZoom);   // 定格期间 update 不跑，世界 view 也得跟
+    }
+
     // 结算定格：Esc / 结算面板 Return to Menu → 回主菜单；其余事件转发给结算面板
     if (m_worldFrozen) {
         if (event.is<sf::Event::KeyPressed>()) {
@@ -279,12 +297,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         // F9 → 舰船渲染 / 旧线框调试 切换
         if (key->code == sf::Keyboard::Key::F9)
             ShipRenderer::toggleWireframe();
-    }
-
-    // 窗口拉伸
-    if (event.is<sf::Event::Resized>()) {
-        rebuildUiView();
-        m_ui.layoutForWindow(window);
     }
 
     // 滚轮缩放
@@ -377,14 +389,16 @@ void PlayingState::update(float deltaTime) {
         const float lookAhead = gs.cameraLookAheadEnabled()
                               ? gs.cameraLookAheadStrength() : 0.f;
 
-        const sf::Vector2f target(
-            playerPos.x + norm.x * viewSize.x * lookAhead,
-            playerPos.y + norm.y * viewSize.y * lookAhead);
-
+        // ★ 只阻尼【偏移量】，绝不阻尼船体位置。
+        //   曾把阻尼加在绝对中心上（m_camCenter ← 阻尼趋近 playerPos + 偏移）：一阶滞后的
+        //   稳态误差 = v·CAM_DAMP_TAU，且方向恰好是速度方向 → 表现为“舰船朝世界速度方向
+        //   漂移 / 相机对不准准星”。偏移量阻尼没有这个副作用（鼠标怎么动都是局部平滑）。
+        const sf::Vector2f offsetTarget(norm.x * viewSize.x * lookAhead,
+                                        norm.y * viewSize.y * lookAhead);
         const float k = 1.f - std::exp(-deltaTime / CAM_DAMP_TAU);   // 指数阻尼
-        m_camCenter += (target - m_camCenter) * k;
+        m_camOffset += (offsetTarget - m_camOffset) * k;
 
-        m_gameView.setCenter(m_camCenter);
+        m_gameView.setCenter(playerPos + m_camOffset);
 #else
         // 默认：相机硬跟随玩家（无 look-ahead / 无阻尼）
         m_gameView.setCenter(m_playerShip->getPosition());
@@ -440,10 +454,10 @@ void PlayingState::update(float deltaTime) {
 
     // ★ 物理后重算鼠标世界点：换算基准必须与本帧 render 的 setCenter 同源，
     //   否则 gun.aimPos 与绘制/准星不在同一坐标系。
-    //   硬跟随 → 用积分后的船体位置（消除 v·dt 的一帧位移，炮管才追得上鼠标）；
-    //   look-ahead → 用阻尼相机中心 m_camCenter（相机本就滞后，准星须与之同源）。
+    //   ★ 两者都是【积分后的船体位置 + 阻尼偏移】：偏移只影响视野的柔和平移，
+    //   船体位置必须用最新值（否则 v·dt 的一帧位移会让炮管追不上鼠标）。
 #ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
-    m_gameView.setCenter(m_camCenter);
+    m_gameView.setCenter(m_playerShip->getPosition() + m_camOffset);
 #else
     m_gameView.setCenter(m_playerShip->getPosition());
 #endif
@@ -785,8 +799,12 @@ void PlayingState::cleanupDeadEntities() {
 
 void PlayingState::render(sf::RenderWindow& window) {
 #ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
-    // 相机中心已在 update 中按鼠标 look-ahead + 阻尼更新；此处不再硬对齐玩家，
-    // 保留柔和跟随（滞后是阻尼的特性）。
+    // ★ 相机在绘制前重新对齐到【舰船最新位置 + 阻尼后的 look-ahead 偏移】。
+    //   必须在此重设：update 里算偏移用的是物理积分【之前】的位置，不重设就会
+    //   固定滞后 v·dt（高速下表现为画面抖动）。这正是原先的时序修正。
+    //   注意顺序：只阻尼偏移量，船体位置用最新值硬对齐 —— 否则一阶滞后会
+    //   产生 v·CAM_DAMP_TAU 的稳态偏移（方向 = 速度方向）。
+    m_gameView.setCenter(m_playerShip->getPosition() + m_camOffset);
     window.setView(m_gameView);
 #else
     // ★ 相机在物理更新后、绘制前对准舰船当前位置（消除"相机滞后一帧"导致的
@@ -879,6 +897,15 @@ void PlayingState::render(sf::RenderWindow& window) {
     m_particles.draw(window);
 
     // ══ RenderLayer::UI ══
+    // ★ 与 PausedState::render 同一逻辑：UI view 按【当前】窗口尺寸重建后再用，
+    //   不依赖 update 里缓存的值 —— 定格时 update 早退，缓存可能是旧尺寸，
+    //   而旧尺寸的 view 铺满新窗口会把 UI/结算面板整体拉伸。
+    {
+        const sf::Vector2u ws = window.getSize();
+        const sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
+        m_uiView.setSize(winSizeF);
+        m_uiView.setCenter(winSizeF * 0.5f);
+    }
     window.setView(m_uiView);
     m_ui.render(window);
 

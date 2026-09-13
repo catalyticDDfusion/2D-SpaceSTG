@@ -57,6 +57,8 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
         fsm.push(std::move(settings));
     });
     mainMenu->setOnEditor([&fsm, &window]() {
+        // ★ 主菜单入口的开关在 MainMenuPage.cpp 的 ENABLE_SHIP_EDITOR_UI（发布版 = 0，
+        //   该项不出现在转盘里）。此处接线保留：改回 1 即恢复入口，无需重写这段。
         // Editor → 编辑器选择页(压栈) → Ship/Module → 编辑器(压栈)。
         // 返回：编辑器的 Back / Esc pop 回选择页；选择页的 Return / Esc pop 回主菜单。
         auto editorMenu = std::make_unique<EditorMenuState>();
