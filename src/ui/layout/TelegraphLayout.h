@@ -8,7 +8,7 @@
 // 圆心固定在窗口右上角，扇弧向左下展开，5 档均分。
 // 角度定义（SFML 角度：0°=右，90°=下，180°=左；y 轴向下）：
 //   起始 90°（正下）→ 扫 90° → 结束 180°（正左）。
-// 档位从正下到正左依次：DEPRESS → COMBAT → STANDBY → STARTUP → SHUTDOWN。
+// 档位从正下到正左依次：DEPRESS → FULL → IDLE → STARTUP → SHUTDOWN。
 // ============================================================
 namespace TelegraphLayout {
 

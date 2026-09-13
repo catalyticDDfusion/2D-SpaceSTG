@@ -4,8 +4,8 @@ namespace Levels {
 
 namespace {
 // 玩家船：当前只有 data/ships/playerRemake.txt 一条
-constexpr const char* kPlayerShip = "playerRemake";
-}  // namespace
+constexpr const char *kPlayerShip = "playerRemake";
+} // namespace
 
 // ============================================================
 // 关卡表 —— 硬编码，直接在此增删关卡
@@ -17,41 +17,82 @@ constexpr const char* kPlayerShip = "playerRemake";
 // ★ 新增关卡后选关页会自动多出一个按钮（按钮由本表生成，无需改 UI 代码）；
 //   顺序即选关页的排列顺序，与 id 无关。
 
-const std::vector<LevelDef>& allLevels() {
+const std::vector<LevelDef> &allLevels() {
     static const std::vector<LevelDef> kLevels = {
 
         // ── Level 1: 空场（无敌人）—— 管线与操控验证用 ──
         {
             1,
-            "Level 01",   // 占位名，可改
-            "空域试飞：本空域无敌方单位。\n熟悉推进、转向与武器操作。",   // 简报正文（占位，\n 换行）
-            { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
-            {},           // 不生成敌人
+            "Level 01",                   // 占位名，可改
+            "基础移动\n熟悉推进、转向。", // 简报正文（占位，\n 换行）
+            {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
+            {}, // 不生成敌人
             // track 1：教学步骤（占位内容，按需增删）
             {
-                { CondType::ReactorStart, "先启动反应堆", {}, {} },
+                {CondType::ReactorStart, "先启动反应堆", {}, {}},
                 // 目标空域：中心 + 长宽（全宽/全高）。600×600 与原 radius=300 的覆盖面相当。
-                { CondType::MoveTo,       "飞到标记点", sf::Vector2f(9000.f, 400.f),
-                                                        sf::Vector2f(600.f, 600.f) },
+                {CondType::MoveTo,
+                 "qe转向, w启动加力,\nshift ctrl调整加力\nz x调整反应堆功率\n飞到标记点",
+                 sf::Vector2f(9000.f, 400.f), sf::Vector2f(600.f, 600.f)},
+                {CondType::MoveTo, "飞到下一个标记点", sf::Vector2f(8000.f, 1000.f),
+                 sf::Vector2f(600.f, 600.f)},
             },
-            {},           // track 2：留空 —— 本关无独立结束判定，步骤走完即结束
+            {}, // track 2：留空 —— 本关无独立结束判定，步骤走完即结束
         },
 
         // ── Level 2: 关卡数据接管前那段硬编码编队的等价数据 ──
         // 旧代码 = 玩家出生点(800,400) + 偏移，此处已折算成绝对世界坐标。
         {
             2,
-            "Level 02",   // 占位名，可改
-            "遭遇战：前方发现两艘敌舰。\n他们已锁定你，准备交战。",   // 简报正文（占位，\n 换行）
-            { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
+            "Level 02", // 占位名，可改
+            "武器操作", // 简报正文（占位，\n 换行）
+            {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                { "enemy_gunship", sf::Vector2f(8800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },  // 玩家(800,400) + 旧偏移 (8000,   0)
-                { "enemy_remake",  sf::Vector2f(8800.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f },  // 玩家(800,400) + 旧偏移 (8000, 400)
+                {"enemy_gunship", sf::Vector2f(8800.f, 400.f), sf::Vector2f(0.f, 0.f),
+                 0.f}, // 玩家(800,400) + 旧偏移 (8000,   0)
+                {"enemy_remake", sf::Vector2f(8800.f, 800.f), sf::Vector2f(0.f, 0.f),
+                 0.f}, // 玩家(800,400) + 旧偏移 (8000, 400)
             },
-            {},           // track 1：暂无教学步骤
             // track 2：敌方全灭 → 胜利
             {
-                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+            },
+        },
+        // 正常关卡
+        {
+            3,
+            "Level 03", // 占位名，可改
+            "交战",     // 简报正文（占位，\n 换行）
+            {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
+            {
+                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f},
+                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
+
+            },
+            {
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+            },
+            {
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+            },
+        },
+        // 超级高难关卡
+        {
+            4,
+            "Level 04",   // 占位名，可改
+            "高难度交战", // 简报正文（占位，\n 换行）
+            {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
+            {
+                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f},
+                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
+                {"enemy_remake", sf::Vector2f(6000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f},
+                {"enemy_gunship", sf::Vector2f(6000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f},
+            },
+            {
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+            },
+            {
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
         },
 
@@ -59,11 +100,12 @@ const std::vector<LevelDef>& allLevels() {
     return kLevels;
 }
 
-const LevelDef* findLevel(int id) {
-    for (const LevelDef& lv : allLevels()) {
-        if (lv.id == id) return &lv;
+const LevelDef *findLevel(int id) {
+    for (const LevelDef &lv : allLevels()) {
+        if (lv.id == id)
+            return &lv;
     }
     return nullptr;
 }
 
-}  // namespace Levels
+} // namespace Levels
