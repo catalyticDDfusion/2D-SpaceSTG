@@ -112,9 +112,9 @@ void Missile::update(float deltaTime) {
                 es.nozzlePos    = position - dir * 1.5f;
                 es.direction    = -dir;
                 es.length       = 3.f + 8.f * (result.thrustForce_N / getMaxThrust());
-                es.halfAngleDeg = 60.f;
+                es.halfAngleDeg = 45.f;               // 斜边与轴向 45°
                 es.opacity      = 0.8f;
-                es.color        = (ownerType == 0) ? sf::Color::Yellow : sf::Color(255, 100, 80);
+                es.color        = sf::Color::White;   // 白色（不再按阵营分色）
                 es.active       = true;
                 m_exhaust->submit(es);
             }
