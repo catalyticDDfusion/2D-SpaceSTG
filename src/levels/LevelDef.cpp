@@ -48,15 +48,10 @@ const std::vector<LevelDef> &allLevels() {
             "武器操作", // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                { "enemy_target",  sf::Vector2f(400.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f },  // 旧偏移 (8000, 400)
-            },
-            {
-                { CondType::FireGun, "左键开火", {}, {} },
-                { CondType::LockTarget, "右键选中目标", {}, {} },
-                { CondType::LaunchMissile, "按c对标记的敌人发射导弹", {}, {} },
-                //消灭敌人
-                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
-                
+                {"enemy_gunship", sf::Vector2f(8800.f, 400.f), sf::Vector2f(0.f, 0.f),
+                 0.f}, // 玩家(800,400) + 旧偏移 (8000,   0)
+                {"enemy_remake", sf::Vector2f(8800.f, 800.f), sf::Vector2f(0.f, 0.f),
+                 0.f}, // 玩家(800,400) + 旧偏移 (8000, 400)
             },
             // track 2：敌方全灭 → 胜利
             {
