@@ -52,13 +52,27 @@ bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
     return false;
 }
 
+// 教学步骤提示的纵向位置（UI 视图像素空间，y 自顶向下；顶部居中，避开 HUD 面板）
+constexpr float kStepTextY = 90.f;
+
 }  // namespace
 
 // ============================================================
 // 构造
 // ============================================================
 
-PlayingState::PlayingState() = default;
+PlayingState::PlayingState() {
+    // 关卡结束提示：全量结算 UI（胜/负、评级、统计）未做，先一行字顶替。
+    // 位置每帧在 render 里按窗口尺寸居中，此处只定样式。
+    m_levelEndText.setText("LEVEL COMPLETE");
+    m_levelEndText.setCharacterSize(48);
+    m_levelEndText.setColor(sf::Color(255, 235, 170, 255));
+
+    // 教学步骤提示：显示当前步文字，该步完成即换成下一步（指针在 LevelDirector 里前移）
+    m_levelStepText.setText("");
+    m_levelStepText.setCharacterSize(28);
+    m_levelStepText.setColor(sf::Color(200, 230, 255, 235));
+}
 
 float PlayingState::getDist(sf::Vector2f a, sf::Vector2f b) {
     float dx = a.x - b.x;
@@ -90,6 +104,10 @@ void PlayingState::initWorld() {
         std::cerr << "[Level] unknown level id: " << m_levelId << "\n";
         return;
     }
+
+    // 推进器绑定本关并清空上局的锁存/指针。
+    // level 指向进程级 static 表，存活期覆盖本状态，可安全持有裸指针。
+    m_levelDirector.reset(*level);
 
     // ★ 玩家船配置：从 data/ships/*.txt 加载
     // doc 为成员持有——cfg 内 const char*（层名/弹种名）指向 strings 池，
@@ -502,7 +520,17 @@ void PlayingState::update(float deltaTime) {
     // ── UI ──
     TelemetrySnapshot snap = m_playerShip->snapshot();
     snap.lastFeedbacks = results;
+    // 存活敌舰数（残骸不计）：判定器只吃快照，故在此补写。
+    // cleanupDeadEntities 已在上方跑完，此处死亡舰已标 isDead。
+    snap.aliveEnemies = 0;
+    for (const ShipEnemy& e : m_enemies) {
+        if (!e.isDead()) ++snap.aliveEnemies;
+    }
     m_ui.update(snap);
+
+    // ── 关卡推进（并行双轨 + 结束判定）──
+    // 放在 snap 之后：判定器只吃这一份快照，不再额外 snapshot() 一次。
+    m_levelDirector.update(snap);
 }
 
 // ============================================================
@@ -663,6 +691,17 @@ void PlayingState::render(sf::RenderWindow& window) {
     m_playerBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
     m_mouseCrosshair.drawAt(window, m_currentZoom);
 
+    // ── 关卡目标空域（∟ 角标矩形 + 不随缩放的 ↓ 箭头）──
+    // 只有带区域参数的条件（MoveTo / OutOfArea）才画得出；其余步骤类型无区域。
+    // 已结束 → currentStep() 返回 nullptr → 自然不画。
+    if (const Levels::Condition* step = m_levelDirector.currentStep()) {
+        if (step->type == Levels::CondType::MoveTo ||
+            step->type == Levels::CondType::OutOfArea) {
+            m_levelTargetBox.setRegion(step->point, step->size);
+            m_levelTargetBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+        }
+    }
+
     // ══ RenderLayer::Bloom — 批量光晕（additive，最后叠加）══
     for (const auto& bullet : m_bullets)
         bullet.addBloom(m_bloom);
@@ -678,4 +717,22 @@ void PlayingState::render(sf::RenderWindow& window) {
     // ══ RenderLayer::UI ══
     window.setView(m_uiView);
     m_ui.render(window);
+
+    // ── 关卡文字（步骤提示 / 结束提示）──
+    // uiView 是窗口像素空间，故直接用窗口尺寸定位。
+    if (m_window) {
+        const sf::Vector2f winSize(static_cast<float>(m_window->getSize().x),
+                                   static_cast<float>(m_window->getSize().y));
+        if (m_levelDirector.finished()) {
+            // 结算 UI（胜/负、评级）未做，先居中一行顶替
+            m_levelEndText.setCentered(winSize * 0.5f);
+            m_levelEndText.draw(window);
+        } else if (const Levels::Condition* step = m_levelDirector.currentStep()) {
+            // 教学步骤：只画"当前那一步"的文字。该步完成 → 指针前移 → 自动换成下一步。
+            // 全部完成时指针已越界（currentStep 返回 nullptr），且此时必然已 finished。
+            m_levelStepText.setText(step->text);
+            m_levelStepText.setCentered(sf::Vector2f(winSize.x * 0.5f, kStepTextY));
+            m_levelStepText.draw(window);
+        }
+    }
 }

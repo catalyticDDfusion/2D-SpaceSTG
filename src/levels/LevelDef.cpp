@@ -12,6 +12,8 @@ constexpr const char* kPlayerShip = "playerRemake";
 // ============================================================
 // 玩家条目：shipFile = 文件名 key，pos 世界坐标，vel 初速(m/s)，angleDeg 朝向(0 = 船头朝 +x)。
 // 敌人条目：同上，数组为空即空场（PlayingState 已能处理空列表）。
+// 步骤 / 结束判定：语义见 LevelDef.h 顶部「条件双轨」——
+//   steps 有序、条件锁存（做过即过）；endConds 每帧重算、任一成立即结束；两轨都可留空。
 // ★ 新增关卡后选关页会自动多出一个按钮（按钮由本表生成，无需改 UI 代码）；
 //   顺序即选关页的排列顺序，与 id 无关。
 
@@ -22,9 +24,17 @@ const std::vector<LevelDef>& allLevels() {
         {
             1,
             "Level 01",   // 占位名，可改
-            0,            // victoryMode: 取值待定
+            "空域试飞：本空域无敌方单位。\n熟悉推进、转向与武器操作。",   // 简报正文（占位，\n 换行）
             { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
             {},           // 不生成敌人
+            // track 1：教学步骤（占位内容，按需增删）
+            {
+                { CondType::ReactorStart, "先启动反应堆", {}, {} },
+                // 目标空域：中心 + 长宽（全宽/全高）。600×600 与原 radius=300 的覆盖面相当。
+                { CondType::MoveTo,       "飞到标记点", sf::Vector2f(9000.f, 400.f),
+                                                        sf::Vector2f(600.f, 600.f) },
+            },
+            {},           // track 2：留空 —— 本关无独立结束判定，步骤走完即结束
         },
 
         // ── Level 2: 关卡数据接管前那段硬编码编队的等价数据 ──
@@ -32,11 +42,16 @@ const std::vector<LevelDef>& allLevels() {
         {
             2,
             "Level 02",   // 占位名，可改
-            0,            // victoryMode: 取值待定
+            "遭遇战：前方发现两艘敌舰。\n他们已锁定你，准备交战。",   // 简报正文（占位，\n 换行）
             { kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },
             {
                 { "enemy_gunship", sf::Vector2f(8800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f },  // 旧偏移 (8000,   0)
                 { "enemy_remake",  sf::Vector2f(8800.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f },  // 旧偏移 (8000, 400)
+            },
+            {},           // track 1：暂无教学步骤
+            // track 2：敌方全灭 → 胜利
+            {
+                { CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win },
             },
         },
 
