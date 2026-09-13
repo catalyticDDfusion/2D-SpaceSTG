@@ -251,11 +251,14 @@ void FusionEngine::cmdDepress() {
 }
 
 const char* FusionEngine::getModeName() const {
+    // ★ 这些串是【玩家可见文字】：车钟 bind() 拿 snap.reactorMode 与档位标签字符串比对，
+    //   改名必须与 src/ui/ReactorTelegraph.cpp 的 kSlots 成对改，否则游标失位。
+    //   （内部标识符/枚举仍叫 STANDBY·COMBAT，只改显示名：IDLE·FULL）
     switch (mode) {
         case EngineMode::SHUTDOWN: return "SHUTDOWN";
         case EngineMode::STARTUP:  return "STARTUP";
-        case EngineMode::STANDBY:  return "STANDBY";
-        case EngineMode::COMBAT:   return "COMBAT";
+        case EngineMode::STANDBY:  return "IDLE";
+        case EngineMode::COMBAT:   return "FULL";
         case EngineMode::DEPRESS:  return "DEPRESS";
         default:                   return "???";
     }

@@ -49,11 +49,11 @@ bool evalCondition(const Condition& c, const TelemetrySnapshot& snap) {
         case CondType::OutOfArea:
             return !inRect(snap.position, c.point, c.size);
 
-        // ── 未实现 ──
-        // 锁定目标：前端快照里没有这个量，源头在 FireControl::lockedShip()。
-        // 要做需先给 TelemetrySnapshot 加字段（由 PlayingState 事后补写），按需增补。
+        // ── 前端状态量（后端补写）──
+        // 锁定目标：源头在 FireControl::lockedShip()，由 PlayingState 每帧算成布尔写进快照
+        // （与 aliveEnemies 同路 —— 判定器不持后端引用，只吃前端状态量）。
         case CondType::LockTarget:
-            return false;
+            return snap.hasLockTarget;
     }
     return false;
 }

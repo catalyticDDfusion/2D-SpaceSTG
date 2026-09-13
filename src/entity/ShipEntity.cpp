@@ -255,7 +255,7 @@ void ShipEntity::draw(sf::RenderWindow& window) {
         barrels.push_back(b);
     }
 
-    ShipRenderer::draw(window, armor, {}, {}, barrels);
+    ShipRenderer::draw(window, armor, {}, {}, barrels, isWreck());
 }
 
 // ============================================================

@@ -18,8 +18,8 @@ struct SlotDef {
 };
 const SlotDef kSlots[SLOT_COUNT] = {
     {"DEPRESS",  UICommandType::ReactorDepress},
-    {"COMBAT",   UICommandType::ReactorCombat},
-    {"STANDBY",  UICommandType::ReactorStandby},
+    {"FULL",     UICommandType::ReactorCombat},    // 原 "COMBAT"：油门 Z/X 可调的全功率档
+    {"IDLE",     UICommandType::ReactorStandby},   // 原 "STANDBY"：固定 10 MPa 低功率稳态
     {"STARTUP",  UICommandType::ReactorStartup},
     {"SHUTDOWN", UICommandType::ReactorShutdown},
 };

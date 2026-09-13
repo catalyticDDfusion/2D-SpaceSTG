@@ -237,7 +237,7 @@ bool rebuildModulePolygon(const ArmorSystem& armor, int moduleId,
 }
 
 void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
-                      const std::vector<int>& highlightModules) {
+                      const std::vector<int>& highlightModules, bool wreck) {
     std::vector<sf::Vector2f> poly;
     const int moduleCount = armor.GetModuleCount();
     std::vector<char> hm(moduleCount, 0);
@@ -250,7 +250,9 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
         sf::Color col = ShipPalette::moduleFill;
         if (m < moduleCount && hm[m]) col = highlightTint(col);   // 选中模块 → 黄绿提亮（换色，复用填充）
         float k = 1.f;
-        if (def) {
+        // ★ 残骸：跳过健康度配色 → 模块填充恢复原色（不加烧毁红、不压暗）。
+        //   残骸的整体破碎已由甲带缺口 + 甲片损伤色表达（那边不受影响）。
+        if (def && !wreck) {
             switch (def->health) {
                 case ModuleHealth::DAMAGED:   k = 0.55f; break;
                 case ModuleHealth::DESTROYED:
@@ -408,7 +410,8 @@ sf::Color highlightColor() { return ShipPalette::highlight; }
 void draw(sf::RenderTarget& target, const ArmorSystem& armor,
           const std::vector<int>& highlightLayers,
           const std::vector<int>& highlightModules,
-          const std::vector<BarrelRenderInfo>& barrels) {
+          const std::vector<BarrelRenderInfo>& barrels,
+          bool wreck) {
     // 世界→像素比例(不依赖 getTransform,避免 viewport 语义坑)
     const auto& view = target.getView();
     float pxPerMeter = (static_cast<float>(target.getSize().x) * view.getViewport().size.x)
@@ -422,7 +425,7 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor,
 
     buildVolumeFill(vol, armor);
     buildBarrels(barrelVA, armor, barrels, pxPerMeter);
-    buildModuleFills(modFills, armor, highlightModules);
+    buildModuleFills(modFills, armor, highlightModules, wreck);
     buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules);
 
     // 本地 → 世界(统一过 armor 变换; 炮管已是世界坐标, 不变换)
