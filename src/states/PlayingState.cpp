@@ -22,11 +22,20 @@
 #include <array>
 #include <iostream>
 
+// ============================================================
+// 编译开关：鼠标 look-ahead 阻尼相机
+// ============================================================
+// 取消下面一行注释即启用；默认关闭 = 相机硬跟随玩家。
+// 相机手感尚未定稿，故默认关闭，避免影响主线体验。
+// #define ENABLE_MOUSE_CAMERA_LOOKAHEAD
+
 namespace {
 
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
 // 相机鼠标 look-ahead / 阻尼（可调）
 constexpr float CAM_LOOK_AHEAD = 0.40f;  // 鼠标到屏幕边缘时，相机朝该方向偏移视野的比例
 constexpr float CAM_DAMP_TAU   = 0.18f;  // 阻尼时间常数（秒，越大越慢）
+#endif
 
 // 调试用：右键生成敌方核导弹（仅测试路径，非舰船配置）
 const MissileAmmoType& DebugEnemyASM() {
@@ -290,12 +299,13 @@ void PlayingState::update(float deltaTime) {
 
     // 视图跟随：世界视图尺寸 = 窗口像素 × zoom（视野随窗口变大）；
     // uiView 显式对齐窗口像素（UI 坐标 = 窗口像素，固定大小不缩放）。
-    // 相机中心 = 玩家 + 鼠标 look-ahead 偏移，再按指数阻尼平滑趋近。
     if (m_window) {
         const sf::Vector2u ws = m_window->getSize();
         const sf::Vector2f winSizeF(static_cast<float>(ws.x), static_cast<float>(ws.y));
         const sf::Vector2f viewSize = winSizeF * m_currentZoom;
 
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
+        // 相机中心 = 玩家 + 鼠标 look-ahead 偏移，再按指数阻尼平滑趋近。
         // 鼠标屏幕偏移归一化到 [-0.5, 0.5]（屏幕中心 = 0 → 相机锁玩家）
         // 注：SFML 3 的 Vector2f 不支持逐分量乘除，这里手动展开
         const sf::Vector2f mouseF(static_cast<float>(input.mousePixel.x),
@@ -311,6 +321,10 @@ void PlayingState::update(float deltaTime) {
         m_camCenter += (target - m_camCenter) * k;
 
         m_gameView.setCenter(m_camCenter);
+#else
+        // 默认：相机硬跟随玩家（无 look-ahead / 无阻尼）
+        m_gameView.setCenter(m_playerShip->getPosition());
+#endif
         m_gameView.setSize(viewSize);
         m_uiView.setSize(winSizeF);
         m_uiView.setCenter(winSizeF / 2.f);
@@ -614,9 +628,15 @@ void PlayingState::cleanupDeadEntities() {
 // ============================================================
 
 void PlayingState::render(sf::RenderWindow& window) {
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
     // 相机中心已在 update 中按鼠标 look-ahead + 阻尼更新；此处不再硬对齐玩家，
     // 保留柔和跟随（滞后是阻尼的特性）。
     window.setView(m_gameView);
+#else
+    // 默认：绘制前对准舰船最新位置（消除相机滞后一帧导致的画面抖动）
+    m_gameView.setCenter(m_playerShip->getPosition());
+    window.setView(m_gameView);
+#endif
 
     // ══ RenderLayer::ShipBody — 船体（不透明填充+甲带），在玩法元素背面 ══
     m_playerShip->draw(window);                      // 玩家船（尾焰已拆出，见 WorldEffect）
