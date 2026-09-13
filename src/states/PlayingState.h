@@ -14,6 +14,7 @@
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
 #include "../shipyard/ShipConfigIO.h"
+#include "../levels/LevelDirector.h"
 #include <SFML/System/Clock.hpp>
 #include <list>
 #include <vector>
@@ -49,6 +50,10 @@ private:
     sf::RenderWindow* m_window = nullptr;
 
     int m_levelId = 0;              // 关卡 id（Levels::findLevel 的查找键）
+
+    // 关卡推进器：并行双轨（教学步骤 + 结束判定），运行状态由它自己持有，
+    // 不写回关卡表（表是进程级 static，重开关卡会残留）。
+    Levels::LevelDirector m_levelDirector;
 
     sf::View m_gameView;
     sf::View m_uiView;
@@ -93,7 +98,14 @@ private:
     playerMissileBox      m_playerMissileBox;
     playerBox             m_playerBox;
     debrisBox             m_debrisBox;   // 残骸(敌舰死后中立目标)
+    levelTargetBox        m_levelTargetBox;  // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
     MouseCrosshair        m_mouseCrosshair;
+
+    // ── 关卡文字 ──
+    // 全量结算 UI（胜/负、评级、统计）未做，先两行字顶替：
+    // m_levelStepText 画当前教学步骤，m_levelEndText 画结束提示。
+    TextRender            m_levelEndText;
+    TextRender            m_levelStepText;
 
     // ── FPS 统计（20 帧环形缓冲区）──
     sf::Clock m_fpsClock;         // 真实帧时间（含渲染耗时）

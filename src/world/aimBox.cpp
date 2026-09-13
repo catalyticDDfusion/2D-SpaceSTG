@@ -16,6 +16,7 @@
 //   敌舰      红 (255,0,0)      —— 维持现色
 //   敌导弹    黄 (255,255,0)    —— 维持现色
 //   残骸      白 (255,255,255)  —— 中立目标(debrisBox)
+//   关卡目标区 青白 (200,230,255) —— 非派系(levelTargetBox, 与关卡步骤提示文字同色)
 //   命中提前量 = 与宿主同色
 // ============================================================
 
@@ -73,6 +74,15 @@ Body* AimBox::hitTest(sf::Vector2i screenPos) const {
 
 namespace {
 constexpr float kPI = 3.14159265f;
+
+// ── 关卡目标空域的显示常量（全部是【屏幕像素】，绘制时乘 zoom 折算成世界尺寸）──
+// 角标臂长另设比例上限：缩到很小时矩形只有几十像素，等长臂会让四角糊成一团。
+constexpr float kRegionArmPx       = 26.f;   // ∟ 臂长
+constexpr float kRegionArmMaxRatio = 0.5f;   // 臂长上限 = 矩形半边长 × 此值
+constexpr float kRegionThickPx     = 4.f;    // ∟ 笔画粗
+constexpr float kArrowGapPx        = 16.f;   // ↓ 箭头尖端与矩形上边的间距
+constexpr float kArrowHalfWPx      = 9.f;    // ↓ 箭头半宽
+constexpr float kArrowHeightPx     = 14.f;   // ↓ 箭头高
 
 // 乘透明度
 sf::Color fade(const sf::Color& c, float t) {
@@ -154,6 +164,56 @@ void drawEdgeMarker(sf::RenderWindow& w, sf::Vector2f edgePos, sf::Vector2f dir,
     r.setFillColor(color);
     r.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / kPI));
     w.draw(r);
+}
+
+// ── ∟ 角标矩形（四角各两条互相垂直的短线，由角点【朝内】延伸）──
+// 只画角、不画完整边：边界是"暗示"出来的，不遮挡框内画面。
+// halfW/halfH 是【世界尺寸】（矩形真实半长宽），len/thickness 是【屏幕尺寸】
+// （调用方已乘过 zoom）—— 于是矩形随缩放变化，而角标笔画始终等长等粗。
+//
+// ★ 一个角拆成【两块互不重叠】的矩形：横臂（含角上的 thickness² 方块）+ 竖臂余段。
+//   直接画两个交叉矩形的话，重叠那块会被半透明混合两次 → 角上浮出一个深色方块，
+//   外加一条 AA 发丝缝。让竖臂从 thickness 处才开始，重叠面积归零，两者一起消失。
+//   （再拆成"正方形 + 两块余段"三块也对，但多一次 draw、多一条接缝，没有收益。）
+void drawRegionCorners(sf::RenderWindow& w, sf::Vector2f center,
+                       float halfW, float halfH, float len, float thickness,
+                       sf::Color color) {
+    // ★ 竖臂余段长度 = armLen - thickness，必须非负：缩得很小时臂长会被压到笔画粗
+    //   以下（见调用方的臂长上限），那时竖臂会朝【反方向】长到矩形外面去。
+    //   兜一层，最坏退化成角上的一个小块。
+    const float armLen = std::max(len, thickness);
+
+    for (int sx = -1; sx <= 1; sx += 2) {
+        for (int sy = -1; sy <= 1; sy += 2) {
+            const float cx = center.x + static_cast<float>(sx) * halfW;
+            const float cy = center.y + static_cast<float>(sy) * halfH;
+            // 朝矩形内部的方向（±1）：左侧角(sx=-1)的内部在 +x，故取反号
+            const float inX = -static_cast<float>(sx);
+            const float inY = -static_cast<float>(sy);
+
+            // ── 横臂：x 覆盖 [角点, 角点 + armLen]，y 覆盖 [角点, 角点 + thickness] ──
+            // 角上的方块归横臂所有；min/max 用来收拾 inX/inY 的符号，
+            // 免得四个象限各写一遍（正好压在角点上的那侧是 0 宽，无需特判）。
+            const float hx0 = std::min(cx, cx + inX * armLen);
+            const float hx1 = std::max(cx, cx + inX * armLen);
+            const float hy0 = std::min(cy, cy + inY * thickness);
+            const float hy1 = std::max(cy, cy + inY * thickness);
+            sf::RectangleShape hArm(sf::Vector2f(hx1 - hx0, hy1 - hy0));
+            hArm.setPosition(sf::Vector2f(hx0, hy0));
+            hArm.setFillColor(color);
+            w.draw(hArm);
+
+            // ── 竖臂余段：x 仍只占 thickness 宽，y 从 thickness 之后才开始 ──
+            const float vx0 = std::min(cx, cx + inX * thickness);
+            const float vx1 = std::max(cx, cx + inX * thickness);
+            const float vy0 = std::min(cy + inY * thickness, cy + inY * armLen);
+            const float vy1 = std::max(cy + inY * thickness, cy + inY * armLen);
+            sf::RectangleShape vArm(sf::Vector2f(vx1 - vx0, vy1 - vy0));
+            vArm.setPosition(sf::Vector2f(vx0, vy0));
+            vArm.setFillColor(color);
+            w.draw(vArm);
+        }
+    }
 }
 
 // 屏内态统一编排：主框(空心多边形) + 命中提前量(宿主同形，略小)
@@ -342,6 +402,51 @@ void enemyAimBox::drawLockMarker(sf::RenderWindow& window, float zoom) const {
         line.setFillColor(color);
         window.draw(line);
     }
+}
+
+// ============================================================
+// levelTargetBox — 关卡目标空域：∟ 角标矩形 + 固定屏幕尺寸的 ↓ 指示箭头
+// ============================================================
+
+void levelTargetBox::setRegion(sf::Vector2f center, sf::Vector2f size) {
+    // 不走 AimBox::update：目标空域没有速度、没有 owner，也不需要进命中缓存。
+    // 长宽在这里一次性折成半长宽，绘制侧不必反复 × 0.5。
+    targetPos  = center;
+    m_halfSize = size * 0.5f;
+}
+
+void levelTargetBox::draw(sf::RenderWindow& window, float zoom,
+                          const ShipEntity&, sf::Vector2f) {
+    const sf::Color col = fade(sf::Color(200, 230, 255), transparency);
+
+    // 空域中心在屏外 → 退回家族通用的边缘标记。
+    // （矩形可能有个角还露在屏内，但不值得为这点精度再写一路判定。）
+    sf::Vector2f edgePos, dir;
+    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
+        drawEdgeMarker(window, edgePos, dir, col, zoom);
+        return;
+    }
+
+    // ── ∟ 角标矩形 ──
+    // 臂长上限：矩形【较长】那半边长的屏幕像素 = 世界半长 / zoom（视图宽 = 窗口像素 ×
+    // zoom，故 1 世界单位 = 1/zoom 像素）。缩得很小时臂跟着缩短，否则四角的臂会长过
+    // 矩形本身、糊成一团。
+    const float halfMax = std::max(m_halfSize.x, m_halfSize.y);
+    const float halfPx  = (zoom > 0.f) ? (halfMax / zoom) : halfMax;
+    const float armPx   = std::min(kRegionArmPx, halfPx * kRegionArmMaxRatio);
+    drawRegionCorners(window, targetPos, m_halfSize.x, m_halfSize.y,
+                      armPx * zoom, kRegionThickPx * zoom, col);
+
+    // ── ↓ 指示箭头：悬在矩形上边之上，尖端朝下指着空域 ──
+    // 位置同样按屏幕像素折算：从矩形上边再往上让 kArrowGapPx 个像素。
+    const sf::Vector2f tip(targetPos.x, targetPos.y - m_halfSize.y - kArrowGapPx * zoom);
+    sf::ConvexShape arrow(3);
+    arrow.setPoint(0, sf::Vector2f(-kArrowHalfWPx * zoom, -kArrowHeightPx * zoom));  // 左上
+    arrow.setPoint(1, sf::Vector2f( kArrowHalfWPx * zoom, -kArrowHeightPx * zoom));  // 右上
+    arrow.setPoint(2, sf::Vector2f(0.f, 0.f));                                       // 尖端
+    arrow.setPosition(tip);
+    arrow.setFillColor(col);
+    window.draw(arrow);
 }
 
 // 鼠标十字指示器（游戏内和菜单共用）

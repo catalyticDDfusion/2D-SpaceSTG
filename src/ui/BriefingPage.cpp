@@ -18,8 +18,8 @@ BriefingPage::BriefingPage(int levelId)
     levelText.setCharacterSize(FONT_SIZE_LARGE);
     levelText.setColor(sf::Color(200, 200, 200, 255));
 
-    // 简报占位（暂无内容）
-    infoText.setText("No briefing data available.");
+    // 简报正文：取自关卡表（正文内 \n 即换行，sf::Text 原生支持）
+    infoText.setText(level ? level->briefing : "No briefing data available.");
     infoText.setCharacterSize(FONT_SIZE_NORMAL);
     infoText.setColor(sf::Color(160, 160, 160, 220));
 
