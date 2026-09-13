@@ -7,6 +7,7 @@
 #include "SettingsState.h"
 #include "EditorState.h"
 #include "EditorMenuState.h"
+#include "GameSettings.h"
 #include "../world/music.h"
 #include "Utility.h"
 
@@ -86,6 +87,9 @@ void Game::buildMainMenu() {
 }
 
 void Game::initStateMachine() {
+    // 载入持久化设置（运行时 cwd = build/，故路径为 data/settings.txt）
+    GameSettings::getInstance().load("data/settings.txt");
+
     buildMainMenu();
 
     // 启动背景音乐

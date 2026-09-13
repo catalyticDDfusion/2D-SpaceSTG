@@ -5,6 +5,7 @@
 #include "WorldContext.h"
 #include "../world/music.h"
 #include "Utility.h"
+#include "GameSettings.h"
 #include "../world/effects.h"
 #include "../world/aimBox.h"
 #include "../world/AreaDamage.h"
@@ -25,16 +26,14 @@
 // ============================================================
 // 编译开关：鼠标 look-ahead 阻尼相机
 // ============================================================
-// 取消下面一行注释即启用；默认关闭 = 相机硬跟随玩家。
-// 相机手感尚未定稿，故默认关闭，避免影响主线体验。
-// #define ENABLE_MOUSE_CAMERA_LOOKAHEAD
+// 默认启用；实际是否生效与强度由设置页（GameSettings）运行时控制。
+#define ENABLE_MOUSE_CAMERA_LOOKAHEAD
 
 namespace {
 
 #ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
-// 相机鼠标 look-ahead / 阻尼（可调）
-constexpr float CAM_LOOK_AHEAD = 0.40f;  // 鼠标到屏幕边缘时，相机朝该方向偏移视野的比例
-constexpr float CAM_DAMP_TAU   = 0.18f;  // 阻尼时间常数（秒，越大越慢）
+// 相机阻尼时间常数（look-ahead 强度改由 GameSettings 运行时配置）
+constexpr float CAM_DAMP_TAU = 0.18f;  // 阻尼时间常数（秒，越大越慢）
 #endif
 
 // 调试用：右键生成敌方核导弹（仅测试路径，非舰船配置）
@@ -313,9 +312,15 @@ void PlayingState::update(float deltaTime) {
         const sf::Vector2f norm((mouseF.x - winSizeF.x * 0.5f) / winSizeF.x,
                                 (mouseF.y - winSizeF.y * 0.5f) / winSizeF.y);
         const sf::Vector2f playerPos = m_playerShip->getPosition();
+
+        // 强度从设置读（关闭时 = 0 → 相机硬跟随玩家）
+        const GameSettings& gs = GameSettings::getInstance();
+        const float lookAhead = gs.cameraLookAheadEnabled()
+                              ? gs.cameraLookAheadStrength() : 0.f;
+
         const sf::Vector2f target(
-            playerPos.x + norm.x * viewSize.x * CAM_LOOK_AHEAD,
-            playerPos.y + norm.y * viewSize.y * CAM_LOOK_AHEAD);
+            playerPos.x + norm.x * viewSize.x * lookAhead,
+            playerPos.y + norm.y * viewSize.y * lookAhead);
 
         const float k = 1.f - std::exp(-deltaTime / CAM_DAMP_TAU);   // 指数阻尼
         m_camCenter += (target - m_camCenter) * k;
