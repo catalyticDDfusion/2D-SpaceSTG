@@ -81,12 +81,6 @@ constexpr float kEndFreezeDelay_s = 1.f;
 // ============================================================
 
 PlayingState::PlayingState() {
-    // 结算面板：粗排版占位（对齐/配色/评级/胜败标题由前端重做）。
-    // 内容在"定格"那一刻由 buildResultText() 填一次，之后不再变。
-    m_levelEndText.setText("");
-    m_levelEndText.setCharacterSize(22);
-    m_levelEndText.setColor(sf::Color(255, 235, 170, 255));
-
     // 教学步骤提示：显示当前步文字，该步完成即换成下一步（指针在 LevelDirector 里前移）
     m_levelStepText.setText("");
     m_levelStepText.setCharacterSize(28);
@@ -192,6 +186,14 @@ void PlayingState::initWorld() {
     // 视野每帧由 update 按窗口像素设定；uiView 全窗 + 初次 UI 四角锚定 layout
     rebuildUiView();
     if (m_window) m_ui.layoutForWindow(*m_window);
+
+    // 结算面板「Return to Menu」：pop 本状态后回主菜单
+    // （捕获常驻的 fsm/window，绝不捕获 this —— pop 会销毁本状态）
+    m_endPanel.setOnReturnToMenu([fsm = m_fsm, win = m_window]() {
+        if (!fsm) return;
+        fsm->pop();                        // Playing
+        Game::buildMainMenu(*fsm, *win);   // 回主菜单（复用 Game 装配）
+    });
 }
 
 void PlayingState::destroyWorld() {
@@ -231,6 +233,22 @@ void PlayingState::rebuildUiView() {
 // ============================================================
 
 void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
+    // 结算定格：Esc / 结算面板 Return to Menu → 回主菜单；其余事件转发给结算面板
+    if (m_worldFrozen) {
+        if (event.is<sf::Event::KeyPressed>()) {
+            const auto& key = event.getIf<sf::Event::KeyPressed>();
+            if (key->code == sf::Keyboard::Key::Escape && m_fsm) {
+                StateMachine* fsm = m_fsm;
+                sf::RenderWindow* win = m_window;
+                fsm->pop();                        // Playing
+                Game::buildMainMenu(*fsm, *win);
+                return;
+            }
+        }
+        m_endPanel.handleEvent(event, window);
+        return;
+    }
+
     // Esc → 暂停
     if (event.is<sf::Event::KeyPressed>()) {
         const auto& key = event.getIf<sf::Event::KeyPressed>();
@@ -328,7 +346,10 @@ void PlayingState::update(float deltaTime) {
 
     // ★ 结算定格：世界整体停摆 —— 不采输入、不积分、不推进判定、不刷 HUD。
     //   render 每帧照常跑（面板就是它画的），状态全部停在定格那一刻。
-    if (m_worldFrozen) return;
+    if (m_worldFrozen) {
+        m_endPanel.update(deltaTime);   // 冻结后世界停摆，但仍推进结算面板飞入动画
+        return;
+    }
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
@@ -625,48 +646,11 @@ void PlayingState::update(float deltaTime) {
         if (m_endDelay_s <= 0.f) {
             m_endDelay_s  = 0.f;
             m_worldFrozen = true;
-            m_levelEndText.setText(buildResultText());
+            // 结算面板：构建斜切布局并触发飞入（数据已在定格前采好）
+            if (m_window) m_endPanel.layoutForWindow(*m_window);
+            m_endPanel.show(m_levelResult, m_playerLost);
         }
     }
-}
-
-// ============================================================
-// buildResultText — 结算面板文字（粗排版占位，前端会重做）
-// ============================================================
-// 只读 m_levelResult（已在定格前采好），故可放心做成 const。
-// 不用 std::ostringstream：这里只有几种固定格式，to_string + 一个 snprintf 足够。
-
-std::string PlayingState::buildResultText() const {
-    const Levels::LevelResult& r = m_levelResult;
-
-    // 用时 mm:ss.d —— 先把秒化成分秒，再补一位小数（避免浮点取模）
-    const int tenths = static_cast<int>(r.elapsed_s * 10.f + 0.5f);
-    char timeBuf[32];
-    std::snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d.%d",
-                  tenths / 600, (tenths / 10) % 60, tenths % 10);
-
-    // 一方一块。模块只给总存活比 —— 七个 ModuleType 分档在 m_levelResult 里，
-    // 要不要展开由前端定。
-    auto side = [](const char* title, const Levels::SideStats& s) {
-        std::string out = std::string("\n-- ") + title + " --\n";
-        out += "PLATES    " + std::to_string(s.plates.alive) + " / "
-                             + std::to_string(s.plates.total) + "\n";
-        out += "MODULES   " + std::to_string(s.modules.aliveAll()) + " / "
-                             + std::to_string(s.modules.totalAll()) + "\n";
-        out += "ROUNDS    " + std::to_string(s.roundsFired) + "\n";
-        out += "MISSILES  " + std::to_string(s.missilesLaunched) + "\n";
-        return out;
-    };
-
-    // ★ 标题是占位。真正的胜/负/评级归结算规则（EndResult 目前零消费），
-    //   这里只区分"关卡条件达成"与"本舰阵亡" —— 否则被打死了还显示 LEVEL COMPLETE。
-    std::string t = m_playerLost ? "MISSION FAILED\n\nTIME  "
-                                 : "LEVEL COMPLETE\n\nTIME  ";
-    t += timeBuf;
-    t += "\n";
-    t += side("PLAYER", r.player);
-    t += side("ENEMY",  r.enemy);
-    return t;
 }
 
 // ============================================================
@@ -888,11 +872,11 @@ void PlayingState::render(sf::RenderWindow& window) {
         const sf::Vector2f winSize(static_cast<float>(m_window->getSize().x),
                                    static_cast<float>(m_window->getSize().y));
         if (m_worldFrozen) {
-            // 结算面板：文字已在定格那一刻填好，此处只对齐 + 画。
+            // 结算面板：右下大斜切 + 分层文字，飞入动画由 update 推进。
             // ★ 门控是 m_worldFrozen 而不是 finished()：结束后先留 kEndFreezeDelay_s
             //   的余韵（世界照跑、面板不出现），到点才定格显示。
-            m_levelEndText.setCentered(winSize * 0.5f);
-            m_levelEndText.draw(window);
+            m_endPanel.layoutForWindow(*m_window);   // 保证窗口尺寸正确
+            m_endPanel.render(window);
         } else if (const Levels::Condition* step = m_levelDirector.currentStep()) {
             // 教学步骤：只画"当前那一步"的文字。该步完成 → 指针前移 → 自动换成下一步。
             // 全部完成时指针已越界（currentStep 返回 nullptr），且此时必然已 finished。
