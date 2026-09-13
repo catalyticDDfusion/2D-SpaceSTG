@@ -1,0 +1,15 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 7
+[module]
+id = "newmodule_9"
+name = "New Module"
+role = Hull
+shape = Rect
+hw = 4
+hh = 4
+bottomHW = 0
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
