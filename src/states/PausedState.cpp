@@ -23,11 +23,11 @@ void PausedState::onExit() {
 }
 
 void PausedState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
-    // Esc → 恢复
+    // Esc → 恢复（走 PausePage 的平滑飞出，动画结束后才真正 pop）
     if (event.is<sf::Event::KeyPressed>()) {
         const auto& key = event.getIf<sf::Event::KeyPressed>();
         if (key->code == sf::Keyboard::Key::Escape) {
-            if (m_onResume) m_onResume();
+            m_pausePage.requestResume();
             return;
         }
     }

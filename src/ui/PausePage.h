@@ -29,6 +29,9 @@ public:
     void setOnResume(std::function<void()> callback);
     void setOnReturnToMenu(std::function<void()> callback);
 
+    // 外部触发"恢复"（如 Esc）：走与点击 Resume 相同的平滑飞出流程
+    void requestResume();
+
     // 根据窗口大小重新布局
     void layoutForWindow(const sf::RenderWindow& window);
 
@@ -57,6 +60,16 @@ private:
     sf::Text m_text;                      // 复用渲染选项
 
     bool m_upHeld = false, m_downHeld = false, m_enterHeld = false;
+
+    // ── 斜切飞入/飞出动画（双层速度差：底层快、上层慢）──
+    float m_introT = 0.f;                              // 外层飞入进度 0→1
+    float m_introTInner = 0.f;                         // 内层 + 选项飞入进度 0→1
+    bool  m_outro = false;                             // 正在平滑飞出（返回前）
+    float m_outroT = 0.f;                              // 外层飞出进度 0→1
+    float m_outroTInner = 0.f;                         // 内层飞出进度 0→1
+    std::function<void()> m_pendingAction;             // 飞出结束后执行（真正的返回）
+    sf::Vector2f m_introDir{0.70711f, 0.70711f};       // 飞入方向（单位向量）
+    float m_introDist = 0.f;                           // 飞入距离
 
     std::function<void()> onResume;
     std::function<void()> onReturnToMenu;
