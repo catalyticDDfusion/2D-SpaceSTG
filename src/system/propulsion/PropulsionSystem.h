@@ -44,7 +44,8 @@ public:
     const char* getModeName() const;
 
     // ---- 引擎初始化 ----
-    void init(float reactorVolume, float expansionRatio,
+    // exitDiameter_m: 喷口出口直径, 来自 Nozzle 模块的装配期几何推导
+    void init(float reactorVolume, float expansionRatio, float exitDiameter_m,
               float deutCapacity_kg, float h2oCapacity_kg);
 
     // ---- 模块绑定 (所属反应堆: 被摧毁 → 引擎失去动力) ----

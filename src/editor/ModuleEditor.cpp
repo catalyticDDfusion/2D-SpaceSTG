@@ -598,7 +598,6 @@ void ModuleEditor::applyModOps() {
             s.ammo      = *def;
         }
         s.count = 1;
-        s.navGain = 2.f;
         M->magazine.slots.push_back(std::move(s));
         m_modRebuildPending = true;
         break;

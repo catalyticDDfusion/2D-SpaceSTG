@@ -87,6 +87,19 @@ yStart = 26
 yEnd = 33
 wStart = 11
 wEnd = 7
+[layer]
+material = Steel
+thickness = 0.02
+[layer.section]
+yStart = -12
+yEnd = -10
+wStart = 4
+wEnd = 7
+[layer.section]
+yStart = -10
+yEnd = 20
+wStart = 7
+wEnd = 7
 [mount]
 module = "gun_main_pPR"
 cx = 0
@@ -149,19 +162,11 @@ cx = 0
 cy = 8
 rotation = 0
 [mount.slot]
-missile = "KE_IV"
-count = 48
-navGain = 5
-fuze = Contact
-proxDist = 200
-contactStandoff = 10
-[mount.slot]
 missile = "N_ASV"
 count = 48
-navGain = 2
-fuze = Contact
-proxDist = 200
-contactStandoff = 10
+[mount.slot]
+missile = "KE_IV"
+count = 48
 [mount]
 module = "launcher_pPR"
 cx = 4.9
@@ -181,10 +186,6 @@ asmSalvoCount = 4
 maxBatchesPerShip = 1
 maxBatchesGlobal = 2
 batchSize = 2
-[combat.nuke]
-proxDist = 300
-contactStandoff = 10
-navGain = 2
 [control]
 throttleMin = 0.25
 throttleMax = 4

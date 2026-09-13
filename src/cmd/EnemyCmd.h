@@ -39,7 +39,7 @@ private:
     ShipCapabilities m_defaultCaps;
 
     // ── ASM 投送节奏（冷却计时器在每舰 EnemyNavParams.asmBatchTimer）──
-    int   m_asmBatchSize = 12;      // 单轮投送量 (发)
+    int   m_asmBatchSize = 6;      // 单轮投送量 (发)
     float m_asmBatchCd   = 3.0f;    // 投送冷却 (s)
 
     // AI 风格参数（从能力推导）

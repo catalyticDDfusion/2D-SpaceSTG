@@ -7,9 +7,10 @@
 // ============================================================
 // 构造
 // ============================================================
+// 直径 ↔ 面积的换算只在 setExitDiameter 里定义一次, 构造委托给它 (避免公式重复)。
 FusionNozzle::FusionNozzle(double exit_diameter_m, double nozzle_efficiency)
-    : exit_diameter_(exit_diameter_m)
-    , exit_area_(3.141592653589793 * exit_diameter_m * exit_diameter_m * 0.25)
+    : exit_diameter_(0.0)      // 由下方 setExitDiameter 统一设定
+    , exit_area_(0.0)
     , nozzle_efficiency_(nozzle_efficiency)
     // 等离子体输入
     , m_dot_plasma_(0), P_plasma_in_(0)
@@ -34,8 +35,23 @@ FusionNozzle::FusionNozzle(double exit_diameter_m, double nozzle_efficiency)
     // 守卫
     , computed_(false)
 {
+    setExitDiameter(exit_diameter_m);
+
     if (nozzle_efficiency_ < 0.01) nozzle_efficiency_ = 0.01;
     if (nozzle_efficiency_ > 1.0)  nozzle_efficiency_ = 1.0;
+}
+
+// ============================================================
+// 几何配置
+// ============================================================
+
+// 喷口出口直径 (m)。直径与出口面积为不变量: 面积参与连续流密度与 Kn_cont_
+// (computeVelocity), 直径参与 Kn_cont_/Kn_exit_ 的分母与 getExitRadius
+// (computeExitPlane)。两者必须同改, 否则物理量自相矛盾。
+void FusionNozzle::setExitDiameter(double exit_diameter_m) {
+    if (exit_diameter_m <= 0.0) return;   // 非法输入: 保持原值, 不制造零面积
+    exit_diameter_ = exit_diameter_m;
+    exit_area_     = 3.141592653589793 * exit_diameter_m * exit_diameter_m * 0.25;
 }
 
 // ============================================================

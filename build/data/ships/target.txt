@@ -81,10 +81,6 @@ asmSalvoCount = 4
 maxBatchesPerShip = 1
 maxBatchesGlobal = 2
 batchSize = 2
-[combat.nuke]
-proxDist = 300
-contactStandoff = 10
-navGain = 2
 [control]
 throttleMin = 0.25
 throttleMax = 4

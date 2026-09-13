@@ -16,6 +16,7 @@
 #include "../system/armor/ArmorSystem.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
+#include "../levels/LevelDef.h"
 #include "../world/ShipRenderer.h"
 #include "../world/RenderLayer.h"
 #include <cmath>
@@ -49,13 +50,41 @@ const MissileAmmoType& DebugEnemyASM() {
     return ammo;
 }
 
+// ── 按文件名 key 加载一份舰船文档（玩家/敌舰共用）──
+// doc 必须由调用方长期持有：cfg 内的 const char* 指向 doc.strings，
+// 局部 doc 会在函数返回时销毁 → 悬空（A2）。
+bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
+    std::string p = ShipConfigIO::findShipFile(shipFile);
+    std::string ioErr;
+    if (!p.empty() && ShipConfigIO::load(doc, p, &ioErr)) return true;
+
+    std::cerr << "[ShipConfigIO] ship load failed: " << shipFile
+              << (p.empty() ? std::string(": not found in data/ships, assets/ships, ../data/ships")
+                            : ": " + ioErr) << "\n";
+    return false;
+}
+
+// 教学步骤提示的纵向位置（UI 视图像素空间，y 自顶向下；顶部居中，避开 HUD 面板）
+constexpr float kStepTextY = 90.f;
+
 }  // namespace
 
 // ============================================================
 // 构造
 // ============================================================
 
-PlayingState::PlayingState() = default;
+PlayingState::PlayingState() {
+    // 关卡结束提示：全量结算 UI（胜/负、评级、统计）未做，先一行字顶替。
+    // 位置每帧在 render 里按窗口尺寸居中，此处只定样式。
+    m_levelEndText.setText("LEVEL COMPLETE");
+    m_levelEndText.setCharacterSize(48);
+    m_levelEndText.setColor(sf::Color(255, 235, 170, 255));
+
+    // 教学步骤提示：显示当前步文字，该步完成即换成下一步（指针在 LevelDirector 里前移）
+    m_levelStepText.setText("");
+    m_levelStepText.setCharacterSize(28);
+    m_levelStepText.setColor(sf::Color(200, 230, 255, 235));
+}
 
 float PlayingState::getDist(sf::Vector2f a, sf::Vector2f b) {
     float dx = a.x - b.x;
@@ -81,25 +110,29 @@ void PlayingState::initWorld() {
     // ★ 新一局清空全局批次计数（防跨会话泄漏的计数压制拦截）
     FireControl::resetGlobalBatches();
 
-    // ★ 玩家/敌舰配置：始终从 data/ships/*.txt 加载
+    // ★ 关卡数据：id 由 Game 在 push 前设置；玩家与敌舰一律按表生成
+    const Levels::LevelDef* level = Levels::findLevel(m_levelId);
+    if (!level) {
+        std::cerr << "[Level] unknown level id: " << m_levelId << "\n";
+        return;
+    }
+
+    // 推进器绑定本关并清空上局的锁存/指针。
+    // level 指向进程级 static 表，存活期覆盖本状态，可安全持有裸指针。
+    m_levelDirector.reset(*level);
+
+    // ★ 玩家船配置：从 data/ships/*.txt 加载
     // doc 为成员持有——cfg 内 const char*（层名/弹种名）指向 strings 池，
     // 局部变量会在 initWorld 末尾销毁 → 悬空（A2）。
-    {
-        std::string ioErr;
-
-        std::string pPlayer = ShipConfigIO::findShipFile("playerRemake");
-        if (pPlayer.empty()) ioErr = "not found in data/ships, assets/ships, ../data/ships";
-        else if (!ShipConfigIO::load(m_playerCfgDoc, pPlayer, &ioErr)) ioErr = pPlayer + ": " + ioErr;
-        if (!ioErr.empty()) {
-            std::cerr << "[ShipConfigIO] player ship load failed: " << ioErr << "\n";
-            ioErr.clear();
-        }
-    }
+    // 加载失败也照常构造（用默认 cfg），与关卡数据接管前的行为一致。
+    loadShipDoc(m_playerCfgDoc, level->player.shipFile);
     const ShipConfigIO::ShipDocument& playerDoc = m_playerCfgDoc;
 
     m_playerShip = std::make_unique<ShipPlayer>(
-        playerDoc.cfg,
-        sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f));
+        playerDoc.cfg, level->player.pos, level->player.vel);
+
+    // 出生朝向（构造后立刻设：装甲位姿/渲染枢轴都由 angle 推导）
+    m_playerShip->setSpawnAngle(level->player.angleDeg);
 
     m_playerShip->setBloom(&m_bloom);
     m_playerShip->setParticles(&m_particles);
@@ -110,34 +143,19 @@ void PlayingState::initWorld() {
     m_playerCmd.bindCapabilities(m_playerShip->getCapabilities());
     m_playerCmd.setControl(playerDoc.cfg.control);
 
-    // ── 敌舰编队 ──
-    // ★ 临时：关卡系统尚未统一，先做空测试关卡（不生成任何敌人），
-    //   避免开局被敌 AI 交战干扰调试。关卡数据接管后在此填回。
-    // 原硬编码测试编队（留档）：
-    //   { "enemy_gunship", sf::Vector2f(400.f,   0.f) }   // 主动交战（CIWS + 发射管）
-    //   { "enemy_remake",  sf::Vector2f(  0.f, 400.f) }   // 主动交战
-    // offset = 相对玩家出生点的世界偏移 (m)。
+    // ── 敌舰编队：由关卡表数据生成（空数组 = 空场）──
     // 每条敌舰一份文档——不同 prefab 的字符串各归自己的 strings 池。
-    struct EnemySpawn { const char* prefabId; sf::Vector2f offset; };
-    const std::vector<EnemySpawn> kEnemySpawns = {};   // 空列表 = 空测试关卡
-    const std::size_t kEnemyCount = kEnemySpawns.size();
-
     m_enemies.clear();
     m_enemyCfgDocs.clear();
-    m_enemyCfgDocs.resize(kEnemyCount);   // 先定容：此后不再扩容，strings 元素地址稳定
-    for (std::size_t i = 0; i < kEnemyCount; ++i) {
+    m_enemyCfgDocs.resize(level->enemies.size());   // 先定容：此后不再扩容，strings 元素地址稳定
+    for (std::size_t i = 0; i < level->enemies.size(); ++i) {
+        const Levels::LevelSpawn& spawn = level->enemies[i];
         ShipConfigIO::ShipDocument& doc = m_enemyCfgDocs[i];
-        std::string p = ShipConfigIO::findShipFile(kEnemySpawns[i].prefabId);
-        std::string ioErr;
-        if (p.empty() || !ShipConfigIO::load(doc, p, &ioErr)) {
-            std::cerr << "[ShipConfigIO] enemy ship load failed: " << kEnemySpawns[i].prefabId
-                      << (p.empty() ? std::string(": not found in data/ships, assets/ships, ../data/ships")
-                                    : ": " + ioErr) << "\n";
-            continue;   // 加载失败 → 不生成该舰
-        }
-        m_enemies.emplace_back(doc.cfg,
-                               m_playerShip->getPosition() + kEnemySpawns[i].offset,
-                               sf::Vector2f(0.f, 0.f));
+        if (!loadShipDoc(doc, spawn.shipFile)) continue;   // 加载失败 → 不生成该舰
+
+        m_enemies.emplace_back(doc.cfg, spawn.pos, spawn.vel);
+        // 出生朝向：敌舰 ctor 末尾已 sync 过一次，故必须在其之后再设并重同步
+        m_enemies.back().setSpawnAngle(spawn.angleDeg);
         // 敌舰火控锁定玩家 —— ASM 投送的目标来源（triggerASM 要求 m_lockedShip）。
         // 玩家死亡只变残骸不 erase，指针长期有效；玩家死后 triggerASM 由 isDead 自行拦下。
         m_enemies.back().fireControl().lockShip(m_playerShip.get());
@@ -340,13 +358,14 @@ void PlayingState::update(float deltaTime) {
 
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
-    // ★ 预计算鼠标世界坐标（每帧一次，后续消费者复用；用带 look-ahead 的相机）
+    // ★ 鼠标世界坐标（本次用积分前的相机中心，仅供下方 setNukeAim 这类前置消费者；
+    //   炮塔瞄准与绘制要用物理后的第二次换算，见 update 末段）
     m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
 
     // 2. PlayerCmd 生成 ShipCommand
     ShipCommand playerCmd = m_playerCmd.build(input, uiCmds);
 
-    // ★ FireControl：同步鼠标指向（核拦截弹瞄准方向）
+    // ★ FireControl：同步鼠标指向（鼠标制导核弹的驾束指向点）
     m_playerShip->fireControl().setNukeAim(m_mouseWorld);
 
     // ★ 锁定目标死亡 → 自动解锁
@@ -357,11 +376,12 @@ void PlayingState::update(float deltaTime) {
         }
     }
 
-    // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄); 复用预计算的世界坐标。
+    // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄)。
     // gun.fire(扣扳机) 已由 PlayerCmd.buildGunCmd 从 mouseLeft 填入。
+    // ★ aimPos 不在此填: 此刻的 m_mouseWorld 由积分前的相机算出，与开火时的
+    //   hullOrigin()(积分后) 差一整帧位移 → 见物理后的重算。
     playerCmd.gun.fireControl = true;
     playerCmd.gun.mode        = 0;
-    playerCmd.gun.aimPos      = m_mouseWorld;
 
     // 3. 玩家: 存活 → 设状态→物理积分→开火; 死亡 → 残骸(停指令/开火, 仍跑物理→惯性漂移)
     std::vector<TelemetrySnapshot::Feedback> results;
@@ -376,6 +396,18 @@ void PlayingState::update(float deltaTime) {
         results = m_playerShip->executeCommand(playerCmd, deltaTime);
     }
     m_playerShip->updatePhysics(deltaTime);          // 残骸也积分（内部已关掉执行部分）
+
+    // ★ 物理后重算鼠标世界点：若沿用上面那次积分前的换算，gun.aimPos 会与
+    //   hullOrigin() 差一整帧位移 v·dt —— 坐标系有速度时炮管追不上鼠标。
+    //   默认（无 look-ahead）用积分后的位置对准船体；look-ahead 模式保持阻尼相机。
+#ifdef ENABLE_MOUSE_CAMERA_LOOKAHEAD
+    // 保持 update 开头按阻尼设定的相机中心，不硬对齐玩家
+#else
+    m_gameView.setCenter(m_playerShip->getPosition());
+#endif
+    m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_gameView);
+    playerCmd.gun.aimPos = m_mouseWorld;
+
     if (!m_playerShip->isWreck()) {
         auto fireRes = m_playerShip->fireWeapons(
             playerCmd, deltaTime, m_bullets, m_missiles, m_bulletId);
@@ -534,7 +566,17 @@ void PlayingState::update(float deltaTime) {
     // ── UI ──
     TelemetrySnapshot snap = m_playerShip->snapshot();
     snap.lastFeedbacks = results;
+    // 存活敌舰数（残骸不计）：判定器只吃快照，故在此补写。
+    // cleanupDeadEntities 已在上方跑完，此处死亡舰已标 isDead。
+    snap.aliveEnemies = 0;
+    for (const ShipEnemy& e : m_enemies) {
+        if (!e.isDead()) ++snap.aliveEnemies;
+    }
     m_ui.update(deltaTime, snap);
+
+    // ── 关卡推进（并行双轨 + 结束判定）──
+    // 放在 snap 之后：判定器只吃这一份快照，不再额外 snapshot() 一次。
+    m_levelDirector.update(snap);
 }
 
 // ============================================================
@@ -699,6 +741,17 @@ void PlayingState::render(sf::RenderWindow& window) {
     m_playerBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
     m_mouseCrosshair.drawAt(window, m_currentZoom);
 
+    // ── 关卡目标空域（∟ 角标矩形 + 不随缩放的 ↓ 箭头）──
+    // 只有带区域参数的条件（MoveTo / OutOfArea）才画得出；其余步骤类型无区域。
+    // 已结束 → currentStep() 返回 nullptr → 自然不画。
+    if (const Levels::Condition* step = m_levelDirector.currentStep()) {
+        if (step->type == Levels::CondType::MoveTo ||
+            step->type == Levels::CondType::OutOfArea) {
+            m_levelTargetBox.setRegion(step->point, step->size);
+            m_levelTargetBox.draw(window, m_currentZoom, *m_playerShip, m_mouseWorld);
+        }
+    }
+
     // ══ RenderLayer::Bloom — 批量光晕（additive，最后叠加）══
     for (const auto& bullet : m_bullets)
         bullet.addBloom(m_bloom);
@@ -714,4 +767,22 @@ void PlayingState::render(sf::RenderWindow& window) {
     // ══ RenderLayer::UI ══
     window.setView(m_uiView);
     m_ui.render(window);
+
+    // ── 关卡文字（步骤提示 / 结束提示）──
+    // uiView 是窗口像素空间，故直接用窗口尺寸定位。
+    if (m_window) {
+        const sf::Vector2f winSize(static_cast<float>(m_window->getSize().x),
+                                   static_cast<float>(m_window->getSize().y));
+        if (m_levelDirector.finished()) {
+            // 结算 UI（胜/负、评级）未做，先居中一行顶替
+            m_levelEndText.setCentered(winSize * 0.5f);
+            m_levelEndText.draw(window);
+        } else if (const Levels::Condition* step = m_levelDirector.currentStep()) {
+            // 教学步骤：只画"当前那一步"的文字。该步完成 → 指针前移 → 自动换成下一步。
+            // 全部完成时指针已越界（currentStep 返回 nullptr），且此时必然已 finished。
+            m_levelStepText.setText(step->text);
+            m_levelStepText.setCentered(sf::Vector2f(winSize.x * 0.5f, kStepTextY));
+            m_levelStepText.draw(window);
+        }
+    }
 }

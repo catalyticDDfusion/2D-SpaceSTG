@@ -40,8 +40,8 @@ constexpr MagazineDef::Mission kMissions[] = {
     MagazineDef::Mission::AntiShip, MagazineDef::Mission::Interceptor,
 };
 constexpr const char* kMissionNames[] = { "AntiShip", "Interceptor" };
-constexpr FuzeMode kFuzes[] = { FuzeMode::Proximity, FuzeMode::Contact };
-constexpr const char* kFuzeNames[] = { "Proximity", "Contact" };
+// 注：导弹调参（导引率/引信/近炸距离）不在编辑器暴露 —— 唯一来源是 cmd 层
+//     （ShipCommand::MissileTuning），弹架槽只编辑弹种与数量。
 constexpr const Material* kMaterials[] = {
     &Materials::STEEL, &Materials::TUNGSTEN, &Materials::ALUMINUM, &Materials::TITANIUM,
 };
@@ -171,7 +171,6 @@ int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
     case ModField::EngineType:     return static_cast<int>(sizeof(kEngineTypes) / sizeof(kEngineTypes[0]));
     case ModField::TankFluid:      return static_cast<int>(sizeof(kFluids) / sizeof(kFluids[0]));
     case ModField::MagMission:     return static_cast<int>(sizeof(kMissions) / sizeof(kMissions[0]));
-    case ModField::MagSlotFuze:    return static_cast<int>(sizeof(kFuzes) / sizeof(kFuzes[0]));
     case ModField::MagSlotMissile:
     case ModField::MagCandidateAdd: {
         if (const std::vector<const char*>* c = candList(magCand))
@@ -193,7 +192,6 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     case ModField::EngineType: return kEngineTypeNames[idx];
     case ModField::TankFluid:  return kFluidNames[idx];
     case ModField::MagMission: return kMissionNames[idx];
-    case ModField::MagSlotFuze: return kFuzeNames[idx];
     case ModField::MagSlotMissile: return missileIdAt(idx, magCand);
     case ModField::MagCandidateAdd: return missileIdAt(idx, nullptr);   // 候选来源=全局注册表
     // 下拉显示显示名（可重复）；选中/赋值一律走 id
@@ -213,10 +211,6 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
     case ModField::EngineType: return idxOf(M.engine.type, kEngineTypes);
     case ModField::TankFluid:  return idxOf(M.tank.fluid, kFluids);
     case ModField::MagMission: return idxOf(M.magazine.mission, kMissions);
-    case ModField::MagSlotFuze: {
-        if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return 0;
-        return idxOf(M.magazine.slots[extra].fuze, kFuzes);
-    }
     case ModField::MagSlotMissile: {
         if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return 0;
         return missileIndexOf(M.magazine.slots[extra].missileId, magCand);
@@ -260,11 +254,6 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
             if (c && ids[static_cast<size_t>(idx)] == c) return true;   // 已在清单 → 仅重建
         M.magazine.candidates.push_back(ids[static_cast<size_t>(idx)].c_str());
         return true;    // 候选行数变化 → 重建
-    }
-    case ModField::MagSlotFuze: {
-        if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return false;
-        M.magazine.slots[extra].fuze = kFuzes[idx];
-        return true;    // 引信切换 → 近炸/碰炸 字段显隐变化 → 重建行
     }
     case ModField::MagSlotMissile: {
         if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return false;
@@ -359,20 +348,12 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::MagCandidateAdd: return "(+ add candidate)";
     case ModField::MagCanBeamRiding: return M->magazine.canBeamRiding ? "true" : "false";
     case ModField::MagSlotMissile:
-    case ModField::MagSlotCount:
-    case ModField::MagSlotNavGain:
-    case ModField::MagSlotFuze:
-    case ModField::MagSlotProxDist:
-    case ModField::MagSlotContactStandoff: {
+    case ModField::MagSlotCount: {
         if (extra < 0 || extra >= static_cast<int>(M->magazine.slots.size())) return "";
         const auto& s = M->magazine.slots[static_cast<size_t>(extra)];
         switch (f) {
         case ModField::MagSlotMissile: return s.missileId ? s.missileId : "";
         case ModField::MagSlotCount:   return std::to_string(s.count);
-        case ModField::MagSlotNavGain: return ValueParse::formatFloat(s.navGain);
-        case ModField::MagSlotFuze:    return eName(s.fuze, kFuzes, kFuzeNames);
-        case ModField::MagSlotProxDist: return ValueParse::formatFloat(s.proxDist);
-        case ModField::MagSlotContactStandoff: return ValueParse::formatFloat(s.contactStandoff);
         default: return "";
         }
     }
@@ -461,18 +442,6 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
         if (extra < 0 || extra >= static_cast<int>(M->magazine.slots.size())) return false;
         return P.i(M->magazine.slots[static_cast<size_t>(extra)].count, "count", 0);
     }
-    case ModField::MagSlotNavGain: {
-        if (extra < 0 || extra >= static_cast<int>(M->magazine.slots.size())) return false;
-        return P.f(M->magazine.slots[static_cast<size_t>(extra)].navGain, "navGain", false);
-    }
-    case ModField::MagSlotProxDist: {
-        if (extra < 0 || extra >= static_cast<int>(M->magazine.slots.size())) return false;
-        return P.f(M->magazine.slots[static_cast<size_t>(extra)].proxDist, "proxDist", false);
-    }
-    case ModField::MagSlotContactStandoff: {
-        if (extra < 0 || extra >= static_cast<int>(M->magazine.slots.size())) return false;
-        return P.f(M->magazine.slots[static_cast<size_t>(extra)].contactStandoff, "contactStandoff", false);
-    }
     // ── Ciws ──
     case ModField::CiwsCooldown:   return P.f(M->ciws.cooldown_s, "cooldown", true);
     case ModField::CiwsClosingTime: return P.f(M->ciws.closingTime_s, "closingTime", true);
@@ -498,7 +467,7 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     // 枚举/材料/布尔：由 cycle/toggle 按钮处理
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:
-    case ModField::MagMission: case ModField::MagSlotMissile: case ModField::MagSlotFuze:
+    case ModField::MagMission: case ModField::MagSlotMissile:
     case ModField::GunSlotMaterial: case ModField::CiwsMat:
     case ModField::MountDef: case ModField::MagCandidateAdd:
     case ModField::CanCookoff: case ModField::MagCanBeamRiding:

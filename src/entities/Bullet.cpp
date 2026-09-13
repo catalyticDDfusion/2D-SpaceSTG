@@ -55,7 +55,7 @@ void Bullet::update(float deltaTime) {
             prevPos = position;
             pushPast(position);          // 记录最后一个实弹位置
             position = m_deathPos;       // 曳光延伸到命中点
-            shape.setPosition(position);
+           shape.setPosition(position);
             m_dyingHandled = true;
         } else {
             active = false;
@@ -65,7 +65,7 @@ void Bullet::update(float deltaTime) {
     prevPos = position;
     pushPast(position);                  // 旧位置进入历史(t-1)
     position += velocity * deltaTime;
-    shape.setPosition(position);
+   shape.setPosition(position);
     mTime -= deltaTime;
     if (mTime <= 0.f) active = false;
 }

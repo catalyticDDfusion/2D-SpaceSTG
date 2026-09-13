@@ -114,7 +114,8 @@ FireControl::Orders FireControl::evaluate(
     float dt,
     const std::list<Missile>& allMissiles,
     sf::Vector2f hostPos, sf::Vector2f hostVel,
-    ShipHardware& hw)
+    ShipHardware& hw,
+    const MissileTuning& interceptorTuning)
 {
     (void)dt;
     Orders orders;
@@ -131,7 +132,7 @@ FireControl::Orders FireControl::evaluate(
     orders.ciwsTarget = assignCIWS(threats, hostPos);
 
     // ── 4. 批次拦截器分配（→ 共享拦截队列，发射管自取）──
-    assignBatches(threats, allMissiles, hw);
+    assignBatches(threats, allMissiles, hw, interceptorTuning);
 
     // ── 5. 对舰导弹 ──
     if (m_pendingASM.remaining > 0) {
@@ -145,7 +146,7 @@ FireControl::Orders FireControl::evaluate(
         }
     }
 
-    // ── 6. 核拦截弹 ──
+    // ── 6. 鼠标制导核弹（非拦截弹；指向点来自鼠标，见 FireControl::nukeAim）──
     if (m_nukePending) {
         orders.launchNuke    = true;
         orders.nukeAimPoint  = m_nukeAim;
@@ -178,7 +179,8 @@ Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
 void FireControl::assignBatches(
     const std::vector<SensorTrack*>& threats,
     const std::list<Missile>& allMissiles,
-    ShipHardware& hw)
+    ShipHardware& hw,
+    const MissileTuning& tuning)
 {
     // 无反舰备弹 → 不创建批次（拦截能力不存在）
     MissileMagazine* mag = nullptr;
@@ -187,14 +189,14 @@ void FireControl::assignBatches(
     const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
     if (!ammo) return;   // 拦截备弹无 → 不创建批次
 
-    // 拦截请求预设 = 拦截弹种默认引信/距离 + 槽级导引率
+    // 拦截请求预设 = cmd 下发的拦截弹调参（下单时快照；弹种/槽位不再持有这些值）
     LaunchCommand base;
-    base.missileId      = ammo->id;
-    base.navGain        = mag->getSlotNavGain(slotIdx);   // ★ 导引率随槽
-    base.fuze           = mag->getSlotFuze(slotIdx);      // ★ 引信模式随槽
-    base.proxDist       = mag->getSlotProxDist(slotIdx);
-    base.contactStandoff = mag->getSlotContactStandoff(slotIdx);
-    base.isInterceptor  = true;
+    base.missileId       = ammo->id;
+    base.navGain         = tuning.navGain;
+    base.fuze            = tuning.fuze;
+    base.proxDist        = tuning.proxDist;
+    base.contactStandoff = kMissileContactStandoff;
+    base.isInterceptor   = true;
 
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;

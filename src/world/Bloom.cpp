@@ -124,23 +124,23 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
 
         // 方向性可分离高斯（水平/垂直趟由 direction uniform 切换），R=6。
         // 归一化保留能量 → 不会像旧 Cauchy 那样平均变淡；sigma 在 RT 像素里。
+        // ★ 权重 weights[i] = exp(-i²/2σ²) 由 CPU 预计算后按数组传入（[0]=中心点）。
+        //   原实现在片元循环内逐轮调用 exp()，全窗口趟约 1150 万次/帧；σ 是常量，
+        //   提到 per-draw 后片元侧只剩查表与乘法，数学结果逐位不变。
         static const char* gaussFrag =
             "uniform sampler2D texture;\n"
-            "uniform vec2  direction;\n"   // (1/宽,0) 或 (0,1/高)
-            "uniform float sigma;\n"
+            "uniform vec2  direction;\n"    // (1/宽,0) 或 (0,1/高)
+            "uniform float weights[7];\n"   // [0]=中心, [i]=第 i 对邻点
             "uniform float gain;\n"
             "const int R = 6;\n"
             "void main(){\n"
             "  vec2 uv = gl_TexCoord[0].st;\n"
-            "  float twoSigma2 = 2.0*sigma*sigma;\n"
-            "  vec4 c = texture2D(texture, uv);\n"
-            "  float total = 1.0;\n"
+            "  vec4 c = texture2D(texture, uv) * weights[0];\n"
+            "  float total = weights[0];\n"
             "  for(int i=1;i<=R;i++){\n"
-            "    float w = exp(-float(i*i)/twoSigma2);\n"
             "    vec2 o = float(i)*direction;\n"
-            "    c += texture2D(texture, uv+o)*w;\n"
-            "    c += texture2D(texture, uv-o)*w;\n"
-            "    total += 2.0*w;\n"
+            "    c += (texture2D(texture, uv+o) + texture2D(texture, uv-o)) * weights[i];\n"
+            "    total += 2.0*weights[i];\n"
             "  }\n"
             "  gl_FragColor = c / total * gain;\n"
             "}\n";
@@ -259,15 +259,28 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
 
     m_batchTex.display();
 
-    // ---- Pass 2: 可分离高斯模糊 (水平 → 垂直)，只渲染模糊结果 ----
-    //   水平趟: m_batchTex -> m_blurTex (identity view, 1:1)
+    // ---- Pass 2: 可分离高斯模糊 (水平 → 垂直)，两趟都留在 RT 分辨率 ----
+    //   ★ 垂直趟原本是"先放大到窗口再模糊"，在 1600×1200 全窗口跑 13 tap（约 2500 万次
+    //     取样/帧）。现在两趟都在 800×600 上做，最后只做一次双线性放大合成（无 shader、
+    //     1 次采样）。重的那趟 2500 万 → 190 万取样，且片元侧不再有 exp()。
+    //   代价: 模糊在放大前发生，垂直方向的等效模糊半径相对旧实现变大（见 batchGaussSigma）。
+    float gaussW[7];
+    {
+        const float twoSigma2 = 2.f * batchGaussSigma * batchGaussSigma;
+        gaussW[0] = 1.f;                       // 中心点权重
+        for (int i = 1; i <= 6; ++i)
+            gaussW[i] = std::exp(-static_cast<float>(i * i) / twoSigma2);
+    }
+
     sf::View fullView(sf::FloatRect({0.f, 0.f}, {float(bSize.x), float(bSize.y)}));
+
+    //   水平趟: m_batchTex -> m_blurTex (identity view, 1:1)
     m_blurTex.setView(fullView);
     m_blurTex.clear(sf::Color::Transparent);
 
     m_batchBlurShader.setUniform("texture", m_batchTex.getTexture());
     m_batchBlurShader.setUniform("direction", sf::Vector2f(1.f / bSize.x, 0.f));
-    m_batchBlurShader.setUniform("sigma", batchGaussSigma);
+    m_batchBlurShader.setUniformArray("weights", gaussW, 7);
     m_batchBlurShader.setUniform("gain", 1.f);
 
     sf::Sprite hSprite(m_batchTex.getTexture());
@@ -277,18 +290,29 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     m_blurTex.draw(hSprite, hStates);
     m_blurTex.display();
 
-    //   垂直趟: m_blurTex -> 屏幕 (additive, 仅此模糊图)
+    //   垂直趟: m_blurTex -> m_batchTex (ping-pong; Pass 1 的几何此时已不需要)
+    m_batchTex.setView(fullView);
+    m_batchTex.clear(sf::Color::Transparent);
+
     m_batchBlurShader.setUniform("texture", m_blurTex.getTexture());
     m_batchBlurShader.setUniform("direction", sf::Vector2f(0.f, 1.f / bSize.y));
-    m_batchBlurShader.setUniform("sigma", batchGaussSigma);
+    m_batchBlurShader.setUniformArray("weights", gaussW, 7);
     m_batchBlurShader.setUniform("gain", batchBlurGain);
 
-    sf::Sprite sprite(m_blurTex.getTexture());
+    sf::Sprite vSprite(m_blurTex.getTexture());
+    vSprite.setPosition({0.f, 0.f});
+    sf::RenderStates vStates;
+    vStates.shader = &m_batchBlurShader;
+    m_batchTex.draw(vSprite, vStates);
+    m_batchTex.display();
+
+    // ---- 合成: 模糊图双线性放大上屏 (additive) ----
+    //   gain 已在垂直趟内乘入，故此处只是一次采样 + 放大，不需要 shader。
+    sf::Sprite sprite(m_batchTex.getTexture());
     sprite.setPosition(vc - vs * 0.5f);
     sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
 
     sf::RenderStates blurStates;
-    blurStates.shader    = &m_batchBlurShader;
     blurStates.blendMode = sf::BlendAdd;
     target.draw(sprite, blurStates);
 }

@@ -112,15 +112,12 @@ struct MagazineDef {
     // 指针驻留模块定义文档 / 注册表池（进程级存活）。
     std::vector<const char*> candidates;
 
-    // 弹架槽：引用一个全局弹种 id，装 count 枚；导引率/引信随槽可调（下单时快照进 LaunchCommand）
+    // 弹架槽：引用一个全局弹种 id，装 count 枚
+    // ★ 导引率/引信/近炸距离不随槽 —— 唯一来源是 ShipCommand::MissileTuning（cmd 层）。
     struct Slot {
         const char*     missileId = nullptr;  // 引用的全局导弹 id（驻留舰船池）
         MissileAmmoType ammo;                 // 注册表解析拷贝（含 id/warheadDef；warhead 运行时注入）
         int             count = 0;            // 装几枚
-        float           navGain = 2.f;        // ★ 导引率（发射时填入 LaunchCommand；随槽动态可调）
-        FuzeMode        fuze = FuzeMode::Proximity;   // ★ 引信模式（近炸/碰炸）
-        float           proxDist = 200.f;             // ★ 近炸炸高（仅 fuze==Proximity 生效）
-        float           contactStandoff = 10.f;       // ★ 碰炸炸距
     };
     std::vector<Slot> slots;
 };
@@ -138,12 +135,6 @@ struct CombatDef {
     int   maxBatchesPerShip  = 1;    // 单舰对单目标最大批次数
     int   maxBatchesGlobal   = 2;    // 全阵营对单目标最大批次数
     int   batchSize          = 2;    // 每批次拦截弹发数
-
-    struct NukeProfile {             // 驾束核弹发射预设
-        float proxDist        = 300.f;
-        float contactStandoff = 10.f;
-        float navGain         = 2.f;
-    } nuke;
 };
 
 // ── 操控手感（输入侧）──

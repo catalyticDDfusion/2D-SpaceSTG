@@ -27,7 +27,7 @@ const char* const kMissileDirs[] = {
 };
 
 const char* const kWarKindK[] = { "Kinetic", "Nuclear" };
-const char* const kFuzeK[]    = { "Proximity", "Contact" };
+// 注：导引率/引信/近炸距离没有弹种级文本键 —— 唯一来源是 ShipCommand::MissileTuning（cmd 层）。
 
 template <size_t N>
 bool matchEnum(const char* const (&t)[N], const std::string& s, int& out) {
@@ -42,9 +42,6 @@ bool applyBody(MissileAmmoType& a, const std::string& k, const std::string& v) {
     if (k == "propellantMass")  { float f; if (!parseFloat(v, f)) return false; a.propellantMass_kg = f; return true; }
     if (k == "thrust")          { float f; if (!parseFloat(v, f)) return false; a.thrust_N = f; return true; }
     if (k == "exhaustVelocity") { float f; if (!parseFloat(v, f)) return false; a.exhaustVelocity_mps = f; return true; }
-    if (k == "defaultFuze")     { int e; if (!matchEnum(kFuzeK, trim(v), e)) return false; a.defaultFuze = (FuzeMode)e; return true; }
-    if (k == "defaultProxDist") { float f; if (!parseFloat(v, f)) return false; a.defaultProxDist = f; return true; }
-    if (k == "defaultStandoff") { float f; if (!parseFloat(v, f)) return false; a.defaultStandoff = f; return true; }
     if (k == "bodyMaterial")    { const Material* m = ShipConfigIO::materialByName(trim(v).c_str()); if (!m) return false; a.bodyScheme = m; return true; }
     if (k == "bodyThickness")   { float f; if (!parseFloat(v, f)) return false; a.bodyThickness = f; return true; }
     if (k == "bodyLength")      { float f; if (!parseFloat(v, f)) return false; a.bodyLength = f; return true; }

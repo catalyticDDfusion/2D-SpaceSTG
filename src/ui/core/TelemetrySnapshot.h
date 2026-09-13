@@ -75,6 +75,11 @@ struct TelemetrySnapshot {
     };
     std::vector<Feedback> lastFeedbacks;
 
+    // ── 关卡状态 ──
+    // ★ 由 PlayingState 填（不是舰船遥测，与 lastFeedbacks 同属"事后补写"的字段）。
+    //   判定器走纯前端管线，故不放后端引用。
+    int aliveEnemies = 0;   // 存活敌舰数（残骸不计）；关卡结束判定用
+
     // ── 燃料低告警 ──
     bool fuelLow    = false;
     bool fusionLow  = false;
