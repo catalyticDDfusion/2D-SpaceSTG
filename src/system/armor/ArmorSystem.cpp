@@ -1,4 +1,5 @@
 #include "ArmorSystem.h"
+#include "core/Constants.h"   // Const::PI
 #include "../../world/ArmorCollision.h"  // LineSegmentIntersect
 #include <cmath>
 #include <algorithm>
@@ -137,7 +138,7 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
     for (const auto& m : specs) {
         int id = AddModule(m.name, m.color, false, m.type);
         float cx = m.cx, cy = m.cy, hw = m.hw, hh = m.hh;
-        float rotRad = m.rotation_deg * 3.14159265f / 180.f;
+        float rotRad = m.rotation_deg * Const::PI / 180.f;
         float cosR = std::cos(rotRad), sinR = std::sin(rotRad);
 
         // ★ 刚体旋转(绕模块自身中心 cx,cy):
@@ -163,7 +164,6 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
             //   长条 (hw≠hh) → 平头药丸: 两头各半个八边形盖子(平端朝外) + 中间矩形,
             //     盖子半径 r 只由短边(宽度)决定, 与长度无关; 长度只拉长中段。
             std::vector<sf::Vector2f> verts;
-            const float PI  = 3.14159265f;
             const float H   = std::max(hw, hh);
             const float r   = std::min(hw, hh);
             // 半个正八边形的比例 (平端朝外): 端面半宽 = r·E, 切角高 = r·(1−E)。
@@ -172,7 +172,7 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
             if (std::abs(hw - hh) < 1e-4f) {
                 verts.reserve(8);
                 for (int k = 0; k < 8; ++k) {
-                    float th = (22.5f + 45.f * k) * PI / 180.f;
+                    float th = (22.5f + 45.f * k) * Const::PI / 180.f;
                     verts.emplace_back(hw * std::cos(th), hh * std::sin(th));
                 }
             } else {

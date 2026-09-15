@@ -1,4 +1,5 @@
 #include "ShipPlayer.h"
+#include "core/Constants.h"   // Const::PI
 #include "Bullet.h"
 #include "Missile.h"
 #include "../world/music.h"
@@ -120,13 +121,7 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     if (alpha >  m_maxAngAccel) alpha =  m_maxAngAccel;
     if (alpha < -m_maxAngAccel) alpha = -m_maxAngAccel;
 
-    float I = getMomentOfInertia();
-    // 动量轮 = 固定扭矩源 (N·m)：所需扭矩 τ = α_rad·I = α_deg·(π/180)·I，
-    // 与轮上限同单位(N·m) clamp；再转回 applyTorque 期望的 deg/s²·kg·m²。
-    float torqueNm = alpha * (3.14159265f / 180.f) * I;
-    if (torqueNm >  m_wheelTorque) torqueNm =  m_wheelTorque;
-    if (torqueNm < -m_wheelTorque) torqueNm = -m_wheelTorque;
-    applyTorque(torqueNm * (180.f / 3.14159265f));
+    applyReactionWheelTorque(alpha);
     return {"ROTATION", "OK"};
 }
 
@@ -160,7 +155,7 @@ void ShipPlayer::updatePhysics(float dt) {
 
         float totalMass = getTotalMass();
 
-        float rad = angle * 3.14159265f / 180.f;
+        float rad = angle * Const::PI / 180.f;
         sf::Vector2f forwardDir(std::cos(rad), std::sin(rad));
 
         // ── 引擎：推力/注水/crew 伤害 ──
@@ -179,8 +174,8 @@ void ShipPlayer::updatePhysics(float dt) {
         float thrustN = m_propulsion.getThrust();
         if (thrustN > 0.f) {
             sf::Vector2f nPos, nDir;
-            bool hasNozzle = computeNozzleAnchor(nPos, nDir);
-            applyForceAt(forwardDir * thrustN, hasNozzle ? nPos : hullOrigin());
+            exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点
+            applyForceAt(forwardDir * thrustN, nPos);
         }
 
         // 音效：加力注水工质在流动(waterFlow>0)才响——纯巡航(按 W、无注水)不响
@@ -202,12 +197,8 @@ void ShipPlayer::updatePhysics(float dt) {
 
     // 尾焰位置（绑定到 Nozzle 模块尾缘; 无喷管模块 → 回退船中心 + 船尾向）
     if (!isWreck()) {
-        float rad = angle * 3.14159265f / 180.f;
         sf::Vector2f nPos, nDir;
-        if (!computeNozzleAnchor(nPos, nDir)) {
-            nPos = hullOrigin();
-            nDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
-        }
+        exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船尾向
         m_propulsion.setExhaustPosition(nPos, nDir);
     }
 }

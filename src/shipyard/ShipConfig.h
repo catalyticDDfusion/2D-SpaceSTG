@@ -1,5 +1,6 @@
 #pragma once
 #include "../system/armor/Material.h"      // Material, Materials
+#include "core/Constants.h"                 // Const::PI
 #include "../system/armor/ArmorPlate.h"    // ModuleSpec, HullSection, ModuleShape, ModuleType
 #include "../system/weapon/AmmoType.h"     // AmmoType, AmmoSlot
 #include "../system/weapon/MissileAmmoType.h" // FuzeMode
@@ -95,9 +96,8 @@ struct EngineDef {
 // 反应堆容积 (m³) = 以模块半宽(正方形半边长)为半径的球体积 —— 硬件推导
 // ShipHardware::Build 装配时覆盖 reactorVolume_m3，取代预制数值。
 inline float ReactorVolumeM3(float halfWidth) {
-    const float PI = 3.14159265f;
     const float r  = halfWidth;
-    return (4.f/3.f)*PI*r*r*r;
+    return (4.f/3.f)*Const::PI*r*r*r;
 }
 
 // ── 弹药架（多槽混装：每槽 = 弹种引用 + 数量；任务归属）──

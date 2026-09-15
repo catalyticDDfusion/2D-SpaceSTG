@@ -1,5 +1,4 @@
 #include "HudWindow.h"
-#include "Utility.h"
 #include "layout/DefaultLayout.h"
 #include <algorithm>
 
@@ -7,15 +6,13 @@ using namespace HUDLayout;
 
 namespace {
 constexpr float kPad = HUD_WINDOW_PAD;   // 框相对内容的外扩（与 refreshWindowBases 共用）
-// 信息窗背景：HUD_WINDOW_ALPHA 默认 0 = 纯透明（只留文字/滑条/标题栏）
-inline const sf::Color kBox(128, 128, 128, HUD_WINDOW_ALPHA);
 } // namespace
 
 HudWindow::HudWindow(const sf::FloatRect& contentBase)
     : m_base(contentBase)
-    , m_titleText(getSharedFont(), "", HUD_TITLE_FONT)
 {
-    m_titleText.setFillColor(HUD_TITLE_TEXT);
+    m_titleText.setCharacterSize(HUD_TITLE_FONT);
+    m_titleText.setColor(HUD_TITLE_TEXT);
 
     m_arrow.setPointCount(3);
     m_arrow.setFillColor(HUD_ARROW);
@@ -162,7 +159,7 @@ void HudWindow::render(sf::RenderWindow& window) {
     // 半透明灰色方块（无边框）
     sf::RectangleShape bg(box.size);
     bg.setPosition(box.position);
-    bg.setFillColor(kBox);
+    bg.setFillColor(HUD_BOX);
     window.draw(bg);
 
     // 内容：viewport 裁剪到框内 + 平移 view（内容位置不动，整块随拖动位移）
@@ -183,12 +180,10 @@ void HudWindow::render(sf::RenderWindow& window) {
 
     // ── 标题栏：无边框/背景，仅标题文字 + 右侧斜切三角 ──
     const sf::FloatRect tb = titleBarRect();
-    m_titleText.setString(sf::String::fromUtf8(m_title.begin(), m_title.end()));
-    const sf::FloatRect lb = m_titleText.getLocalBounds();
-    m_titleText.setOrigin({0.f, lb.position.y + lb.size.y * 0.5f});
-    m_titleText.setPosition(
+    m_titleText.setText(m_title);
+    m_titleText.setLeftCentered(
         {tb.position.x + HUD_TITLE_TEXT_DX, tb.position.y + tb.size.y * 0.5f});
-    window.draw(m_titleText);
+    m_titleText.draw(window);
 
     // 斜切三角：展开朝下，折叠朝右
     const sf::FloatRect ar = arrowRect();

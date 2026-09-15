@@ -1,4 +1,5 @@
 #include "aimBox.h"
+#include "core/Constants.h"   // Const::PI
 #include "../core/Body.h"
 #include "../entity/ShipEntity.h"
 #include "../entity/ShipEnemy.h"
@@ -73,7 +74,6 @@ Body* AimBox::hitTest(sf::Vector2i screenPos) const {
 // ============================================================
 
 namespace {
-constexpr float kPI = 3.14159265f;
 
 // ── 关卡目标空域的显示常量（全部是【屏幕像素】，绘制时乘 zoom 折算成世界尺寸）──
 // 角标臂长另设比例上限：缩到很小时矩形只有几十像素，等长臂会让四角糊成一团。
@@ -118,7 +118,7 @@ Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel)
         displayDist = dist;
     }
     L.pos = displayDist * aimDir + player.getPosition();
-    L.angleDeg = aimAngle * 180.f / kPI;
+    L.angleDeg = aimAngle * 180.f / Const::PI;
     L.valid = true;
     return L;
 }
@@ -130,7 +130,7 @@ void drawHollowPoly(sf::RenderWindow& w, sf::Vector2f center, int sides,
     sf::ConvexShape p;
     p.setPointCount(sides);
     for (int i = 0; i < sides; ++i) {
-        float a = (rotDeg + i * 360.f / sides) * kPI / 180.f;
+        float a = (rotDeg + i * 360.f / sides) * Const::PI / 180.f;
         p.setPoint(i, sf::Vector2f(std::cos(a), std::sin(a)) * (radius * zoom));
     }
     p.setPosition(center);
@@ -145,7 +145,7 @@ void drawHollowY(sf::RenderWindow& w, sf::Vector2f center, sf::Color color, floa
                  float thickness, float length, float innerGap) {
     float angles[3] = {90.f, 210.f, 330.f};
     for (int i = 0; i < 3; ++i) {
-        float a = angles[i] * kPI / 180.f;
+        float a = angles[i] * Const::PI / 180.f;
         sf::RectangleShape r(sf::Vector2f(length * zoom, thickness * zoom));
         r.setOrigin(sf::Vector2f(0.f, thickness * zoom / 2.f));
         r.setPosition(center + sf::Vector2f(std::cos(a), std::sin(a)) * (innerGap * zoom));
@@ -162,7 +162,7 @@ void drawEdgeMarker(sf::RenderWindow& w, sf::Vector2f edgePos, sf::Vector2f dir,
     r.setOrigin(sf::Vector2f(9.f * zoom, 4.5f * zoom));
     r.setPosition(edgePos);
     r.setFillColor(color);
-    r.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / kPI));
+    r.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / Const::PI));
     w.draw(r);
 }
 
@@ -240,7 +240,7 @@ void drawFourStrokes(sf::RenderWindow& w, sf::Vector2f center,
         sf::RectangleShape rect(sf::Vector2f(length, thickness));
         rect.setOrigin(sf::Vector2f(0, thickness / 2.f));
         float angle = baseAngleDeg + i * 90.f;
-        float radAngle = angle * kPI / 180.f;
+        float radAngle = angle * Const::PI / 180.f;
         sf::Vector2f startPos = center
             + sf::Vector2f(std::cos(radAngle), std::sin(radAngle)) * innerGap;
         rect.setPosition(startPos);
@@ -349,7 +349,7 @@ void playerBox::draw(sf::RenderWindow& window, float zoom,
     sf::RectangleShape dirLine(sf::Vector2f(radius, thickness));
     dirLine.setOrigin(sf::Vector2f(0, thickness / 2.f));
     dirLine.setPosition(targetPos + 2.f * toMouse * radius);
-    float mAngle = std::atan2(toMouse.y, toMouse.x) * 180.f / kPI;
+    float mAngle = std::atan2(toMouse.y, toMouse.x) * 180.f / Const::PI;
     dirLine.setRotation(sf::degrees(mAngle));
     dirLine.setFillColor(col);
     window.draw(dirLine);
@@ -357,8 +357,8 @@ void playerBox::draw(sf::RenderWindow& window, float zoom,
     // 船头指向
     if (zoom > 2.f) {
         float toPlayerAngle = player.getAngle();
-        sf::Vector2f toPlayerDir(std::cos(toPlayerAngle * kPI / 180.f),
-                                 std::sin(toPlayerAngle * kPI / 180.f));
+        sf::Vector2f toPlayerDir(std::cos(toPlayerAngle * Const::PI / 180.f),
+                                 std::sin(toPlayerAngle * Const::PI / 180.f));
         sf::RectangleShape toPlayerLine(sf::Vector2f(radius, thickness));
         toPlayerLine.setOrigin(sf::Vector2f(0, thickness / 2.f));
         toPlayerLine.setPosition(targetPos + toPlayerDir * radius);

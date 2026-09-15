@@ -31,8 +31,7 @@ public:
     void setOnReturnToMenu(std::function<void()> cb) { m_onReturnToMenu = std::move(cb); }
 
 private:
-    float introEase(float t) const;              // 0→1 缓出
-    sf::Vector2f introOffset(float t) const;     // 给定进度的飞入位移
+    sf::Vector2f introOffset(float t) const;     // 给定进度的飞入位移（缓出曲线见 ui/UiMath.h）
 
     // 全屏发灰遮罩（与暂停共用配色，不参与飞入）
     sf::RectangleShape m_overlay;
@@ -54,8 +53,8 @@ private:
     sf::Vector2f m_playerTitlePos, m_playerBodyPos;
     sf::Vector2f m_enemyTitlePos, m_enemyBodyPos;
 
-    // Return to Menu 选项（斜切文字，与暂停同款；需旋转 → 用 sf::Text）
-    sf::Text m_returnText;
+    // Return to Menu 选项（斜切文字，与暂停同款；需旋转）
+    TextRender m_returnText;
     sf::Vector2f m_returnPos{0.f, 0.f};
     float m_returnAngleDeg = 0.f;
     std::function<void()> m_onReturnToMenu;

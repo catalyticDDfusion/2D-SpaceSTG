@@ -1,5 +1,6 @@
 #include "ReactorTelegraph.h"
-#include "Utility.h"
+#include "UiMath.h"           // ui::dirDeg
+#include "core/Constants.h"   // Const::PI
 #include "layout/TelegraphLayout.h"
 #include <algorithm>
 #include <cmath>
@@ -8,8 +9,6 @@
 using namespace TelegraphLayout;
 
 namespace {
-
-constexpr float kPI = 3.14159265f;
 
 // 档位表：顺序 = 从正下(90°)到正左(180°)，与 TelegraphLayout 注释一致
 struct SlotDef {
@@ -24,13 +23,6 @@ const SlotDef kSlots[SLOT_COUNT] = {
     {"SHUTDOWN", UICommandType::ReactorShutdown},
 };
 
-float toRad(float deg) { return deg * kPI / 180.f; }
-
-sf::Vector2f dirDeg(float deg) {
-    const float r = toRad(deg);
-    return {std::cos(r), std::sin(r)};
-}
-
 // 档位 i 的中心角
 float slotCenterDeg(int i) {
     return ANGLE_START + (static_cast<float>(i) + 0.5f) * SLOT_DEG;
@@ -39,9 +31,9 @@ float slotCenterDeg(int i) {
 } // namespace
 
 ReactorTelegraphControl::ReactorTelegraphControl()
-    : m_text(getSharedFont(), "", ITEM_FONT)
 {
-    m_text.setFillColor(TEXT_IDLE);
+    m_text.setCharacterSize(ITEM_FONT);
+    m_text.setColor(TEXT_IDLE);
     m_cursorDeg = slotCenterDeg(m_targetSlot);
 }
 
@@ -76,7 +68,7 @@ int ReactorTelegraphControl::slotAtPixel(const sf::Vector2f& pixel) const {
     const float r = std::hypot(rel.x, rel.y);
     if (r < RADIUS_IN || r > RADIUS_OUT) return -1;
 
-    float deg = std::atan2(rel.y, rel.x) * 180.f / kPI;
+    float deg = std::atan2(rel.y, rel.x) * 180.f / Const::PI;
     if (deg < 0.f) deg += 360.f;
     if (deg < ANGLE_START || deg > ANGLE_START + ANGLE_SWEEP) return -1;
 
@@ -117,7 +109,7 @@ void ReactorTelegraphControl::drawArc(sf::RenderWindow& window, int slot,
     sf::VertexArray band(sf::PrimitiveType::TriangleStrip);
     for (int k = 0; k <= SEG; ++k) {
         const float a = a0 + (a1 - a0) * (static_cast<float>(k) / SEG);
-        const sf::Vector2f d = dirDeg(a);
+        const sf::Vector2f d = ui::dirDeg(a);
         band.append(sf::Vertex{m_pivot + d * RADIUS_IN,  col});
         band.append(sf::Vertex{m_pivot + d * RADIUS_OUT, col});
     }
@@ -136,23 +128,20 @@ void ReactorTelegraphControl::render(sf::RenderWindow& window) {
     // ── 档位名（径向排布）──
     for (int i = 0; i < SLOT_COUNT; ++i) {
         const float deg = slotCenterDeg(i);
-        const sf::Vector2f pos = m_pivot + dirDeg(deg) * RADIUS_MID;
+        const sf::Vector2f pos = m_pivot + ui::dirDeg(deg) * RADIUS_MID;
 
-        m_text.setString(sf::String::fromUtf8(kSlots[i].label,
-                                              kSlots[i].label + std::strlen(kSlots[i].label)));
-        m_text.setFillColor(i == activeSlot ? TEXT_ACTIVE : TEXT_IDLE);
-        const sf::FloatRect lb = m_text.getLocalBounds();
-        m_text.setOrigin(lb.position + lb.size * 0.5f);
-        m_text.setPosition(pos);
+        m_text.setText(kSlots[i].label);   // const char* 重载：内部按 UTF-8 解释
+        m_text.setColor(i == activeSlot ? TEXT_ACTIVE : TEXT_IDLE);
+        m_text.setCentered(pos);
         // 径向：文字沿半径方向；角度落在左半侧时翻转 180° 保持正立可读
         float rot = deg;
         if (rot > 90.f && rot < 270.f) rot -= 180.f;
-        m_text.setRotation(sf::degrees(rot));
-        window.draw(m_text);
+        m_text.setRotation(rot);
+        m_text.draw(window);
     }
 
     // ── 游标：最外缘、朝内的细等腰三角 ──
-    const sf::Vector2f d = dirDeg(m_cursorDeg);
+    const sf::Vector2f d = ui::dirDeg(m_cursorDeg);
     const sf::Vector2f tangent(-d.y, d.x);
     const sf::Vector2f tip  = m_pivot + d * (RADIUS_OUT - CURSOR_LEN);
     const sf::Vector2f base1 = m_pivot + d * RADIUS_OUT + tangent * CURSOR_HALF_W;

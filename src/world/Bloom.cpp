@@ -12,24 +12,11 @@ float BloomRenderer::computeViewZoom(const sf::RenderTarget& target) {
 }
 
 // ============================================================
-// add / addBatched / clear
+// add / addBatchedRibbon / clear
 // ============================================================
 void BloomRenderer::add(const BloomSource& src) {
     if (src.brightness > 0.001f && src.radius > 0.f)
         m_sources.push_back(src);
-}
-
-void BloomRenderer::addBatched(sf::Vector2f worldPos, float brightness,
-                                sf::Color color) {
-    if (brightness > 0.001f)
-        m_batched.push_back({worldPos, brightness, color});
-}
-
-void BloomRenderer::addBatchedLine(sf::Vector2f from, sf::Vector2f to,
-                                    float brightness, sf::Color color,
-                                    float width) {
-    if (brightness > 0.001f)
-        m_trails.push_back({from, to, brightness, color, width});
 }
 
 void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[5],
@@ -46,8 +33,6 @@ void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[5],
 
 void BloomRenderer::clear() {
     m_sources.clear();
-    m_batched.clear();
-    m_trails.clear();
     m_ribbons.clear();
 }
 
@@ -109,7 +94,7 @@ void BloomRenderer::draw(sf::RenderTarget& target) {
 // drawBatched — 世界坐标 RT (viewport 重置, 与其他 shader 一致)
 // ============================================================
 void BloomRenderer::drawBatched(sf::RenderTarget& target) {
-    if (m_batched.empty() && m_trails.empty() && m_ribbons.empty()) return;
+    if (m_ribbons.empty()) return;
 
     // ---- lazy-init RT & blur shader ----
     if (!m_batchInited) {
@@ -155,7 +140,6 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
 
     float viewZoom = computeViewZoom(target);
     float zoomScale = std::pow(viewZoom, zoomPower);
-    float spotR = std::max(batchRadius * zoomScale, 2.f);
 
     // ---- Pass 1: 世界坐标画入 RT (viewport 重置→全 RT) ----
     sf::View rtView = target.getView();
@@ -163,68 +147,7 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     m_batchTex.setView(rtView);
     m_batchTex.clear(sf::Color::Transparent);
 
-    // 1a: 光点
-    if (!m_batched.empty()) {
-        sf::VertexArray spots(sf::PrimitiveType::Triangles);
-        spots.resize(m_batched.size() * 6);
-
-        for (size_t i = 0; i < m_batched.size(); ++i) {
-            float cx = m_batched[i].worldPos.x, cy = m_batched[i].worldPos.y;
-            float b  = m_batched[i].brightness * glowBrightness;
-            uint8_t a = static_cast<uint8_t>(std::clamp(b * 255.f, 0.f, 255.f));
-            sf::Color c = m_batched[i].color; c.a = a;
-
-            float l = cx - spotR, r = cx + spotR;
-            float t = cy - spotR, b2 = cy + spotR;
-            size_t vi = i * 6;
-            spots[vi+0].position = {l, t};  spots[vi+0].color = c;
-            spots[vi+1].position = {r, t};  spots[vi+1].color = c;
-            spots[vi+2].position = {l, b2}; spots[vi+2].color = c;
-            spots[vi+3].position = {r, t};  spots[vi+3].color = c;
-            spots[vi+4].position = {r, b2}; spots[vi+4].color = c;
-            spots[vi+5].position = {l, b2}; spots[vi+5].color = c;
-        }
-
-        sf::RenderStates st;
-        st.blendMode = sf::BlendAdd;
-        m_batchTex.draw(spots, st);
-    }
-
-    // 1b: 拖尾线
-    if (!m_trails.empty()) {
-        sf::VertexArray trails(sf::PrimitiveType::Triangles);
-        trails.resize(m_trails.size() * 6);
-
-        for (size_t i = 0; i < m_trails.size(); ++i) {
-            float x0 = m_trails[i].from.x, y0 = m_trails[i].from.y;
-            float x1 = m_trails[i].to.x,   y1 = m_trails[i].to.y;
-            float dx = x1 - x0, dy = y1 - y0;
-            float len = std::hypot(dx, dy);
-            if (len < 0.5f) { x1 = x0 + 0.5f; y1 = y0; len = 0.5f; dx = 0.5f; dy = 0.f; }
-            // ★ per-trail 半宽: 各弹种/弹射物自带宽度 × 缩放, 取代全局 spotR
-            float halfW = std::max(std::sqrt(m_trails[i].width) * zoomScale * 20.f, 0.5f*zoomScale);
-            float nx = -dy / len * halfW;
-            float ny =  dx / len * halfW;
-
-            float b  = m_trails[i].brightness * glowBrightness;
-            uint8_t a = static_cast<uint8_t>(std::clamp(b * 255.f, 0.f, 255.f));
-            sf::Color c = m_trails[i].color; c.a = a;
-
-            size_t vi = i * 6;
-            trails[vi+0].position = {x0 - nx, y0 - ny}; trails[vi+0].color = c;
-            trails[vi+1].position = {x0 + nx, y0 + ny}; trails[vi+1].color = c;
-            trails[vi+2].position = {x1 - nx, y1 - ny}; trails[vi+2].color = c;
-            trails[vi+3].position = {x0 + nx, y0 + ny}; trails[vi+3].color = c;
-            trails[vi+4].position = {x1 + nx, y1 + ny}; trails[vi+4].color = c;
-            trails[vi+5].position = {x1 - nx, y1 - ny}; trails[vi+5].color = c;
-        }
-
-        sf::RenderStates st;
-        st.blendMode = sf::BlendAdd;
-        m_batchTex.draw(trails, st);
-    }
-
-    // 1c: 渐变曳光条带（历史多点，段内线性 alpha）
+    // 1: 渐变曳光条带（历史多点，段内线性 alpha）— 批量通道唯一的几何源
     if (!m_ribbons.empty()) {
         sf::VertexArray ribbons(sf::PrimitiveType::Triangles);
         ribbons.resize(m_ribbons.size() * 4 * 6);  // 每根 4 段

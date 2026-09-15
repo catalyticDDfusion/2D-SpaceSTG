@@ -1,4 +1,5 @@
 #include "AreaDamage.h"
+#include "core/Constants.h"   // Const::PI / Const::TWO_PI
 #include "../system/armor/ArmorSystem.h"
 #include "ArmorCollision.h"
 #include "effects.h"
@@ -12,8 +13,6 @@ namespace AreaDamage {
 // 内部: 角区间扫描线的复用缓冲（单线程；每帧每目标复用，热路径零分配）
 // ============================================================
 namespace {
-constexpr float kPi     = 3.14159265f;
-constexpr float kTwoPi  = 6.28318531f;
 // 角区间外扩容差：抵消 atan2 / 局部变换往返的浮点误差，并兜住"射线正好掠过甲片端点"
 constexpr float kAngEps = 1e-4f;
 
@@ -159,11 +158,11 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
 
         // 目标截获的能量/冲量 (各向同性, 热能和冲量同一衰减)
         float targetAngSpan = 2.f * std::atan2(fanW * 0.5f, dist);
-        float solidAngFrac = targetAngSpan / (4.f * 3.14159265f);
+        float solidAngFrac = targetAngSpan / (4.f * Const::PI);
         float E_to_target = yield_J * solidAngFrac;
         float I_to_target = I_plasma_total * solidAngFrac;
 
-        float step = 2.f * 3.14159265f / static_cast<float>(nRays);
+        float step = Const::TWO_PI / static_cast<float>(nRays);
         float maxD = dist + fanW;
 
         // 每射线: X射线热能 + 等离子冲量
@@ -260,10 +259,10 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
                 if (plates[i].IsDestroyed()) continue;   // 与旧行为一致：已毁甲片不参与
                 const sf::Vector2f dA = plates[i].localA - lp;
                 const sf::Vector2f dB = plates[i].localB - lp;
-                float tA = std::remainder(std::atan2(dA.y, dA.x) - lbase, kTwoPi);
-                float tB = std::remainder(std::atan2(dB.y, dB.x) - lbase, kTwoPi);
+                float tA = std::remainder(std::atan2(dA.y, dA.x) - lbase, Const::TWO_PI);
+                float tB = std::remainder(std::atan2(dB.y, dB.x) - lbase, Const::TWO_PI);
                 float lo = std::min(tA, tB), hi = std::max(tA, tB);
-                if (hi - lo > kPi) {
+                if (hi - lo > Const::PI) {
                     // 角区间跨过背面（原点极近甲片或在线上）→ 区间不可靠，
                     // 该甲片恒参与本目标所有射线（兜底，宁多测不漏）
                     sw.active.push_back(i);

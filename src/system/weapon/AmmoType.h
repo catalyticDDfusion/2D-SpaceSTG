@@ -1,5 +1,6 @@
 #pragma once
 #include "../armor/Material.h"
+#include "core/Constants.h"        // Const::PI
 #include <SFML/Graphics/Color.hpp>
 #include <vector>
 
@@ -20,10 +21,9 @@ struct AmmoType {
     int   ammoPerShot    = 1;        // 每次开火消耗几发
     float tracerWidth    = 8.f;      // 曳光半宽 (世界单位)
 
-    // 推导: 质量 = ρ·π·r²·L
+    // 推导: 质量 = ρ·π·r²·L（唯一实现 = Material.h::CylinderMassKg）
     float GetMass() const {
-        return projMaterial->density * 3.14159265f
-             * projRadius_m * projRadius_m * projLength_m;
+        return CylinderMassKg(projMaterial->density, projRadius_m, projLength_m);
     }
 };
 

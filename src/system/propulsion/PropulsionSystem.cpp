@@ -62,10 +62,6 @@ void PropulsionSystem::fillExhaustState(ExhaustState& s) const {
     engine.fillExhaustState(s);
 }
 
-bool PropulsionSystem::isStartupDone() const {
-    return engine.isStartupDone();
-}
-
 // ---- 模式控制 ----
 
 void PropulsionSystem::cmdStartup()  { engine.cmdStartup(); }
@@ -91,11 +87,6 @@ void PropulsionSystem::setExhaustPosition(sf::Vector2f p, sf::Vector2f d) {
 
 void PropulsionSystem::drawExhaust(sf::RenderTarget& target) {
     engine.drawExhaust(target);
-}
-
-void PropulsionSystem::drawSplashes(sf::RenderTarget& target,
-                                    const std::vector<EnemySplashInfo>& enemies) const {
-    engine.drawSplashes(target, enemies);
 }
 
 void PropulsionSystem::setBloom(BloomRenderer* b) {

@@ -1,4 +1,5 @@
 #include "ShipEntity.h"
+#include "core/Constants.h"   // Const::PI
 #include "../world/ShipRenderer.h"
 #include "../world/music.h"    // SoundEffectPlayer (开火音, 仅玩家播)
 #include "../world/Nagv.h"     // predictiveInterceptVector (mode1 逐炮现算提前量)
@@ -106,8 +107,8 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
                         int& bulletId) {
     std::vector<TelemetrySnapshot::Feedback> results;
 
-    const float shipAng = angle * 3.14159265f / 180.f;   // 船头世界角 (与 armor 约定一致)
-    const float tolRad  = m_fireAlignDeg * (3.14159265f / 180.f);
+    const float shipAng = angle * Const::PI / 180.f;   // 船头世界角 (与 armor 约定一致)
+    const float tolRad  = m_fireAlignDeg * (Const::PI / 180.f);
 
     // ── 1+2. 主炮瞄准/开火：火控开关关 → 待机(不 track, 炮保持相对静止) ──
     // 逐门炮各自解指向 → 多主炮(挂架偏移/弹速不同)提前量各自正确，无"只对中心那门对"偏差。
@@ -259,4 +260,22 @@ bool ShipEntity::computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir)
     float len = std::hypot(outDir.x, outDir.y);
     if (len > 1e-4f) outDir /= len;
     return true;
+}
+
+// 尾焰/施力点锚点: 无喷管模块 → 船体原点 + 船尾向（与 angle 约定一致：船头朝 +x）
+void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const {
+    if (computeNozzleAnchor(outPos, outDir)) return;
+    const float rad = angle * Const::PI / 180.f;
+    outPos = hullOrigin();
+    outDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
+}
+
+// 动量轮 = 固定扭矩源 (N·m)：所需扭矩 τ = α_rad·I = α_deg·(π/180)·I，
+// 与轮上限同单位(N·m) clamp；再转回 applyTorque 期望的 deg/s²·kg·m²。
+void ShipEntity::applyReactionWheelTorque(float alphaDeg) {
+    const float I = getMomentOfInertia();
+    float torqueNm = alphaDeg * (Const::PI / 180.f) * I;
+    if (torqueNm >  m_wheelTorque) torqueNm =  m_wheelTorque;
+    if (torqueNm < -m_wheelTorque) torqueNm = -m_wheelTorque;
+    applyTorque(torqueNm * (180.f / Const::PI));
 }

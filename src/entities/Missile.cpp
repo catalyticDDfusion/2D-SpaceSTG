@@ -1,10 +1,10 @@
 #include "Missile.h"
+#include "core/Constants.h"   // Const::PI
 #include "../world/effects.h"
 #include "../world/AreaDamage.h"
 #include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../world/SimpleExhaustRenderer.h"
 #include "../world/ShipRenderer.h"
-#include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../system/weapon/warhead/KineticWarhead.h"
 #include <cmath>
 
@@ -104,7 +104,7 @@ void Missile::update(float deltaTime) {
         if (dirLen2 > 0.0001f) {
             auto result = thrust(deltaTime, 1.0f, thrustDir);
             // ★ 指向 = 制导方向：鼻尖沿轴向（=推力方向），导航参数决定鼻尖朝哪
-            angle = std::atan2(thrustDir.y, thrustDir.x) * 180.f / 3.1415926535f;
+            angle = std::atan2(thrustDir.y, thrustDir.x) * 180.f / Const::PI;
 
             if (result.active && m_exhaust) {
                 sf::Vector2f dir = thrustDir / std::sqrt(dirLen2);

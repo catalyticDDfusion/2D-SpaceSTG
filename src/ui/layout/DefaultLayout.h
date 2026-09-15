@@ -76,6 +76,8 @@ inline const sf::Color HUD_LOCK_ON(255, 255, 255, 235);   // 锁定（白）
 inline const sf::Color HUD_LOCK_OFF(140, 150, 170, 150);  // 解锁（暗）
 inline const sf::Color HUD_TITLE_TEXT(230, 235, 245, 230); // 标题文字
 inline const sf::Color HUD_ARROW(200, 210, 225, 220);      // 斜切三角
+// 信息窗背景（alpha 由 HUD_WINDOW_ALPHA 统一控制，见本文件顶部）
+inline const sf::Color HUD_BOX(128, 128, 128, HUD_WINDOW_ALPHA);
 
 // ── 菜单页按钮（主菜单/暂停共用）──
 constexpr float MENU_BTN_W = 280.f; // 按钮宽

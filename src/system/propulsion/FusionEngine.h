@@ -1,6 +1,6 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
-#include "JetExhaust.h"          // ExhaustState + EnemySplashInfo
+#include "JetExhaust.h"          // ExhaustState
 #include <vector>
 
 class Reacter;
@@ -99,15 +99,11 @@ public:
     float getH2OCapacity()   const   { return h2oCapacity; }
     void  resetFuel();
 
-    bool  isStartupDone() const      { return mode == EngineMode::STANDBY || mode == EngineMode::COMBAT; }
-
     // --- 尾焰渲染（引擎内部管理附属 JetExhaust）---
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
     // 尾焰遮挡(阴影): 世界遮挡列表指针 (转发给内部 JetExhaust)
     void setExhaustOccluders(const std::vector<ExhaustOccluder>* occluders) { m_exhaust.setOccluders(occluders); }
     void drawExhaust(sf::RenderTarget& target);
-    void drawSplashes(sf::RenderTarget& target,
-                      const std::vector<EnemySplashInfo>& enemies) const;
     void setBloom(BloomRenderer* b) { m_exhaust.setBloom(b); }
     float getTanO() const;
     float getTanH() const;

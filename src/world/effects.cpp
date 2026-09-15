@@ -1,4 +1,5 @@
 #include "effects.h"
+#include "core/Constants.h"   // Const::PI
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -8,8 +9,6 @@
 float randomFloat() {
     return (rand() / (float)RAND_MAX) * 2.f - 1.f;
 }
-
-const float PI = 3.14159265f;
 
 void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color) {
     // ★ 全局数量上限：爆炸/烧蚀同时爆发时防止 vector 无限增长
@@ -28,7 +27,7 @@ void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Ve
         p.position = pos + posOffset;
 
         // 2. 角度散射
-        float angleOffset = (randomFloat() * spreadAngle) * (PI / 180.f); 
+        float angleOffset = (randomFloat() * spreadAngle) * (Const::PI / 180.f); 
         float finalAngle = baseAngle + angleOffset;
         sf::Vector2f emitDir(std::cos(finalAngle), std::sin(finalAngle));
 

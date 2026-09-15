@@ -1,5 +1,6 @@
 #pragma once
 #include "../system/armor/Material.h"
+#include "core/Constants.h"   // Const::PI
 #include <SFML/Graphics.hpp>
 
 class BloomRenderer;
@@ -22,7 +23,6 @@ public:
     sf::FloatRect  GetAABB() const;
     sf::Vector2f   GetPosition()         const { return position; }
     sf::Vector2f   GetVelocity()         const { return velocity; }
-    sf::Vector2f   GetPrevPosition()     const { return prevPos; }
     bool           IsAlive()             const { return active && !m_dying; }
     void           Kill()                      { m_dying = true; }
 
@@ -30,7 +30,7 @@ public:
     void SetDeathPos(sf::Vector2f p) { m_deathPos = p; }
 
     // --- 投射物几何 (供碰撞系统 crater 计算) ---
-    float GetMass()        const { return m_material->density * 3.14159265f * m_radius * m_radius * m_length; }
+    float GetMass()        const { return CylinderMassKg(m_material->density, m_radius, m_length); }
     float GetDensity()     const { return m_material->density; }
     float GetLength()      const { return m_length; }
     float GetRadius()      const { return m_radius; }

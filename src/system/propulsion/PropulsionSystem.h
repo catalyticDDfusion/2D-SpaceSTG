@@ -1,5 +1,5 @@
 #pragma once
-#include "FusionEngine.h"          // FusionEngine + ExhaustState + EnemySplashInfo
+#include "FusionEngine.h"          // FusionEngine + ExhaustState
 #include "../fluid/FluidSystem.h"
 #include "../armor/ModuleLink.h"   // ModuleLink (模块健康门控引擎)
 #include <vector>
@@ -32,7 +32,6 @@ public:
     float getThrust() const;
     const EngineTelemetry& getTelemetry() const;
     void  fillExhaustState(ExhaustState& s) const;
-    bool  isStartupDone() const;
 
     // ---- 模式控制 ----
     void cmdStartup();
@@ -59,8 +58,6 @@ public:
     // 尾焰遮挡(阴影): 转发到引擎内部 JetExhaust
     void setExhaustOccluders(const std::vector<ExhaustOccluder>* occluders) { engine.setExhaustOccluders(occluders); }
     void drawExhaust(sf::RenderTarget& target);
-    void drawSplashes(sf::RenderTarget& target,
-                      const std::vector<EnemySplashInfo>& enemies) const;
     void setBloom(BloomRenderer* b);
     float getTanO() const;
     float getTanH() const;

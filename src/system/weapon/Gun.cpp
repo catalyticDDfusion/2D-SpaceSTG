@@ -1,4 +1,5 @@
 #include "Gun.h"
+#include "core/Constants.h"   // Const::PI / Const::TWO_PI
 #include "../../entities/Bullet.h"
 #include <cmath>
 #include <algorithm>
@@ -6,10 +7,8 @@
 namespace {
 // 规范化到 (-π, π]
 inline float normalizeAngle(float a) {
-    const float PI = 3.14159265f;
-    const float TWO_PI = 6.28318530f;
-    while (a >  PI) a -= TWO_PI;
-    while (a < -PI) a += TWO_PI;
+    while (a >  Const::PI) a -= Const::TWO_PI;
+    while (a < -Const::PI) a += Const::TWO_PI;
     return a;
 }
 }  // namespace
@@ -67,7 +66,7 @@ bool Gun::tryFire(float dt,
     // 炮口 = 挂架点 + 瞄准偏移 = 炮管长度 (弹丸从炮口尖端出膛, 与视觉一致)
     sf::Vector2f mount = m_module.bound() ? m_module.center() : hostPos;
     sf::Vector2f muzzlePos = mount + aimDir * m_barrel.length_m;
-    float shotAngle = std::atan2(aimDir.y, aimDir.x) * 180.f / 3.14159265f + 90.f;
+    float shotAngle = std::atan2(aimDir.y, aimDir.x) * 180.f / Const::PI + 90.f;
 
     bullets.emplace_back(muzzlePos, bulletVel, bulletId++,
                          ammo->projMaterial, ammo->projRadius_m, ammo->projLength_m,
@@ -95,8 +94,7 @@ bool Gun::tryFire(float dt,
 // ============================================================
 bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad,
                       float tolRad) {
-    const float TWO_PI = 6.28318530f;
-    const float DEG    = 3.14159265f / 180.f;
+    const float DEG    = Const::PI / 180.f;
 
     const float mountRad = m_barrel.mountRotation_deg * DEG;
     const float aStart = m_barrel.arcStart_deg * DEG;
@@ -104,8 +102,8 @@ bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleR
 
     // 扫过坐标: start→0, 顺时针(+)为增大方向
     auto sweep = [&](float ang) {
-        float p = std::fmod(ang - aStart, TWO_PI);
-        if (p < 0.f) p += TWO_PI;
+        float p = std::fmod(ang - aStart, Const::TWO_PI);
+        if (p < 0.f) p += Const::TWO_PI;
         return p;                          // [0, 2π)
     };
     const float S = sweep(aEnd);           // 可用弧总跨度 ∈ (0, 2π)
@@ -124,7 +122,7 @@ bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleR
         cDes = cT;
     } else {
         const float toEnd   = cT - S;       // 顺转到 end 的距离
-        const float toStart = TWO_PI - cT;  // 绕回 start 的距离
+        const float toStart = Const::TWO_PI - cT;  // 绕回 start 的距离
         cDes = (toEnd < toStart) ? S : 0.f;
     }
 

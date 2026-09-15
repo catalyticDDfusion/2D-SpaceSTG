@@ -1,4 +1,5 @@
 #include "JetExhaust.h"
+#include "core/Constants.h"   // Const::PI
 #include "../../world/Bloom.h"
 #include <cmath>
 #include <algorithm>
@@ -19,47 +20,6 @@ void JetExhaust::setState(const ExhaustState& s) {
 }
 
 // ============================================================
-// computeProjectedWidth
-// ============================================================
-float JetExhaust::computeProjectedWidth(const EnemySplashInfo& enemy,
-                                        sf::Vector2f exhaustDir) {
-    float rad = enemy.facingAngleDeg * 3.14159265f / 180.f;
-    sf::Vector2f fwd(std::cos(rad), std::sin(rad));
-    sf::Vector2f right(-std::sin(rad), std::cos(rad));
-    sf::Vector2f perp(-exhaustDir.y, exhaustDir.x);
-
-    float w = enemy.aabb.size.x;
-    float h = enemy.aabb.size.y;
-    return w * std::abs(right.x * perp.x + right.y * perp.y)
-         + h * std::abs(fwd.x   * perp.x + fwd.y   * perp.y);
-}
-
-// ============================================================
-// computeSplashTrapezoid — 等腰梯形, 腰指向喷流源
-// ============================================================
-std::array<sf::Vector2f, 4> JetExhaust::computeSplashTrapezoid(
-    sf::Vector2f nozzlePos, sf::Vector2f exhaustDir,
-    sf::Vector2f enemyCenter, float projWidth, float height) {
-    float hw = projWidth * 0.5f;
-    sf::Vector2f perp(-exhaustDir.y, exhaustDir.x);
-
-    sf::Vector2f L_near = enemyCenter + perp * hw;
-    sf::Vector2f R_near = enemyCenter - perp * hw;
-
-    sf::Vector2f L_dir = L_near - nozzlePos;
-    float L_len = std::hypot(L_dir.x, L_dir.y);
-    sf::Vector2f L_far = (L_len > 0.001f) ? L_near + (L_dir / L_len) * height
-                                          : L_near + exhaustDir * height;
-
-    sf::Vector2f R_dir = R_near - nozzlePos;
-    float R_len = std::hypot(R_dir.x, R_dir.y);
-    sf::Vector2f R_far = (R_len > 0.001f) ? R_near + (R_dir / R_len) * height
-                                          : R_near + exhaustDir * height;
-
-    return {L_far, L_near, R_near, R_far};
-}
-
-// ============================================================
 // drawLayer — 梯形喷流 (从喷口半径 R_exit 开始, 半角发散)
 // ============================================================
 void JetExhaust::drawLayer(sf::RenderTarget& target, float exitRadius,
@@ -68,7 +28,7 @@ void JetExhaust::drawLayer(sf::RenderTarget& target, float exitRadius,
                            float alphaScale) const {
     if (!m_state.active || length <= 0.f || alphaScale <= 0.f) return;
 
-    float halfRad  = halfAngle * 3.14159265f / 180.f;
+    float halfRad  = halfAngle * Const::PI / 180.f;
     float nearHalf = exitRadius;
     float farHalf  = exitRadius + length * std::tan(halfRad);
 
@@ -352,66 +312,5 @@ void JetExhaust::draw(sf::RenderTarget& target) {
             m_bloom->draw(target);
             m_bloom->clear();
         }
-    }
-}
-
-// ============================================================
-// drawSplashes — 溅射层
-// ============================================================
-void JetExhaust::drawSplashes(sf::RenderTarget& target,
-                              const std::vector<EnemySplashInfo>& enemies) const {
-    if (!m_state.active) return;
-
-    float halfRad = splashHalfAngle * 3.14159265f / 180.f;
-    float cosHalf = std::cos(halfRad);
-
-    for (const auto& enemy : enemies) {
-        sf::Vector2f toEnemy = enemy.center - m_state.nozzlePos;
-        float dist2 = toEnemy.x * toEnemy.x + toEnemy.y * toEnemy.y;
-        if (dist2 < 1.f) continue;
-        float dist = std::sqrt(dist2);
-        if (dist > splashRange) continue;
-
-        sf::Vector2f toDir = toEnemy / dist;
-        if (toDir.x * m_state.direction.x + toDir.y * m_state.direction.y < cosHalf)
-            continue;
-
-        float totalFlow = m_state.plasmaFlow + m_state.waterFlow;
-        float thrust    = totalFlow * m_state.ve;
-        float jetPower  = 0.5f * totalFlow * m_state.ve * m_state.ve;
-
-        // 长度 ∝ √(动压) → √(推力/r²) = √推力 / r
-        float height = splashHeightScale * std::sqrt(thrust) / (dist + 1.f);
-        if (height < 10.f) height = 10.f;
-
-        float projW = computeProjectedWidth(enemy, m_state.direction);
-        if (projW < 5.f) projW = 5.f;
-
-        // 亮度 ∝ log(能流密度) → log(1 + P_jet / r²)
-        float rawA = splashOpacityK * std::log10(1.f + jetPower / (dist2 + 1.f));
-        uint8_t alpha = static_cast<uint8_t>(std::clamp(rawA, 0.f, 255.f));
-        if (alpha < 5) continue;
-
-        auto verts = computeSplashTrapezoid(
-            m_state.nozzlePos, m_state.direction,
-            enemy.center, projW, height);
-
-        sf::VertexArray fan(sf::PrimitiveType::TriangleFan, 5);
-        sf::Vector2f nearCenter = (verts[1] + verts[2]) * 0.5f;
-
-        fan[0].position = nearCenter;
-        fan[0].color    = {splashColor.r, splashColor.g, splashColor.b, alpha};
-        fan[1].position = verts[1];
-        fan[1].color    = {splashColor.r, splashColor.g, splashColor.b, alpha};
-        fan[2].position = verts[0];
-        fan[2].color    = {splashColor.r, splashColor.g, splashColor.b, 0};
-        fan[3].position = verts[3];
-        fan[3].color    = {splashColor.r, splashColor.g, splashColor.b, 0};
-        fan[4].position = verts[2];
-        fan[4].color    = {splashColor.r, splashColor.g, splashColor.b, alpha};
-
-        sf::RenderStates states;
-        states.blendMode = sf::BlendAdd;
-        target.draw(fan, states);
     }
 }

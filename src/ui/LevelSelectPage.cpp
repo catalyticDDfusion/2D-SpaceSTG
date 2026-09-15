@@ -1,18 +1,12 @@
 #include "LevelSelectPage.h"
 #include "Utility.h"
 #include "layout/DefaultLayout.h"
+#include "layout/CommonLayout.h"        // 背景压暗
+#include "layout/LevelSelectLayout.h"   // 本页简报布局/配色
 #include "../levels/LevelDef.h"
 
 using namespace HUDLayout;
-
-// ============================================================
-// 右侧简报布局（页面内私有；改本页排版只动这里）
-// ============================================================
-namespace {
-constexpr float kBriefXFrac   = 0.60f;  // 简报 x = 窗口宽 × 此比例
-constexpr float kBriefYFrac   = 0.32f;  // 简报标题 y = 窗口高 × 此比例
-constexpr float kBriefBodyGap = 60.f;   // 正文相对标题的 y 间距
-} // namespace
+using namespace LevelSelectLayout;
 
 LevelSelectPage::LevelSelectPage()
 {
@@ -31,12 +25,12 @@ LevelSelectPage::LevelSelectPage()
 
     // 右侧简报
     briefTitle.setCharacterSize(FONT_SIZE_LARGE);
-    briefTitle.setColor(sf::Color(220, 220, 255, 255));
+    briefTitle.setColor(BRIEF_TITLE);
     briefText.setCharacterSize(FONT_SIZE_NORMAL);
-    briefText.setColor(sf::Color(180, 185, 200, 230));
+    briefText.setColor(BRIEF_BODY);
 
     // 半透明黑色背景（保证转盘可读）
-    backgroundDim.setFillColor(sf::Color(0, 0, 0, 180));
+    backgroundDim.setFillColor(CommonLayout::DIM);
 }
 
 void LevelSelectPage::setOnSelectLevel(std::function<void(int)> callback) {
@@ -56,10 +50,10 @@ void LevelSelectPage::layoutForWindow(const sf::RenderWindow& window) {
     m_radial.layoutForWindow(window);
 
     // 右侧简报：标题 + 正文（正文左上角对齐，支持多行）
-    const float bx = w * kBriefXFrac;
-    const float by = h * kBriefYFrac;
+    const float bx = w * BRIEF_X_FRAC;
+    const float by = h * BRIEF_Y_FRAC;
     briefTitle.setPosition(sf::Vector2f(bx, by));
-    briefText.setPosition(sf::Vector2f(bx, by + kBriefBodyGap));
+    briefText.setPosition(sf::Vector2f(bx, by + BRIEF_BODY_GAP));
 }
 
 void LevelSelectPage::onEnter() {}

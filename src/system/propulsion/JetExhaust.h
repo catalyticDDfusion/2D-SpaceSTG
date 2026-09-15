@@ -21,15 +21,6 @@ struct ExhaustState {
 };
 
 // ============================================================
-// EnemySplashInfo — 溅射判定输入
-// ============================================================
-struct EnemySplashInfo {
-    sf::Vector2f  center;
-    sf::FloatRect aabb;
-    float         facingAngleDeg;
-};
-
-// ============================================================
 // ExhaustOccluder — 尾焰遮挡(阴影)输入: 敌舰位置 + 横向半宽
 // ============================================================
 struct ExhaustOccluder {
@@ -91,13 +82,6 @@ public:
     sf::Color purpleCore{180, 60, 255, 255};
     sf::Color purpleTip {120, 30, 200,   0};
 
-    // ---- 溅射 ----
-    float splashHalfAngle    = 30.f;
-    float splashRange        = 1200.f;
-    float splashHeightScale  = 10.f;
-    float splashOpacityK     = 20.f;
-    sf::Color splashColor{255, 240, 180, 255};
-
     // ---- Bloom 泛光 ----
     float bloomScale         = 4.0f;
     float bloomRadiusBase    = 1.f;
@@ -114,8 +98,6 @@ public:
     // 尾焰遮挡(阴影): 指向世界持有的敌舰遮挡列表(每帧更新), 空/空指针=无遮挡
     void setOccluders(const std::vector<ExhaustOccluder>* occluders) { m_occluders = occluders; }
     void draw(sf::RenderTarget& target);
-    void drawSplashes(sf::RenderTarget& target,
-                      const std::vector<EnemySplashInfo>& enemies) const;
     void setBloom(BloomRenderer* b) { m_bloom = b; }
     float getTanO() const { return m_k_tan_O; }  // 小角度≈发散半角(rad)
     float getTanH() const { return m_k_tan_H; }
@@ -147,13 +129,6 @@ private:
 
     void drawPurpleGlow(sf::RenderTarget& target, float exitRadius, float length,
                         float halfAngleDeg, float alpha) const;
-
-    static std::array<sf::Vector2f, 4> computeSplashTrapezoid(
-        sf::Vector2f nozzlePos, sf::Vector2f exhaustDir,
-        sf::Vector2f enemyCenter, float projWidth, float height);
-
-    static float computeProjectedWidth(const EnemySplashInfo& enemy,
-                                       sf::Vector2f exhaustDir);
 
     // ---- 物理计算 ----
     static float calcLength(float I0, float p, float k_tan, float R_e, float I_min);

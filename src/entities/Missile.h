@@ -88,7 +88,6 @@ public:
     float getBodyWidth() const { return m_bodyWidth; }   // ★ 动能穿甲宽度 (等宽铁柱)
 
     sf::FloatRect GetSweptAABB(float dt) const;
-    sf::Vector2f getPrevPosition() const { return m_prevPos; }
 
 private:
     ParticleSystem* m_particles = nullptr;

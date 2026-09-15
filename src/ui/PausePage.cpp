@@ -1,27 +1,22 @@
 #include "PausePage.h"
-#include "Utility.h"
+#include "UiMath.h"           // ui::dirDeg / ui::easeOutCubic
 #include <algorithm>
 #include <cmath>
 
 namespace PL = PauseLayout;
 
 namespace {
-constexpr float kPI = 3.14159265f;
 constexpr float kSQRT2 = 1.41421356f;
 constexpr float kIntroSecondsOuter = 0.1f; // 外层（底层）飞入时长
 constexpr float kIntroSecondsInner = 0.4f; // 内层 + 选项飞入时长
-
-sf::Vector2f dirDeg(float deg) {
-    const float r = deg * kPI / 180.f;
-    return {std::cos(r), std::sin(r)};
-}
 } // namespace
 
 // ============================================================
 // 构造
 // ============================================================
 
-PausePage::PausePage() : m_text(getSharedFont(), "", PL::ITEM_SIZE) {
+PausePage::PausePage() {
+    m_text.setCharacterSize(PL::ITEM_SIZE);
     m_items.push_back({"Resume", [this]() {
                            if (onResume)
                                onResume();
@@ -107,7 +102,7 @@ void PausePage::layoutForWindow(const sf::RenderWindow &window) {
     m_itemAnchor = mid + nCorner * PL::ITEM_INSET;
 
     // 飞入：沿【斜边切向】dirDeg(m_bandAngleDeg)，从斜边一端屏外斜向滑入
-    m_introDir = dirDeg(m_bandAngleDeg);
+    m_introDir = ui::dirDeg(m_bandAngleDeg);
     m_introDist = PL::CUT_SIZE * kSQRT2 * 1.15f;
 }
 
@@ -122,7 +117,7 @@ sf::Vector2f PausePage::itemPosition(int i) const {
                  : PL::ITEM_T_START + (PL::ITEM_T_END - PL::ITEM_T_START) *
                                           (static_cast<float>(i) / static_cast<float>(n - 1));
     const float hyp = PL::CUT_SIZE * kSQRT2; // 斜边长
-    return m_itemAnchor + dirDeg(m_bandAngleDeg) * ((t - 0.5f) * hyp);
+    return m_itemAnchor + ui::dirDeg(m_bandAngleDeg) * ((t - 0.5f) * hyp);
 }
 
 int PausePage::hitTest(const sf::Vector2i &pixel) const {
@@ -259,9 +254,7 @@ void PausePage::render(sf::RenderWindow &window) {
 
     // 位移（easeOutCubic）：飞入 dist→0；飞出 0→dist
     auto offsetOf = [&](float t, bool outro) {
-        const float c = std::clamp(t, 0.f, 1.f);
-        const float inv = 1.f - c;
-        const float ease = 1.f - inv * inv * inv;
+        const float ease = ui::easeOutCubic(t);
         const float k = outro ? ease : (1.f - ease);
         return m_introDir * (m_introDist * k);
     };
@@ -287,14 +280,11 @@ void PausePage::render(sf::RenderWindow &window) {
         // 选项：倾斜文字（选中变白），位于楔形宽的一侧
         for (int i = 0; i < static_cast<int>(m_items.size()); ++i) {
             const bool sel = (i == m_selected);
-            m_text.setString(
-                sf::String::fromUtf8(m_items[i].label.begin(), m_items[i].label.end()));
-            m_text.setFillColor(sel ? PL::ITEM_HL : PL::ITEM_NORMAL);
-            const sf::FloatRect lb = m_text.getLocalBounds();
-            m_text.setOrigin(lb.position + lb.size * 0.5f);
-            m_text.setPosition(itemPosition(i));
-            m_text.setRotation(sf::degrees(m_bandAngleDeg));
-            window.draw(m_text);
+            m_text.setText(m_items[i].label);
+            m_text.setColor(sel ? PL::ITEM_HL : PL::ITEM_NORMAL);
+            m_text.setCentered(itemPosition(i));
+            m_text.setRotation(m_bandAngleDeg);
+            m_text.draw(window);
         }
     }
     window.setView(saved);
