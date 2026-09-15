@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "Widget.h"   // TextRender（菜单项文字）
 
 // ============================================================
 // RadialMenu — 放射式转盘菜单
@@ -12,7 +13,7 @@
 // 粘性 = 阻尼弹簧吸附槽位 + 高亮随角度弹性跟随。
 // 不环绕：选中索引夹在 [0, N-1]，两端停住。
 //
-// 纯自绘（sf::Text 旋转 + 图元），不复用 Button（Button 不支持旋转）。
+// 纯自绘（TextRender 旋转/缩放 + 图元），不复用 Button（Button 不支持旋转）。
 // 坐标 = 窗口像素（菜单用全窗 view）。
 // ============================================================
 class RadialMenu {
@@ -46,7 +47,6 @@ private:
     // item i 当前屏幕角（度）= (i - display) * slotDeg
     float itemAngleDeg(int i) const;
     sf::Vector2f itemPosition(int i) const;
-    static sf::Vector2f dirDeg(float deg);
     int  hitTest(const sf::Vector2i& pixel) const;
     void activate(int index);
     void step(int delta);
@@ -66,5 +66,5 @@ private:
     bool m_downHeld  = false;
     bool m_enterHeld = false;
 
-    sf::Text m_text;   // 复用：逐项设字符串/旋转/缩放后绘制
+    TextRender m_text;  // 复用：逐项设字符串/旋转/缩放后绘制
 };

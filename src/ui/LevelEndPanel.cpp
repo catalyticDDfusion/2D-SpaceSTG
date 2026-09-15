@@ -1,49 +1,16 @@
 #include "LevelEndPanel.h"
-#include "Utility.h"
+#include "core/Constants.h"          // Const::PI
+#include "UiMath.h"                  // ui::easeOutCubic
 #include "layout/PauseLayout.h"
+#include "layout/LevelEndLayout.h"   // 本页布局/配色（改样式只动那里）
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
 
-// ============================================================
-// 布局 / 配色常量（结算面板私有；改样式只动这里）
-// ============================================================
+using namespace LevelEndLayout;
+
 namespace {
-// ── 斜切（大胆：切掉大半屏）──
-constexpr float kCutXFrac = 0.66f;  // 沿底边切长 = 窗口宽 × 此值
-constexpr float kCutYFrac = 0.78f;  // 沿右边切长 = 窗口高 × 此值
-constexpr float kLayerInset = 30.f; // 内层相对外层的内缩（形成分层描边）
-
-// ── 飞入动画（双层速度差：底层快、上层慢）──
-constexpr float kIntroSecondsOuter = 0.1f; // 外层（底层）
-constexpr float kIntroSecondsInner = 0.4f; // 内层 + 文字
-
-// ── Return to Menu 选项 ──
-constexpr unsigned kReturnSize = 34;   // 与暂停选项同字号
-constexpr float kReturnInset = 140.f;  // 斜边中点向内部偏移
-constexpr float kReturnHitR = 120.f;   // 点击命中半径
-
-// ── 文字层级（字号 + 间距 = 排版节奏）──
-constexpr unsigned kTitleSize = 52; // 主标题
-constexpr unsigned kTimeSize = 30;  // 用时
-constexpr unsigned kGroupSize = 26; // 分组标题
-constexpr unsigned kDataSize = 20;  // 数据行
-constexpr float kTitleToTime = 64.f;
-constexpr float kTimeToGroup = 64.f;
-constexpr float kGroupToData = 32.f;
-constexpr float kDataLineH = 26.f;
-constexpr float kBodyToNextGrp = 28.f;
-
-// ── 配色 ──
-inline const sf::Color kWedgeOuter(40, 44, 52, 235);
-inline const sf::Color kWedgeInner(66, 72, 82, 235);
-inline const sf::Color kTitleWin(120, 255, 160, 255);
-inline const sf::Color kTitleLose(255, 110, 110, 255);
-inline const sf::Color kTimeCol(240, 240, 245, 255);
-inline const sf::Color kGroupCol(120, 200, 255, 255);
-inline const sf::Color kDataCol(200, 205, 215, 235);
-
 // 一方统计数据块（4 行）
 std::string sideBody(const Levels::SideStats &s) {
     std::string out;
@@ -58,27 +25,28 @@ std::string sideBody(const Levels::SideStats &s) {
 } // namespace
 
 LevelEndPanel::LevelEndPanel()
-    : m_returnText(getSharedFont(), "Return to Menu", kReturnSize)
 {
     m_overlay.setFillColor(PauseLayout::OVERLAY);
-    m_returnText.setFillColor(sf::Color(200, 210, 225, 220));
+    m_returnText.setCharacterSize(RETURN_SIZE);
+    m_returnText.setText("Return to Menu");
+    m_returnText.setColor(RETURN_TEXT);
 
     m_wedgeOuter.setPointCount(4);
-    m_wedgeOuter.setFillColor(kWedgeOuter);
+    m_wedgeOuter.setFillColor(WEDGE_OUTER);
     m_wedgeInner.setPointCount(4);
-    m_wedgeInner.setFillColor(kWedgeInner);
+    m_wedgeInner.setFillColor(WEDGE_INNER);
 
-    m_title.setCharacterSize(kTitleSize);
-    m_time.setCharacterSize(kTimeSize);
-    m_time.setColor(kTimeCol);
-    m_playerTitle.setCharacterSize(kGroupSize);
-    m_playerTitle.setColor(kGroupCol);
-    m_playerBody.setCharacterSize(kDataSize);
-    m_playerBody.setColor(kDataCol);
-    m_enemyTitle.setCharacterSize(kGroupSize);
-    m_enemyTitle.setColor(kGroupCol);
-    m_enemyBody.setCharacterSize(kDataSize);
-    m_enemyBody.setColor(kDataCol);
+    m_title.setCharacterSize(TITLE_SIZE);
+    m_time.setCharacterSize(TIME_SIZE);
+    m_time.setColor(TIME_TEXT);
+    m_playerTitle.setCharacterSize(GROUP_SIZE);
+    m_playerTitle.setColor(GROUP_TEXT);
+    m_playerBody.setCharacterSize(DATA_SIZE);
+    m_playerBody.setColor(DATA_TEXT);
+    m_enemyTitle.setCharacterSize(GROUP_SIZE);
+    m_enemyTitle.setColor(GROUP_TEXT);
+    m_enemyBody.setCharacterSize(DATA_SIZE);
+    m_enemyBody.setColor(DATA_TEXT);
 }
 
 void LevelEndPanel::layoutForWindow(const sf::RenderWindow &window) {
@@ -91,8 +59,8 @@ void LevelEndPanel::layoutForWindow(const sf::RenderWindow &window) {
     m_overlay.setSize({w, h});
     m_overlay.setPosition({0.f, 0.f});
 
-    const float cutX = w * kCutXFrac;
-    const float cutY = h * kCutYFrac;
+    const float cutX = w * CUT_X_FRAC;
+    const float cutY = h * CUT_Y_FRAC;
     const sf::Vector2f corner(w, h);
 
     // ── 斜切 = 一个【矩形】滑进窗口，被窗口自然裁成三角形 ──
@@ -119,7 +87,7 @@ void LevelEndPanel::layoutForWindow(const sf::RenderWindow &window) {
     m_outerPts[3] = A + nIn * W;
 
     // 内层：四周内缩（形成分层描边）
-    const float inset = kLayerInset;
+    const float inset = LAYER_INSET;
     const float Wi = W - 2.f * inset;
     m_innerPts[0] = A + nIn * inset + dHat * inset;
     m_innerPts[1] = B + nIn * inset - dHat * inset;
@@ -129,11 +97,11 @@ void LevelEndPanel::layoutForWindow(const sf::RenderWindow &window) {
     // 文字块：楔形内靠右下（dx/cutX + dy/cutY ≤ 1 保证落在三角形内）
     const float bx = w - cutX * 0.37f;
     m_titlePos = {bx, h - cutY * 0.61f};
-    m_timePos = {bx, m_titlePos.y + kTitleToTime};
-    m_playerTitlePos = {bx, m_timePos.y + kTimeToGroup};
-    m_playerBodyPos = {bx, m_playerTitlePos.y + kGroupToData};
-    m_enemyTitlePos = {bx, m_playerBodyPos.y + 4.f * kDataLineH + kBodyToNextGrp};
-    m_enemyBodyPos = {bx, m_enemyTitlePos.y + kGroupToData};
+    m_timePos = {bx, m_titlePos.y + TITLE_TO_TIME};
+    m_playerTitlePos = {bx, m_timePos.y + TIME_TO_GROUP};
+    m_playerBodyPos = {bx, m_playerTitlePos.y + GROUP_TO_DATA};
+    m_enemyTitlePos = {bx, m_playerBodyPos.y + 4.f * DATA_LINE_H + BODY_TO_NEXT_GRP};
+    m_enemyBodyPos = {bx, m_enemyTitlePos.y + GROUP_TO_DATA};
 
     // 飞入方向：沿【斜边切向】——从 (w-cutX, h) 指向 (w, h-cutY)，
     // 面板从斜边一端的屏幕外沿该方向斜向滑入。
@@ -145,8 +113,8 @@ void LevelEndPanel::layoutForWindow(const sf::RenderWindow &window) {
 
     // Return to Menu：斜边中点向内部偏移，文字旋转到斜边角度（与暂停同款）
     const sf::Vector2f mid = (A + B) * 0.5f;
-    m_returnPos = mid + nIn * kReturnInset;
-    m_returnAngleDeg = std::atan2(dHat.y, dHat.x) * 180.f / 3.14159265f;
+    m_returnPos = mid + nIn * RETURN_INSET;
+    m_returnAngleDeg = std::atan2(dHat.y, dHat.x) * 180.f / Const::PI;
 }
 
 void LevelEndPanel::show(const Levels::LevelResult &result, bool playerLost) {
@@ -155,7 +123,7 @@ void LevelEndPanel::show(const Levels::LevelResult &result, bool playerLost) {
     m_introTInner = 0.f;
 
     m_title.setText(playerLost ? "MISSION FAILED" : "LEVEL COMPLETE");
-    m_title.setColor(playerLost ? kTitleLose : kTitleWin);
+    m_title.setColor(playerLost ? TITLE_LOSE : TITLE_WIN);
 
     // 用时 mm:ss.d
     const int tenths = static_cast<int>(result.elapsed_s * 10.f + 0.5f);
@@ -170,25 +138,18 @@ void LevelEndPanel::show(const Levels::LevelResult &result, bool playerLost) {
     m_enemyBody.setText(sideBody(result.enemy));
 }
 
-float LevelEndPanel::introEase(float t) const {
-    // easeOutCubic：起步快、收尾稳，符合"飞入"手感
-    const float c = std::clamp(t, 0.f, 1.f);
-    const float inv = 1.f - c;
-    return 1.f - inv * inv * inv;
-}
-
 sf::Vector2f LevelEndPanel::introOffset(float t) const {
-    // 未开始（进度 0）时偏移最大（屏外），结束时为 0
-    return m_introDir * (m_introDist * (1.f - introEase(t)));
+    // easeOutCubic：起步快、收尾稳；进度 0 时偏移最大（屏外），1 时为 0
+    return m_introDir * (m_introDist * (1.f - ui::easeOutCubic(t)));
 }
 
 void LevelEndPanel::update(float dt) {
     if (!m_active)
         return;
     if (m_introT < 1.f)
-        m_introT = std::min(1.f, m_introT + dt / kIntroSecondsOuter);
+        m_introT = std::min(1.f, m_introT + dt / INTRO_SECONDS_OUTER);
     if (m_introTInner < 1.f)
-        m_introTInner = std::min(1.f, m_introTInner + dt / kIntroSecondsInner);
+        m_introTInner = std::min(1.f, m_introTInner + dt / INTRO_SECONDS_INNER);
 }
 
 void LevelEndPanel::render(sf::RenderWindow &window) {
@@ -236,11 +197,9 @@ void LevelEndPanel::render(sf::RenderWindow &window) {
         m_enemyBody.draw(window);
 
         // Return to Menu（斜切文字，居中 + 旋转，与暂停同款）
-        const sf::FloatRect lb = m_returnText.getLocalBounds();
-        m_returnText.setOrigin(lb.position + lb.size * 0.5f);
-        m_returnText.setPosition(m_returnPos);
-        m_returnText.setRotation(sf::degrees(m_returnAngleDeg));
-        window.draw(m_returnText);
+        m_returnText.setCentered(m_returnPos);
+        m_returnText.setRotation(m_returnAngleDeg);
+        m_returnText.draw(window);
     }
 
     window.setView(saved);
@@ -259,7 +218,7 @@ void LevelEndPanel::handleEvent(const sf::Event& event, const sf::RenderWindow& 
         const sf::Vector2f p(static_cast<float>(mb->position.x),
                              static_cast<float>(mb->position.y));
         const sf::Vector2f d = p - m_returnPos;
-        if (d.x * d.x + d.y * d.y < kReturnHitR * kReturnHitR) {
+        if (d.x * d.x + d.y * d.y < RETURN_HIT_R * RETURN_HIT_R) {
             if (m_onReturnToMenu) m_onReturnToMenu();
         }
     }

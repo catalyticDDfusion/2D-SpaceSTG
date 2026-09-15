@@ -12,8 +12,8 @@ using SliderText::VALUE_SIZE;
 using SliderText::LIMIT_SIZE;
 using SliderText::TICK_SIZE;
 TextRender::TextRender() : text(getSharedFont()) {
-    text.setCharacterSize(24);
-    text.setFillColor(sf::Color::White);
+    text.setCharacterSize(WidgetLayout::TEXT_SIZE_DEFAULT);
+    text.setFillColor(WidgetLayout::TEXT_COLOR_DEFAULT);
 }
 
 void TextRender::setText(const char* str) {
@@ -41,11 +41,30 @@ void TextRender::setColor(sf::Color color) {
     text.setFillColor(color);
 }
 
+void TextRender::setRotation(float degrees) {
+    text.setRotation(sf::degrees(degrees));
+}
+
+void TextRender::setScale(float factor) {
+    text.setScale(sf::Vector2f(factor, factor));
+}
+
+void TextRender::setScale(const sf::Vector2f& factors) {
+    text.setScale(factors);
+}
+
 void TextRender::setCentered(const sf::Vector2f& center) {
     const sf::FloatRect lb = text.getLocalBounds();
     text.setOrigin(sf::Vector2f(lb.position.x + lb.size.x * 0.5f,
                                 lb.position.y + lb.size.y * 0.5f));
     text.setPosition(center);
+}
+
+void TextRender::setLeftCentered(const sf::Vector2f& anchor) {
+    const sf::FloatRect lb = text.getLocalBounds();
+    text.setOrigin(sf::Vector2f(lb.position.x,
+                                lb.position.y + lb.size.y * 0.5f));
+    text.setPosition(anchor);
 }
 
 sf::FloatRect TextRender::getLocalBounds() const {
@@ -66,15 +85,15 @@ void TextRender::draw(sf::RenderWindow& window) {
 
 Button::Button()
     : size(200.f, 50.f)
-    , colorIdle(sf::Color(60, 60, 60, 200))
-    , colorHover(sf::Color(100, 100, 100, 220))
-    , colorPressed(sf::Color(40, 40, 40, 240))
+    , colorIdle(WidgetLayout::BUTTON_IDLE)
+    , colorHover(WidgetLayout::BUTTON_HOVER)
+    , colorPressed(WidgetLayout::BUTTON_PRESSED)
 {
     background.setSize(size);
     background.setFillColor(colorIdle);
 
-    label.setCharacterSize(24);
-    label.setColor(sf::Color::White);
+    label.setCharacterSize(WidgetLayout::BUTTON_TEXT_SIZE);
+    label.setColor(WidgetLayout::BUTTON_TEXT);
 }
 
 void Button::setText(const std::string& str) {
@@ -154,7 +173,7 @@ slider::slider()
     : minValue(0.f), maxValue(100.f), barWidth(200.f), barHeight(14.f),
       currentPercent(0.f), type(0), hasIndicator(false),
       labelText("-variable"), uppLimTxt("100%"), lowLimTxt("0%"),
-      barColor(sf::Color(255, 255, 255, 210)), backingColor(sf::Color(255, 255, 255, 45)),
+      barColor(WidgetLayout::BAR_DEFAULT), backingColor(WidgetLayout::BAR_BACKING_DEFAULT),
       pendingColor(sf::Color::Transparent) {
     label.setText(labelText.c_str());
     uppLim.setText(uppLimTxt.c_str());
@@ -205,8 +224,6 @@ void slider::setPosition(const sf::Vector2f& newPos) {
                                          pos.y + T1_VALUE_DY));
     }
 }
-
-void slider::setShowValue(bool show) { m_showValue = show; }
 
 void slider::setBarColor(sf::Color c) { barColor = c; }
 
@@ -297,23 +314,21 @@ void slider::render(sf::RenderWindow& window, float var, float pending,
     window.draw(m_indicator);
 
     // 5. 文本：当前值（固定在血条最右端）+ 0-max 范围
-    if (m_showValue) {
-        std::string valStr;
-        if (unit == nullptr) {
-            // 旧行为：%g 显示 var（未传入单位，兼容现有调用）
-            char buf[16];
-            if (std::fabs(var) < 1e-6f)
-                snprintf(buf, sizeof(buf), "0");
-            else
-                snprintf(buf, sizeof(buf), "%g", var);
-            valStr = buf;
-        } else {
-            valStr = outputFormat::numFormat(displayVal, unit, outputFormat::Style::Prefix, 4);
-        }
-        m_value.setText(valStr);
-        // 位置已在 setPosition() 按 type 定义，此处只更新文本
-        m_value.draw(window);
+    std::string valStr;
+    if (unit == nullptr) {
+        // 旧行为：%g 显示 var（未传入单位，兼容现有调用）
+        char buf[16];
+        if (std::fabs(var) < 1e-6f)
+            snprintf(buf, sizeof(buf), "0");
+        else
+            snprintf(buf, sizeof(buf), "%g", var);
+        valStr = buf;
+    } else {
+        valStr = outputFormat::numFormat(displayVal, unit, outputFormat::Style::Prefix, 4);
     }
+    m_value.setText(valStr);
+    // 位置已在 setPosition() 按 type 定义，此处只更新文本
+    m_value.draw(window);
 
     label.draw(window);
     uppLim.draw(window);
@@ -322,10 +337,6 @@ void slider::render(sf::RenderWindow& window, float var, float pending,
 
 void slider::render(sf::RenderWindow& window, float var) {
     render(window, var, 0.f, var, nullptr);   // 待发值=0 → 正常血条模式；无单位 → 旧 %g 显示
-}
-
-void slider::render(sf::RenderWindow& window, float var, float pending) {
-    render(window, var, pending, var, nullptr);   // 无单位 → 旧 %g 显示
 }
 
 //------------------- LogBar -------------------
@@ -340,7 +351,7 @@ static std::string logBarTickLabel(int p) {
 LogBar::LogBar()
     : logMin(0), logMax(3), barWidth(200.f), barHeight(14.f),
       currentFrac(0.f), labelText("-variable"),
-      barColor(sf::Color(255, 255, 255, 210)), backingColor(sf::Color(255, 255, 255, 45)),
+      barColor(WidgetLayout::BAR_DEFAULT), backingColor(WidgetLayout::BAR_BACKING_DEFAULT),
       hasIndicator(false) {
     label.setText(labelText.c_str());
     initCommon();
@@ -396,10 +407,6 @@ void LogBar::initCommon() {
 }
 
 // 绘制：衬底 → 对数血条 → 指示三角 → 十年刻度(标注量级) → 文本
-void LogBar::render(sf::RenderWindow& window, float var) {
-    render(window, var, nullptr);   // 无单位 → 旧 %g 显示
-}
-
 void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
                     outputFormat::Style style) {
     // 对数归一化：frac = (log10(val) - logMin) / (logMax - logMin)
@@ -463,11 +470,11 @@ void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
 
 //------------------- TextInput -------------------
 TextInput::TextInput()
-    : m_text(getSharedFont(), "",18)
-    , m_caretText(getSharedFont(), "_", 18)
+    : m_text(getSharedFont(), "", WidgetLayout::INPUT_TEXT_SIZE)
+    , m_caretText(getSharedFont(), "_", WidgetLayout::INPUT_TEXT_SIZE)
 {
     // 测量字体度量（探针含完整大写/小写/下行字母，覆盖全部 ASCII 字形范围）
-    sf::Text probe(getSharedFont(), "Ag", 18);
+    sf::Text probe(getSharedFont(), "Ag", WidgetLayout::INPUT_TEXT_SIZE);
     sf::FloatRect plb = probe.getLocalBounds();
     m_textTopOffset = plb.position.y;
     m_textHeight    = plb.size.y;

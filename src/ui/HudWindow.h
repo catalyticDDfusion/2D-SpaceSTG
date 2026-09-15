@@ -2,6 +2,7 @@
 #include <SFML/Graphics.hpp>
 #include <string>
 #include "core/Panel.h"
+#include "Widget.h"   // TextRender（标题文字）
 
 // ============================================================
 // HudWindow — 可拖拽、可折叠的半透明信息窗
@@ -44,7 +45,7 @@ private:
     float m_foldT = 0.f;               // 折叠进度：0=展开 1=折叠
     bool  m_locked = true;             // 锁定态：true = 不可拖动（默认锁定）
 
-    sf::Text m_titleText;              // 标题文字
+    TextRender m_titleText;            // 标题文字
     sf::ConvexShape m_arrow;           // 右侧斜切三角（随折叠旋转）
 
     bool m_dragging = false;

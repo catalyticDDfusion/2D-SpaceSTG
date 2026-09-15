@@ -1,7 +1,8 @@
 #include "ShipEnemy.h"
+#include "core/Constants.h"   // Const::PI
 #include "Bullet.h"
 #include "Missile.h"
-#include "../entities/Rocket.h"       // ApplyRocketThrust 共享推进例程 / Rocket::Config
+#include "../entities/Rocket.h"       // Rocket::Config（舰船参数换算用）
 #include "../world/Nagv.h"
 #include "../world/effects.h"
 #include "../world/SimpleExhaustRenderer.h"
@@ -85,7 +86,7 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
         bool engineAlive = !m_hardware.hasEngine
                          || !armor.IsModuleDestroyed(m_hardware.engineModuleId);
         if (engineAlive) {
-            float rad = angle * 3.14159265f / 180.f;
+            float rad = angle * Const::PI / 180.f;
             sf::Vector2f facingDir(std::cos(rad), std::sin(rad));
             applyThrustFromFluid(dt, cmd.throttleTarget, facingDir);
         }
@@ -96,7 +97,7 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
         sf::Vector2f toTarget = cmd.aimDirection - position;
         float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
         if (len2 > 0.0001f) {
-            float desiredAngle = std::atan2(toTarget.y, toTarget.x) * 180.f / 3.14159265f;
+            float desiredAngle = std::atan2(toTarget.y, toTarget.x) * 180.f / Const::PI;
             float error = desiredAngle - angle;
             while (error > 180.f)  error -= 360.f;
             while (error < -180.f) error += 360.f;
@@ -127,13 +128,7 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
                 }
             }
 
-            float I = getMomentOfInertia();
-            // 动量轮 = 固定扭矩源 (N·m)：所需扭矩 τ = α_rad·I = α_deg·(π/180)·I，
-            // 与轮上限同单位(N·m) clamp；再转回 applyTorque 期望的 deg/s²·kg·m²。
-            float torqueNm = alpha * (3.14159265f / 180.f) * I;
-            if (torqueNm >  m_wheelTorque) torqueNm =  m_wheelTorque;
-            if (torqueNm < -m_wheelTorque) torqueNm = -m_wheelTorque;
-            applyTorque(torqueNm * (180.f / 3.14159265f));
+            applyReactionWheelTorque(alpha);
         }
     }
 
@@ -169,9 +164,9 @@ void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir)
 
     // 按实际流率反推推力并施加；在喷管尾缘施力（力臂 → 力矩），无 Nozzle 模块 → 回退船中心
     float thrustN = (drawn / dt) * m_exhaustVelocity_mps;
-    sf::Vector2f nozzle = (m_hardware.nozzleModuleId >= 0)
-        ? armor.LocalToWorld(m_hardware.nozzleTailLocal) : hullOrigin();
-    applyForceAt(d * thrustN, nozzle);
+    sf::Vector2f nPos, nDir;
+    exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点（与旧三元式等价）
+    applyForceAt(d * thrustN, nPos);
     m_thrustActive = true;   // 真的有工质流出 → 本帧点亮尾焰
     // fuelMass 无需在此手写求和 —— 本帧稍后 integrateFrame→recomputeMassFromFuel
     // 已按储罐总量重算并推质心/惯量（求和的唯一实现）。
@@ -189,17 +184,13 @@ void ShipEnemy::submitExhaust() {
 
     // 锚点：喷管尾缘世界坐标 + 外法向（无 Nozzle 模块 → 回退船中心 + 船尾向）
     sf::Vector2f nPos, nDir;
-    if (!computeNozzleAnchor(nPos, nDir)) {
-        float rad = angle * 3.14159265f / 180.f;
-        nPos = hullOrigin();
-        nDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
-    }
+    exhaustAnchor(nPos, nDir);
 
     // 短边 = 喷管宽度（尾缘出口全宽，Build 期已按模块形状推导并存入硬件表）
     const float shortSide = 2.f * m_hardware.nozzleTailHalfWidth;
     if (shortSide <= 0.f) return;
 
-    constexpr float kDeg2Rad = 3.14159265f / 180.f;
+    constexpr float kDeg2Rad = Const::PI / 180.f;
     const float slantTan = std::tan(kFlameSlantDeg * kDeg2Rad);
     const float length   = (kFlameLongRatio * shortSide - shortSide) * 0.5f / slantTan;
 

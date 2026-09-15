@@ -1,4 +1,5 @@
 #include "Body.h"
+#include "core/Constants.h"   // Const::PI
 #include <cmath>
 
 Body::Body(sf::Vector2f pos, sf::Vector2f vel, float dryM, float fuelM, float payloadM)
@@ -49,7 +50,7 @@ void Body::applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint) {
     if (I > EPS) {
         sf::Vector2f r = worldPoint - position;
         const float torqueImpulse = r.x * impulse.y - r.y * impulse.x;  // N·m·s
-        angularVelocity += torqueImpulse / I * (180.f / 3.14159265f);
+        angularVelocity += torqueImpulse / I * (180.f / Const::PI);
     }
 }
 
@@ -57,7 +58,7 @@ void Body::applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint) {
 // ★ comLocal 由质量模型在【装甲本地系】算出（船头=-y，与 armor.SetRotation(angle+90) 一致），
 //   故必须用 angle+90 旋转；用 angle 会差 90°，把船体侧向顶离质心 → 摄像机落到对称轴外。
 sf::Vector2f Body::hullOrigin() const {
-    const float rad = (angle + 90.f) * 3.14159265f / 180.f;
+    const float rad = (angle + 90.f) * Const::PI / 180.f;
     const float c = std::cos(rad), s = std::sin(rad);
     return sf::Vector2f(position.x - m_comLocal.x * c + m_comLocal.y * s,
                         position.y - m_comLocal.x * s - m_comLocal.y * c);

@@ -1,4 +1,5 @@
 #include "NuclearWarhead.h"
+#include "core/Constants.h"                  // Const::PI
 #include "../../armor/ArmorSystem.h"       // ArmorSystem (complete type)
 #include "../../../entities/Missile.h"     // Missile
 #include "../../../world/AreaDamage.h"   // AreaDamage::ProcessNuke
@@ -44,7 +45,7 @@ void NuclearWarhead::detonate(const DetonationContext& ctx) const {
         if (other.isDead()) continue;
 
         auto& armor = other.getArmor();
-        float aRad = armor.GetRotation() * 3.14159265f / 180.f;
+        float aRad = armor.GetRotation() * Const::PI / 180.f;
         float aCos = std::cos(aRad), aSin = std::sin(aRad);
 
         auto& plates = armor.GetPlates();
@@ -77,7 +78,7 @@ void NuclearWarhead::detonate(const DetonationContext& ctx) const {
             if (facing <= 0.f) continue;  // 背面
 
             float projArea = plate.length * facing;
-            float flux = m_yield_J * 0.5f / (4.f * 3.14159265f * d2);
+            float flux = m_yield_J * 0.5f / (4.f * Const::PI * d2);
             float energy = flux * projArea;
 
             // 热辐射均匀剥蚀甲块

@@ -62,7 +62,6 @@ public:
     const ArmorSystem* getArmorSystem() const override { return &armor; }
     ShipCapabilities getCapabilities() const { return m_hardware.installedCaps; }
     float getBulletSpeed() const;
-    sf::Vector2f getMuzzlePosition() const { return hullOrigin(); }
 
     // ── 阵营 / 残骸 ──
     // ownerType: 0=玩家 / 1=敌 / -1=残骸。船-船碰撞按此等值判断(同类不相撞)。
@@ -102,7 +101,17 @@ protected:
     void integrateFrame(float dt);
 
     // ── 喷管尾缘世界锚点（原点+外法向, 装甲局部→世界）；无 Nozzle 模块 → false ──
+    //    ★ 保持"无喷管 = false"这一原始契约：外部（PlayingState 的尾焰伤害门控、
+    //      ExhaustImpingement 遮挡）靠它区分"有没有喷管"，不得改成恒真。
     bool computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
+
+    // ── 尾焰/施力点锚点：无 Nozzle 模块时回退到船体原点 + 船尾向（恒给出有效锚点）──
+    //    渲染喂料与"在喷口施力"共用；与 computeNozzleAnchor 的差别只在回退。
+    void exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
+
+    // ── 动量轮：按目标角加速度 (deg/s²) 施加 clamp 后的扭矩 ──
+    //    玩家/敌舰共用同一公式（τ = α_rad·I → ±扭矩上限 → 转回 applyTorque 单位）。
+    void applyReactionWheelTorque(float alphaDeg);
 
     // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
     ShipHardware m_hardware;

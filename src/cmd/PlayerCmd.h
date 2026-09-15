@@ -50,7 +50,6 @@ public:
 
     // 获取当前油门/加力目标 (供 ShipPlayer 执行 ramp)
     float getThrottleTarget()    const { return m_throttleTarget; }
-    float getAfterburnerTarget() const { return m_afterburnerTarget; }
 
     // 供外部设置目标 (HUD/调试)
     void setThrottleTarget(float t)    { m_throttleTarget = t; }

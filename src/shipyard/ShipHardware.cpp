@@ -1,4 +1,5 @@
 #include "ShipHardware.h"
+#include "core/Constants.h"   // Const::PI
 #include "../world/music.h"
 #include "../entities/Missile.h"
 #include <cassert>
@@ -190,7 +191,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         case ModuleRole::Nozzle: {
             out.nozzleModuleId = i;
             const ModuleSpec& g = m.geom;
-            float rotRad = g.rotation_deg * 3.14159265f / 180.f;
+            float rotRad = g.rotation_deg * Const::PI / 180.f;
             float cosR = std::cos(rotRad), sinR = std::sin(rotRad);
             // 尾缘 = 模块局部 +y 边 (舰尾向); 中心绕模块中心旋转, 轴向 Rot(rotRad)·(0,1)
             out.nozzleTailLocal = { g.cx - g.hh * sinR, g.cy + g.hh * cosR };
@@ -265,7 +266,7 @@ const EngineDef* ShipHardware::FindEngine(const ShipConfig& cfg) {
 void ShipHardware::collectBarrels(std::vector<BarrelRenderInfo>& out,
                                   sf::Vector2f hullFallback,
                                   float shipWorldAngle_deg) const {
-    const float shipAng = shipWorldAngle_deg * 3.14159265f / 180.f;   // 船头世界角(rad)
+    const float shipAng = shipWorldAngle_deg * Const::PI / 180.f;   // 船头世界角(rad)
 
     for (const auto& g : guns) {
         BarrelRenderInfo b;

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "outputFormat.h"
+#include "layout/WidgetLayout.h"   // 组件默认样式（颜色/字号）都定义在这里
 
 // ============================================================
 // 滑条 / 对数条 字体尺寸常量（统一基准 = 线性滑动条）
@@ -56,8 +57,16 @@ public:
     void setCharacterSize(unsigned size);   // ★ 单独设置字号（默认 24，覆盖全局）
     void setColor(sf::Color color);         // ★ 单独设置颜色（默认纯白 255）
 
+    // ── 变换（旋转 / 缩放）──
+    // 旋转绕原点 ⇒ 与 setCentered/setLeftCentered 组合时轴心 = 字形盒中心/左缘。
+    // 与对齐 API 的调用顺序无关：getLocalBounds 是局部包围盒（不含平移/旋转/缩放）。
+    void setRotation(float degrees);                // ★ 绕原点旋转（度）
+    void setScale(float factor);                    // ★ 等比缩放
+    void setScale(const sf::Vector2f& factors);     // ★ 非等比缩放
+
     // ── 对齐 / 度量 ──
     void setCentered(const sf::Vector2f& center);  // ★ 按包围盒中心对齐到 center（取代各处 getLocalBounds+setOrigin 样板）
+    void setLeftCentered(const sf::Vector2f& anchor);  // ★ 左缘贴合 anchor.x、字形盒垂直中心对齐 anchor.y（左对齐标题栏用）
     sf::FloatRect getLocalBounds() const;
     float clusterRightX(std::uint32_t cluster) const;  // 第 cluster 个码点字形的右缘 x（输入框光标定位）
 
@@ -113,7 +122,6 @@ private:
     sf::Color barColor;      // 血条色
     sf::Color backingColor;  // 衬底色（半透明）
     sf::Color pendingColor;  // 待发/目标条色（Transparent=不显示）
-    bool m_showValue = true; // 是否绘制当前值文本（被动量可关，只留血条）
     TextRender label; // 标签
     TextRender uppLim; // 上界
     TextRender lowLim; // 下界
@@ -134,10 +142,8 @@ public:
            bool hasInd, sf::Color barC, sf::Color backingC,
            sf::Color pendingC = sf::Color::Transparent);// 参数化构造函数
     void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
-    void setShowValue(bool show);   // 是否绘制当前值文本（默认 true）
     void setBarColor(sf::Color c);  // 运行时改血条色（过载警示等）
     void render(sf::RenderWindow& window, float var);// 绘制血条（待发值=0，正常模式）
-    void render(sf::RenderWindow& window, float var, float pending);// 重载：绘制血条 + 待发/目标条
     void render(sf::RenderWindow& window, float var, float pending,
                 float displayVal, const char* unit);// 重载：数值文本显示 displayVal（4位有效数字+前缀+单位）
 };
@@ -177,9 +183,8 @@ public:
     LogBar(int logMin, int logMax, float width, float height,
            std::string lab, bool hasInd, sf::Color barC, sf::Color backingC);// 参数化构造函数
     void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
-    void render(sf::RenderWindow& window, float var);// 绘制对数条（var 为原始值，内部取 log10）
     void render(sf::RenderWindow& window, float var, const char* unit,
-                outputFormat::Style style = outputFormat::Style::Prefix);// 重载：数值文本带单位（走 outputFormat）
+                outputFormat::Style style = outputFormat::Style::Prefix);// 数值文本带单位（走 outputFormat）
 };
 
 // ============================================================
@@ -237,10 +242,10 @@ private:
     sf::RectangleShape m_box;                // 边框 + 填充
     sf::Vector2f m_center;
     sf::Vector2f m_size = sf::Vector2f(200.f, 40.f);
-    float m_borderThickness = 2.f;
-    sf::Color m_borderColor = sf::Color(120, 140, 170, 220);
-    sf::Color m_fillColor   = sf::Color(20, 24, 32, 255);
-    sf::Color m_textColor   = sf::Color(230, 235, 245, 255);
+    float m_borderThickness = WidgetLayout::INPUT_BORDER_THICKNESS;
+    sf::Color m_borderColor = WidgetLayout::INPUT_BORDER;
+    sf::Color m_fillColor   = WidgetLayout::INPUT_FILL;
+    sf::Color m_textColor   = WidgetLayout::INPUT_TEXT;
 
     std::function<void()> m_onConfirm;
     std::function<void()> m_onBlur;

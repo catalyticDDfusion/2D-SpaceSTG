@@ -1,16 +1,12 @@
 #include "RadialMenu.h"
+#include "UiMath.h"           // ui::dirDeg
 #include "layout/RadialMenuLayout.h"
-#include "Utility.h"
 #include <cmath>
 #include <algorithm>
 
 namespace RML = RadialMenuLayout;
 
 namespace {
-
-constexpr float kPI = 3.14159265f;
-
-float toRad(float deg) { return deg * kPI / 180.f; }
 
 sf::Color lerpColor(const sf::Color& a, const sf::Color& b, float t) {
     t = std::clamp(t, 0.f, 1.f);
@@ -28,9 +24,9 @@ sf::Color lerpColor(const sf::Color& a, const sf::Color& b, float t) {
 // ============================================================
 
 RadialMenu::RadialMenu()
-    : m_text(getSharedFont(), "", RML::ITEM_SIZE)
 {
-    m_text.setFillColor(RML::ITEM_NORMAL);
+    m_text.setCharacterSize(RML::ITEM_SIZE);
+    m_text.setColor(RML::ITEM_NORMAL);
     // ★ 从布局常量接入几何参数（此前 m_radius/m_slotDeg 只有默认值，
     //   导致 RML::RADIUS / RML::SLOT_DEG 改动不生效）
     m_radius  = RML::RADIUS;
@@ -63,17 +59,12 @@ void RadialMenu::step(int delta) {
 // 几何
 // ============================================================
 
-sf::Vector2f RadialMenu::dirDeg(float deg) {
-    const float r = toRad(deg);
-    return {std::cos(r), std::sin(r)};
-}
-
 float RadialMenu::itemAngleDeg(int i) const {
     return (static_cast<float>(i) - m_display) * m_slotDeg;
 }
 
 sf::Vector2f RadialMenu::itemPosition(int i) const {
-    return m_pivot + dirDeg(itemAngleDeg(i)) * m_radius;
+    return m_pivot + ui::dirDeg(itemAngleDeg(i)) * m_radius;
 }
 
 void RadialMenu::layoutForWindow(const sf::RenderWindow& window) {
@@ -129,7 +120,7 @@ int RadialMenu::hitTest(const sf::Vector2i& pixel) const {
     const float reach = RML::CLICK_REACH;
     for (int i = 0; i < static_cast<int>(m_items.size()); ++i) {
         const sf::Vector2f labelCenter =
-            itemPosition(i) + dirDeg(itemAngleDeg(i)) * RML::LABEL_OUT;
+            itemPosition(i) + ui::dirDeg(itemAngleDeg(i)) * RML::LABEL_OUT;
         const sf::Vector2f d = p - labelCenter;
         if (d.x * d.x + d.y * d.y < reach * reach) return i;
     }
@@ -179,7 +170,7 @@ void RadialMenu::render(sf::RenderWindow& window) {
         sf::VertexArray band(sf::PrimitiveType::TriangleStrip);
         for (int k = 0; k <= SEG; ++k) {
             const float a = a0 + (a1 - a0) * (static_cast<float>(k) / SEG);
-            const sf::Vector2f d = dirDeg(a);
+            const sf::Vector2f d = ui::dirDeg(a);
             band.append(sf::Vertex{m_pivot + d * rIn,  RML::BASE});
             band.append(sf::Vertex{m_pivot + d * rOut, RML::BASE});
         }
@@ -193,16 +184,13 @@ void RadialMenu::render(sf::RenderWindow& window) {
         const float e = std::exp(-norm * norm);
 
         const sf::Vector2f labelCenter =
-            itemPosition(i) + dirDeg(ang) * RML::LABEL_OUT;
+            itemPosition(i) + ui::dirDeg(ang) * RML::LABEL_OUT;
         const float scale = RML::SCALE_BASE + RML::SCALE_GAIN * e;
-        m_text.setString(sf::String::fromUtf8(m_items[i].label.begin(),
-                                              m_items[i].label.end()));
-        m_text.setFillColor(lerpColor(RML::ITEM_NORMAL, RML::ITEM_HL, e));
-        m_text.setScale({scale, scale});
-        const sf::FloatRect lb = m_text.getLocalBounds();
-        m_text.setOrigin(lb.position + lb.size * 0.5f);
-        m_text.setPosition(labelCenter);
-        m_text.setRotation(sf::degrees(ang));   // 径向朝外
-        window.draw(m_text);
+        m_text.setText(m_items[i].label);
+        m_text.setColor(lerpColor(RML::ITEM_NORMAL, RML::ITEM_HL, e));
+        m_text.setScale(scale);
+        m_text.setCentered(labelCenter);
+        m_text.setRotation(ang);   // 径向朝外
+        m_text.draw(window);
     }
 }

@@ -1,9 +1,8 @@
 #include "Bullet.h"
 #include "../world/Bloom.h"
+#include "core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>
-
-static constexpr float PI = 3.14159265f;
 
 Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
                const Material* projMat, float radius_m, float length_m,
@@ -37,7 +36,7 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
     if (initialAngle > -1e8f) {
         shape.setRotation(sf::degrees(initialAngle));
     } else {
-        float a = std::atan2(velocity.y, velocity.x) * 180.f / 3.14159265f;
+        float a = std::atan2(velocity.y, velocity.x) * 180.f / Const::PI;
         shape.setRotation(sf::degrees(a + 90.f));
     }
 }

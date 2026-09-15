@@ -1,4 +1,5 @@
 #include "ArmorFragmentation.h"
+#include "core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>
 
@@ -7,7 +8,6 @@ namespace ArmorFrag {
 // ============================================================
 // 魔法常数 (来自 addon/new.cpp)
 // ============================================================
-static constexpr float PI  = 3.14159265f;
 static constexpr float K   = 0.10f;     // 基准情景反算标定
 static constexpr float MU  = 0.55f;     // 强度主导区指数
 
@@ -27,7 +27,7 @@ static void computeCraterStrength(const Input& in, float& depth, float& radius) 
     float vCrater = piV * in.projMass_kg / s->density;
 
     // 回转抛物体: V = (π/2)·r²·d = (π/2)·SF·r³
-    float r = std::cbrt(2.f * vCrater / (PI * s->SF));
+    float r = std::cbrt(2.f * vCrater / (Const::PI * s->SF));
     float d = s->SF * r;
     depth = d; radius = r;
 }
@@ -72,10 +72,10 @@ static void computeSpall(const Input& in, float craterRadius,
     float rSpall = std::max(rBack, craterRadius);
 
     // 5. 质量: πr²h 圆柱近似
-    float mSpall = s->density * PI * rSpall * rSpall * hSpall;
+    float mSpall = s->density * Const::PI * rSpall * rSpall * hSpall;
 
     // 6. 速度: 能量法, 崩落动能 ≤ 撞击能 10%
-    float eImpact = 0.5f * in.projDensity_kgpm3 * PI
+    float eImpact = 0.5f * in.projDensity_kgpm3 * Const::PI
                   * in.projRadius_m * in.projRadius_m
                   * in.projLength_m * in.impactSpeed_mps * in.impactSpeed_mps;
     float vMax   = (mSpall > 0.f) ? std::sqrt(2.f * eImpact * 0.10f / mSpall) : 0.f;
@@ -106,12 +106,12 @@ static void computeEjecta(const Input& in, float craterDepth, float craterRadius
 
     // 1. 挖去抛物线状体积 (截断于板厚)
     float tEff = std::min(craterDepth, in.plateThickness_m);
-    float vCrater = PI * craterRadius * craterRadius
+    float vCrater = Const::PI * craterRadius * craterRadius
                   * (tEff - tEff * tEff / (2.f * craterDepth));
     float mCrater = vCrater * s->density;
 
     // 2. 撞击放能, 扣除 crater 形成功
-    float eImpact = 0.5f * in.projDensity_kgpm3 * PI
+    float eImpact = 0.5f * in.projDensity_kgpm3 * Const::PI
                   * in.projRadius_m * in.projRadius_m
                   * in.projLength_m * in.impactSpeed_mps * in.impactSpeed_mps;
     float eCrater = s->hardness_Pa * vCrater;
@@ -149,7 +149,7 @@ static void computeEjecta(const Input& in, float craterDepth, float craterRadius
     out.ejectaMedianMass_kg   = mMedian;
     out.ejectaVelocity_mps    = vAvg;
     out.ejectaAngleForward_rad = std::atan2(craterRadius, craterDepth);
-    out.ejectaAngleBackward_rad = std::min(PI / 3.f,
+    out.ejectaAngleBackward_rad = std::min(Const::PI / 3.f,
         vAvg / std::max(s->soundSpeed_mps, 1.f));
     out.totalEjectaMass_kg    = mSolid;
 

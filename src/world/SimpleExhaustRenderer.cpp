@@ -1,4 +1,5 @@
 #include "SimpleExhaustRenderer.h"
+#include "core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
@@ -67,7 +68,7 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
         else dir = dir / std::sqrt(len2);
         sf::Vector2f perp(-dir.y, dir.x);
 
-        float halfRad = s.halfAngleDeg * 3.14159265f / 180.f;
+        float halfRad = s.halfAngleDeg * Const::PI / 180.f;
         // 近端半宽 (梯形短边/2)：默认 1.5 保持导弹尾焰逐字不变；
         // 敌舰由喷管宽度给定 (见 ShipEnemy::submitExhaust)
         float nearHalf = (s.nearHalf > 0.01f) ? s.nearHalf : 1.5f;

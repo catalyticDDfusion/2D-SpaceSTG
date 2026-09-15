@@ -1,5 +1,6 @@
 #include "MainMenuPage.h"
 #include "layout/MainMenuLayout.h"
+#include "layout/CommonLayout.h"   // 背景压暗
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
 #include "../world/ShipRenderer.h"
@@ -35,7 +36,7 @@ MainMenuPage::MainMenuPage()
     m_radial.addItem("Exit",       [this]() { if (onExitGame)  onExitGame(); });
 
     // 半透明黑色背景（保证转盘可读）
-    backgroundDim.setFillColor(sf::Color(0, 0, 0, 180));
+    backgroundDim.setFillColor(CommonLayout::DIM);
 }
 
 MainMenuPage::~MainMenuPage() = default;   // 见头文件：unique_ptr 需完整类型

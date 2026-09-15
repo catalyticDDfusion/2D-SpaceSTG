@@ -57,7 +57,7 @@ private:
     sf::Vector2f m_itemAnchor{0.f, 0.f};  // 选项排布基准点（切边内侧）
     float m_bandAngleDeg = -45.f;         // 斜切角（layout 时按角落确定）
     const sf::RenderWindow* m_window = nullptr;
-    sf::Text m_text;                      // 复用渲染选项
+    TextRender m_text;                    // 复用渲染选项
 
     bool m_upHeld = false, m_downHeld = false, m_enterHeld = false;
 

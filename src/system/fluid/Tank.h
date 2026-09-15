@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include "../armor/ModuleLink.h"   // ModuleLink (模块健康门控储罐)
+#include "core/Constants.h"         // Const::PI
 
 // ============================================================
 // FluidType — 流体种类
@@ -28,10 +29,9 @@ inline float FluidDensityKgM3(FluidType t) {
 // 胶囊体积 (m³)：两头半球(直径=宽 width) + 中间圆柱(长 length − 宽)。
 // V = (w/2)³·4π/3 + (l−w)·π·(w/2)² ；矮罐 (l<w) 按纯球处理
 inline float CapsuleVolumeM3(float width, float length) {
-    const float PI = 3.14159265f;
     const float r  = width * 0.5f;
     if (length < width) length = width;
-    return r*r*r*(4.f/3.f)*PI + (length - width)*PI*r*r;
+    return r*r*r*(4.f/3.f)*Const::PI + (length - width)*Const::PI*r*r;
 }
 
 // 储罐容量 (kg) = 胶囊体积 × 密度。模块几何 hw/hh 为半宽半高。

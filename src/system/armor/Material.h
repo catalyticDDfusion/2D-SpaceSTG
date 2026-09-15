@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Constants.h"   // Const::PI
 
 // ============================================================
 // Material.h — 均质材料常量表
@@ -23,6 +24,15 @@ struct Material {
     // ── 热属性 (伤害结算) ──
     float eFail;             // 结构失效能 (MJ/kg), 用于热剥蚀
 };
+
+// ============================================================
+// 投射物圆柱质量（唯一实现）
+// ============================================================
+// m = ρ·π·r²·L。弹种定义(AmmoType::GetMass)、运行时弹丸(Bullet::GetMass)、
+// 命中结算(SolidImpact) 都引用本函数，避免同一公式三处各写一遍。
+inline float CylinderMassKg(float density_kgpm3, float radius_m, float length_m) {
+    return density_kgpm3 * Const::PI * radius_m * radius_m * length_m;
+}
 
 namespace Materials {
 

@@ -2,6 +2,7 @@
 #include <SFML/Graphics.hpp>
 #include "core/Control.h"
 #include "core/TelemetrySnapshot.h"
+#include "Widget.h"   // TextRender（档位名）
 
 // ============================================================
 // ReactorTelegraphControl — 反应堆车钟（Engine Order Telegraph）
@@ -40,5 +41,5 @@ private:
     float m_cursorDeg  = 90.f;        // 游标当前角度（度）
     float m_cursorVel  = 0.f;         // 游标角速度（度/秒）
 
-    sf::Text m_text;                  // 复用：逐段设文字/旋转/颜色
+    TextRender m_text;                // 复用：逐段设文字/旋转/颜色
 };

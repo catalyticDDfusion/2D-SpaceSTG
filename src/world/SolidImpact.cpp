@@ -1,4 +1,5 @@
 #include "SolidImpact.h"
+#include "core/Constants.h"   // Const::PI
 #include "ArmorCollision.h"
 #include "../system/weapon/warhead/KineticWarhead.h"
 #include "music.h"  // SoundEffectPlayer (命中音)
@@ -25,8 +26,6 @@ constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, �
 // 破片中立全伤 owner：异于 玩家0/敌1/残骸−1，故对任何装甲目标 owner 都不相等
 // → 在"owner≠目标 才命中"规则下天然全伤（含残骸）；且 −2≠−2 破片互不打（本不互打）。
 constexpr int FRAG_NEUTRAL_OWNER = -2;
-
-constexpr float kPI = 3.14159265f;
 
 }  // namespace
 
@@ -115,10 +114,10 @@ void run(World& w, float dt) {
                     // ★ 动能弹即导弹本体：命中后蜕皮成"等宽铁柱"投射物，走 CollisionSystem 子弹管线。
                     //   此刻它不再是导弹——直接进 w.bullets 的弹射物途径，与本导弹再无关系。
                     const auto* kw = static_cast<const KineticWarhead*>(m.m_warhead.get());
-                    float angle = std::atan2(flightDir.y, flightDir.x) * 180.f / kPI;
+                    float angle = std::atan2(flightDir.y, flightDir.x) * 180.f / Const::PI;
                     float radius = m.getBodyWidth() * 0.5f;
                     float length = m.getTotalMass()
-                                 / (kPI * radius * radius * kw->projMaterial->density);
+                                 / (Const::PI * radius * radius * kw->projMaterial->density);
                     m_bullets.emplace_back(
                         worldHit,
                         m.getVelocity(),
@@ -172,8 +171,8 @@ void run(World& w, float dt) {
         if (!hi.projMaterial || !hi.plateMaterial || hi.impactSpeed_mps < 1.f) continue;
 
         // 能量阈值: <20J 不生成
-        float projMass = hi.projMaterial->density * kPI
-                       * hi.projRadius_m * hi.projRadius_m * hi.projLength_m;
+        float projMass = CylinderMassKg(hi.projMaterial->density,
+                                       hi.projRadius_m, hi.projLength_m);
         float eImpact = 0.5f * projMass * hi.impactSpeed_mps * hi.impactSpeed_mps;
         if (eImpact < 20.f) continue;
 

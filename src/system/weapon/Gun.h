@@ -3,6 +3,7 @@
 #include <vector>
 #include "AmmoType.h"
 #include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
+#include "core/Constants.h"          // Const::PI
 
 class Bullet;
 
@@ -91,7 +92,7 @@ public:
     // 开火沿此方向 (与炮管视觉一致)。
     sf::Vector2f barrelWorldDir(float shipWorldAngleRad) const {
         const float rad = shipWorldAngleRad
-                        + m_barrel.mountRotation_deg * 3.14159265f / 180.f
+                        + m_barrel.mountRotation_deg * Const::PI / 180.f
                         + m_localBearing;
         return sf::Vector2f(std::cos(rad), std::sin(rad));
     }

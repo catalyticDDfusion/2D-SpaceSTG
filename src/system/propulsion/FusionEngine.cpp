@@ -333,10 +333,5 @@ void FusionEngine::drawExhaust(sf::RenderTarget& target) {
     m_exhaust.draw(target);
 }
 
-void FusionEngine::drawSplashes(sf::RenderTarget& target,
-                                const std::vector<EnemySplashInfo>& enemies) const {
-    m_exhaust.drawSplashes(target, enemies);
-}
-
 float FusionEngine::getTanO() const { return m_exhaust.getTanO(); }
 float FusionEngine::getTanH() const { return m_exhaust.getTanH(); }
