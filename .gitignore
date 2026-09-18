@@ -33,37 +33,8 @@
 !assets/
 !assets/**/*
 
-# --- 第六步：白名单：开发工具 ---
-# ★ 注意：!tools/**/* 是"整个目录全开"，不是逐文件点名 —— 往 tools/ 里
-#   扔任何文件都会被自动追踪。data/**、assets/** 同理。临时/测试文件请放【顶层】，
-#   顶层只白名单了第二步那 4 个文件，其余天然被忽略，不用写任何例外规则。
-!tools/
-!tools/**/*
 
-# --- 第七步：白名单：重构工作区 codeRemake/ ---
-# ★ 必须先放行目录本身：git 无法重新包含「父目录已被排除」的文件 ——
-#   只写 !codeRemake/src/**/* 是无效的（第一步的 * 已排除 codeRemake/，
-#   git 根本不会向下遍历）。必须连同 codeRemake/ 一起放行。
-#
-# ★ 目录一旦放行，git 就会向下遍历，而第五步的 !assets/ 、!data/ 是
-#   【非锚定】模式（不带前导 / 即匹配任意层级）—— 它们会连带把
-#   codeRemake/assets/、codeRemake/data/ 这些【副本】一并放行。
-#   所以下面紧接着显式压回，靠"后出现的规则优先"生效。
-!codeRemake/
-!codeRemake/src/
-!codeRemake/src/**/*
-!codeRemake/*.md
-!codeRemake/CMakeLists.txt
-
-# ★ 副本目录 —— 唯一内容源是【仓库根】的同名目录，这里的副本不进版本控制：
-#   assets ≈24MB、SFML-3.1.0 ≈315MB。运行时由 codeRemake/CMakeLists.txt
-#   引用仓库根路径，改内容只改仓库根那一份。
-codeRemake/assets/
-codeRemake/data/
-codeRemake/SFML-3.1.0/
-codeRemake/build/
-
-# --- 第八步：构建产物目录 ---
+# --- 第六步：构建产物目录 ---
 #   build/ 整体不进仓库 —— 里面除 settings.txt 外都是产物：
 #     main.exe / libmain.dll.a / CMakeCache.txt / Makefile / CMakeFiles/ / buildBackups/
 #     data/ 与 assets/ — 由 CMake 从仓库根同步而来，勿在此编辑
@@ -73,18 +44,12 @@ codeRemake/build/
 #         git rm --cached build/data/settings.txt
 
 # ============================================================
-# 以下内容被自动排除，无需手动列举：
-#   build/      — CMake 构建产物（仅 data/ 与 assets/ 白名单放行）
-#   output/     — main.exe + SFML DLL
-#   SFML-3.1.0/ — Vendored 第三方库
-#   .vscode/    — IDE 配置
-#   .claude/    — Claude Code 个人设置
 #   memory/     — AI 记忆文件
 #   顶层的 space_stg.rar / test.cpp / smoke_*.cpp 等临时文件
 # ============================================================
 # ⚠️ 两条容易踩的坑：
 #
-# 1. 白名单是【目录粒度】。!tools/**/* 与 !build/data/** 是"该目录下全部追踪"，
+# 1. 白名单是【目录粒度】。!build/data/** 是"该目录下全部追踪"，
 #    不是逐文件点名。临时文件放这些目录里会静默进仓库 —— 放顶层就没这问题。
 #
 # 2. 规则只管【未追踪】文件。一个文件一旦被 git add 过，.gitignore 对它
