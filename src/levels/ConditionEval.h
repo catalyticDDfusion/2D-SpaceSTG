@@ -1,6 +1,6 @@
 #pragma once
 #include "LevelDef.h"
-#include "../ui/core/TelemetrySnapshot.h"
+#include "../contract/TelemetrySnapshot.h"
 
 // ============================================================
 // ConditionEval — 关卡条件判定

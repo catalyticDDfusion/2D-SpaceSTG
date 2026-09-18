@@ -44,8 +44,42 @@ target_include_directories(main PRIVATE
     "${CMAKE_SOURCE_DIR}/addon/fusion"
 )
 
+# ============================================================# 内容同步：仓库根 data/ 与 assets/ 是唯一内容源 → 同步到运行目录
 # ============================================================
-# SFML 依赖：两种来源自动切换（跨平台，不动同学的 Windows 工作流）
+# 为什么需要：运行时 cwd = 本构建目录，而代码里全是相对路径字面量
+#   "data/ships/…"（ShipConfigIO） / "data/modules/…"（ModuleDefIO）
+#   "data/missiles/…"（MissileRegistry） / "assets/*.frag"（Bloom / JetExhaust /
+#   SimpleExhaustRenderer / ExhaustImpingement） / "assets/*.ogg" 与 msyh.ttc
+#   ⇒ 内容必须躺在构建目录下，否则读不到。
+#
+# ★ settings.txt 是【运行时玩家状态】（GameSettings::save() 会覆写），
+#   不参与同步 —— 否则每次构建都会把玩家的相机设置重置回默认值。
+#   它只存在于运行目录，由游戏首次保存时自建。
+#
+# ★ 用 copy_directory 而非逐文件 GLOB：编辑器新建的模块 txt 无需重跑
+#   cmake 即可被同步（GLOB 是配置期求值，会漏掉新文件）。
+#   代价是新增 data/ 下的内容子目录时，要手动往下面列表里加一项。
+set(CONTENT_SUBDIRS data/ships data/modules data/missiles)
+
+set(_sync_cmds)
+foreach(_sub IN LISTS CONTENT_SUBDIRS)
+    list(APPEND _sync_cmds
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_SOURCE_DIR}/${_sub}" "${CMAKE_BINARY_DIR}/${_sub}")
+endforeach()
+list(APPEND _sync_cmds
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/assets" "${CMAKE_BINARY_DIR}/assets")
+
+# ALL 自定义目标：每次构建都会执行（POST_BUILD 只在 main 重链接时触发，
+# 改了 .frag / 配置 txt 却没动代码时会漏同步 → 跑的还是旧内容）。
+add_custom_target(sync_content ALL
+    ${_sync_cmds}
+    COMMENT "同步内容 data/ 与 assets/ → 运行目录"
+    VERBATIM)
+add_dependencies(main sync_content)
+
+# ============================================================# SFML 依赖：两种来源自动切换（跨平台，不动同学的 Windows 工作流）
 #   1) vendored 静态包 SFML-3.1.0/（Windows/MinGW 发布用，静态链接无需 DLL）
 #   2) 系统安装的 SFML（Linux 开发机，find_package 导入 target）
 # ============================================================

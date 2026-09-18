@@ -1,5 +1,5 @@
 #pragma once
-#include "ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullSection
+#include "../../contract/ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullSection
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <string>
@@ -68,6 +68,15 @@ public:
     sf::Vector2f LocalToWorld(sf::Vector2f local) const;
     sf::FloatRect GetAABB() const;
 
+    // ---- 质心 ----
+    // ★ 装甲位姿的枢轴是【船体原点】(ShipEntity::syncVisuals 传 hullOrigin())，
+    //   不是质心；两者差 Body::m_comLocal（随燃料消耗实时变化）。
+    //   凡是"按距离衰减"的算法（核弹）必须用质心，用 GetPosition() 会算错距离。
+    //   默认 {0,0} → 质心 = 装甲位姿（导弹这类无偏移体不必设置）。
+    void         SetCenterOfMassLocal(sf::Vector2f com) { m_comLocal = com; }
+    sf::Vector2f GetCenterOfMassLocal() const { return m_comLocal; }
+    sf::Vector2f GetCenterOfMassWorld() const { return LocalToWorld(m_comLocal); }
+
     // ---- 射线求交 (统一入口) ----
     std::vector<RayHit> IntersectRay(sf::Vector2f worldOrigin,
                                       sf::Vector2f worldVelocity) const;
@@ -80,8 +89,11 @@ public:
     void  SetSegmentLen(float l) { m_segmentLen = l; }
     float GetSegmentLen() const  { return m_segmentLen; }
 
-    // ---- 范围伤害 (热辐射均匀剥蚀甲块) ----
-    void AccumulateDamage(int plateIdx, float energy_J);
+    // ---- 范围伤害 (热辐射: 只剥蚀【受照面】那一侧甲块) ----
+    //   worldIncomingDir = 辐射来向 (由辐射源指向甲片, 不要求归一化)。
+    void AccumulateDamage(int plateIdx, float energy_J,
+                          sf::Vector2f worldIncomingDir);
+    // 本帧甲片损伤结算（模块失能判定）；名字里的 impulse 是历史遗留（冲量通道已移除）
     void FlushFrameImpulse();
 
     // ---- 船-船撞击塌板: 碰撞韧性耗尽 → 整板塌(毁所有块) → 从碰撞/渲染移除 ----
@@ -96,8 +108,21 @@ public:
                      float craterRadius_m, float craterDepth_m,
                      float spallRadius_m, float spallDepth_m);
 
-    // ---- 自适应射线数 ----
+    // ---- 自适应射线数 (尾焰：锥角固定，只求条数) ----
     int ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const;
+
+    // ---- 射线扇区 (核弹：瞄准质心、覆盖整船) ----
+    // 与 ComputeOptimalRayCount 的差别：那个只回答"这个锥角要几条射线"，
+    // 扇区位置由调用方自己摆；这里连【朝向 + 角宽 + 角步 + 射线长】一起给全，
+    // 因为核爆是各向同性、没有天然朝向，唯一正确的中心线就是"指向质心"。
+    struct RayFan {
+        float baseAngle = 0.f;   // 扇区中心线 (指向质心)
+        float span      = 0.f;   // 扇区总角宽 (rad) = 2R/d，上限 2π(内爆)
+        float step      = 0.f;   // 相邻射线夹角 = span / nRays
+        int   nRays     = 0;     // 0 = 退化装甲，调用方应跳过
+        float maxDist   = 0.f;   // 射线最大长度 (原点 → 最远甲片)
+    };
+    RayFan ComputeRayFan(sf::Vector2f worldOrigin) const;
 
     // ---- 访问 ----
     std::vector<ArmorPlate>&       GetPlates()       { return m_plates; }
@@ -130,4 +155,5 @@ private:
     sf::Vector2f m_pos;
     float        m_rot = 0.f;
     sf::Vector2f m_vel;
+    sf::Vector2f m_comLocal{0.f, 0.f};   // 质心相对装甲枢轴（= 船体原点）的偏移，装甲本地系
 };

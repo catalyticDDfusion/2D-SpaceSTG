@@ -1,8 +1,8 @@
 #pragma once
 #include "ShipCommand.h"
 #include "ShipCapabilities.h"
-#include "../ui/core/CommandQueue.h"
-#include "../ui/core/TelemetrySnapshot.h"
+#include "../contract/CommandQueue.h"
+#include "../contract/TelemetrySnapshot.h"
 #include "../shipyard/ShipConfig.h"   // ControlDef
 #include <SFML/Graphics.hpp>
 

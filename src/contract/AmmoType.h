@@ -1,5 +1,5 @@
 #pragma once
-#include "../armor/Material.h"
+#include "Material.h"
 #include "core/Constants.h"        // Const::PI
 #include <SFML/Graphics/Color.hpp>
 #include <vector>

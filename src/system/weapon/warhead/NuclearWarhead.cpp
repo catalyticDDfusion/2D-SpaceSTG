@@ -2,7 +2,7 @@
 #include "core/Constants.h"                  // Const::PI
 #include "../../armor/ArmorSystem.h"       // ArmorSystem (complete type)
 #include "../../../entities/Missile.h"     // Missile
-#include "../../../world/AreaDamage.h"   // AreaDamage::ProcessNuke
+#include "../../armor/NukeDamage.h"       // NukeDamage::ProcessNuke (射线式面积杀伤)
 #include "../../../world/ScreenFlash.h" // ScreenFlash (核爆白屏)
 #include "../../../world/music.h"        // SoundEffectPlayer (核弹音效内置)
 #include <cmath>
@@ -26,65 +26,22 @@ void NuclearWarhead::detonate(const DetonationContext& ctx) const {
     ScreenFlash::getInstance().trigger(ctx.position);
 
     // --- 收集范围内所有装甲 (平等遍历) ---
+    //   距离基准 = 质心（装甲位姿枢轴是船体原点，两者相差 Body::m_comLocal）。
     std::vector<ArmorSystem*> inRange;
     for (auto* armor : ctx.armorTargets) {
         if (!armor) continue;
-        float dx = ctx.position.x - armor->GetPosition().x;
-        float dy = ctx.position.y - armor->GetPosition().y;
-        float dp = std::sqrt(dx * dx + dy * dy);
+        const sf::Vector2f c = armor->GetCenterOfMassWorld();
+        const float dx = ctx.position.x - c.x;
+        const float dy = ctx.position.y - c.y;
+        const float dp = std::sqrt(dx * dx + dy * dy);
         if (dp < m_radius_m)
             inRange.push_back(armor);
     }
     if (!inRange.empty()) {
-        AreaDamage::ProcessNuke(ctx.position, m_yield_J, mass_kg,
+        NukeDamage::ProcessNuke(ctx.position, m_yield_J, mass_kg,
                                 m_etaKinetic, inRange);
     }
 
-    // --- 链式反应：每甲片投影面积 × 平方反比 ---
-    for (auto& other : ctx.missiles) {
-        if (other.isDead()) continue;
-
-        auto& armor = other.getArmor();
-        float aRad = armor.GetRotation() * Const::PI / 180.f;
-        float aCos = std::cos(aRad), aSin = std::sin(aRad);
-
-        auto& plates = armor.GetPlates();
-        for (size_t pi = 0; pi < plates.size(); ++pi) {
-            auto& plate = plates[pi];
-            if (plate.IsDestroyed()) continue;
-
-            sf::Vector2f lc = (plate.localA + plate.localB) * 0.5f;
-            sf::Vector2f wc = armor.LocalToWorld(lc);
-
-            float dx = wc.x - ctx.position.x;
-            float dy = wc.y - ctx.position.y;
-            float d2 = dx * dx + dy * dy;
-            if (d2 < 1.f) d2 = 1.f;
-            float dist = std::sqrt(d2);
-            if (dist >= m_radius_m) continue;
-
-            sf::Vector2f dn(dx / dist, dy / dist);
-
-            // 甲片法向量 (local → world)
-            sf::Vector2f edge = plate.localB - plate.localA;
-            sf::Vector2f ln(-edge.y, edge.x);
-            float nl = std::sqrt(ln.x * ln.x + ln.y * ln.y);
-            if (nl < 1e-9f) continue;
-            ln /= nl;
-            sf::Vector2f wn(ln.x * aCos - ln.y * aSin,
-                            ln.x * aSin + ln.y * aCos);
-
-            float facing = wn.x * dn.x + wn.y * dn.y;
-            if (facing <= 0.f) continue;  // 背面
-
-            float projArea = plate.length * facing;
-            float flux = m_yield_J * 0.5f / (4.f * Const::PI * d2);
-            float energy = flux * projArea;
-
-            // 热辐射均匀剥蚀甲块
-            armor.AccumulateDamage(static_cast<int>(pi), energy);
-        }
-
-        armor.FlushFrameImpulse();
-    }
+    // ★ 导弹不在此单独结算：ArmorTargets::build 已把存活导弹的装甲并入
+    //   armorTargets（见 SolidImpact.cpp），上面这轮射线扇区已覆盖它们。
 }

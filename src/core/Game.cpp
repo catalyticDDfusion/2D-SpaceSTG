@@ -40,12 +40,33 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
         levelSelect->setWindow(&window);
         levelSelect->setOnBack([&fsm]() { fsm.pop(); });   // 选关 Esc/Return → 回主菜单
         levelSelect->setOnSelectLevel([&fsm, &window](int levelId) {
-            // 清空(主菜单/选关)整栈后，Playing 作为根状态进入游戏；
-            // 之后暂停→回主菜单的既有 double-pop + buildMainMenu 逻辑可正常工作。
+            // 清空(主菜单/选关)整栈后，Playing 作为根状态进入游戏。
             fsm.clear();
             auto playing = std::make_unique<PlayingState>();
             playing->setWindow(&window);
             playing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
+
+            // ── Playing 的导航接线 ──
+            // ★ Playing 自己不认识 StateMachine / Game / PausedState，只上报"想暂停 /
+            //   想回主菜单"，怎么切栈在这里决定 —— 与主菜单、选关、编辑器同一套模式。
+            //   回调引用捕获常驻的 fsm/window（Game 成员，生命周期 > 状态机栈内容），
+            //   因此"pop 会销毁 Playing"波及不到回调本身。
+            playing->setOnPause([&fsm, &window]() {
+                auto paused = std::make_unique<PausedState>();
+                paused->setOnResume([&fsm]() { fsm.pop(); });   // Paused → Playing
+                paused->setOnReturnToMenu([&fsm, &window]() {
+                    fsm.pop();   // Paused
+                    fsm.pop();   // Playing
+                    Game::buildMainMenu(fsm, window);   // 复用 Game 的装配（含 Ship Editor）
+                });
+                paused->layoutForWindow(window);
+                fsm.push(std::move(paused));
+            });
+            playing->setOnQuitToMenu([&fsm, &window]() {
+                fsm.pop();       // Playing
+                Game::buildMainMenu(fsm, window);
+            });
+
             fsm.push(std::move(playing));
         });
         fsm.push(std::move(levelSelect));

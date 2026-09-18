@@ -2,11 +2,11 @@
 #include "HudWindow.h"
 #include "ReactorTelegraph.h"
 #include "Widget.h"
-#include "core/CommandQueue.h"
+#include "../contract/CommandQueue.h"
 #include "core/Control.h"
 #include "core/Instrument.h"
 #include "core/Panel.h"
-#include "core/TelemetrySnapshot.h"
+#include "../contract/TelemetrySnapshot.h"
 #include <SFML/Graphics.hpp>
 #include <cstdio>
 #include <memory>

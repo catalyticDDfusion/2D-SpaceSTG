@@ -2,7 +2,7 @@
 #include "TrackStore.h"
 #include "FireBatch.h"
 #include "../shipyard/ShipConfig.h"   // CombatDef
-#include "../system/weapon/MissileAmmoType.h"   // MissileTuning
+#include "../contract/MissileAmmoType.h"   // MissileTuning
 #include <SFML/System/Vector2.hpp>
 #include <vector>
 #include <unordered_map>

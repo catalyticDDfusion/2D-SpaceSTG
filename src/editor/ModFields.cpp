@@ -2,7 +2,7 @@
 #include "../shipyard/MissileRegistry.h"
 #include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
-#include "../system/armor/Material.h"   // materialNameStr
+#include "../contract/Material.h"   // materialNameStr
 #include "../system/fluid/Tank.h"       // TankCapacityKg
 #include <algorithm>
 #include <cstring>

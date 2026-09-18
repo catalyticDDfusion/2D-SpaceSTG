@@ -1,5 +1,5 @@
 #pragma once
-#include "../../armor/Material.h"
+#include "../../../contract/Material.h"
 #include "Warhead.h"
 
 // ============================================================

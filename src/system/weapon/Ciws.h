@@ -2,7 +2,7 @@
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include "Gun.h"
-#include "AmmoType.h"
+#include "../../contract/AmmoType.h"
 #include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
 
 class Missile;

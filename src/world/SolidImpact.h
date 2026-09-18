@@ -33,4 +33,31 @@ struct World {
 // 一帧的弹道-甲片物理：导弹近炸/碰炸/动能蜕皮 → 弹丸-甲片 → 破片生成 → 破片-甲片。
 void run(World& w, float dt);
 
+// ============================================================
+// ArmorTargets — 本帧的装甲目标集合
+// ============================================================
+// ★ 存在的理由：**"核爆能炸到谁"曾经有两份独立实现** —— 本模块内为弹头自决
+//   组装一份，PlayingState::detonateBeamNukes 为空格手动引爆又伸手进
+//   m_playerShip / m_enemies / m_missiles 挑一份。两份口径只能靠注释对齐，
+//   改动时极易漏掉一边（漏掉 = 空格引爆的核弹少炸一条船，且不报错）。
+//   现在装配只有这一处，两条引爆路径共用。
+//
+// 分三路而非一锅，是因为弹丸-甲片判定要区分阵营：
+//   enemy / player  存活舰船装甲 + 各自阵营的导弹装甲（导弹按 ownerType 并入）
+//   wreck           残骸装甲（owner 中立）——★ 绝不并入存活侧，否则 all 会重复计数
+//   all             三路并集，顺序 = enemy + player + wreck，供核爆扫场用
+// ProcessNuke 逐目标独立结算（无遮挡/无提前退出），故只对【重复】敏感，对顺序不敏感。
+
+struct ArmorTargets {
+    std::vector<ArmorSystem*> enemy;
+    std::vector<ArmorSystem*> player;
+    std::vector<ArmorSystem*> wreck;
+    std::vector<ArmorSystem*> all;
+
+    // 从世界视图装配。导弹只并入还活着的（死弹不参与爆炸伤害）。
+    // ★ 收 World&（非 const）：World 的成员全是非 const 引用（它就是"本帧世界的
+    //   可变视图"），且导弹装甲要走非 const 的 getArmor() 才能拿到 ArmorSystem*。
+    static ArmorTargets build(World& w);
+};
+
 }

@@ -1,0 +1,19 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 6
+[module]
+id = "mag_universal_eEG"
+name = "mag_universal_eEG"
+role = Magazine
+shape = Rect
+hw = 10
+hh = 8
+bottomHW = 0
+material = Aluminum
+thickness = 0.02
+color = 200,200,200
+type = Ammo
+canCookoff = false
+[module.magazine]
+mission = AntiShip
+canBeamRiding = false
+candidates = "N_ASV", "KE_IV"

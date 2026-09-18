@@ -1,7 +1,7 @@
 #pragma once
 #include <SFML/Graphics.hpp>
 #include "core/Control.h"
-#include "core/TelemetrySnapshot.h"
+#include "../contract/TelemetrySnapshot.h"
 #include "Widget.h"   // TextRender（档位名）
 
 // ============================================================

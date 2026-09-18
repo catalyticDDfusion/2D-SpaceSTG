@@ -1,5 +1,5 @@
 #pragma once
-#include "../../armor/Material.h"   // Material, Materials
+#include "Material.h"   // Material, Materials
 
 // ============================================================
 // WarheadDef — 战斗部定义（配置层纯数据）

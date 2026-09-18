@@ -1,0 +1,118 @@
+# Space STG ship config (written by ShipConfigIO::save)
+version = 7
+prefabId = "enemy_standard"
+name = "Enemy Fighter"
+baseClass = Rocket
+structureMass = 0
+maxAngularVel = 240
+angularAccel = 360
+reactionWheelTorque = 0
+blockWidth = 0.1
+armorSegmentLen = 10
+colliderW = 40
+colliderH = 40
+hasCrew = false
+crewHP = 100
+canTrackTarget = false
+radarRange = 0
+hasECM = false
+hasDecoy = false
+canRepair = false
+forceNoRadar = false
+forceNoECM = false
+reflective = REF_off
+[layer]
+material = Steel
+thickness = 0.02
+[layer.section]
+yStart = -50
+yEnd = -50
+wStart = 0
+wEnd = 20
+[layer.section]
+yStart = -50
+yEnd = 50
+wStart = 20
+wEnd = 20
+[layer]
+material = Steel
+thickness = 0.2
+[layer.section]
+yStart = -48
+yEnd = -48
+wStart = 0
+wEnd = 18
+[layer.section]
+yStart = -48
+yEnd = 50
+wStart = 18
+wEnd = 18
+[mount]
+module = "tank_h2o"
+cx = 0
+cy = 10
+rotation = 0
+hw = 7
+hh = 20
+[mount]
+module = "engine_chem_eER"
+cx = 0
+cy = 39
+rotation = 0
+[mount]
+module = "launcher_fast_eER"
+cx = -10
+cy = -15
+rotation = 0
+[mount]
+module = "mag_universal_eER"
+cx = 0
+cy = -19
+rotation = 0
+[mount.slot]
+missile = "N_ASV"
+count = 64
+[mount.slot]
+missile = "KE_IV"
+count = 256
+[mount]
+module = "launcher_fast_eER"
+cx = 10
+cy = -15
+rotation = 0
+[mount]
+module = "nozzle_eEG"
+cx = 0
+cy = 46
+rotation = 0
+[mount]
+module = "newmodule_2"
+cx = 11
+cy = -30
+rotation = 90
+arcStart = -90
+arcEnd = 90
+[mount.slot]
+ammo = -1
+[mount]
+module = "newmodule_2"
+cx = -11
+cy = -30
+rotation = -90
+arcStart = -90
+arcEnd = 90
+[mount.slot]
+ammo = -1
+[combat]
+phi = 0.2
+ciwsMaxTime = 4
+interceptorMinRange_m = 800
+gunAlignTolerance_deg = 15
+asmSalvoCount = 4
+maxBatchesPerShip = 1
+maxBatchesGlobal = 2
+batchSize = 2
+[control]
+throttleMin = 0.25
+throttleMax = 4
+afterburnerMax = 1

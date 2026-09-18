@@ -12,8 +12,8 @@ class ArmorSystem;
 struct DetonationContext {
     sf::Vector2f position;                       // 爆心世界坐标
     sf::Vector2f velocity;                       // 爆炸初速 (用于视觉漂移)
-    const std::vector<ArmorSystem*>& armorTargets; // 范围内所有装甲
-    std::list<Missile>& missiles;              // 链式反应目标
+    const std::vector<ArmorSystem*>& armorTargets; // 范围内所有装甲（★ 已含存活导弹）
+    std::list<Missile>& missiles;              // 同场其它导弹（当前无消费者，留白）
     int ownerType = 0;                           // 0=player, 1=enemy
 };
 

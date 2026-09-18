@@ -1,6 +1,6 @@
 #pragma once
-#include "../armor/Material.h"
-#include "warhead/WarheadDef.h"
+#include "Material.h"
+#include "WarheadDef.h"
 #include <SFML/Graphics/Color.hpp>
 #include <SFML/System/Vector2.hpp>
 #include <cstdint>

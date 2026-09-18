@@ -1,5 +1,5 @@
 #pragma once
-#include "../system/weapon/MissileAmmoType.h"   // MissileTuning / FuzeMode
+#include "../contract/MissileAmmoType.h"   // MissileTuning / FuzeMode
 #include <SFML/System/Vector2.hpp>
 
 // ============================================================

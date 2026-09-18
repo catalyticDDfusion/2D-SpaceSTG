@@ -1,6 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
-#include "CommandQueue.h"
+#include "../../contract/CommandQueue.h"
 
 // ============================================================
 // UIControl — 输入元素基类 (只写)

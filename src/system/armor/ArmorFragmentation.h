@@ -1,5 +1,5 @@
 #pragma once
-#include "Material.h"
+#include "../../contract/Material.h"
 
 // ============================================================
 // ArmorFragmentation — 基于物理的破片/崩落/等离子体计算

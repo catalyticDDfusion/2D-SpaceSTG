@@ -1,7 +1,7 @@
 #include "ShipShipCollision.h"
 #include "../core/Body.h"
 #include "../system/armor/ArmorSystem.h"
-#include "ArmorCollision.h"  // LineSegmentIntersect / HitResult
+#include "../system/armor/ArmorCollision.h"  // LineSegmentIntersect / HitResult
 #include <SFML/System/Vector2.hpp>
 #include <cmath>
 #include <utility>

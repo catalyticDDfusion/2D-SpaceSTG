@@ -1,31 +1,17 @@
 #pragma once
 #include <cstdint>
-#include "../armor/ModuleLink.h"   // ModuleLink (模块健康门控储罐)
-#include "core/Constants.h"         // Const::PI
+#include "../armor/ModuleLink.h"          // ModuleLink (模块健康门控储罐)
+#include "../../contract/FluidType.h"     // FluidType, FluidDensityKgM3
+#include "core/Constants.h"               // Const::PI
 
 // ============================================================
-// FluidType — 流体种类
-// ============================================================
-enum class FluidType : uint8_t {
-    Deut,     // 氘 (聚变燃料)
-    H2O,      // 水 (推进剂/加力冷却)
-};
-
-// ============================================================
-// 流体密度 + 储罐容积 —— 硬件定义容量
+// 储罐几何 —— 硬件定义容量
 // ============================================================
 // 储罐容量 = 胶囊体积(模块宽×长) × 密度，取代预制数值。
 // ShipHardware::Build 装配时按模块几何推导；编辑器同样用它显示只读容量。
+// （FluidType / FluidDensityKgM3 已拆到 contract/FluidType.h —— 那两个是
+//   配置里写的词汇，本文件剩下的都是"储罐怎么算"的几何。）
 // ============================================================
-
-inline float FluidDensityKgM3(FluidType t) {
-    switch (t) {
-    case FluidType::Deut:    return 200.f;    // 液态氘（~200 kg/m³）
-    case FluidType::H2O:     return 1000.f;   // 液态水
-    }
-    return 1000.f;
-}
-
 // 胶囊体积 (m³)：两头半球(直径=宽 width) + 中间圆柱(长 length − 宽)。
 // V = (w/2)³·4π/3 + (l−w)·π·(w/2)² ；矮罐 (l<w) 按纯球处理
 inline float CapsuleVolumeM3(float width, float length) {
