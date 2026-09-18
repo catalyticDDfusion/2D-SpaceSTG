@@ -44,6 +44,8 @@ public:
     // 质心相对船体原点偏移（本地坐标，在装甲本地系，船头=-y）。★ position 即质心（世界坐标），
     // 船体原点（渲染/装甲枢轴）= position + rotate(−m_comLocal, angle+90)。由质量模型喂入。
     void setComLocal(sf::Vector2f com) { m_comLocal = com; }
+    // 读出质心偏移（本地系），供装甲等"需要知道质心在哪"的子系统同步
+    sf::Vector2f getComLocal() const { return m_comLocal; }
     // 船体原点（渲染/装甲/武器挂架枢轴）世界坐标；当调用方需要"船体"而非"质心"时用此。
     sf::Vector2f hullOrigin() const;
     // 绕质心的转动惯量 (kg·m²)，由质量模型喂入（随燃料消耗变化）

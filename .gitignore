@@ -23,24 +23,54 @@
 !addon/
 !addon/**/*
 
-# --- 第五步：白名单：舰船配置数据（唯一数据源） ---
+# --- 第五步：白名单：内容与运行时资源（唯一数据源，均位于仓库根） ---
+#   data/   — 舰船/模块/导弹配置 txt（ShipConfigIO / ModuleDefIO / MissileRegistry 读取）
+#   assets/ — 字体/音效 + 4 个 GLSL shader
+#   ★ 二者由 CMake 在构建时同步进 build/（= 运行时工作目录）。
+#     **不要在 build/ 下编辑内容** —— 那里的副本会被下一次构建覆盖。
 !data/
 !data/**/*
+!assets/
+!assets/**/*
 
 # --- 第六步：白名单：开发工具 ---
 # ★ 注意：!tools/**/* 是"整个目录全开"，不是逐文件点名 —— 往 tools/ 里
-#   扔任何文件都会被自动追踪。build/data/** 同理。临时/测试文件请放【顶层】，
+#   扔任何文件都会被自动追踪。data/**、assets/** 同理。临时/测试文件请放【顶层】，
 #   顶层只白名单了第二步那 4 个文件，其余天然被忽略，不用写任何例外规则。
 !tools/
 !tools/**/*
 
-# --- 第七步：白名单：运行时资源与舰船数据（build 下实际加载） ---
-!build/
-build/*
-!build/data/
-!build/data/**
-!build/assets/
-!build/assets/**
+# --- 第七步：白名单：重构工作区 codeRemake/ ---
+# ★ 必须先放行目录本身：git 无法重新包含「父目录已被排除」的文件 ——
+#   只写 !codeRemake/src/**/* 是无效的（第一步的 * 已排除 codeRemake/，
+#   git 根本不会向下遍历）。必须连同 codeRemake/ 一起放行。
+#
+# ★ 目录一旦放行，git 就会向下遍历，而第五步的 !assets/ 、!data/ 是
+#   【非锚定】模式（不带前导 / 即匹配任意层级）—— 它们会连带把
+#   codeRemake/assets/、codeRemake/data/ 这些【副本】一并放行。
+#   所以下面紧接着显式压回，靠"后出现的规则优先"生效。
+!codeRemake/
+!codeRemake/src/
+!codeRemake/src/**/*
+!codeRemake/*.md
+!codeRemake/CMakeLists.txt
+
+# ★ 副本目录 —— 唯一内容源是【仓库根】的同名目录，这里的副本不进版本控制：
+#   assets ≈24MB、SFML-3.1.0 ≈315MB。运行时由 codeRemake/CMakeLists.txt
+#   引用仓库根路径，改内容只改仓库根那一份。
+codeRemake/assets/
+codeRemake/data/
+codeRemake/SFML-3.1.0/
+codeRemake/build/
+
+# --- 第八步：构建产物目录 ---
+#   build/ 整体不进仓库 —— 里面除 settings.txt 外都是产物：
+#     main.exe / libmain.dll.a / CMakeCache.txt / Makefile / CMakeFiles/ / buildBackups/
+#     data/ 与 assets/ — 由 CMake 从仓库根同步而来，勿在此编辑
+#   ★ build/data/settings.txt 是【运行时玩家状态】（GameSettings::save() 覆写）。
+#     它历史上被跟踪过，而 .gitignore 对【已跟踪】文件无效 —— 若要按产物处理，
+#     必须显式解除跟踪（改本文件没用）：
+#         git rm --cached build/data/settings.txt
 
 # ============================================================
 # 以下内容被自动排除，无需手动列举：

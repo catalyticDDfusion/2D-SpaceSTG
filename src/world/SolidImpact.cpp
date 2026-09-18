@@ -1,6 +1,6 @@
 #include "SolidImpact.h"
 #include "core/Constants.h"   // Const::PI
-#include "ArmorCollision.h"
+#include "../system/armor/ArmorCollision.h"
 #include "../system/weapon/warhead/KineticWarhead.h"
 #include "music.h"  // SoundEffectPlayer (命中音)
 #include <functional>
@@ -31,28 +31,43 @@ constexpr int FRAG_NEUTRAL_OWNER = -2;
 
 namespace solidImpact {
 
+// ── 装甲目标集合装配（核爆口径的唯一出处，见 SolidImpact.h）──
+ArmorTargets ArmorTargets::build(World& w) {
+    ArmorTargets t;
+    t.enemy  = w.enemyShipArmors;
+    t.player = w.playerShipArmors;
+    t.wreck  = w.wreckShipArmors;
+
+    // 导弹装甲按阵营并入左右两路（导弹无残骸，故 wreck 不参与）
+    for (auto& m : w.missiles) {
+        if (m.isDead()) continue;
+        if (m.ownerType != 0)
+            t.enemy.push_back(&m.getArmor());
+        else
+            t.player.push_back(&m.getArmor());
+    }
+
+    // 扫场目标 = 三路并集。★ 顺序保持 enemy + player + wreck（wreck 未并入存活侧，
+    //   故不会重复计数）。
+    t.all.reserve(t.enemy.size() + t.player.size() + t.wreck.size());
+    t.all.insert(t.all.end(), t.enemy.begin(),  t.enemy.end());
+    t.all.insert(t.all.end(), t.player.begin(), t.player.end());
+    t.all.insert(t.all.end(), t.wreck.begin(),  t.wreck.end());
+    return t;
+}
+
 void run(World& w, float dt) {
     auto& m_bullets   = w.bullets;
     auto& m_fragments = w.fragments;
     auto& m_missiles  = w.missiles;
 
-    // ── 装甲目标列表：舰船(传入) + 导弹装甲(按阵营并入) ──
-    std::vector<ArmorSystem*> enemyArmors = w.enemyShipArmors;
-    std::vector<ArmorSystem*> playerArmorList = w.playerShipArmors;
-    std::vector<ArmorSystem*> wreckArmors = w.wreckShipArmors;   // 残骸(中性, 导弹无残骸不需并入)
-    for (auto& m : m_missiles) {
-        if (m.isDead()) continue;
-        if (m.ownerType != 0)
-            enemyArmors.push_back(&m.getArmor());
-        else
-            playerArmorList.push_back(&m.getArmor());
-    }
-
-    // 导弹爆炸伤害目标列表（保留，核战斗部仍然扫全场；本次把残骸纳入 → 核弹能炸残骸）
-    std::vector<ArmorSystem*> allTargets;
-    allTargets.insert(allTargets.end(), enemyArmors.begin(), enemyArmors.end());
-    allTargets.insert(allTargets.end(), playerArmorList.begin(), playerArmorList.end());
-    allTargets.insert(allTargets.end(), wreckArmors.begin(), wreckArmors.end());
+    // ── 装甲目标列表：一次装配，弹丸-甲片判定与核爆扫场共用 ──
+    // 非 const：ProcessFrameFiltered 收 non-const 引用（它会写命中结果回去）。
+    ArmorTargets targets = ArmorTargets::build(w);
+    std::vector<ArmorSystem*>& enemyArmors  = targets.enemy;
+    std::vector<ArmorSystem*>& playerArmors = targets.player;
+    std::vector<ArmorSystem*>& wreckArmors  = targets.wreck;
+    const std::vector<ArmorSystem*>& allTargets = targets.all;
 
     // ── 导弹：近炸(自决) + 碰炸(委托板级求交) ──
     for (auto& m : m_missiles) {
@@ -150,7 +165,7 @@ void run(World& w, float dt) {
     std::function<bool(const Bullet&)> enemyBulletFilter = [](const Bullet& b) {
         return b.getOwnerType() != 0;
     };
-    auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmorList, enemyBulletFilter, dt);
+    auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmors, enemyBulletFilter, dt);
     // 命中音效：每个命中播一次
     for (int i = 0; i < static_cast<int>(hits_enemyToPlayer.size()); ++i)
         SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
@@ -263,7 +278,7 @@ void run(World& w, float dt) {
         CollisionSystem fragCs;
         std::function<bool(const Bullet&)> fragFilter = [](const Bullet&) { return true; };
         fragCs.ProcessFrameFiltered(m_fragments, enemyArmors, fragFilter, dt);
-        fragCs.ProcessFrameFiltered(m_fragments, playerArmorList, fragFilter, dt);
+        fragCs.ProcessFrameFiltered(m_fragments, playerArmors, fragFilter, dt);
         fragCs.ProcessFrameFiltered(m_fragments, wreckArmors, fragFilter, dt);
     }
 }

@@ -1,7 +1,6 @@
 #include "Missile.h"
 #include "core/Constants.h"   // Const::PI
 #include "../world/effects.h"
-#include "../world/AreaDamage.h"
 #include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../world/SimpleExhaustRenderer.h"
 #include "../world/ShipRenderer.h"

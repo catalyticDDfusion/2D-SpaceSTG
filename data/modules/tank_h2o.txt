@@ -1,0 +1,17 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 6
+[module]
+id = "tank_h2o"
+name = "tank_h2o"
+role = Tank
+shape = Oct
+bottomHW = 0
+material = Steel
+thickness = 0.005
+color = 200,200,200
+type = PowerStorage
+canCookoff = false
+[module.tank]
+fluid = H2O
+priority = 0
+reserveFraction = 0.1

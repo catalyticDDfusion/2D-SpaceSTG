@@ -289,13 +289,13 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     target.draw(va, plumeStates);
 
     // ==========================================================
-    // Step 9: Bloom 泛光 (通用 BloomRenderer)
+    // Step 9: Bloom 泛光 (通用 BloomRenderer) —— 未注入则不画
     // ==========================================================
-    if (!m_bloom) {
-        static BloomRenderer internalBloom;
-        m_bloom = &internalBloom;
-    }
-    {
+    // ★ 这里以前有个兜底：m_bloom 为空就造一个函数级 static BloomRenderer。
+    //   那等于把渲染器藏在 sim 层的函数静态里 —— 首次调用即永久存活、绕开所有
+    //   生命周期管理，而且和外部注入的那个是两个实例（各自持有 RT/着色器）。
+    //   注入点只有一个：PlayingState 给玩家船 setBloom。没注入就是不画泛光。
+    if (m_bloom) {
         float bloomSum = m_I0_H + m_I0_O + m_I0_Br;
         float bloomMax = (bloomSum > 0.f) ? std::log10(1.f + bloomSum) : 0.f;
         if (bloomMax > 0.f) {

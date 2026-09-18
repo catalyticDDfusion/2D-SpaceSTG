@@ -7,6 +7,10 @@
 #include "../ui/Ui.h"
 #include "../ui/LevelEndPanel.h"
 #include "../world/Bloom.h"
+#include "../world/BattleWorld.h"
+#include "../world/Camera.h"
+#include "../world/PlayingRenderer.h"
+#include "../world/PhysicsStep.h"
 #include "../world/aimBox.h"
 
 #include "../world/SimpleExhaustRenderer.h"
@@ -15,9 +19,10 @@
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
 #include "../shipyard/ShipConfigIO.h"
-#include "../levels/LevelDirector.h"
-#include "../levels/LevelResult.h"
+#include "../levels/LevelDef.h"
+#include "../levels/LevelSession.h"
 #include <SFML/System/Clock.hpp>
+#include <functional>
 #include <list>
 #include <vector>
 #include <memory>
@@ -38,94 +43,60 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    const sf::View& getGameView() const { return m_gameView; }
-    sf::View&       getGameViewRef()    { return m_gameView; }
-    sf::RenderWindow* getWindow()       { return m_window; }
+    // 窗口由 Game 在 push 前注入（唯一需要外部接线的东西；状态间切换全走导航回调）
     void setWindow(sf::RenderWindow* w) { m_window = w; }
 
-    // 关卡：由 Game 在 push 前设置，onEnter → initWorld 按此查表生成。
+    // 关卡：由 Game 在 push 前设置，onEnter → initWorld 按此查表生成
     void setLevelId(int id) { m_levelId = id; }
 
-    // 供 PlayingState::handleEvent 中 lambda 访问
-    ShipPlayer* getPlayer() const { return m_playerShip.get(); }
+    // ── 导航回调（由 Game 接线，见 Game::buildMainMenu）──
+    // 本状态不认识 StateMachine / Game / PausedState，只说"我想暂停 / 我想回主菜单"。
+    // 空则说明没接，对应按键不响应。
+    void setOnPause(std::function<void()> cb)      { m_onPause = std::move(cb); }
+    void setOnQuitToMenu(std::function<void()> cb) { m_onQuitToMenu = std::move(cb); }
 
 private:
     sf::RenderWindow* m_window = nullptr;
 
+    std::function<void()> m_onPause;
+    std::function<void()> m_onQuitToMenu;
+
     int m_levelId = 0;              // 关卡 id（Levels::findLevel 的查找键）
 
-    // 关卡推进器：并行双轨（教学步骤 + 结束判定），运行状态由它自己持有，
-    // 不写回关卡表（表是进程级 static，重开关卡会残留）。
-    Levels::LevelDirector m_levelDirector;
+    // 用时累计 / 余韵倒计时 / 定格 / 结算数据 / 关卡推进器都在这里 ——
+    // 本状态只问它"这一局该停了没"，不自己记时间。时间轴见 levels/LevelSession.h。
+    Levels::LevelSession m_level;
 
-    // ── 关卡结算统计 ──
-    // 采样点 = 关卡刚结束的那一帧（LevelDirector::update 返回 true），一局只采一次，
-    // 之后冻结。数据的消费（结算界面）未做 —— 本状态只负责填好并留住它。
-    float               m_elapsed_s = 0.f;   // 模拟时间累计（暂停期间本状态不更新 → 不计）
-    Levels::LevelResult m_levelResult;
+    // 世界视图 + UI 视图 + zoom + look-ahead 阻尼偏移的唯一持有者。见 world/Camera.h。
+    Camera m_camera;
 
-    // ── 结算定格 ──
-    // 本局结束 → 世界再正常跑 m_endDelay_s（余韵）→ 归零即 m_worldFrozen
-    // → update 整体短路（世界停摆，只走 render）→ 画结算面板。
-    float m_endDelay_s   = 0.f;     // 距定格的剩余秒数，>0 表示还在余韵里
-    bool  m_worldFrozen  = false;   // 已定格：世界不再推进
-    bool  m_endTriggered = false;   // 本局结束已触发（防重复采数/重起倒计时）
-    bool  m_playerLost   = false;   // 触发时玩家已阵亡 → 任务失败（阵亡即败，互毁也算败）
-
-    sf::View m_gameView;
-    sf::View m_uiView;
-    float m_currentZoom = 1.0f;
-    sf::Vector2f m_camOffset{0.f, 0.f};   // ★ 阻尼后的鼠标 look-ahead 偏移（相对玩家，不是绝对中心）
-                                          //   只阻尼偏移量：若改成阻尼绝对中心，一阶滞后会产生 v·τ 的
-                                          //   稳态偏移（方向 = 速度方向）→ 船朝世界速度方向漂。
+    // ── 系统 ──
+    // ★ m_physics 声明在 m_world 【之前】是有意的：它持有尾焰遮挡表，而玩家推进系统
+    //   存的是该表的地址（见 spawnPlayer）。成员按【声明逆序】析构，排在这个位置
+    //   才会 m_world 先析构（玩家先走），指针随玩家一起消失。
+    PhysicsStep m_physics;
 
     // ── 游戏世界 ──
-    std::unique_ptr<ShipPlayer> m_playerShip;
-    std::list<ShipEnemy> m_enemies;
-    std::vector<Bullet> m_bullets;
-    std::vector<Bullet> m_fragments;       // 破片 (复用 Bullet, 短寿命)
-    std::list<Missile> m_missiles;
+    // 实体容器 + 舰船配置文档；含"文档必须比实体活得久"的声明顺序约束，
+    // 见 world/BattleWorld.h。物理 / 渲染 / 回收三个模块都只看它。
+    BattleWorld m_world;
     GameUI m_ui;
-    int m_bulletId = 0;
-    std::mt19937 m_rng{42};               // 破片生成 RNG (固定种子可复现)
-
-    // ── 舰船配置文档（运行时持有）──
-    // doc 全程成员持有：cfg 的 const char* 指向 strings 池，
-    // 舰船存续期间 doc 必须存活（Gun/Ciws/Magazine/ArmorSystem 拷贝了这些指针）。
-    ShipConfigIO::ShipDocument m_playerCfgDoc;   // initWorld 落位的运行时文档
-    // 敌舰文档：每条敌舰一份（不同 prefab 的 const char* 各指向自己的 strings 池）。
-    // 元素必须先定容再 load —— 定容后不再扩容，strings(deque) 元素地址稳定，
-    // 敌舰存续期间本 vector 必须保持存活（Gun/Ciws/Magazine 拷贝了这些指针）。
-    std::vector<ShipConfigIO::ShipDocument> m_enemyCfgDocs;
 
     // ── Cmd 层 ──
     PlayerCmd m_playerCmd;
     EnemyCmd  m_enemyCmd;
 
-    // ── 系统 ──
+    // ── 世界表现系统 ──
     BloomRenderer         m_bloom;
     ParticleSystem        m_particles;
+    SimpleExhaustRenderer m_simpleExhaust;
+    ExhaustImpingement    m_impingement;
 
-    SimpleExhaustRenderer  m_simpleExhaust;
-    ExhaustImpingement     m_impingement;
-
-    // 尾焰遮挡(阴影): 每帧由 m_impingement 数据重建, 玩家尾焰(JetExhaust)读取
-    std::vector<ExhaustOccluder> m_exhaustOccluders;
-
-    // ── 瞄准框 ──
-    enemyAimBox           m_enemyAimBox;
-    enemyMissileAimBox    m_enemyMissileAimBox;
-    playerMissileBox      m_playerMissileBox;
-    playerBox             m_playerBox;
-    debrisBox             m_debrisBox;   // 残骸(敌舰死后中立目标)
-    levelTargetBox        m_levelTargetBox;  // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
-    MouseCrosshair        m_mouseCrosshair;
-
-    // 核爆白屏：全屏白幕（峰值/衰减由 ScreenFlash 单例算，这里只管铺满窗口）
-    sf::RectangleShape    m_flashRect;
+    PlayingRenderer m_renderer;
 
     // ── 关卡文字 ──
-    // m_levelStepText 画当前教学步骤；m_endPanel 画结算面板（右下大斜切 + 飞入）。
+    // ★ 这两个不归渲染器所有：m_endPanel 还要接事件（handleEvent 转发）与推进飞入
+    //   动画（update），m_levelStepText 的文字由当前步骤指针决定。
     TextRender            m_levelStepText;
     LevelEndPanel         m_endPanel;
 
@@ -137,16 +108,16 @@ private:
     int   m_ringCount = 0;
     float m_fps = 0.f;
 
-    // ── 预计算鼠标坐标（每帧一次，避免 OS 重复查询）──
-    sf::Vector2f m_mouseWorld;  // 游戏世界坐标
+    sf::Vector2f m_mouseWorld;    // 本帧鼠标世界坐标（每帧算一次，不反复问 OS）
 
     // ── 内部方法 ──
     void initWorld();
+    void spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
+    void spawnEnemies(const Levels::LevelDef& level);  // 按关卡表逐条生成（空表 = 空场）
     void destroyWorld();
-    void rebuildUiView();  // 全窗 uiView（UI 坐标 = 窗口像素）+ 重建模糊 RT
-    void updateEntities(float deltaTime);
-    void detonateBeamNukes();  // 空格：引爆己方驾束核弹（当前位置空爆）
-    void captureLevelResult(); // 终局采样：双方甲片/模块战损 + 弹药消耗 + 用时，一局一次
-    void cleanupDeadEntities();
+    void rebuildUiView();  // 相机视图对齐窗口 + 重建模糊 RT
+
+    void captureLevelResult(); // 终局采样：读双方实体 → 交回 m_level.finish()，一局一次
+
     static float getDist(sf::Vector2f a, sf::Vector2f b);
 };

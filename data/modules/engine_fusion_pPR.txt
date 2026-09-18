@@ -1,0 +1,21 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 6
+[module]
+id = "engine_fusion_pPR"
+name = "engine_fusion_pPR"
+role = Engine
+shape = Oct
+hw = 5
+hh = 5
+bottomHW = 0
+material = Titanium
+thickness = 0.1
+color = 200,200,200
+type = PowerGen
+canCookoff = false
+[module.engine]
+type = Fusion
+reactorVolume = 523.599
+expansionRatio = 50
+maxThrust = 0
+exhaustVelocity = 0

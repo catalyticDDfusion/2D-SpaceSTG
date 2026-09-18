@@ -1,5 +1,5 @@
 #pragma once
-#include "../system/armor/Material.h"
+#include "../contract/Material.h"
 #include "core/Constants.h"   // Const::PI
 #include <SFML/Graphics.hpp>
 

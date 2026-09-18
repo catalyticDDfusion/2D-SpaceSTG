@@ -4,10 +4,16 @@
 #include <vector>
 
 // ============================================================
-// TelemetrySnapshot — UI 数据快照
+// TelemetrySnapshot — 遥测快照（sim → 上层的只读契约）
 // ============================================================
-// 每帧由 ShipPlayer/ShipEnemy 的 snapshot() 方法填充。
-// UI 层只读此结构，不依赖任何游戏实体。
+// 每帧由 ShipPlayer/ShipEnemy::snapshot() 填好，消费方一律只读：
+//   cmd    —— PlayerCmd / EnemyCmd 据此决策
+//   levels —— 关卡判定与遥测（ConditionEval / LevelDirector / LevelSession）
+//   ui     —— 仪表显示
+//
+// ★ 归 contract/ 而不是 ui/core/：三方共用，ui 只是消费方之一。
+//   本结构不含任何 sim 类型（只有 POD + sf::Vector2f），这是它既能被各方共用
+//   又不把 sim 与 ui 拖成环形依赖的原因 —— 加字段时请守住这条。
 // ============================================================
 
 struct TelemetrySnapshot {

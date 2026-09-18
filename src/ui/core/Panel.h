@@ -4,8 +4,8 @@
 #include <memory>
 #include "Instrument.h"
 #include "Control.h"
-#include "CommandQueue.h"
-#include "TelemetrySnapshot.h"
+#include "../../contract/CommandQueue.h"
+#include "../../contract/TelemetrySnapshot.h"
 
 // ============================================================
 // Panel — 布局容器

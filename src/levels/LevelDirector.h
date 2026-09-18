@@ -1,6 +1,6 @@
 #pragma once
 #include "LevelDef.h"
-#include "../ui/core/TelemetrySnapshot.h"
+#include "../contract/TelemetrySnapshot.h"
 #include <vector>
 #include <cstddef>
 

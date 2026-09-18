@@ -2,6 +2,7 @@
 #include "core/Constants.h"   // Const::PI
 #include "../world/music.h"
 #include "../entities/Missile.h"
+#include "../system/fluid/Tank.h"   // TankCapacityKg (储罐容量按几何推导)
 #include <cassert>
 #include <cstring>
 #include <algorithm>   // std::min (Nozzle 尾缘半宽推导)

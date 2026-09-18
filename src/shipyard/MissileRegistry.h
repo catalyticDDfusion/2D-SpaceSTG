@@ -1,5 +1,5 @@
 #pragma once
-#include "../system/weapon/MissileAmmoType.h"
+#include "../contract/MissileAmmoType.h"
 #include <string>
 #include <unordered_map>
 #include <deque>

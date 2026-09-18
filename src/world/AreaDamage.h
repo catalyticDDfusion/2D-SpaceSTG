@@ -6,33 +6,25 @@ class ArmorSystem;
 class ParticleSystem;
 
 // ============================================================
-// AreaDamage — 核弹 & 尾焰面积杀伤
+// AreaDamage — 尾焰喷射 (表现侧入口)
+// ============================================================
+// ★ 本文件现在只剩 ProcessExhaust。
+//   核爆 / 射线那部分（Ray、ApplyRay、ProcessNuke）已拆到
+//   system/armor/NukeDamage.* —— 那半边是纯 sim，不认识粒子。
+//   分工：射线打在哪片甲、吸收多少能量由 NukeDamage::ApplyRay 算（sim），
+//         打中之后发不发烧蚀粒子、发多少由这里决定（表现）。
 // ============================================================
 namespace AreaDamage {
 
-/// 单条射线
-struct Ray {
-    sf::Vector2f origin;
-    sf::Vector2f dir;         // 单位向量
-    float maxDist   = 0.f;
-    float energy0   = 0.f;    // 原点处能量 (J)
-    float impulse0  = 0.f;    // 原点处冲量 (N·s)
-};
-
-/// 核弹爆炸 (各向同性, 真空核爆)
-/// @param origin          爆心世界坐标
-/// @param yield_J         核弹头总当量 (J), 10 kt TNT ≈ 4.184e13 J
-/// @param warheadMass_kg  弹头质量 (kg), 影响等离子冲量
-/// @param eta_kinetic     动能占比 (0~1), 默认 0.05, 不同弹头手动插值
-/// @param targets         范围内所有船的 Armor 指针
-void ProcessNuke(sf::Vector2f origin, float yield_J,
-                 float warheadMass_kg, float eta_kinetic,
-                 const std::vector<ArmorSystem*>& targets);
-
-/// 尾焰喷射
+/// 尾焰喷射 — V2 规格（常量与推导见 AreaDamage.cpp 顶部）
+///   单射线 = E_total × w(theta) × dtheta/(2*theta_H) × D/(r*theta_H + D)
+///     w(theta) = (pi/2)cos(pi*theta/(2*theta_H))，theta 相对【尾焰轴】，锥内均值 1
+///     D = 1 m（甲片"每米宽度"虚拟深度）；命中条数∝1/r × 沿程∝1/r ⇒ 二次反比
+///   采样：窗口 = [船心 ± 1.5×船半张角] ∩ [轴 ± theta_H]，粗筛 2.5×船半张角
 /// @param origin           喷口世界坐标
-/// @param thrustDir        推力方向 (单位向量, 尾焰朝反方向)
-/// @param halfRadO, halfRadH  氧/氢层锥半角 (rad, 小角度 ≈tan)
+/// @param thrustDir        尾焰轴 (单位向量, 背离船体)
+/// @param halfRadO          氧层锥半角 (rad) —— V2 已不参与伤害衰减，保留形参
+/// @param halfRadH          氢层锥半角 theta_H (rad) —— 唯一的锥角口径
 /// @param power_W              喷射功率 (W)
 /// @param dt               帧时间 (s), 总能量 = power_W × dt
 /// @param targets          目标 ArmorSystem 指针

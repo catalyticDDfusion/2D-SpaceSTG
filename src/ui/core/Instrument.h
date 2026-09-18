@@ -1,6 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
-#include "TelemetrySnapshot.h"
+#include "../../contract/TelemetrySnapshot.h"
 
 // ============================================================
 // Instrument — 显示元素基类 (只读)

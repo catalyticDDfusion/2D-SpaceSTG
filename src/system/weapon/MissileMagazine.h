@@ -1,5 +1,5 @@
 #pragma once
-#include "MissileAmmoType.h"
+#include "../../contract/MissileAmmoType.h"
 #include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
 #include <vector>
 #include <cstring>

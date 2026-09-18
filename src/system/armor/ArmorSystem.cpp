@@ -1,6 +1,6 @@
 #include "ArmorSystem.h"
 #include "core/Constants.h"   // Const::PI
-#include "../../world/ArmorCollision.h"  // LineSegmentIntersect
+#include "ArmorCollision.h"  // LineSegmentIntersect
 #include <cmath>
 #include <algorithm>
 
@@ -8,7 +8,7 @@
 // 可调参数
 // ============================================================
 // 反射层（整船开关）对热辐射的【残余穿透率】：1% 进入甲片 = 99% 免疫。
-//   0 = 旧行为（绝对无敌）；1 = 完全无减伤。想调强弱改这一个数。
+//   0 = 完全免疫；1 = 完全无减伤。想调强弱改这一个数。
 //   适用范围 = 所有走 AccumulateDamage 的热辐射伤害（核弹射线 / 尾焰射线）。
 static constexpr float kReflectiveTransmit = 0.01f;
 
@@ -143,7 +143,6 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
 
         // ★ 刚体旋转(绕模块自身中心 cx,cy):
         //   对每个角点应用 偏移 = Rot(rotation_deg) · (localPivot − center)，再加回 center。
-        //   rotation_deg = 0 → cosR=1,sinR=0 → 变换为恒等 → 与未加旋转前逐点一致(中心不漂移、形状不变形)。
         auto place = [&](std::vector<sf::Vector2f> verts) {
             for (auto& v : verts) {
                 float dx = v.x - cx, dy = v.y - cy;
@@ -343,8 +342,7 @@ void ArmorSystem::CrumplePlate(int plateIdx) {
     for (auto& b : p.blocks) b.destroyed = true;   // >75% 块毁 → IsDestroyed() → 碰撞/渲染自动跳过
     p.destroyedBlocks = static_cast<int>(p.blocks.size());   // 同步 O(1) 计数器
 
-    // ★ 塌板 → 模块判定（与子弹/热路径同语义）：模块甲片塌毁必然超阈值 → 摧毁所属模块。
-    //   甲片损失 + 受损比例共同生效：CrumplePlate 毁到 100%, 必超 ModuleBreachThreshold。
+    // ★ 塌板 → 模块判定（与子弹/热路径同语义）：整板毁 → 必超 ModuleBreachThreshold。
     if (p.moduleId >= 0 && IsPlateFatalToModule(plateIdx))
         DestroyModule(p.moduleId);
 }
@@ -378,31 +376,85 @@ int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth
 }
 
 // ============================================================
+// 射线扇区 (核弹)
+// ============================================================
+// 目标：最远那片甲也拿到 ~8 个交点。为此：
+//   1) 参考点取【物理质心】(m_comLocal)：距离衰减的基准
+//   2) 保守半径 R = 质心到最远甲片端点的距离（≈半船长）
+//   3) 角间距 Δθ = (dx/8)/(d+R)，dx = 甲片标准长度 (敌 10m / 玩家 1m)：
+//      按最远甲片距离定弧间距，保证最远处也摊到 8 条射线（近处自然更密）。
+//      甲片越平行于射线，交点自然不足 8，属预期，不补偿。
+//   4) 扇区角宽 = 2R/d（小角度一阶近似），中心线指向质心；上限 2π（内爆时整圈）
+//   5) 射线数 = span / Δθ
+ArmorSystem::RayFan ArmorSystem::ComputeRayFan(sf::Vector2f worldOrigin) const {
+    RayFan f;
+
+    // 保守半径：质心到最远甲片端点（本地系算，与旋转无关；已毁甲片也算，宁大不小）
+    float R2 = 0.f;
+    for (const auto& p : m_plates) {
+        const sf::Vector2f da = p.localA - m_comLocal;
+        const sf::Vector2f db = p.localB - m_comLocal;
+        const float la = da.x * da.x + da.y * da.y;
+        const float lb = db.x * db.x + db.y * db.y;
+        if (la > R2) R2 = la;
+        if (lb > R2) R2 = lb;
+    }
+    const float R = std::sqrt(R2);
+
+    const sf::Vector2f toCenter = GetCenterOfMassWorld() - worldOrigin;
+    const float d = std::sqrt(toCenter.x * toCenter.x + toCenter.y * toCenter.y);
+
+    // 射线夹角：以最远甲片距离为准
+    const float dTheta = (m_segmentLen * 0.125f) / (d + R);   // 0.125 = 1/8
+    if (!(dTheta > 0.f)) return f;                            // 段长/半径退化 → nRays=0，调用方跳过
+
+    // 扇区角宽 = 2R/d；上限 2π（d→0 内爆时 2R/d→∞，被 2π 截住）
+    const float span = 2.f * R / d;
+    f.span = (span < Const::TWO_PI) ? span : Const::TWO_PI;
+    if (!(f.span > 0.f)) return f;                            // 退化装甲(半径 0) → nRays=0
+
+    f.nRays = static_cast<int>(std::ceil(f.span / dTheta));
+    if (f.nRays <= 0) return f;
+    f.baseAngle = std::atan2(toCenter.y, toCenter.x);
+    f.step      = f.span / static_cast<float>(f.nRays);
+    f.maxDist   = d + R;   // 三角形不等式：任何甲片端点都在 d+R 以内
+    return f;
+}
+
+// ============================================================
 // 范围伤害
 // ============================================================
-void ArmorSystem::AccumulateDamage(int idx, float energy_J) {
+void ArmorSystem::AccumulateDamage(int idx, float energy_J,
+                                   sf::Vector2f worldIncomingDir) {
     if (idx < 0 || idx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[idx];
     if (p.IsDestroyed()) return;
 
     if (!(energy_J > 0.f) || !std::isfinite(energy_J)) return;   // 拒绝 NaN/Inf
 
-    // ★ 反射层（整船开关）：反射掉绝大部分热辐射，但【不是绝对无敌】——
-    //   仍有 kReflectiveTransmit(1%) 的能量打进甲片。
-    //   原实现在这里直接 return（100% 免疫）→ 反射舰对核弹完全无感。
-    //   现在核弹/尾焰这类热辐射武器对反射舰是"慢速侵蚀"而非无效。
+    // ★ 反射层（整船开关）：仍按 kReflectiveTransmit(1%) 打进甲片 —— 对反射舰
+    //   是"慢速侵蚀"，不是 100% 免疫。
     if (m_reflective)
         energy_J *= kReflectiveTransmit;
 
-    // ── 热辐射均匀剥蚀所有甲块 (两面各剥一半, 保持总扣除不变; 面感知热源留待扩展) ──
+    // ── 受照面判定：甲片不透明 → 只有朝向辐射源的那一面被烧蚀，背面照不到。
+    //   法线取 (-edge.y, edge.x)，与 ApplyImpact 的入口面判定同一约定。
+    const sf::Vector2f edge = p.localB - p.localA;
+    sf::Vector2f n(-edge.y, edge.x);
+    const float nl = std::sqrt(n.x * n.x + n.y * n.y);
+    if (!(nl > 1e-9f)) return;            // 零长甲片 → 无面可谈
+    n /= nl;
+    const sf::Vector2f localDir = WorldToLocal(GetPosition() + worldIncomingDir)
+                                - WorldToLocal(GetPosition());
+    const bool toFront = (localDir.x * n.x + localDir.y * n.y) > 0.f;
+
+    // ── 热辐射单面剥蚀所有甲块：全部扣除量记在受照面上 ──
     float energyPerMeter = p.material->eFail * p.material->density * p.length * 1e6f;
     if (energyPerMeter > 0.f) {
         float removed = energy_J / energyPerMeter;
-        float half    = removed * 0.5f;
         for (auto& blk : p.blocks) {
             if (blk.destroyed) continue;
-            blk.frontErosion_m += half;
-            blk.backErosion_m  += half;
+            (toFront ? blk.frontErosion_m : blk.backErosion_m) += removed;
             // 总厚度 − 两侧 ≤ 0 → 甲块归零
             if (blk.remaining_m(p.originalThickness_m) <= 0.f) {
                 blk.destroyed = true;

@@ -74,6 +74,9 @@ void ShipEntity::syncVisuals() {
     armor.SetPosition(hullOrigin());
     armor.SetVelocity(velocity);
     armor.SetRotation(angle + 90.f);
+    // 装甲枢轴是船体原点，核弹的距离衰减要用质心 → 把质量模型算出的质心偏移一并喂进去。
+    // （comLocal 与 armor 同系：Body.h 注明"在装甲本地系，船头=-y"，本帧必需同步）
+    armor.SetCenterOfMassLocal(getComLocal());
 }
 
 // 出生定向：直写 Body::angle（public，Body.h「子类/友元可读写」段）+ 同步装甲世界位姿。

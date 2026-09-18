@@ -1,7 +1,7 @@
 #pragma once
 #include "ShipCommand.h"
 #include "ShipCapabilities.h"
-#include "../ui/core/TelemetrySnapshot.h"
+#include "../contract/TelemetrySnapshot.h"
 #include "../world/Nagv.h"          // EnemyNavParams, NagvOutput
 #include <SFML/System/Vector2.hpp>
 

@@ -1,6 +1,6 @@
 #pragma once
 #include "Rocket.h"
-#include "../system/weapon/MissileAmmoType.h"
+#include "../contract/MissileAmmoType.h"
 #include "../system/armor/ArmorSystem.h"
 #include <SFML/Graphics.hpp>
 #include <vector>

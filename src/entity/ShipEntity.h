@@ -4,7 +4,7 @@
 #include "../system/fluid/FluidSystem.h"
 #include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
-#include "../ui/core/TelemetrySnapshot.h"
+#include "../contract/TelemetrySnapshot.h"
 #include "../shipyard/ShipConfig.h"
 #include "../shipyard/ShipHardware.h"
 #include "../shipyard/ShipMassModel.h"

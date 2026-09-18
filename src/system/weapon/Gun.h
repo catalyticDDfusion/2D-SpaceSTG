@@ -1,7 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include <vector>
-#include "AmmoType.h"
+#include "../../contract/AmmoType.h"
 #include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
 #include "core/Constants.h"          // Const::PI
 

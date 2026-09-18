@@ -1,0 +1,30 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 7
+[module]
+id = "newmodule_3"
+name = "3kps25mmCIWS"
+role = Ciws
+shape = Trap
+hw = 1
+hh = 1.5
+bottomHW = 1.25
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Attack
+canCookoff = false
+[module.ciws]
+cooldown = 0.02
+closingTime = 4
+rotSpeed = 360
+barrelLength = 3
+barrelRadius = 0.25
+capacity = 10000
+name = "AP"
+material = Steel
+radius = 0.013
+length = 0.025
+speed = 3000
+color = 255,255,0
+ammoPerShot = 1
+tracerWidth = 6

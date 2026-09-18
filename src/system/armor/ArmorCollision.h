@@ -4,8 +4,8 @@
 #include <array>
 #include <algorithm>
 #include <functional>
-#include "../system/armor/ArmorSystem.h"
-#include "../system/armor/ArmorFragmentation.h"
+#include "ArmorSystem.h"
+#include "ArmorFragmentation.h"
 
 // ============================================================
 // Cramer 法则直线-线段求交 (inline, 来自 TortchDrive)
@@ -47,7 +47,7 @@ struct HitInfo {
     sf::Vector2f localPoint, worldPoint;
     float        hitTime             = 0.f;
 
-    // ── 破片生成参数 (供 PlayingState 消费) ──
+    // ── 破片生成参数 (供 SolidImpact 消费) ──
     const Material*  projMaterial     = nullptr;
     float            projLength_m    = 0.f;
     float            projRadius_m    = 0.f;
@@ -57,7 +57,7 @@ struct HitInfo {
     int              ownerType       = -1;
     sf::Vector2f     incomingDir;           // 弹丸飞行方向 (世界坐标, 单位向量)
 
-    // ── 物理计算结果 (由 ProcessFrameFiltered 填入, PlayingState 直接消费) ──
+    // ── 物理计算结果 (由 ProcessFrameFiltered 填入, SolidImpact 直接消费) ──
     ArmorFrag::Output fragOutput{};
 };
 

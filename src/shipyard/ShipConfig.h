@@ -1,10 +1,10 @@
 #pragma once
-#include "../system/armor/Material.h"      // Material, Materials
+#include "../contract/Material.h"      // Material, Materials
 #include "core/Constants.h"                 // Const::PI
-#include "../system/armor/ArmorPlate.h"    // ModuleSpec, HullSection, ModuleShape, ModuleType
-#include "../system/weapon/AmmoType.h"     // AmmoType, AmmoSlot
-#include "../system/weapon/MissileAmmoType.h" // FuzeMode
-#include "../system/fluid/Tank.h"          // FluidType
+#include "../contract/ArmorPlate.h"    // ModuleSpec, HullSection, ModuleShape, ModuleType
+#include "../contract/AmmoType.h"     // AmmoType, AmmoSlot
+#include "../contract/MissileAmmoType.h" // FuzeMode
+#include "../contract/FluidType.h"          // FluidType
 #include <vector>
 
 // ============================================================

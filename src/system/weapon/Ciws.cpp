@@ -1,7 +1,7 @@
 #include "Ciws.h"
 #include "../../entities/Missile.h"
 #include "../../entities/Bullet.h"
-#include "../../world/Nagv.h"
+#include "../../world/Nagv.h"        // perpPropUnitVector (比例导引)
 #include "../../world/music.h"
 #include <cmath>
 

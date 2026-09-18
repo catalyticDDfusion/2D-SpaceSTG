@@ -1,0 +1,192 @@
+# Space STG ship config (written by ShipConfigIO::save)
+version = 7
+prefabId = "player_standard"
+name = "Standard Cruiser"
+baseClass = Body
+structureMass = 0
+maxAngularVel = 240
+angularAccel = 3600
+reactionWheelTorque = 0
+blockWidth = 0.01
+armorSegmentLen = 10
+colliderW = 9
+colliderH = 19
+hasCrew = true
+crewHP = 100
+canTrackTarget = false
+radarRange = 0
+hasECM = false
+hasDecoy = false
+canRepair = false
+forceNoRadar = false
+forceNoECM = false
+reflective = REF_on
+[layer]
+material = Steel
+thickness = 0.02
+[layer.section]
+yStart = -25
+yEnd = -25
+wStart = 0
+wEnd = 7
+[layer.section]
+yStart = -25
+yEnd = -10
+wStart = 7
+wEnd = 10
+[layer.section]
+yStart = -10
+yEnd = 12
+wStart = 10
+wEnd = 10
+[layer.section]
+yStart = 12
+yEnd = 17
+wStart = 10
+wEnd = 13
+[layer.section]
+yStart = 17
+yEnd = 27
+wStart = 13
+wEnd = 13
+[layer.section]
+yStart = 27
+yEnd = 34
+wStart = 13
+wEnd = 9
+[layer]
+material = Steel
+thickness = 0.1
+[layer.section]
+yStart = -24
+yEnd = -24
+wStart = 0
+wEnd = 5.5
+[layer.section]
+yStart = -24
+yEnd = -9
+wStart = 5.5
+wEnd = 8
+[layer.section]
+yStart = -9
+yEnd = 11
+wStart = 8
+wEnd = 8
+[layer.section]
+yStart = 11
+yEnd = 17
+wStart = 8
+wEnd = 11
+[layer.section]
+yStart = 17
+yEnd = 26
+wStart = 11
+wEnd = 11
+[layer.section]
+yStart = 26
+yEnd = 33
+wStart = 11
+wEnd = 7
+[layer]
+material = Steel
+thickness = 0.05
+[layer.section]
+yStart = -12
+yEnd = -10
+wStart = 4
+wEnd = 7
+[layer.section]
+yStart = -10
+yEnd = 20
+wStart = 7
+wEnd = 7
+[mount]
+module = "gun_main_pPR"
+cx = 0
+cy = -26.5
+rotation = 0
+arcStart = -120
+arcEnd = 120
+[mount.slot]
+ammo = -1
+[mount]
+module = "newmodule_3"
+cx = -7
+cy = 19
+rotation = -90
+arcStart = -90
+arcEnd = 95
+[mount.slot]
+ammo = -1
+[mount]
+module = "newmodule_3"
+cx = 7
+cy = 19
+rotation = 90
+arcStart = -95
+arcEnd = 90
+[mount.slot]
+ammo = -1
+[mount]
+module = "hull_crew_pPR"
+cx = 0
+cy = -16
+rotation = 0
+[mount]
+module = "tank_deut_pPR"
+cx = 0
+cy = 16
+rotation = 0
+hw = 2
+hh = 2
+[mount]
+module = "tank_h2o_pPR"
+cx = 0
+cy = -4
+rotation = 0
+hw = 3
+hh = 7
+[mount]
+module = "engine_fusion_pPR"
+cx = 0
+cy = 25
+rotation = 0
+[mount]
+module = "nozzle_pPR"
+cx = 0
+cy = 32
+rotation = 0
+[mount]
+module = "mag_interceptor_pPR"
+cx = 0
+cy = 8
+rotation = 0
+[mount.slot]
+missile = "N_ASV"
+count = 128
+[mount.slot]
+missile = "KE_IV"
+count = 256
+[mount]
+module = "launcher_pPR"
+cx = 4.9
+cy = 8
+rotation = 0
+[mount]
+module = "launcher_pPR"
+cx = -4.9
+cy = 8
+rotation = 0
+[combat]
+phi = 0.2
+ciwsMaxTime = 4
+interceptorMinRange_m = 800
+gunAlignTolerance_deg = 15
+asmSalvoCount = 4
+maxBatchesPerShip = 1
+maxBatchesGlobal = 2
+batchSize = 2
+[control]
+throttleMin = 0.25
+throttleMax = 4
+afterburnerMax = 1

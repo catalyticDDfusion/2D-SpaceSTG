@@ -1,7 +1,7 @@
 #include "ShipRenderer.h"
 #include "ShipPalette.h"
 #include "../system/armor/ArmorSystem.h"
-#include "../system/armor/Material.h"
+#include "../contract/Material.h"
 #include <SFML/Graphics.hpp>
 #include <cmath>
 #include <algorithm>
