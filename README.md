@@ -6,8 +6,8 @@
 
 - **构建系统:** CMake (MinGW Makefiles)
 - **渲染/音频:** SFML 3.1.0（已 vendored 在 `SFML-3.1.0/`）
-- **代码规模:** `src/` 18,762 行 / 185 个文件（不含 `addon/` 与 SFML）
-- **最近重构:** Cmd/Entity 分层 + 状态机重写 + UI 组件化 + 系统子目录重组 + **刚体物理升级**（质心/惯量/力矩 + 固定扭矩动量轮，2026-08）+ **碰撞物理模块化**（PlayingState 抽出到 SolidImpact/ShipShipCollision，2026-09）+ **关卡入口流程**（主菜单→选关→游戏，Playing 根状态进入，2026-09）+ **残骸白菱形瞄准框**（debrisBox 中立指示，2026-09）+ **内容资产归位**（`data/`/`assets/` 迁回仓库根 + CMake 同步，2026-09）+ **尾焰伤害 V2**（单一氢半角 + 余弦钟形角向分布 + 饱和沿程；**射线密度与核弹对齐**，2026-09）
+- **代码规模:** `src/` 18,702 行 / 198 个文件（不含 `addon/` 与 SFML）
+- **最近重构:** Cmd/Entity 分层 + 状态机重写 + UI 组件化 + 系统子目录重组 + **刚体物理升级**（质心/惯量/力矩 + 固定扭矩动量轮，2026-08）+ **碰撞物理模块化**（PlayingState 抽出到 SolidImpact/ShipShipCollision，2026-09）+ **关卡入口流程**（主菜单→选关→游戏，Playing 根状态进入，2026-09）+ **残骸白菱形瞄准框**（debrisBox 中立指示，2026-09）+ **内容资产归位**（`data/`/`assets/` 迁回仓库根 + CMake 同步，2026-09）+ **尾焰伤害 V2**（单一氢半角 + 余弦钟形角向分布 + 饱和沿程；**射线密度与核弹对齐**，2026-09）+ **帧序统一**（tick 内单一位姿基准：`update` 算力 → `render` 画同一状态 → `updateKinematics` 帧末推进；删掉 `2*dt` 扫掠余量、二次鼠标换算、`Camera::snapTo` 等补偿，2026-09）
 
 ---
 
@@ -24,7 +24,9 @@ space_stg/
 │   │                              #   applyForceAt(作用点施力→力矩)/applyImpulseAt(角冲量Δω=r×J/I)、
 │   │                              #   AngularMode(None/Simulated)、Euler积分
 │   ├── EntityId.h                 # 实体唯一ID + EntityType枚举（替代裸指针引用）
-│   └── Utility.h / Utility.cpp    # 共享字体(单例)、WASD输入向量、鼠标偏移
+│   ├── GameSettings.h / .cpp      # 持久化设置（data/settings.txt：相机 look-ahead 等）
+│   ├── Constants.h                # 全局常量（Const::PI 等）
+│   └── Utility.h / Utility.cpp    # 共享字体（单例）
 ├── src/entities/                  # 通用战斗实体（非舰船专用）
 │   ├── Rocket.h / Rocket.cpp      # ★ 化学/核热推进基类：Config{推力/Ve/推进剂} + ThrustResult + throttle控制
 │   ├── Bullet.h / Bullet.cpp      # ★ 投射物：Material* + 半径 + 长度 → 质量推导, 穿透后缩短, 曳光拖尾
@@ -50,7 +52,8 @@ space_stg/
 │   ├── LevelDef.h / .cpp          # ★ 关卡定义表（硬编码）：spawn 项 + steps/endConds 双轨条件
 │   ├── ConditionEval.h / .cpp     # 条件求值（读 TelemetrySnapshot）
 │   ├── LevelDirector.h / .cpp     # 关卡推进器：教学步骤(锁存) + 结束判定(每帧)
-│   └── LevelResult.h / .cpp       # 结算统计（部件战损分档等）
+│   ├── LevelResult.h / .cpp       # 结算统计（部件战损分档等）
+│   └── LevelSession.h / .cpp      # 一局的会话状态：锁存/用时/余韵/定格/结算数据（PlayingState 持有）
 ├── src/shipyard/                  # 舰船配置与工厂
 │   ├── ShipConfig.h               # ★ 舰船配置（纯数据）：引擎/武器/装甲/传感器/乘员/碰撞箱
 │   ├── ShipConfigIO.h / .cpp      # ★ 舰船配置文本读取：load（严格校验 payload-role 守恒）+ save（编辑器用）
@@ -78,7 +81,7 @@ space_stg/
 ├── src/system/
 │   ├── armor/                     # 装甲子系统
 │   │   ├── ArmorFragmentation.h/.cpp # ★ crater/spall/ejecta/等离子体 物理模型
-│   │   ├── ArmorSystem.h / .cpp   # ★ 装甲系统：层管理/甲片/模块/射线求交/范围伤害/crater切削/塌板→模块摧毁
+│   │   ├── ArmorSystem.h / .cpp   # ★ 装甲系统：层管理/甲片/模块/范围伤害/crater切削/塌板→模块摧毁
 │   │   ├── ArmorCollision.h       # ★ 装甲碰撞：Swept AABB粗筛→Cramer求交→逐板侵彻（子弹/破片路径）
 │   │   ├── NukeDamage.h / .cpp    # ★ 射线式面积杀伤（sim 层）：ApplyRay（最近甲片即止）/ ProcessNuke；不认识粒子
 │   │   └── ModuleLink.h           # 模块与甲片链接（塌板联动模块）
@@ -98,7 +101,11 @@ space_stg/
 │           ├── Warhead.h          # 战斗部基类：detonate()+isKinetic()
 │           ├── NuclearWarhead.h / .cpp # 核战斗部：yield+plasma+etaKinetic+爆炸半径
 │           └── KineticWarhead.h / .cpp # ★ 动能战斗部：材料+半径+长度, 质量自动推导
-├── src/world/                     # 世界系统
+├── src/world/                     # 世界系统│   ├── BattleWorld.h              # ★ 一局世界的实体容器（玩家/敌舰/弹丸/破片/导弹 + 配置文档）
+│   ├── PhysicsStep.h / .cpp       # ★ 物理阶段编排（弹道→船-船→制导→核弹→尾焰）；段内顺序即契约
+│   ├── EntityCleanup.h / .cpp     # 物理阶段末回收（render 之前；步骤顺序即契约）
+│   ├── Camera.h / .cpp            # 世界/UI 视图 + zoom + look-ahead 阻尼偏移的唯一持有者
+│   ├── PlayingRenderer.h / .cpp   # ★ 战斗场景全部绘制（世界层 → UI 层 → 准星 → 白屏）
 │   ├── Nagv.h / Nagv.cpp          # ★ 导航算法库：PP/PN/IPN/轨道AI/预判瞄准
 │   ├── aimBox.h / aimBox.cpp      # 屏幕目标指示器：阵营彩色括号框+预瞄三角+点击锁定+锁定标记+残骸白菱形
 │   ├── SensorTrack.h              # 威胁航迹数据：sinTheta判定+timeToClosest排序
@@ -231,14 +238,13 @@ ShipConfig (data/ships/*.txt → ShipConfigIO::load)
 Body (刚体力学核心: position即质心 + 绕质心转动惯量 + 力矩/冲量 + AngularMode)
 ├── Rocket (化学/核热推进: thrust()+propellant消耗，只供"本身就是火箭"的极简实体)
 │   └── Missile (PP+PN制导 + 核/动能战斗部 + Swept AABB碰撞)
-├── ShipEnemy (执行层: executeCommand()+snapshot()；挂 Body，复用 ApplyRocketThrust 共享推进例程)
-└── ShipPlayer (执行层: executeCommand()+snapshot(), 使用PropulsionSystem)
+├── ShipEnemy (执行层: executeCommand()+prepareStep()+snapshot()；化学推力从储罐抽 H2O，按 F=ṁ·Ve 施力)
+└── ShipPlayer (执行层: executeCommand()+prepareStep()+snapshot()，使用PropulsionSystem)
 ```
 
 **AngularMode:**
-- `None` — 无角运动（Missile）
-- `Simulated` — 角加速度→角速度→角度（舰船）
-- `Simulated` — 角加速度→角速度→角度（Player/Enemy，物理旋转）
+- `None` — 不积分角运动（Missile：朝向由制导直接写入）
+- `Simulated` — 角加速度→角速度→角度（舰船：物理旋转）
 
 ---
 
@@ -297,8 +303,8 @@ StateMachine (状态栈)
 
 **`update`（物理阶段，全部读本 tick 状态）**
 
-1. **input → Cmd**: `InputSnapshot::capture()` + `m_playerCmd.build()` → 产出 `ShipCommand`
-2. **相机**: `Camera::update()` 推进 look-ahead 偏移并对准（本 tick 唯一一次）
+1. **输入采样 + 相机**: `InputSnapshot::capture()` → `Camera::update()`（推进 look-ahead 偏移并对准，本 tick 唯一一次）
+2. **Cmd 生成**: `m_playerCmd.build(input, uiCmds)` → 产出 `ShipCommand`
 3. **玩家**: `executeCommand`（只设意图）→ `prepareStep`（引擎/推力/注水/音效 + 尾焰几何喂出）→ `fireWeapons`
 4. **敌人**: 逐舰 `EnemyCmd.build` → `executeCommand` → `prepareStep` → `fireWeapons`（残骸跳过）
 5. **物理阶段（全部在 `PhysicsStep::step(...)` 内，段间顺序即契约）**：
@@ -333,18 +339,15 @@ PropulsionSystem (统一推进接口，ShipPlayer使用)
   └── JetExhaust: 尾焰渲染（连续函数plume + Cauchy光晕）
 ```
 
-**ShipPlayer** 使用 `PropulsionSystem`（完整聚变引擎），**ShipEnemy** 挂 `Body` 复用 `ApplyRocketThrust`（共享化学/核热公式，Rocket 基类同源，无漂移）。推进通过 `applyForceAt(forwardDir·thrust, nozzle)` 在喷管作用点施力。
+**ShipPlayer** 使用 `PropulsionSystem`（完整聚变引擎）；**ShipEnemy** 走自己的 `applyThrustFromFluid`（同样按 F = ṁ·Ve，工质从储罐抽）。两者推退都通过 `applyForceAt(forwardDir·thrust, nozzle)` 在喷管作用点施力。
 
 ### 武器系统
 
 ```
 ShipPlayer / ShipEnemy
-  ├── AmmoDistributor (全舰弹药总管)
-  │   ├── Magazine (子弹弹药库，多槽)
-  │   └── MissileMagazine (导弹弹药库，多槽混装)
-  ├── Gun → 绑AmmoDistributor consumer → 射速冷却 → 生成Bullet
-  ├── MissileLauncher → 绑AmmoDistributor consumer → tryLaunch() → 生成Missile
-  └── Ciws → 扫描来袭导弹 → 预判射击 → 拦截
+  ├── Gun — 自身弹药槽 m_slots（多弹种切换）→ 射速冷却 → tryFire() → 生成 Bullet
+  ├── MissileLauncher — 绑 MissileMagazine（多槽混装）→ tryLaunch() → 生成 Missile
+  └── Ciws — 扫描来袭导弹 → 预判射击 → 拦截（内部 Gun 不绑模块，炮管根部取炮台回退点）
 ```
 
 **MissileAmmoType** 定义导弹弹种（HVAR等）：弹体参数+战斗部+默认发射指令+生存性。
@@ -423,7 +426,7 @@ FluidSystem (全舰流体分配)
 
 - **逐源** (glow.frag): 大光源（引擎尾焰）— Cauchy长尾, 白核→淡紫
 - **批量点** (batch_blur.frag): 数百小光源（曳光弹）— RT+3×3 Cauchy模糊
-- **批量线**: 曳光弹拖尾 — prevPos→position连线
+- **批量线**: 曳光弹拖尾 — `past[4]` 世界坐标历史点连线（宽度由弹丸半径推导）
 
 ### 粒子系统（ParticleSystem / Effects）
 
@@ -589,7 +592,7 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 
 **内容与资源（唯一源在仓库根）:**
 - `data/ships/*.txt`、`data/modules/*.txt`、`data/missiles/*.txt` — 舰船/模块/弹种配置
-- `assets/` — `msyh.ttc`（字体）、`shoot/hit/launch/ciws/nuke/thrust/bgm.ogg`、4 个 `.frag`（见下节）
+- `assets/` — `msyh.ttc`（字体）、`shoot/hit/launch/nuke/thrust/bgm.ogg`（**6 个**）、4 个 `.frag`（见下节）
 - 构建时由 `sync_content` 目标同步进 `build/`；`build/data/settings.txt` 是运行时玩家状态，**不会**被覆盖
 - ★ 改内容/着色器请改**仓库根**的 `data/`、`assets/`，再 `cmake --build build` —— 直接改 `build/` 下的副本会在下次构建被覆盖
 
@@ -629,7 +632,7 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 - [x] **射线密度对齐核弹** — 尾焰与 `ComputeRayFan` 同源（弧间距 = 甲片标准长/8，按最远甲片 8 点定标），采样数随距离有界（~130~240）；此前用"平均甲片宽/4"，比核弹密 8.75×
 - [ ] **发布检查项**：`ui/MainMenuPage.cpp` 的 `ENABLE_SHIP_EDITOR_UI` 改回 0（现为 1 = 开发期开放编辑器入口）
 - [x] **Bloom泛光** — 通用BloomRenderer替代旧Gaussian blur管线
-- [x] **曳光弹** — Bullet自声明光晕+prevPos→position连线拖尾
+- [x] **曳光弹** — Bullet 自声明光晕 + `past[4]` 世界坐标历史点连线拖尾（宽度由弹丸半径推导）
 - [x] **烧蚀视觉** — ExhaustImpingement (exhaust_impinge.frag)，能流→亮度+动压→长度
 - [x] **Cmd/Entity分层** — 输入/AI→ShipCommand→Entity→TelemetrySnapshot单向数据流
 - [x] **状态机重写** — 栈式StateMachine+延迟执行+透明状态(Paused/Settings浮层)
@@ -638,6 +641,10 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 - [x] **系统子目录重组** — armor/fluid/propulsion/weapon/子系统独立目录+世界系统移至world/
 - [x] **拦截弹正反馈** — TrackStore 剔除拦截弹（isInterceptor），防止双方互射
 - [x] **批次拦截体系** — FireBatch 批次管理，全灭才补发，全局批次计数
+- [x] **帧序统一（tick 单一位姿基准）** — `update`（读本 tick 状态算力）→ `render`（画同一状态）→ `updateKinematics`（帧末推进位姿）；位姿只有一个写点，tick 内物理与绘制不可能错位；`Body::update`→`commitStep`（去虚）、`ShipPlayer/Enemy::updatePhysics`→`prepareStep`
+- [ ] **CIWS 音效缺失** — `main.cpp` 加载 `assets/ciws.ogg`，但根 `assets/`（唯一内容源）里没有该文件且此处无回退 → 该音效静默失效；需补素材或改指向已有音效
+- [ ] **编辑器 `tracerWidth` 字段无效** — `AmmoType::tracerWidth` 与编辑器输入框仍在，但 `Bullet` 已改为按弹丸半径推导 → 改它没有任何效果（待决：删字段，或恢复接收参数）
+- [ ] **`Bullet::Id` 全链无用** — id 从 `Gun`/`SolidImpact` 一路传到构造，但全项目无人读取（活的只有 `Missile::getId`，被 FireBatch/FireControl 用）
 - [x] **TrackStore 远离剔除** — closingSpeed < 0 的导弹自动移除航迹
 - [x] **导弹碰撞 AABB** — Swept AABB（半宽 = max(2×弹长, |v·dt|)），替代魔法数 ±1.5f
 - [x] **点击锁定** — AimBox 屏幕空间 30px 固定半径命中检测，LockIndicator 归入 EnemyAimBox
