@@ -56,7 +56,7 @@ ThrustResult ApplyRocketThrust(Body& body, float dt, float throttle,
 
 Rocket::Rocket(sf::Vector2f pos, sf::Vector2f vel,
                float dryMass_kg, const Config& cfg)
-    : Body(pos, vel, dryMass_kg, cfg.propellantMass_kg, 0.f)
+    : Body(pos, vel, dryMass_kg, cfg.propellantMass_kg)
     , m_config(cfg)
     , m_propellantMass_kg(cfg.propellantMass_kg)
 {

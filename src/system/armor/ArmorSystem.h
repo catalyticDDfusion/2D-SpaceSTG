@@ -1,21 +1,14 @@
-#pragma once
+#ifndef ARMOR_SYSTEM_H
+#define ARMOR_SYSTEM_H
+
+// ★ 此处不用 `#pragma once`：本头被 30+ 文件包含，而 MinGW 下 `#pragma once` 对
+//   “刚被外部工具改写过”的头文件会偶发失效（同一 TU 内体被处理两次 → 重定义报错）。
+//   经典 include guard 无此问题。
 #include "../../contract/ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullSection
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <string>
 #include <functional>
-
-// ============================================================
-// RayHit — 射线求交返回
-// ============================================================
-struct RayHit {
-    float        t = 0.f;         // 线段参数 (t<0 穿透, t>0 前方)
-    int          plateId  = -1;   // m_plates 索引
-    int          layerId  = -1;
-    int          moduleId = -1;
-    sf::Vector2f localPoint;
-    sf::Vector2f worldPoint;      // 已预计算，世界空间命中点
-};
 
 // ============================================================
 // ArmorSystem — 一艘船的全部防护 (拍平存储, 统一坐标)
@@ -30,12 +23,10 @@ public:
     // ---- 层管理 ----
     int  AddLayer(const Material* mat, float thickness);
     void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射 99% 减免，船级）
-    const LayerInfo& GetLayer(int id) const;
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
 
     // ---- 外壳甲片 (layerId 指定层) ----
     void AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b);
-    void AddHullPlates(int layerId, const std::vector<sf::Vector2f>& verts);
     void BuildHull(int layerId, const std::vector<HullSection>& sections);
 
     // ---- 模块管理 ----
@@ -52,7 +43,6 @@ public:
     // 单甲片击穿是否足以摧毁所属模块 (按模块类型阈值 ModuleBreachThreshold; 非模块甲片 → false)
     bool IsPlateFatalToModule(int plateIdx) const;
     const ModuleDef* GetModuleDef(int moduleId) const;
-    int  FindModule(const char* name) const;
     sf::Vector2f GetModuleWorldCenter(int moduleId) const;
     int  GetModuleCount() const { return static_cast<int>(m_modules.size()); }
 
@@ -60,9 +50,7 @@ public:
     void SetPosition(sf::Vector2f pos) { m_pos = pos; }
     void SetRotation(float deg)       { m_rot = deg; }
     void SetVelocity(sf::Vector2f vel){ m_vel = vel; }
-    void Move(sf::Vector2f delta)     { m_pos += delta; }
     sf::Vector2f GetPosition() const  { return m_pos; }
-    float        GetRotation() const  { return m_rot; }
     sf::Vector2f GetVelocity() const  { return m_vel; }
     sf::Vector2f WorldToLocal(sf::Vector2f world) const;
     sf::Vector2f LocalToWorld(sf::Vector2f local) const;
@@ -74,20 +62,13 @@ public:
     //   凡是"按距离衰减"的算法（核弹）必须用质心，用 GetPosition() 会算错距离。
     //   默认 {0,0} → 质心 = 装甲位姿（导弹这类无偏移体不必设置）。
     void         SetCenterOfMassLocal(sf::Vector2f com) { m_comLocal = com; }
-    sf::Vector2f GetCenterOfMassLocal() const { return m_comLocal; }
     sf::Vector2f GetCenterOfMassWorld() const { return LocalToWorld(m_comLocal); }
-
-    // ---- 射线求交 (统一入口) ----
-    std::vector<RayHit> IntersectRay(sf::Vector2f worldOrigin,
-                                      sf::Vector2f worldVelocity) const;
 
     // ---- 甲块宽度 (阵营设定：Player 0.01m, Enemy 0.1m) ----
     void  SetBlockWidth(float w) { m_blockWidth = w; }
-    float GetBlockWidth() const   { return m_blockWidth; }
 
     // ---- 船壳段长 (玩家 1m / 敌人 10m)：BuildHull 按段长把段切片成多边形边数 ----
     void  SetSegmentLen(float l) { m_segmentLen = l; }
-    float GetSegmentLen() const  { return m_segmentLen; }
 
     // ---- 范围伤害 (热辐射: 只剥蚀【受照面】那一侧甲块) ----
     //   worldIncomingDir = 辐射来向 (由辐射源指向甲片, 不要求归一化)。
@@ -109,11 +90,14 @@ public:
                      float spallRadius_m, float spallDepth_m);
 
     // ---- 自适应射线数 (尾焰：锥角固定，只求条数) ----
+    // 密度与核弹 ComputeRayFan 同源：弧间距 = 甲片标准长/8，按"最远甲片 = dist + 半船长"定标。
+    // 无上限截断；返回 0 = 退化装甲（段长/距离非正），调用方应跳过。
     int ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const;
 
     // ---- 射线扇区 (核弹：瞄准质心、覆盖整船) ----
     // 与 ComputeOptimalRayCount 的差别：那个只回答"这个锥角要几条射线"，
     // 扇区位置由调用方自己摆；这里连【朝向 + 角宽 + 角步 + 射线长】一起给全，
+    // （密度规则两者同源 = 甲片标准长/8；R 取法不同：这里遍历甲片取真值，那边用 dist+半船长估）
     // 因为核爆是各向同性、没有天然朝向，唯一正确的中心线就是"指向质心"。
     struct RayFan {
         float baseAngle = 0.f;   // 扇区中心线 (指向质心)
@@ -127,7 +111,6 @@ public:
     // ---- 访问 ----
     std::vector<ArmorPlate>&       GetPlates()       { return m_plates; }
     const std::vector<ArmorPlate>& GetPlates() const { return m_plates; }
-    int  GetPlateCount() const { return static_cast<int>(m_plates.size()); }
 
     // ---- 状态 ----
     void Reset();          // 损伤重置：只清甲块蚀损/摧毁 + 模块健康，保留几何
@@ -157,3 +140,5 @@ private:
     sf::Vector2f m_vel;
     sf::Vector2f m_comLocal{0.f, 0.f};   // 质心相对装甲枢轴（= 船体原点）的偏移，装甲本地系
 };
+
+#endif  // ARMOR_SYSTEM_H

@@ -116,7 +116,7 @@ struct MagazineDef {
     // ★ 导引率/引信/近炸距离不随槽 —— 唯一来源是 ShipCommand::MissileTuning（cmd 层）。
     struct Slot {
         const char*     missileId = nullptr;  // 引用的全局导弹 id（驻留舰船池）
-        MissileAmmoType ammo;                 // 注册表解析拷贝（含 id/warheadDef；warhead 运行时注入）
+        MissileAmmoType ammo;                 // 注册表解析拷贝（含 id/warheadDef；warhead 由 Missile 构造时自造）
         int             count = 0;            // 装几枚
     };
     std::vector<Slot> slots;

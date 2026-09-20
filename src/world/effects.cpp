@@ -60,10 +60,15 @@ void ParticleSystem::update(float dt) {
             particles[i] = particles.back();
             particles.pop_back();
         } else {
-            particles[i].position += particles[i].velocity * dt;
             ++i;
         }
     }
+}
+
+// 帧末运动学推进：位置是粒子唯一的运动学量（发射/寿命/剔除都在 update）。
+void ParticleSystem::updateKinematics(float dt) {
+    for (auto& p : particles)
+        p.position += p.velocity * dt;
 }
 
 // ============================================================

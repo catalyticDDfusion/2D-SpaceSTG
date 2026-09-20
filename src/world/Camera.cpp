@@ -65,12 +65,6 @@ void Camera::update(sf::Vector2f targetPos, float dt,
     m_worldView.setCenter(targetPos + m_offset);
 }
 
-// ── 物理积分后 / 绘制前：只对准 ──
-void Camera::snapTo(sf::Vector2f targetPos) {
-    // 偏移沿用本帧 update 已推进的值（关掉 look-ahead 时恒为 0 → 硬跟随）
-    m_worldView.setCenter(targetPos + m_offset);
-}
-
 // ── 窗口尺寸变化 ──
 void Camera::onWindowResized(sf::Vector2u windowSize) {
     const sf::Vector2f win(static_cast<float>(windowSize.x),

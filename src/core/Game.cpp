@@ -140,5 +140,10 @@ void Game::run() {
         m_window.clear();
         m_fsm.render(m_window);
         m_window.display();
+
+        // ---- 运动学推进（本 tick 末尾）----
+        // ★ 顺序即契约：update 算力 + render 画完【本 tick 的状态】之后，才推进位姿。
+        //   于是本帧的物理与绘制读的是同一份状态，不存在“有的读本帧、有的读上帧”。
+        m_fsm.updateKinematics(deltaTime);
     }
 }

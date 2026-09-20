@@ -5,6 +5,7 @@
 
 class Missile;
 class ArmorSystem;
+struct Material;
 
 // ============================================================
 // DetonationContext — 战斗部引爆时所需的外部信息
@@ -35,4 +36,9 @@ public:
 
     // 动能战斗部：命中后蜕皮成投射物走 crater 管线
     virtual bool isKinetic() const { return false; }
+
+    // 蜕皮投射物的材料（碰撞系统取密度算弹芯长度）。
+    // ★ 与 isKinetic() 配对：仅动能战斗部返回非空，其余一律 nullptr。
+    //   调用方据此拿材料，不必向下转型到具体子类。
+    virtual const Material* projectileMaterial() const { return nullptr; }
 };

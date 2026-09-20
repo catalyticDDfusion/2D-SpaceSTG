@@ -13,7 +13,7 @@
 // ============================================================
 // 全屏灰色遮罩 + 角落 45° 斜切楔形（分层），选项沿切边平行排布（文字随斜切倾斜）。
 // 鼠标悬停 / 键盘 ↑↓ 选择，点击 / Enter / Space 确认。
-// 对外 API 与旧版一致（setOnResume / setOnReturnToMenu / layoutForWindow）。
+// 对外 API：setOnResume / setOnReturnToMenu / layoutForWindow。
 // ============================================================
 class PausePage : public Page {
 public:

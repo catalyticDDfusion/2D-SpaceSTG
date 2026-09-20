@@ -52,8 +52,7 @@ AngleSweep& angleSweep() {
 // ============================================================
 // 烧蚀粒子：AbsorbEvent（哪片甲吸收了多少）→ ParticleSystem::emit
 // ============================================================
-// ★ 这段以前长在 NukeDamage::ApplyRay 里，把 ParticleSystem 一路拖进 sim 层。
-//   现在 sim 只报告"哪片甲吸收了 absorbed_J"，这里负责把它变成画面。
+//   sim 只报告“哪片甲吸收了 absorbed_J”，这里负责把它变成画面。
 //   数量抖动保留原算式（期望值 nP = E×1e-5，小数部分按概率补 1，上限 30）。
 void emitAblationParticles(ParticleSystem& ps, const NukeDamage::AbsorbEvent* evs,
                            int nEv, sf::Vector2f rayOrigin, sf::Vector2f enemyVel) {
@@ -87,7 +86,7 @@ void emitAblationParticles(ParticleSystem& ps, const NukeDamage::AbsorbEvent* ev
 // ============================================================
 
 void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
-                    float halfRadO, float halfRadH,
+                    float halfRadH,
                     float power_W, float dt,
                     const std::vector<ArmorSystem*>& targets,
                     const std::vector<sf::Vector2f>& targetVelocities,
@@ -97,7 +96,6 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
     if (!(power_W > 0.f) || !std::isfinite(power_W) ||
         !(halfRadH > 0.f) || !std::isfinite(halfRadH))
         return;
-    (void)halfRadO;   // V2: 伤害只用【氢】层半角；氧层(theta_O)只服务遮挡/渲染，不再参与伤害
 
     const float E_total   = power_W * dt;
     const float baseAngle = std::atan2(thrustDir.y, thrustDir.x);
@@ -134,9 +132,10 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
         const float wHi = std::min(signedTarget + rayHalf,  halfRadH);
         if (!(wHi > wLo)) continue;                 // 交集为空 ⇒ 未被照射，零伤害
 
-        // 射线密度：按窗口弧宽走现有自适应口径（甲片标准长/4）
+        // 射线密度：核弹同款口径（最远甲片 8 采样点 ⇒ 弧间距 = 甲片标准长/8），按窗口弧宽换算条数
         const float windowSpan = wHi - wLo;
         const int   nRays  = armor->ComputeOptimalRayCount(origin, windowSpan * dist);
+        if (nRays <= 0) continue;                  // 退化装甲（段长/距离非正）
         const float dTheta = windowSpan / static_cast<float>(nRays);
         const float shareK = dTheta / (2.f * halfRadH);                  // 单射线占比 dθ/(2θ_H)
         const float alongK = 1.f / (dist * halfRadH + kAlongDepth_m);     // 沿程 D/(r·θ_H+D)

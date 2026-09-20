@@ -45,12 +45,6 @@ PlayingState::PlayingState() {
     m_levelStepText.setColor(sf::Color(200, 230, 255, 235));
 }
 
-float PlayingState::getDist(sf::Vector2f a, sf::Vector2f b) {
-    float dx = a.x - b.x;
-    float dy = a.y - b.y;
-    return std::sqrt(dx * dx + dy * dy);
-}
-
 // ============================================================
 // 生命周期
 // ============================================================
@@ -113,7 +107,6 @@ void PlayingState::spawnPlayer(const Levels::LevelDef& level) {
     m_world.player->setSpawnAngle(level.player.angleDeg);
 
     m_world.player->setBloom(&m_bloom);
-    m_world.player->setParticles(&m_particles);
     // 玩家尾焰(JetExhaust)的敌舰遮挡列表：地址由 PhysicsStep 每帧重建
     m_world.player->m_propulsion.setExhaustOccluders(&m_physics.exhaustOccluders());
 
@@ -277,8 +270,8 @@ void PlayingState::update(float deltaTime) {
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
 
-    // 相机跟随。★ look-ahead 阻尼偏移每帧只在这里推进一次 —— update 后段与 render
-    //   只做对准（Camera::snapTo），再推进一次偏移会翻倍。
+    // 相机跟随。★ look-ahead 阻尼偏移每 tick 只在这里推进一次（本 tick 唯一一次）；
+    //   此后只是 setView 使用它 —— 位姿推进在 render 之后，故不再需要“绘制前再对准”。
     if (m_window) {
         m_camera.update(m_world.player->getPosition(), deltaTime,
                         m_window->getSize(), input.mousePixel);
@@ -287,8 +280,8 @@ void PlayingState::update(float deltaTime) {
 
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
-    // ★ 鼠标世界坐标用【积分前】的相机中心，只喂下面 setNukeAim 这类前置消费者；
-    //   炮塔瞄准与绘制要用积分后的第二次换算，见下方重算。
+    // 鼠标世界坐标：本 tick 只换算一次，供 setNukeAim / gun.aimPos / 预瞄框 / 准星共用
+    //   —— 相机与本帧渲染读的是同一状态，不需要（也不允许）第二次换算。
     m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_camera.worldView());
 
     // 2. PlayerCmd 生成 ShipCommand
@@ -297,22 +290,16 @@ void PlayingState::update(float deltaTime) {
     // 鼠标制导核弹的驾束指向点
     m_world.player->fireControl().setNukeAim(m_mouseWorld);
 
-    // 锁定目标死亡 → 自动解锁
-    {
-        Body* locked = m_world.player->fireControl().lockedShip();
-        if (locked && locked->isDead()) {
-            m_world.player->fireControl().unlockShip();
-        }
-    }
-
     // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄)。
     // gun.fire(扣扳机) 已由 PlayerCmd.buildGunCmd 从 mouseLeft 填入。
-    // ★ aimPos 不在此填 —— 此刻的 m_mouseWorld 由积分前的相机算出，与开火时的
-    //   hullOrigin()(积分后) 差一整帧位移，见下方重算。
+    // ★ aimPos 就是上面那次换算出的 m_mouseWorld —— 相机与本帧渲染读的是同一状态，
+    //   不存在“两个时刻的鼠标世界坐标”。
     playerCmd.gun.fireControl = true;
     playerCmd.gun.mode        = 0;
+    playerCmd.gun.aimPos      = m_mouseWorld;
 
-    // 3. 玩家: 存活 → 设状态→物理积分→开火; 死亡 → 残骸(停指令/开火, 仍跑物理→惯性漂移)
+    // 3. 玩家: 存活 → 意图 → 物理阶段准备 → 开火; 死亡 → 残骸(停指令/开火)。
+    //    残骸的位姿惯性漂移由帧末 updateKinematics 照常推进。
     std::vector<TelemetrySnapshot::Feedback> results;
     if (m_world.player->isDead()) {
         m_world.player->becomeWreck();                 // 玩家死亡 → 残骸 (ownerType -1)
@@ -323,31 +310,17 @@ void PlayingState::update(float deltaTime) {
     }
     if (!m_world.player->isWreck()) {
         results = m_world.player->executeCommand(playerCmd, deltaTime);
-    }
-    m_world.player->updatePhysics(deltaTime);          // 残骸也积分（内部已关掉执行部分）
-
-    // ★ 物理后重算鼠标世界点：换算基准必须与本帧 render 的对准同源，否则 gun.aimPos
-    //   与绘制/准星不在同一坐标系。两者都是【积分后的船体位置 + 本帧已推进的偏移】——
-    //   偏移只影响视野的柔和平移，船体位置必须用最新值，否则 v·dt 的一帧位移
-    //   会让炮管追不上鼠标。
-    m_camera.snapTo(m_world.player->getPosition());
-    m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_camera.worldView());
-    playerCmd.gun.aimPos = m_mouseWorld;
-
-    if (!m_world.player->isWreck()) {
+        m_world.player->prepareStep(deltaTime);
         auto fireRes = m_world.player->fireWeapons(
             playerCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
         results.insert(results.end(), fireRes.begin(), fireRes.end());
     }
 
-    // 4. 敌人: EnemyCmd → 设状态 → 物理积分 → 开火; 死亡(残骸) → 只积分(惯性漂移/自转)
+    // 4. 敌人: EnemyCmd → 意图 → 物理阶段准备 → 开火。
+    //    残骸不执行（位姿漂移同样由帧末 updateKinematics 统一推进）。
     for (auto& enemy : m_world.enemies) {
-        if (enemy.isDead()) {
-            enemy.updatePhysics(deltaTime);   // 尾段=integrateFrame, 无推力/控制力矩
-            continue;
-        }
+        if (enemy.isDead()) continue;
 
-        enemy.setParticles(&m_particles);
         enemy.setExhaustRenderer(&m_simpleExhaust);
 
         m_enemyCmd.bindCapabilities(enemy.getCapabilities());
@@ -360,18 +333,19 @@ void PlayingState::update(float deltaTime) {
             enemy.enemyNavParams);
 
         enemy.executeCommand(enemyCmd, deltaTime);
-        enemy.updatePhysics(deltaTime);
+        enemy.prepareStep(deltaTime);
         enemy.fireWeapons(enemyCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
     }
 
     // 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd
     m_playerCmd.syncAfterburner(m_world.player->cmdAfterburner());
 
-    // 一帧模拟（弹道 → 碰撞 → 积分 → 核弹 → 尾焰）。段内顺序即契约，见 world/PhysicsStep.h
+    // 物理阶段（弹道 → 碰撞 → 制导 → 核弹 → 尾焰）。段内顺序即契约，见 world/PhysicsStep.h
     m_physics.step(m_world, m_particles, m_simpleExhaust, m_impingement, deltaTime);
 
-    // 帧末回收。★ 位置是契约：物理之后、关卡判定与遥测之前 ——
-    //   判定读到的存活数必须是本帧最终值。见 world/EntityCleanup.h
+    // 物理阶段末回收（渲染前）。★ 位置是契约：物理之后、关卡判定与遥测之前 ——
+    //   判定读到的存活数必须是本帧最终值；放在 render 之前，死物就不会多画一帧。
+    //   见 world/EntityCleanup.h
     entityCleanup::run(m_world);
 
     // ── FPS 统计（20 帧环形缓冲区）──
@@ -442,12 +416,33 @@ void PlayingState::captureLevelResult() {
 }
 
 // ============================================================
+// updateKinematics — 本 tick 末尾的运动学推进（位姿唯一写点）
+// ============================================================
+// ★ 本函数晚于 render 被调用，所以本帧的物理与本帧画面读到的永远是同一份状态。
+// ★ 逐实体点名：新增可运动实体时必须在此补一行（已知代价：这是第 6 个“知道容器在哪”
+//   的地方，等“战场”所有者那一批一并还账）。
+// ★ 定格时不推进 —— 世界整体停摆（结算面板的飞入动画由 update 推进）。
+
+void PlayingState::updateKinematics(float deltaTime) {
+    if (!m_world.player) return;        // 世界未装配（关卡表未命中）
+    if (m_level.frozen()) return;
+
+    m_world.player->updateKinematics(deltaTime);      // 船（含装甲世界位姿同步）
+    for (auto& enemy : m_world.enemies) enemy.updateKinematics(deltaTime);
+    for (auto& b : m_world.bullets)   b.updateKinematics(deltaTime);
+    for (auto& f : m_world.fragments) f.updateKinematics(deltaTime);
+    for (auto& m : m_world.missiles)  m.updateKinematics(deltaTime);
+    m_particles.updateKinematics(deltaTime);
+}
+
+// ============================================================
 // render — 转调渲染器
 // ============================================================
 // 全部绘制都在 world/PlayingRenderer 里（含层序契约与两个坐标系的分界）。
 // 本状态只把【本帧的世界 + 相机 + 绘制要用的外部系统】递过去。
 
 void PlayingState::render(sf::RenderWindow& window) {
+    if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld};
     m_renderer.draw(window, m_camera, m_world, m_level, fx);

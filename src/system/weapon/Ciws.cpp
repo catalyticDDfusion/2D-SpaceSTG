@@ -17,11 +17,11 @@ Ciws::Ciws(const AmmoType& ammo, int capacity, float cooldown,
 void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
                   float shipWorldAngleRad, Missile* target,
                   std::vector<Bullet>& bullets, int& bulletId) {
-    // —— 由 FireControl 指定目标，不再内部扫描 ——
+    // —— 目标由 FireControl 指定 ——
     if (!target || target->isDead()) return;
     if (!isAlive()) return;   // 绑定模块后含模块摧毁检查
 
-    // 绑定模块后从炮台挂架位置射击 (不再是船中心)
+    // 绑定模块后从炮台挂架位置射击（炮台实际位置）
     if (m_module.bound()) hostPos = m_module.center();
 
     float bulletSpeed = gun.getBulletSpeed();

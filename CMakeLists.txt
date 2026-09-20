@@ -75,7 +75,7 @@ list(APPEND _sync_cmds
 # 改了 .frag / 配置 txt 却没动代码时会漏同步 → 跑的还是旧内容）。
 add_custom_target(sync_content ALL
     ${_sync_cmds}
-    COMMENT "同步内容 data/ 与 assets/ → 运行目录"
+    COMMENT "sync content: data/ + assets/ -> run dir"
     VERBATIM)
 add_dependencies(main sync_content)
 
@@ -85,7 +85,7 @@ add_dependencies(main sync_content)
 # ============================================================
 set(SFML_VENDORED_DIR "${CMAKE_SOURCE_DIR}/SFML-3.1.0")
 if(EXISTS "${SFML_VENDORED_DIR}/include" AND EXISTS "${SFML_VENDORED_DIR}/lib")
-    message(STATUS "SpaceSTG: 使用 vendored SFML（${SFML_VENDORED_DIR}）")
+    message(STATUS "SpaceSTG: vendored SFML (${SFML_VENDORED_DIR})")
 
     # 静态链接 SFML（无需外部 DLL）
     target_compile_definitions(main PRIVATE SFML_STATIC)
@@ -121,7 +121,7 @@ if(EXISTS "${SFML_VENDORED_DIR}/include" AND EXISTS "${SFML_VENDORED_DIR}/lib")
         opengl32 winmm gdi32 ws2_32
     )
 else()
-    message(STATUS "SpaceSTG: 未发现 vendored SFML，改用系统 SFML (find_package)")
+    message(STATUS "SpaceSTG: vendored SFML not found -> system SFML (find_package)")
 
     # 系统动态 SFML：SFML::* 导入 target 自带 include/lib/依赖，无需 SFML_STATIC
     find_package(SFML 3 REQUIRED COMPONENTS Graphics Window System Audio)

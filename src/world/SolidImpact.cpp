@@ -1,7 +1,7 @@
 #include "SolidImpact.h"
 #include "core/Constants.h"   // Const::PI
 #include "../system/armor/ArmorCollision.h"
-#include "../system/weapon/warhead/KineticWarhead.h"
+#include "../system/weapon/warhead/Warhead.h"
 #include "music.h"  // SoundEffectPlayer (命中音)
 #include <functional>
 #include <cmath>
@@ -11,10 +11,6 @@
 
 namespace {
 
-// 曳光半宽（由弹丸尺寸分配，上限 = 子弹曳光(4)的一半）
-constexpr float PROJ_TRACER_SCALE = 80.f;
-constexpr float PROJ_TRACER_MIN   = 0.5f;
-constexpr float PROJ_TRACER_MAX   = 2.f;
 
 // 破片生成参数（ArmorFragmentation 输出 → 弹射物）
 constexpr float MASS_SIGMA   = 0.7f;         // log10 空间 σ (放宽质量随机范围)
@@ -78,7 +74,7 @@ void run(World& w, float dt) {
         if (!tgtArmor) continue;
 
         // 近炸引信自决：命中即空爆，本帧不再走碰炸
-        if (m.resolveProximityFuse(allTargets, m_missiles)) continue;
+        if (m.resolveProximityFuse(allTargets, m_missiles, dt)) continue;
 
         // ── 碰炸：Swept AABB 粗筛（半宽 = max(2×弹长, |v*dt|)）──
         sf::FloatRect missileAABB = m.GetSweptAABB(dt);
@@ -128,25 +124,23 @@ void run(World& w, float dt) {
                 if (m.m_warhead && m.m_warhead->isKinetic()) {
                     // ★ 动能弹即导弹本体：命中后蜕皮成"等宽铁柱"投射物，走 CollisionSystem 子弹管线。
                     //   此刻它不再是导弹——直接进 w.bullets 的弹射物途径，与本导弹再无关系。
-                    const auto* kw = static_cast<const KineticWarhead*>(m.m_warhead.get());
+                    //   ★ 材料经 Warhead 虚接口取（不再向下转型到 KineticWarhead）。
+                    const Material* projMat = m.m_warhead->projectileMaterial();
                     float angle = std::atan2(flightDir.y, flightDir.x) * 180.f / Const::PI;
                     float radius = m.getBodyWidth() * 0.5f;
                     float length = m.getTotalMass()
-                                 / (Const::PI * radius * radius * kw->projMaterial->density);
+                                 / (Const::PI * radius * radius * projMat->density);
                     m_bullets.emplace_back(
                         worldHit,
                         m.getVelocity(),
                         w.bulletId++,
-                        kw->projMaterial,
+                        projMat,
                         radius,
                         length,
                         m.ownerType,
                         sf::Color::White,
                         angle,
-                        0.5f,
-                        std::clamp(radius * PROJ_TRACER_SCALE,
-                                   PROJ_TRACER_MIN, PROJ_TRACER_MAX)
-                    );
+                        0.5f);
                     m.destroy();
                 } else {
                     m.detonate(allTargets, m_missiles);
@@ -177,7 +171,11 @@ void run(World& w, float dt) {
 
     // ── 破片生成 (来自 ArmorFragmentation 物理模型) ──
     // 合并四路命中结果（玩家/敌 × 存活/残骸）
-    auto allHits = hits_playerToEnemy;
+    // 先 reserve 再逐路 insert —— HitInfo 内嵌 fragOutput、单条较大，扩容即整份搬运。
+    std::vector<HitInfo> allHits;
+    allHits.reserve(hits_playerToEnemy.size() + hits_enemyToPlayer.size()
+                  + hits_playerToWreck.size() + hits_enemyToWreck.size());
+    allHits.insert(allHits.end(), hits_playerToEnemy.begin(), hits_playerToEnemy.end());
     allHits.insert(allHits.end(), hits_enemyToPlayer.begin(), hits_enemyToPlayer.end());
     allHits.insert(allHits.end(), hits_playerToWreck.begin(), hits_playerToWreck.end());
     allHits.insert(allHits.end(), hits_enemyToWreck.begin(), hits_enemyToWreck.end());
@@ -240,9 +238,7 @@ void run(World& w, float dt) {
                 m_fragments.emplace_back(
                     spawnPos, fragVel, w.bulletId++,
                     hi.plateMaterial, fragR, fragR,
-                    ownerType, fragColor, -1e9f, lifetime,
-                    std::clamp(fragR * PROJ_TRACER_SCALE,
-                               PROJ_TRACER_MIN, PROJ_TRACER_MAX));
+                    ownerType, fragColor, -1e9f, lifetime);
             }
         };
 

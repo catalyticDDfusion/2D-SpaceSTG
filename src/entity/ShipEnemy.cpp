@@ -61,23 +61,23 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     enemyNavParams.orbitDirection   = (rand() % 2 == 0) ? 1.0f : -1.0f;
     enemyNavParams.linearDamping    = 0.005f;
 
-    // ★ 一出生即死(零攻击模块→纯靶)的船从不被积分 → integrateFrame 不执行 →
-    //   否则 armor 位姿永不初始化, 船体被画在世界原点、与 Body::position 错位。
-    //   此处主动同步一次, 让渲染位姿 = 真实身体位姿(活船下一帧 integrateFrame 会照常覆盖)。
+    // ★ 装甲世界位姿由构造期直接推导（不依赖“推进过一次”）——出生帧就会被渲染，
+    //   而渲染读的就是这个位姿。活船下一次 updateKinematics 会照常覆盖它。
     syncVisuals();
 }
 
 // ============================================================
-// executeCommand — 设状态（积分前）
+// executeCommand — 设状态（物理阶段）
 // ============================================================
-// 只设推进/旋转意图；开火（CIWS/拦截/主炮）在 updatePhysics 之后由
-// fireWeapons 用积分后炮口位置执行，避免子弹出生点落后渲染的船体。
+// 只设推进/旋转意图；开火（CIWS/拦截/主炮）在 prepareStep 之后由 fireWeapons 执行。
+// 炮口与施力点都取“当时”的状态 —— 它与本帧渲染的船体是同一份（位姿在帧末才推进），
+// 故“子弹出生点落后渲染船体”在结构上不可能发生。
 
 std::vector<TelemetrySnapshot::Feedback>
 ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
     // 敌舰无反馈子系统 → 恒空返回（Feedback 通道玩家专属；此处仅满足统一纯虚签名）
 
-    // ── 尾焰状态：本帧先清，推进分支里据实置位（物理后由 submitExhaust 提交）──
+    // ── 尾焰状态：本帧先清，推进分支里据实置位（物理阶段末由 submitExhaust 提交）──
     m_thrustActive = false;
 
     // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向；反应质量从储罐抽取 ──
@@ -136,14 +136,13 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
 }
 
 // ============================================================
-// 物理更新（共享尾段在 ShipEntity::integrateFrame）
+// 物理阶段准备（位姿推进在 ShipEntity::updateKinematics）
 // ============================================================
 
-void ShipEnemy::updatePhysics(float dt) {
-    // 死亡(含残骸)：执行核已停 → 本帧不会推进 → 熄火（残骸仍跑本函数做惯性积分）
+void ShipEnemy::prepareStep(float dt) {
+    // 死亡(含残骸)：执行核已停 → 熄火。残骸的位姿漂移由帧末 updateKinematics 照常推进。
     if (isDead()) m_thrustActive = false;
-    integrateFrame(dt);
-    submitExhaust();   // ★ 必须在 integrateFrame 之后：装甲位姿已同步，锚点/朝向才准
+    submitExhaust();
 }
 
 // ============================================================
@@ -168,12 +167,12 @@ void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir)
     exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点（与旧三元式等价）
     applyForceAt(d * thrustN, nPos);
     m_thrustActive = true;   // 真的有工质流出 → 本帧点亮尾焰
-    // fuelMass 无需在此手写求和 —— 本帧稍后 integrateFrame→recomputeMassFromFuel
+    // fuelMass 无需在此手写求和 —— 帧末 updateKinematics→recomputeMassFromFuel
     // 已按储罐总量重算并推质心/惯量（求和的唯一实现）。
 }
 
 // ============================================================
-// 尾焰提交（物理积分后）
+// 尾焰提交（物理阶段；锚点与本帧渲染的船体同基准）
 // ============================================================
 // 形状：等腰梯形。短边 = 喷管宽度(尾缘出口全宽)，长边 = 10×短边，
 //       斜边与喷流轴向夹角 30° → 轴向长度 = ((10S−S)/2)/tan30° = 7.794·S。
@@ -233,8 +232,7 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
 // ============================================================
 
 bool ShipEnemy::isDead() const {
-    // 战斗死亡 = 已无任何可作战的攻击模块 → 由 cleanupDeadEntities 转残骸。
-    // （曾留"无攻击模块的纯靶船永不判死"兜底；残骸机制已取代它，不再需要让靶船永生。）
+    // 战斗死亡 = 已无任何可作战的攻击模块 → 由 entityCleanup::run 转残骸。
     bool anyAttackAlive = false;
     for (int i = 0; i < armor.GetModuleCount(); ++i) {
         if (armor.IsModuleDestroyed(i)) continue;

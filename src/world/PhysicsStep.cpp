@@ -5,7 +5,7 @@
 #include "../system/armor/ArmorSystem.h"
 
 // ============================================================
-// step — 一帧的模拟推进（段间顺序即契约，见 PhysicsStep.h）
+// step — 一帧的物理阶段（段间顺序即契约，见 PhysicsStep.h）
 // ============================================================
 
 void PhysicsStep::step(BattleWorld& world,
@@ -13,12 +13,13 @@ void PhysicsStep::step(BattleWorld& world,
                        SimpleExhaustRenderer& exhaust,
                        ExhaustImpingement& impingement,
                        float dt) {
-    // ── 弹道-甲片物理 (必须在弹丸 update 之前：射线从 pre-move 位置出发) ──
+    // ── 弹道-甲片物理（扫掠窗口 = 本 tick 末将要执行的那一步位移；
+    //    起点是弹丸当前位姿，与本帧渲染一致）──
     // 只做编排：收集舰船装甲喂给物理核 SolidImpact；导弹近炸自决在核内触发。
-    // ★ sim 活到本帧末尾 —— 下面的核弹手动引爆还要用它，弹头目标装甲只由
+    // ★ sim 活到本函数末尾 —— 下面的核弹手动引爆还要用它，弹头目标装甲只由
     //   solidImpact 装配一处（见 SolidImpact.h 的 ArmorTargets）。
     // ★ 代价：三个舰船装甲列表是【本行时刻的快照】。之后 solidImpact::run 的
-    //   核爆区域伤害、以及弹丸/导弹 update 都可能让舰船 isDead() 翻转，分路会过期。
+    //   核爆区域伤害、以及导弹 update（制导/引爆）都可能让舰船 isDead() 翻转，分路会过期。
     //   当前唯一的下游消费者读的是三路并集（.all），舰船集合本帧不变，故不受影响。
     //   ★ 日后若要拿 sim 的某一路（而非 .all）做后续判定，必须就地重建。
     std::vector<ArmorSystem*> enemyShips;
@@ -44,7 +45,7 @@ void PhysicsStep::step(BattleWorld& world,
     };
     solidImpact::run(sim, dt);
 
-    // ── 船-船撞击 (冲量在物理积分后施加 → 下一帧生效的反冲) ──
+    // ── 船-船撞击（接触在步首检测 → 冲量立即施加 → 本 tick 末的推进把它体现为位移）──
     {
         // 收集可碰撞舰体（含残骸）→ 物理模块只读遍历、对称施力。玩家/敌 = 有装甲者。
         std::vector<Body*> liveShips;
@@ -57,20 +58,18 @@ void PhysicsStep::step(BattleWorld& world,
         resolveShipShipCollisions(liveShips, dt);
     }
 
-    // ── 子弹/破片/导弹/粒子更新 ──
-    for (auto& bullet  : world.bullets)   bullet.update(dt);
-    for (auto& frag    : world.fragments) frag.update(dt);
+    // ── 导弹制导/推力/燃料与自毁计时（位置推进不在这里 → 帧末 updateKinematics）──
     for (auto& missile : world.missiles) {
         missile.setParticles(&particles);
         missile.update(dt);
     }
 
-    // ★ 尾焰注入必须在 update 之后：分开两次遍历是有意的，不要合并
+    // ★ 尾焰渲染器注入必须在 update 之后：分开两次遍历是有意的，不要合并
     for (auto& missile : world.missiles) {
         missile.setExhaustRenderer(&exhaust);
     }
 
-    particles.update(dt);
+    particles.update(dt);   // 本帧的发射已在上面完成；这里只走寿命与剔除
     SoundEffectPlayer::getInstance().update();
 
     if (world.player->consumeDetonateNuke())   // 空格：当前位置空爆己方驾束核弹
@@ -83,7 +82,8 @@ void PhysicsStep::step(BattleWorld& world,
         float thrustForce = t.massFlowRate * t.exhaustVelocity;
         float jetPower    = 0.5f * thrustForce * t.exhaustVelocity;
 
-        // 发散角 tan 由 JetExhaust 缓存，经 getTanO/getTanH 复用（不在此重算）
+        // 发散角 tan 由 JetExhaust 缓存后复用（不在此重算）：tanH = 伤害唯一的锥角口径；
+        // tanO 只喂下面的 ExhaustImpingement（遮挡/渲染），不参与伤害
         sf::Vector2f nPos, backDir;
         if (world.player->plumeNozzle(nPos, backDir)) {   // 无 Nozzle → 无尾焰伤害
             std::vector<ArmorSystem*> eArmors;
@@ -104,7 +104,6 @@ void PhysicsStep::step(BattleWorld& world,
             }
             exhaust::applyArmorDamage(eArmors, eVelocities,
                                       nPos, backDir,
-                                      world.player->m_propulsion.getTanO(),
                                       world.player->m_propulsion.getTanH(),
                                       jetPower, &particles, dt);
         }
@@ -124,7 +123,7 @@ void PhysicsStep::step(BattleWorld& world,
 // ============================================================
 
 void PhysicsStep::detonateBeamNukes(BattleWorld& world, solidImpact::World& sim) {
-    // ★ 目标装甲每次调用重新装配（不缓存）：两次装配之间弹丸/导弹 update 会让导弹
+    // ★ 目标装甲每次调用重新装配（不缓存）：两次装配之间导弹 update / 弹丸碰撞结算会让导弹
     //   死掉，死弹不应再进爆炸伤害列表。舰船侧不受影响（本帧集合不变）。
     const std::vector<ArmorSystem*> targets =
         solidImpact::ArmorTargets::build(sim).all;

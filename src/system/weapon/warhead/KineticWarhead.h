@@ -18,11 +18,12 @@ public:
         projMaterial = mat;
     }
 
-    // 动能战斗部不引爆、无视听。伤害全走碰炸蜕皮管线（PlayingState 近炸分支跳过动能）。
+    // 动能战斗部不引爆、无视听。伤害全走碰炸蜕皮管线（近炸判定据 isKinetic 跳过动能）。
     void detonate(const DetonationContext& ctx) const override {};
 
     const char* getName() const override { return "Kinetic"; }
     bool isKinetic() const override { return true; }
+    const Material* projectileMaterial() const override { return projMaterial; }
 
     // ── 投射物材料 (供碰撞系统 crater 计算, 密度) ──
     const Material* projMaterial = &Materials::STEEL;

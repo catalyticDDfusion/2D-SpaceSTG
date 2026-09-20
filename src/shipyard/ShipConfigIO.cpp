@@ -352,7 +352,7 @@ bool applyModuleMagazineSlot(ParseCtx& c, const std::string& k, const std::strin
         const MissileAmmoType* def = MissileRegistry::get(id.c_str());
         if (!def) return c.fail("unknown missile type id: '" + id + "'");
         s.missileId = c.intern(id);
-        s.ammo      = *def;                        // 注册表解析拷贝（warhead = null，Build 注入）
+        s.ammo      = *def;                        // 弹种拷贝（warhead 由 Missile 构造时自造）
         return true;
     }
     if (k == "count") {

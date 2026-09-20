@@ -55,19 +55,12 @@ public:
     /// 弹出所有状态
     void clear();
 
-    /// 是否为空
-    bool empty() const { return m_stack.empty(); }
-
-    /// 当前栈深度
-    size_t depth() const { return m_stack.size(); }
-
     // ---- 每帧分发 ----
+    // 只发给栈顶状态（浮动层如 Paused 在顶时，下层的运动学推进不会被调 → 世界停摆）。
     void handleEvent(const sf::Event& event, sf::RenderWindow& window);
     void update(float deltaTime);
     void render(sf::RenderWindow& window);
-
-    // ---- 过渡动画 ----
-    bool isTransitioning() const { return m_transitioning; }
+    void updateKinematics(float deltaTime);
 
 private:
     // 待处理动作类型

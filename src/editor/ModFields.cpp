@@ -262,7 +262,7 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
         if (!def) return false;
         auto& s = M.magazine.slots[extra];
         s.missileId = def->id;    // 指向注册表驻留 id（进程级稳定）
-        s.ammo      = *def;       // 弹种拷贝（warhead 运行时注入）
+        s.ammo      = *def;       // 弹种拷贝
         return false;
     }
     case ModField::GunSlotMaterial: {

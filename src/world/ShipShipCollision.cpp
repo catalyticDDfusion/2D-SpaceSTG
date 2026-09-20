@@ -117,5 +117,5 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt) {
         }
     }
 
-    // Step 3（销毁）由调用方每 tick 末尾的 cleanup 统一执行，不在此处 erase。
+    // Step 3（销毁）由调用方在本阶段末统一执行（entityCleanup::run，render 之前），不在此处 erase。
 }

@@ -31,9 +31,15 @@ public:
     virtual void onResume() {}   // 覆盖者 pop 后恢复
 
     // ---- 每帧 ----
+    // 帧序：handleEvent → update（读本 tick 状态、算力）→ render（画同一状态）
+    //       → updateKinematics（本 tick 末尾：运动学推进一步）
+    // ★ updateKinematics 是【位姿的唯一写点】，且必须晚于 render —— 这样本帧的物理
+    //   与本帧的绘制读到的永远是同一个状态，不存在“半帧错位”。
+    //   默认空实现：只有持有世界的状态（PlayingState）需要它。
     virtual void handleEvent(const sf::Event& event, sf::RenderWindow& window) = 0;
     virtual void update(float deltaTime) = 0;
     virtual void render(sf::RenderWindow& window) = 0;
+    virtual void updateKinematics(float deltaTime) {}
 
     // ---- 属性 ----
     /// 透明状态：下层状态也继续更新和渲染

@@ -57,9 +57,7 @@ struct LaunchCommand {
 // MissileAmmoType — 导弹弹种定义（唯一弹种结构）
 // ============================================================
 // 弹种 + 战斗部定义"放一起"：warheadDef 是配置层（序列化/编辑器用），
-// 也是运行时唯一真源——导弹发射时据此自造一份自己的战斗部实例
-// （不再由装配器注入跨容器指针，见 Missile 构造）。
-// 取代旧的 MissileAmmoDef/MissileAmmoType 双份平行结构。
+// 也是运行时唯一真源——导弹发射时据此自造一份自己的战斗部实例（见 Missile 构造）。
 // ============================================================
 struct MissileAmmoType {
     const char* id          = "hv_ar";  // ★ 全局唯一导弹类型 id（独立文件 data/missiles/*.txt）
