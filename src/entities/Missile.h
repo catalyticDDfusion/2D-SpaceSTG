@@ -41,11 +41,10 @@ public:
     FuzeMode     m_fuze           = FuzeMode::Proximity;
     float        m_proxFuseDist   = 200.f;
     float        m_contactStandoff = kMissileContactStandoff;
-    sf::Vector2f m_prevPos;
     sf::Vector2f        m_aimPoint;         // 静态飞行方向点
     const sf::Vector2f* m_aimSource = nullptr; // ★ 动态指向源（驾束制导）
 
-    // 新构造：弹种 + 发射指令
+    // 构造：弹种 + 发射指令
     Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
             Body* target,
             const MissileAmmoType& ammo, const LaunchCommand& cmd);
@@ -54,7 +53,8 @@ public:
     //   （Warhead 前向声明于本头，实现见 Missile.cpp）。
     ~Missile();
 
-    void update(float deltaTime) override;
+    void update(float deltaTime);           // 物理阶段：制导/推力/燃料与自毁计时
+    void updateKinematics(float deltaTime); // 帧末：运动学推进 + 弹体/装甲位姿同步
     void draw(sf::RenderWindow& window) const;
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
@@ -70,10 +70,10 @@ public:
 
     /// ★ 近炸引信（自决）：读距目标中心距离，进入空爆半径则自行引爆（airburst）。
     /// 导弹自己负责近炸判定，不依赖外部甲片几何模块（碰炸才委托板级求交）。
-    /// allTargets/missiles 仅用于施加爆炸伤害（战斗部区域伤害）。返回本帧是否已空爆。
+    /// allTargets/missiles 仅用于施加爆炸伤害；dt 用于外推本 tick 末将要执行的那一步位移。
     /// 动能弹头不近炸（碰炸蜕皮走弹射物管线）。
     bool resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
-                              std::list<Missile>& missiles);
+                              std::list<Missile>& missiles, float dt);
 
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
     void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }

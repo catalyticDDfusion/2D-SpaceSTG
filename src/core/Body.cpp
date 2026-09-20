@@ -2,16 +2,15 @@
 #include "core/Constants.h"   // Const::PI
 #include <cmath>
 
-Body::Body(sf::Vector2f pos, sf::Vector2f vel, float dryM, float fuelM, float payloadM)
+Body::Body(sf::Vector2f pos, sf::Vector2f vel, float dryM, float fuelM)
     : position(pos), velocity(vel), angle(0.f)
-    , dryMass(dryM), fuelMass(fuelM), payloadMass(payloadM)
+    , dryMass(dryM), fuelMass(fuelM)
     , angularMode(AngularMode::None)
     , angularVelocity(0.f), angularAcc(0.f)
     , acc({0.f, 0.f})
 {
     if (dryMass < EPS) dryMass = EPS;
     if (fuelMass < 0.f) fuelMass = 0.f;
-    if (payloadMass < 0.f) payloadMass = 0.f;
 }
 
 // ============================================================
@@ -31,12 +30,6 @@ void Body::applyForceAt(sf::Vector2f force, sf::Vector2f worldPoint) {
     // 力矩：τ = r × F，r = 作用点到质心(=position)的力臂
     sf::Vector2f r = worldPoint - position;
     applyTorque(r.x * force.y - r.y * force.x);   // 2D 叉积 τ_z = r×F
-}
-
-void Body::applyImpulse(sf::Vector2f impulse) {
-    float m = getTotalMass();
-    if (m > EPS)
-        velocity += impulse / m;
 }
 
 void Body::applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint) {
@@ -74,12 +67,6 @@ void Body::applyTorque(float torque) {
         angularAcc += torque / I;
 }
 
-void Body::setAngle(float degrees) {
-    if (angularMode == AngularMode::Direct) {
-        angle = degrees;
-    }
-}
-
 void Body::setAngularMode(AngularMode mode) {
     angularMode = mode;
     // 切换模式时清零相关累积量
@@ -91,15 +78,14 @@ void Body::setAngularMode(AngularMode mode) {
 // 质量
 // ============================================================
 
-void Body::setFuelMass(float m)     { fuelMass = (m < 0.f) ? 0.f : m; }
-void Body::setPayloadMass(float m)   { payloadMass = (m < 0.f) ? 0.f : m; }
-float Body::getTotalMass() const     { return dryMass + fuelMass + payloadMass; }
+void Body::setFuelMass(float m) { fuelMass = (m < 0.f) ? 0.f : m; }
+float Body::getTotalMass() const { return dryMass + fuelMass; }
 
 // ============================================================
-// 运动积分
+// 运动学推进（每 tick 末唯一写点）
 // ============================================================
 
-void Body::update(float deltaTime) {
+void Body::commitStep(float deltaTime) {
     // 角运动积分 (Simulated 模式)
     if (angularMode == AngularMode::Simulated) {
         angularVelocity += angularAcc * deltaTime;
@@ -110,7 +96,7 @@ void Body::update(float deltaTime) {
     velocity += acc * deltaTime;
     position += velocity * deltaTime;
 
-    // 清零累加器——力只在当帧有效
+    // 清零累加器——本帧的力已被消费；下一次累积从零开始
     acc = {0.f, 0.f};
     angularAcc = 0.f;
 }
@@ -119,13 +105,6 @@ void Body::update(float deltaTime) {
 // 查询
 // ============================================================
 
-sf::Vector2f Body::getPosition() const          { return position; }
-sf::Vector2f Body::getVelocity() const          { return velocity; }
-sf::Vector2f Body::getAcceleration() const      { return acc; }
-float Body::getAngle() const                    { return angle; }
-float Body::getAngularVelocity() const          { return angularVelocity; }
-float Body::getAngularAcceleration() const      { return angularAcc; }
-AngularMode Body::getAngularMode() const        { return angularMode; }
-float Body::getDryMass() const                  { return dryMass; }
-float Body::getFuelMass() const                 { return fuelMass; }
-float Body::getPayloadMass() const              { return payloadMass; }
+sf::Vector2f Body::getPosition() const { return position; }
+sf::Vector2f Body::getVelocity() const { return velocity; }
+float Body::getAngle() const           { return angle; }

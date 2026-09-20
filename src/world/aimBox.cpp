@@ -13,7 +13,7 @@
 // ============================================================
 // 配色契约：蓝/绿 = 我方，红/黄/白 = 敌方/中立（每派两色分 本体/导弹）
 //   玩家本体  蓝 (51,153,255)   —— 维持现色
-//   玩家导弹  绿 (0,200,0)      —— 修掉原先误用的敌色(黄/红)
+//   玩家导弹  绿 (0,200,0)
 //   敌舰      红 (255,0,0)      —— 维持现色
 //   敌导弹    黄 (255,255,0)    —— 维持现色
 //   残骸      白 (255,255,255)  —— 中立目标(debrisBox)
@@ -90,7 +90,7 @@ sf::Color fade(const sf::Color& c, float t) {
 }
 
 // ── 命中提前量 ──
-// 玩家子弹与目标(敌舰/敌导弹)的预测交会点。数学与旧版逐字一致（行为不漂移）。
+// 玩家子弹与目标(敌舰/敌导弹)的预测交会点。
 struct Lead { sf::Vector2f pos; float angleDeg = 0.f; bool valid = false; };
 
 Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel) {
@@ -311,7 +311,7 @@ void debrisBox::draw(sf::RenderWindow& window, float zoom,
 
 // ============================================================
 // playerMissileBox — 玩家自己的导弹：空心 120° Y(绿)
-//   （友方弹无提前量；配色修掉原先误用的敌色）
+//   （友方弹无提前量）
 // ============================================================
 
 void playerMissileBox::draw(sf::RenderWindow& window, float zoom,

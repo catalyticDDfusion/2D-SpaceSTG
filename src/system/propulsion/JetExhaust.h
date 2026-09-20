@@ -122,14 +122,6 @@ private:
     float m_alpha_O  = 0.f;   // O 层核心 alpha
     float m_alpha_Br = 0.f;   // Brem 层核心 alpha
 
-    // ---- 渲染辅助 ----
-    void drawLayer(sf::RenderTarget& target, float exitRadius, float length,
-                   float halfAngleDeg, sf::Color core, sf::Color tip,
-                   float alphaScale) const;
-
-    void drawPurpleGlow(sf::RenderTarget& target, float exitRadius, float length,
-                        float halfAngleDeg, float alpha) const;
-
     // ---- 物理计算 ----
     static float calcLength(float I0, float p, float k_tan, float R_e, float I_min);
 

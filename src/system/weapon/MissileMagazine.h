@@ -9,13 +9,13 @@
 // ============================================================
 // 船上物理实体：储存导弹，可被摧毁。
 // 多个 MissileLauncher 可共享同一个 MissileMagazine。
-// 多槽混装：每槽 = 一个弹种（MissileAmmoType 拷贝，warhead 运行时注入）+ 数量。
+// 多槽混装：每槽 = 一个弹种（MissileAmmoType 拷贝）+ 数量。
 // 纯存储，无分配逻辑；发射侧按 LaunchCommand.missileId 精确扣槽。
 // ============================================================
 class MissileMagazine {
 public:
     struct Slot {
-        MissileAmmoType ammo;   // 弹种（含 warheadDef；warhead 由装配器注入）
+        MissileAmmoType ammo;   // 弹种（含 warheadDef；warhead 由 Missile 构造时自造）
         int count    = 0;       // 当前余量
         int capacity = 0;       // 装填量
     };
@@ -74,7 +74,7 @@ public:
     int getSlotCapacity(int slot) const {   // 槽装填量
         return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? m_slots[slot].capacity : 0;
     }
-    int  totalCount() const {   // Σ 各槽余量（旧 getCount 的替代）
+    int  totalCount() const {   // Σ 各槽余量
         int t = 0; for (const auto& s : m_slots) t += s.count; return t;
     }
     bool isAlive() const { return m_alive && !m_module.destroyed(); }

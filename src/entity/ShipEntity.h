@@ -20,16 +20,16 @@ class ParticleSystem;
 // ShipEntity — 舰船公共基类 (执行层)
 // ============================================================
 // 承载体(ShipPlayer/ShipEnemy)的全部共性：子系统状态、构造装配、
-// 物理帧尾段(质心/惯量实时重算 + 运动积分 + 装甲同步)、渲染(draw)、
+// 运动学推进(质心/惯量实时重算 + 运动积分 + 装甲同步)、渲染(draw)、
 // 喷口几何与共享查询。
 //
 // I/O 接口统一、控制核各留子类：
-//   executeCommand / updatePhysics / snapshot 声明为【纯虚】
+//   executeCommand / prepareStep / snapshot 声明为【纯虚】
 //   统一输入(ShipCommand)与输出(Feedback 列表 / TelemetrySnapshot)签名，
 //   但两舰的算法差异(玩家:推进/反应堆; 敌:化学推力/bang-bang/快照内容)过大，
 //   各自在子类实现，不强行模板化。
 //   fireWeapons 两舰【完全一致】→ 基类共享实现(见其声明注释)。
-//   draw / 物理尾段 / 装甲同步 / 质量重算 / 喷口锚点 逐字共享 → 落到本基类实现。
+//   draw / updateKinematics（运动学推进）/ prepareStep 共性 / 喷口锚点 逐字共享 → 落到本基类实现。
 //
 // 构造差异唯一驱动源: ownerType (玩家 0 / 敌 1)。ShipHardware::Build 据此
 // 决定装甲 block 宽/分段长与侧向归属；FireControl 亦按 ownerType 建阵营。
@@ -40,10 +40,10 @@ public:
     // ── 统一的输入/输出接口（控制核在子类实现）──
     virtual std::vector<TelemetrySnapshot::Feedback>
         executeCommand(const ShipCommand& cmd, float dt) = 0;
-    virtual void updatePhysics(float dt) = 0;
+    virtual void prepareStep(float dt) = 0;
     virtual TelemetrySnapshot snapshot() const = 0;
 
-    // ── fireWeapons：两舰统一共享实现（物理积分后调用）。帧序无阵营分支 ──
+    // ── fireWeapons：两舰统一共享实现（物理阶段调用）。帧序无阵营分支 ──
     //    开火门控容差 = cfg.combat.gunAlignTolerance_deg (玩家 15° / 敌 5°)；
     //    开火音仅玩家(ownerType 0)播, 敌舰静默(真空不传声)。
     //    子类不再 override（差异只是配置/能力差异, 见子类 ctor 驱动）。
@@ -52,6 +52,11 @@ public:
                     std::vector<Bullet>& bullets,
                     std::list<Missile>& missiles,
                     int& bulletId);
+
+    // ── 运动学推进（每 tick 末由 PlayingState::updateKinematics 逐舰调用）──
+    // 三步不拆：燃料→质心/惯量重算 → Body::commitStep → 装甲世界态同步。
+    // ★ 舰船位姿的唯一写点：本 tick 在此之前的所有读者（物理/绘制）都看推进前的状态。
+    void updateKinematics(float dt);
 
     // ── 渲染（逐字共享：炮管几何 + 船体）──
     void draw(sf::RenderWindow& window);
@@ -73,9 +78,8 @@ public:
 
     // ── 出生定向（关卡生成用）──
     // 设置初始朝向并同步装甲世界位姿。单位度: 0 = 船头朝 +x(屏幕右), 正值 = 屏幕顺时针。
-    // ★ 仅限出生时（构造后、首次物理积分前）调用 —— 运行中改朝向必须走力矩协议，
-    //   不得绕过刚体动力学。Body::setAngle 被 AngularMode 门控(舰船是 Simulated)，
-    //   故出生朝向不走它。
+    // ★ 仅限出生时（构造后、首次运动学推进前）调用 —— 运行中改朝向必须走力矩协议，
+    //   不得绕过刚体动力学。写 Body::angle 的合法路径只有本函数。
     void setSpawnAngle(float deg);
 
     // ── 公开子系统 ──
@@ -84,7 +88,6 @@ public:
 
     // ── 火控 / 粒子 / 硬件 访问器 ──
     FireControl& fireControl() { return m_fireControl; }
-    void setParticles(ParticleSystem* ps) { m_particles = ps; }
     ShipHardware&       hardware()       { return m_hardware; }
     const ShipHardware& hardware() const { return m_hardware; }
 
@@ -96,9 +99,6 @@ protected:
     void buildHardware(const ShipConfig& cfg, int ownerType);  // ShipHardware::Build
     void assembleFluidTanks();                                  // 储罐 → m_fluid + 绑定模块
     void initMassModel(const ShipConfig& cfg, float wheelDefaultNm); // 刚体: 质心/惯量/动量轮
-
-    // ── 物理帧尾段（子类 updatePhysics 复用；含 Body::update + 装甲同步）──
-    void integrateFrame(float dt);
 
     // ── 喷管尾缘世界锚点（原点+外法向, 装甲局部→世界）；无 Nozzle 模块 → false ──
     //    ★ 保持"无喷管 = false"这一原始契约：外部（PlayingState 的尾焰伤害门控、
@@ -135,5 +135,4 @@ protected:
     void syncVisuals();   // armor 世界态 = hullOrigin/velocity/angle+90
 private:
     void recomputeMassFromFuel();  // fuelMass ← 储罐总量, 实时质心/惯量
-    ParticleSystem* m_particles = nullptr;
 };

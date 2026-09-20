@@ -11,8 +11,7 @@
 
 namespace {
 // 弹种战斗部定义 → 具体战斗部实例（自持给本导弹用）。
-// ★ 原实现驻留在 ShipHardware 的"每舰战斗部池"中；现已改为导弹自造自持，
-//   不再需要池/地址稳定/跨容器指针。配置(warheadDef)是唯一真源。
+// ★ 配置(warheadDef)是唯一真源：导弹自造自持，不需池/地址稳定/跨容器指针。
 std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
     if (w.kind == WarheadDef::Kind::Nuclear)
         return std::make_unique<NuclearWarhead>(w.yield_J, w.plasmaMass_kg);
@@ -24,7 +23,7 @@ std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
 unsigned long long Missile::s_nextId = 1;
 
 // ============================================================
-// 新构造：弹种 + 发射指令
+// 构造：弹种 + 发射指令
 // ============================================================
 Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
                  Body* target,
@@ -55,7 +54,6 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     shape.setFillColor(ammo.color);
     shape.setPosition(position);
 
-    m_prevPos = pos;
     m_navGain = 0.95f * cmd.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
 
     // ── 装甲：等腰三角形甲片 (尺寸来自弹种配置) ──
@@ -75,7 +73,6 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
 void Missile::update(float deltaTime) {
     // 已引爆/已毁：不再推进（粒子已由 detonate/destroy 立即发出，独立存活，与此帧无关）
     if (m_destroyed) return;
-    m_prevPos = position;
     sf::Vector2f targetPos(0.f, 0.f);
     sf::Vector2f targetVel(0.f, 0.f);
     bool hasTarget = false;
@@ -148,8 +145,14 @@ void Missile::update(float deltaTime) {
     // ── 导弹指向 ──
     // 鼻尖只由制导方向(推力方向)驱动。无推进(滑翔)时保持上一帧指向(angle 为持久成员，
     // 本帧不改自然保留上次值)。不沿世界/以太速度矢量——绝对速度与机体朝向无关，做兜底无意义。
+}
 
-    Rocket::update(deltaTime);
+// ============================================================
+// 运动学推进（每 tick 末由 PlayingState::updateKinematics 调用）
+// ============================================================
+// 只做“用已累积的力推进一步 + 同步派生位姿”；制导/推力/计时都在 update（物理阶段）。
+void Missile::updateKinematics(float deltaTime) {
+    Rocket::commitStep(deltaTime);
     shape.setPosition(position);
     m_armor.SetPosition(position);
     m_armor.SetVelocity(velocity);
@@ -186,10 +189,10 @@ void Missile::destroy() {
 
 // ============================================================
 // 近炸引信 — 导弹自决（读距离，进空爆半径即引爆）
-// 原 processCollisions 近炸段内聚到导弹自身：导弹不是弹射物，不靠板级几何。
+// 导弹不是弹射物：近炸只读距目标距离，不走板级几何。
 // ============================================================
 bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
-                                  std::list<Missile>& missiles) {
+                                  std::list<Missile>& missiles, float dt) {
     // 近炸判定条件：近炸引信 + 非动能弹头 + 有活目标（调用方已保证 target 存在）
     if (m_fuze != FuzeMode::Proximity) return false;
     if (m_warhead && m_warhead->isKinetic()) return false;  // 动能弹不近炸（碰炸蜕皮）
@@ -202,9 +205,9 @@ bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
     float targetSize = (tb.size.x > tb.size.y) ? tb.size.x : tb.size.y;
     float triggerR = targetSize + m_proxFuseDist;
 
-    sf::Vector2f disp = position - m_prevPos;
-    if (disp.x == 0.f && disp.y == 0.f) disp = velocity * 0.016f;
-    sf::Vector2f nextPos = position + disp;
+    // 外推“本 tick 末运动学更新将要执行的那一步”的落点 = position + v·dt
+    //（与弹道扫掠窗口同一口径；不再用“上一帧实际位移”外推）
+    const sf::Vector2f nextPos = position + velocity * dt;
     float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
               + (nextPos.y - tc.y) * (nextPos.y - tc.y);
     if (nd2 < triggerR * triggerR) {
@@ -257,11 +260,6 @@ sf::FloatRect Missile::GetSweptAABB(float dt) const {
     float y1 = std::max(position.y, end.y) + halfH;
     return sf::FloatRect({x0, y0}, {x1 - x0, y1 - y0});
 }
-
-// ============================================================
-// warHeadExplosion — 已删除。爆炸视听改由各战斗部自内置
-// （核弹闪光+音效、破片走破片机制、动能无视听）。
-// ============================================================
 
 // 出线析构：确保 m_warhead（unique_ptr<Warhead>）在此可见完整类型后释放。
 Missile::~Missile() = default;

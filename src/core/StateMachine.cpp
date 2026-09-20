@@ -171,3 +171,12 @@ void StateMachine::render(sf::RenderWindow& window) {
     }
     flushPending();
 }
+
+// 本 tick 末尾的运动学推进 —— 只发给栈顶状态（暂停时栈顶是浮动层 → 世界不推进）。
+// ★ 必须在 render 之后被调用，见 IGameState::updateKinematics 的时序说明。
+void StateMachine::updateKinematics(float deltaTime) {
+    flushPending();
+    if (m_stack.empty()) return;
+    m_stack.back()->updateKinematics(deltaTime);
+    flushPending();
+}

@@ -18,7 +18,7 @@
 //   mdot    = thrustN / Ve
 //   推进剂不足时: used = 剩余, F = (used/dt)·Ve（限幅）
 // propellant_kg 为 in/out 剩余推进剂；更新后同步 Body::fuelMass。
-// 返回本帧推力结果。Rocket::thrust 与挂载式推进器共用本函数。
+// 返回本帧推力结果。← 本函数唯一的调用者是 Rocket::thrust（舰船走自己的推进系统）。
 struct ThrustResult {
     float thrustForce_N     = 0.f;   // 本帧实际推力 (N)
     float massFlow_kgps     = 0.f;   // 质量流率 (kg/s)

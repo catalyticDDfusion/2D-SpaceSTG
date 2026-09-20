@@ -7,22 +7,21 @@
 Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
                const Material* projMat, float radius_m, float length_m,
                int ownerType, sf::Color color,
-               float initialAngle, float lifetime, float tracerWidth)
-    : position(pos), prevPos(pos)
+               float initialAngle, float lifetime)
+    : position(pos)
     , velocity(vel + sf::Vector2f(rand() % 30 - 15, rand() % 30 - 15))
     , m_color(color)
     , m_material(projMat)
     , m_length(length_m)
     , m_radius(radius_m)
-    , m_tracerWidth(tracerWidth)
+    // ★ 每米质量 = ρ·π·r²（长度取 1 m，复用 Material.h 的唯一质量公式）
+    , m_massPerLength(CylinderMassKg(projMat->density, radius_m, 1.f))
+    , m_tracerWidth(radius_m)   // 曳光半宽 = 弹丸半径（口径唯一，待“3px 下限”定案时改这里）
     , Id(id), ownerType(ownerType)
     , mTime(lifetime)
 {
     // 历史预填出生点，使头几帧曳光退化为短点而非乱连
     for (int i = 0; i < 4; ++i) past[i] = position;
-
-    // ★ 曳光核心统一 = 弹丸真实半径 ×10（替代旧的 per-弹种 tracerWidth，各处不再单独传）。
-    m_tracerWidth = 1.f * m_radius;
 
     // ★ 本体矩形尺寸 = 物理长宽注入（长度×5、宽度=物理直径=半径×2）。
     //   仅兜底标记（亚像素、常不可见），曳光才是可见主体；穿透后弹芯缩短不在此体现。
@@ -48,23 +47,25 @@ void Bullet::ApplyPenetration(float exitLength_m, float plateDensity) {
     m_length = newLength;
 }
 
-void Bullet::update(float deltaTime) {
+// 命中定格：位置当场写入（物理阶段）—— 命中帧就能画在命中点上。
+void Bullet::Kill(sf::Vector2f deathWorldPos) {
+    m_dying = true;
+    pushPast(position);              // 最后一个实弹位置进历史
+    position = deathWorldPos;        // 曳光延伸到命中点
+    shape.setPosition(position);
+}
+
+void Bullet::updateKinematics(float deltaTime) {
+    // ★ 本函数是弹丸位姿的唯一写点（每 tick 末一次，晚于 render）——
+    //   本帧的碰撞检测与绘制读到的都是推进前的同一份位姿。
+    // 已定格：本 tick 末退休（下一 tick 物理阶段被回收）。
     if (m_dying) {
-        if (!m_dyingHandled) {
-            prevPos = position;
-            pushPast(position);          // 记录最后一个实弹位置
-            position = m_deathPos;       // 曳光延伸到命中点
-           shape.setPosition(position);
-            m_dyingHandled = true;
-        } else {
-            active = false;
-        }
+        active = false;
         return;
     }
-    prevPos = position;
     pushPast(position);                  // 旧位置进入历史(t-1)
     position += velocity * deltaTime;
-   shape.setPosition(position);
+    shape.setPosition(position);
     mTime -= deltaTime;
     if (mTime <= 0.f) active = false;
 }
@@ -80,7 +81,7 @@ void Bullet::addBloom(BloomRenderer& bloom) const {
     base *= std::clamp(mTime / 1.f, 0.f, 1.f);
     if (base <= 0.01f) return;
 
-    // 头部(当前位置)最亮，向 4 个历史点线性降到 0：权重 100/75/50/25/0
+    // 头部(当前位置)最亮，向 4 个历史点线性降到 0：权重 100/90/70/40/0
     const float w[5] = {1.f, 0.9f, 0.7f, 0.4f, 0.f};
     const float headLevel = std::min(base, 1.f);   // 头饱和保护, 保留渐变
 
@@ -91,12 +92,4 @@ void Bullet::addBloom(BloomRenderer& bloom) const {
         alpha[i] = static_cast<std::uint8_t>(255.f * headLevel * w[i]);
     }
     bloom.addBatchedRibbon(pts, alpha, m_color, m_tracerWidth);
-}
-
-sf::FloatRect Bullet::GetAABB() const {
-    float minX = std::min(prevPos.x, position.x) - RADIUS;
-    float minY = std::min(prevPos.y, position.y) - RADIUS;
-    float maxX = std::max(prevPos.x, position.x) + RADIUS;
-    float maxY = std::max(prevPos.y, position.y) + RADIUS;
-    return sf::FloatRect({minX, minY}, {maxX - minX, maxY - minY});
 }

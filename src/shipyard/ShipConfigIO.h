@@ -11,7 +11,7 @@
 // 格式：分节文本（见 ShipConfigIO.cpp 顶部注释）。
 // 枚举 / 材料按名字存储，加载时查表映射回值 / 指针。
 // 设计决策：
-//   - txt 是舰船配置唯一数据源（PrefabShips 已清空）。
+//   - txt 是舰船配置唯一数据源。
 //   - 字符串字段（const char*）由 ShipDocument.strings 承载生命周期，
 //     cfg 使用期间 doc 必须保持存活。
 //   - save 与 load 共享同一格式（float 用 %.9g 无损往返），

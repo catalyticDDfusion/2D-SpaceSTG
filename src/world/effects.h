@@ -9,8 +9,6 @@ struct Particle {
     float lifetime;
     sf::Color color;
     float size;      // 光晕半宽（★屏幕像素，不是世界单位；见 ParticleSystem::draw）
-    // ★ 原 rotation / rotSpeed 已删除：绘制是轴对齐采样（圆形光晕旋转不可见），
-    //   这两个字段每帧只被写、从未被读 —— 纯死代码（省 8B/粒子 + 每帧 2 次浮点运算）。
 };
 
 class ParticleSystem {
@@ -30,6 +28,8 @@ public:
     void emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color);
 
     void update(float dt);
+    // 帧末：只推进位置（发射/寿命/剔除都在 update）
+    void updateKinematics(float dt);
 
     // ★ 形参由 sf::RenderWindow 放宽为 sf::RenderTarget：绘制需要 target 的像素尺寸
     //   与当前 view，才能把 size 从「屏幕像素」换算回世界单位（详见 .cpp 顶部说明）。

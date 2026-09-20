@@ -32,10 +32,8 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                                       BattleWorld& world,
                                       const Levels::LevelSession& level,
                                       const RenderSystems& fx) {
-    // ★ 绘制前再对准一次【舰船最新位置 + 本帧已推进的偏移】。必须重设：update 里
-    //   那次用的是物理积分【之前】的位置，不重设就会固定滞后 v·dt（高速下表现为
-    //   画面抖动）；这一设也顺带吸收了碰撞解算造成的位移。
-    camera.snapTo(world.player->getPosition());
+    // ★ 视图对准已在物理阶段开头做过一次（Camera::update）。位姿推进在 render 之后，
+    //   故本帧画面与物理读的是同一份状态 —— 不需要“绘制前再对准一次”。
     window.setView(camera.worldView());
 
     // ══ RenderLayer::ShipBody — 船体（不透明填充+甲带），在玩法元素背面 ══
@@ -92,7 +90,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             m_playerMissileBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         }
     }
-    // 自身位置指示器：数据取自本帧积分后的船体（update 末段到绘制之间世界不再变）
+    // 自身位置指示器：取本帧渲染用的那份船体位姿（位姿推进在 render 之后，故与船体同基准）
     m_playerBox.update(world.player->getPosition(), world.player->getVelocity());
     m_playerBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
     // ★ 自绘准星不在此处画：本层早于 UI / 结算面板，在此绘制会被面板盖住。

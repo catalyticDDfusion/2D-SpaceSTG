@@ -91,12 +91,6 @@ public:
     // --- 尾焰渲染数据 ---
     void fillExhaustState(ExhaustState& s) const;
 
-    // --- 燃料 ---
-    float getFuelMass() const        { return deutRemain + h2oRemain; }
-    float getDeutRemaining() const   { return deutRemain; }
-    float getH2ORemaining()  const   { return h2oRemain; }
-    float getDeutCapacity()  const   { return deutCapacity; }
-    float getH2OCapacity()   const   { return h2oCapacity; }
     void  resetFuel();
 
     // --- 尾焰渲染（引擎内部管理附属 JetExhaust）---

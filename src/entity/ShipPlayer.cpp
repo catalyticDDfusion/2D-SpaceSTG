@@ -61,11 +61,11 @@ bool ShipPlayer::consumeDetonateNuke() {
 }
 
 // ============================================================
-// executeCommand — 设状态（积分前）
+// executeCommand — 设状态（物理阶段）
 // ============================================================
 // 只设置推进/旋转/反应堆意图 + 核弹请求；不开火。
-// 开火（主炮/CIWS/拦截/导弹）在 updatePhysics 之后由 fireWeapons 执行，
-// 用积分后的炮口位置，避免子弹出生点落后渲染的船体。
+// 开火（主炮/CIWS/拦截/导弹）在 prepareStep 之后由 fireWeapons 执行，
+// 用当时的炮口位置（它就是本帧渲染的那个位姿）。
 
 std::vector<TelemetrySnapshot::Feedback>
 ShipPlayer::executeCommand(const ShipCommand& cmd, float dt) {
@@ -142,13 +142,14 @@ TelemetrySnapshot::Feedback ShipPlayer::executeReactor(const ShipCommand::Reacto
 }
 
 // ============================================================
-// 物理更新
+// 物理阶段准备
 // ============================================================
-// 帧序：引擎推力喂给(玩家专用) → 共享尾段(质心/惯量重算 + 积分 + 装甲同步) → 尾焰几何喂出。
+// 帧序：引擎推力喂给(玩家专用) → 尾焰几何喂出。
+// （位姿推进已拆出 → 帧末 ShipEntity::updateKinematics）
 
-void ShipPlayer::updatePhysics(float dt) {
-    // 残骸：跳过"执行"部分（引擎/乘员/加力音/尾焰几何），只保留共享物理尾段 →
-    // 位姿按死亡瞬间的速度与角速度惯性漂移/自转（真空无阻力）。
+void ShipPlayer::prepareStep(float dt) {
+    // 残骸：跳过“执行”部分（引擎/乘员/加力音/尾焰几何）。
+    // 位姿惯性漂移/自转由帧末的 updateKinematics 照常推进（真空无阻力）。
     if (!isWreck()) {
         bool wPressed  = m_thrustActive;
         bool shiftHeld = m_shiftHeld;
@@ -191,9 +192,6 @@ void ShipPlayer::updatePhysics(float dt) {
             }
         }
     }
-
-    // 共享尾段：质心/惯量重算 + 运动积分 + 装甲同步
-    integrateFrame(dt);
 
     // 尾焰位置（绑定到 Nozzle 模块尾缘; 无喷管模块 → 回退船中心 + 船尾向）
     if (!isWreck()) {

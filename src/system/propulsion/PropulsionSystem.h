@@ -50,8 +50,6 @@ public:
 
     // ---- 模块绑定 (所属反应堆: 被摧毁 → 引擎失去动力) ----
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
-    bool isModuleAlive() const { return m_module.alive(); }
-    bool isReactorDead() const { return m_reactorDead; }
 
     // ---- 尾焰渲染（转发到引擎内部 JetExhaust）----
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);

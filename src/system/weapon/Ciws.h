@@ -11,7 +11,7 @@ class Bullet;
 // ============================================================
 // Ciws — 近防炮模块（船上物理炮台）
 // ============================================================
-// 自主扫描来袭导弹 → 预判瞄准 → 调用内部 Gun 开火拦截。
+// 目标由 FireControl 指定 → 预判矄准 → 调用内部 Gun 开火拦截。
 // 内部 Gun 自带 CIWS 弹药。
 // ============================================================
 class Ciws {
@@ -21,7 +21,7 @@ public:
     Ciws(const AmmoType& ammo, int capacity, float cooldown,
          int owner, float closingTime);
 
-    // 新接口：接收 FireControl 指定的目标（可以为 nullptr = 不射击）
+    // 接收 FireControl 指定的目标（nullptr = 不射击）
     // shipWorldAngleRad: 船头世界角 (rad) — 驱动炮塔跟踪（射界随船转）
     void update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
                 float shipWorldAngleRad, Missile* target,

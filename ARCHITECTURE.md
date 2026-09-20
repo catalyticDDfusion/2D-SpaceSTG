@@ -46,25 +46,32 @@ cmd层生成高级指令 → 舰船层转译调用 → 各个模块执行
 甲片实体由专门的甲片模拟器进行渲染和演算
 甲片实体使用指针请求甲片模拟器以更新状态
 
-典型的主循环可能是（伪代码）
-ship.updatePos
-bullet.updatePos
-missile.updatePos
+典型的主循环（伪代码）—— 一个 tick：
 
-all.update
+update(dt)
+  capture            // 采样输入
+  camera.update      // 推进 look-ahead 偏移 + 对准（本 tick 唯一一次）
+  cmd.build          // 输入 → ShipCommand
+  executeCommand     // 只设意图（推力/转向/反应堆），不推进位姿
+  prepareStep        // 喂力、喂尾焰几何（引擎/武器子系统）
+  fireWeapons        // 生成弹丸/导弹（出生点 = 本 tick 画面上的炮口）
+  PhysicsStep::step  // 弹道 → 船-船碰撞 → 导弹制导 → 核弹 → 尾焰
+  entityCleanup::run // 回收死物（render 之前）
+  snapshot → UI → level.tick
 
-bullets.rayCast
-tortch.rayCast
-nukeDetonaters.rayCast
+render()             // 只读：画的就是上面那一份状态
 
-all.render
+updateKinematics(dt) // ★ 位姿唯一写点：舰船 / 弹丸 / 破片 / 导弹 / 粒子
 
-dead.clear
+★ 位置/速度/角速度没有任何 API 可以直写 —— 只能施力/施冲量
+  （Body::applyForce* / applyImpulseAt / applyTorque），由帧末的 updateKinematics 统一积分。
+  所以一个 tick 内所有读取（碰撞、开火、渲染、遥测）看到的是同一份位姿，
+  不存在“有的读本帧、有的读上帧”。
 
 其中一条船的逻辑可能是
 
 -cmd
-由上一帧舰船输入的snapshot生成cmd命令（或者对于玩家，继续提交snapshot给玩家层的ui组件并接受ui层的操作指令）
+由本 tick 采集的输入/遥测生成 cmd（tick 内全链同基准）
 -ship
 按照cmd调用子系统
 按照子系统返回值重新创造snapshot塞进cmd

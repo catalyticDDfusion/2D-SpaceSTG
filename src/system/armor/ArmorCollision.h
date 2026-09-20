@@ -8,7 +8,7 @@
 #include "ArmorFragmentation.h"
 
 // ============================================================
-// Cramer 法则直线-线段求交 (inline, 来自 TortchDrive)
+// Cramer 法则直线-线段求交 (inline)
 // ============================================================
 struct HitResult {
     bool         hit = false;
@@ -67,7 +67,7 @@ struct HitInfo {
 class CollisionSystem {
 public:
     // 所需接口: GetPosition, GetVelocity,
-    // GetMass, IsAlive, Kill, GetAABB, getOwnerType
+    // GetMass, IsAlive, Kill, getOwnerType
     template<typename BulletT>
     std::vector<HitInfo> ProcessFrame(std::vector<BulletT>& bullets,
                                        std::vector<ArmorSystem*>& armors,
@@ -82,7 +82,7 @@ public:
 };
 
 // ============================================================
-// 模板实现 (header-only, 和 TortchDrive 逻辑一致)
+// 模板实现 (header-only)
 // ============================================================
 template<typename BulletT>
 std::vector<HitInfo> CollisionSystem::ProcessFrame(
@@ -104,16 +104,18 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
     for (auto& bullet : bullets) {
         if (!bullet.IsAlive() || !filter(bullet)) continue;
 
+        // ★ 本弹的位姿与帧窗口终点只求值一次：穿透结算只改弹芯长度，不改位置/速度。
+        const sf::Vector2f bp  = bullet.GetPosition();
+        const sf::Vector2f fwd = bp + bullet.GetVelocity() * dt;
+
         struct Raw { float t; ArmorSystem* armor; int idx; sf::Vector2f lp; };
         // ★ 栈上定长缓冲：避免每颗子弹堆分配 + sort
         std::array<Raw, 16> rawBuf;
         int nRaw = 0;
 
         for (auto* armor : armors) {
-            // ★ Swept AABB 粗筛：与射线覆盖范围一致 [pos, pos+vel*2*dt]
+            // ★ Swept AABB 粗筛：与射线覆盖范围一致 [pos, pos+vel*dt]
             {
-                sf::Vector2f bp  = bullet.GetPosition();
-                sf::Vector2f fwd = bp + bullet.GetVelocity() * 2.f * dt;
                 float x0 = std::min(bp.x, fwd.x) - 3.f;
                 float y0 = std::min(bp.y, fwd.y) - 3.f;
                 float x1 = std::max(bp.x, fwd.x) + 3.f;
@@ -123,11 +125,11 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 if (!opt.has_value()) continue;
             }
 
-            // ★ 帧位移参数化：lv = vel * 2*dt，使 t ∈ [0,1] 归一化
-            //    2*dt 提供帧率波动安全余量，时间误差可忽略
-            sf::Vector2f lp  = armor->WorldToLocal(bullet.GetPosition());
-            sf::Vector2f lp2 = armor->WorldToLocal(
-                bullet.GetPosition() + bullet.GetVelocity() * 2.f * dt);
+            // ★ 帧位移参数化：lv = vel * dt，使 t ∈ [0,1] 归一化
+            //    窗口 = 【本 tick 末运动学更新将要执行的那一步】：多一分会提前命中，
+            //    少一分会漏检 —— 不能改。
+            sf::Vector2f lp  = armor->WorldToLocal(bp);
+            sf::Vector2f lp2 = armor->WorldToLocal(fwd);
             sf::Vector2f lv  = lp2 - lp;
 
             const auto& plates = armor->GetPlates();
@@ -208,9 +210,8 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
 
             // ── 穿透判定 ──
             if (fragResult.exitLength_m <= 0.f) {
-                // 弹丸全消耗
-                bullet.SetDeathPos(info.worldPoint);
-                bullet.Kill();
+                // 弹丸全消耗：当场定格在命中点
+                bullet.Kill(info.worldPoint);
                 killed = true;
                 break;
             }
@@ -227,8 +228,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
         }
         // 全部命中处理完仍未死 → 命中点取最后一个 worldPoint
         if (!killed && !results.empty()) {
-            bullet.SetDeathPos(results.back().worldPoint);
-            bullet.Kill();
+            bullet.Kill(results.back().worldPoint);
         }
     }
     return results;

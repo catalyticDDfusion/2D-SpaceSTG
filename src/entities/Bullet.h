@@ -7,30 +7,32 @@ class BloomRenderer;
 
 class Bullet {
 public:
+    // 曳光半宽由弹丸半径推导（见 .cpp 构造）
     Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
            const Material* projMat, float radius_m, float length_m,
            int ownerType, sf::Color color = sf::Color::Yellow,
-           float initialAngle = -1e9f, float lifetime = 6.f,
-           float tracerWidth = 8.f);
+           float initialAngle = -1e9f, float lifetime = 6.f);
 
-    void update(float deltaTime);
+    // 帧末运动学推进：曳光历史 + 位置 + 寿命（本类唯一的位姿写点）
+    void updateKinematics(float deltaTime);
     void draw(sf::RenderWindow& window) const;
 
     // --- 光晕 ---
     void addBloom(BloomRenderer& bloom) const;
 
     // --- 碰撞系统接口 ---
-    sf::FloatRect  GetAABB() const;
     sf::Vector2f   GetPosition()         const { return position; }
     sf::Vector2f   GetVelocity()         const { return velocity; }
     bool           IsAlive()             const { return active && !m_dying; }
-    void           Kill()                      { m_dying = true; }
 
-    // 命中时记录世界坐标死亡点（曳光延伸到命中点）
-    void SetDeathPos(sf::Vector2f p) { m_deathPos = p; }
+    // 命中即定格：把弹体钉在命中点上（曳光延伸到命中点）并标记退休。
+    // ★ 位置写入发生在【这里 = 物理阶段】，不是帧末的运动学推进 ⇒ 命中帧的画面
+    //   已经在命中点上；下一 tick 的回收再把它删掉。
+    void Kill(sf::Vector2f deathWorldPos);
 
     // --- 投射物几何 (供碰撞系统 crater 计算) ---
-    float GetMass()        const { return CylinderMassKg(m_material->density, m_radius, m_length); }
+    // ★ 每米质量构造时定一次（材料/半径不变，穿透只改长度）→ 命中结算不再重算 ρ·π·r²。
+    float GetMass()        const { return m_massPerLength * m_length; }
     float GetDensity()     const { return m_material->density; }
     float GetLength()      const { return m_length; }
     float GetRadius()      const { return m_radius; }
@@ -43,7 +45,6 @@ public:
 
     int   getId()        const { return Id; }
     int   getOwnerType() const { return ownerType; }
-    float getTracerWidth() const { return m_tracerWidth; }
 
     bool active = true;
 
@@ -56,22 +57,20 @@ private:
 
     sf::RectangleShape shape;
     sf::Vector2f position;
-    sf::Vector2f prevPos;            // 上帧位置 (轨迹AABB)
     sf::Vector2f past[4];            // 近 4 格历史坐标 (past[0]最近), 曳光用
     sf::Vector2f velocity;
     sf::Color  m_color;              // 弹体颜色 (曳光用)
     const Material* m_material;
     float m_length;                  // 弹芯长度 (m), 穿透后缩短
     float m_radius;                  // 弹芯半径 (m), 不变
+    float m_massPerLength;           // 每米质量 ρ·π·r² (kg/m), 构造时定; GetMass = 本值 × m_length
     float m_tracerWidth;             // 曳光半宽 (世界单位)
     int   Id;
     int   ownerType;
     float mTime = 6.f;
 
-    // ── 死亡帧 (命中后曳光延伸, 两帧删除) ──
-    bool m_dying          = false;
-    bool m_dyingHandled   = false;   // 死亡帧已定位/渲染
-    sf::Vector2f m_deathPos;
-
-    static constexpr float RADIUS = 3.f;
+    // ── 命中定格 ──
+    // m_dying：已定格（不再参与碰撞）；本 tick 末的运动学更新把它置 active=false，
+    // 下一 tick 的物理阶段回收。
+    bool m_dying = false;
 };

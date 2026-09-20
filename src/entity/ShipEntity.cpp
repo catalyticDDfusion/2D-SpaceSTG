@@ -10,7 +10,7 @@
 // ============================================================
 
 ShipEntity::ShipEntity(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel, int ownerType)
-    : Body(pos, vel, 1.f, 0.f, 0.f)       // dryMass 由质量模型覆盖；推进剂由储罐提供
+    : Body(pos, vel, 1.f, 0.f)            // dryMass 由质量模型覆盖；推进剂由储罐提供
     , m_fireControl(ownerType, cfg.combat)
 {
     m_ownerType    = ownerType;
@@ -51,12 +51,13 @@ void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
 }
 
 // ============================================================
-// 物理帧尾段（两舰逐字共享）
+// 运动学推进（两舰逐字共享，每 tick 末统一调用）
 // ============================================================
-// 1) 燃料消耗 → 实时移动质心 / 降低转动惯量（本帧推力即用最新质心/惯量）
-// 2) 运动积分 (Body::update)
+// 1) 燃料消耗 → 实时移动质心 / 降低转动惯量
+// 2) 运动学积分 (Body::commitStep)
 // 3) 装甲世界态同步
-// 子类 updatePhysics 依各自帧序把【引擎推力喂给】放在本帧首，把【尾焰几何喂出】放在尾后。
+// 子类 prepareStep 在物理阶段把【引擎推力喂给】与【尾焰几何喂出】做完 ——
+// 两者读的都是推进前的状态（= 本帧渲染用的那一份），故不必关心调用序。
 
 void ShipEntity::recomputeMassFromFuel() {
     fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
@@ -87,16 +88,16 @@ void ShipEntity::setSpawnAngle(float deg) {
     syncVisuals();
 }
 
-void ShipEntity::integrateFrame(float dt) {
+void ShipEntity::updateKinematics(float dt) {
     recomputeMassFromFuel();
-    Body::update(dt);
+    Body::commitStep(dt);
     syncVisuals();
 }
 
 // ============================================================
-// fireWeapons — 开火（物理积分后）[两舰统一共享]
+// fireWeapons — 开火（物理阶段）[两舰统一共享]
 // ============================================================
-// 用积分后的 position/angle 计算炮口，保证子弹出生点与渲染的船体对齐。
+// 用本帧渲染用的同一份 position/angle 计算炮口 —— 位姿在 tick 末才推进，故出生点自带与画面上的船体对齐。
 // 帧序无阵营分支：
 //   炮管常开预转 → 主炮(门控=cfg 容差) → 火控触发 → 评估 →
 //   CIWS(ENGAGED 反馈) → 导弹入列(无备弹自动丢弃批次, 防 pending 泄漏) → 发射管自取。

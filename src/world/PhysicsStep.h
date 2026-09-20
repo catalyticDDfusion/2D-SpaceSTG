@@ -7,11 +7,14 @@
 #include "../system/propulsion/JetExhaust.h"   // ExhaustOccluder
 
 // ============================================================
-// PhysicsStep — 一帧的物理推进（弹道 → 碰撞 → 积分 → 尾焰）
+// PhysicsStep — 一帧的物理阶段（弹道 → 碰撞 → 制导/寿命 → 核弹 → 尾焰）
 // ============================================================
-// 段内顺序是契约，不可重排：弹道-甲片物理 → 船-船撞击 → 弹丸/破片/导弹/粒子积分
-// → 核弹手动引爆 → 尾焰。要害是第一条必须早于弹丸 update（射线从 pre-move 位置
-// 出发），以及船-船冲量必须晚于积分（下一帧才生效的反冲）。逐条理由见 .cpp。
+// ★ 时序契约（全局唯一基准）：本阶段与本帧的 render 读的是【同一份状态】——
+//   位姿推进（Body::commitStep / 弹丸位置 / 粒子位置）在 render 之后由
+//   PlayingState::updateKinematics 统一执行。⇒ 本阶段任何时刻读到的
+//   getPosition()/armor/速度 都等于本帧画面上的那一份，不存在“半帧错位”。
+// ★ 段内顺序仍是契约，不可重排：弹道-甲片物理（含导弹近炸/碰炸）→ 船-船冲量
+//   → 导弹制导/推力/计时 → 核弹手动引爆 → 尾焰。逐条理由见 .cpp。
 //
 // ★ world 与三个系统都由调用方按帧借入，本类不持有世界。
 //   唯一的自有成员是尾焰遮挡表 —— 它由本段生产、由玩家尾焰渲染器消费，
@@ -21,8 +24,8 @@
 
 class PhysicsStep {
 public:
-    // 调用方须保证：玩家已存在，且本帧的 executeCommand/fireWeapons 已跑完
-    //（即双方都推进到"待物理积分"的态）。
+    // 调用方须保证：玩家已存在，且本帧的 executeCommand/prepareStep/fireWeapons 已跑完
+    //（即双方的意图与力都已落到刚体上，只差帧末的运动学推进）。
     void step(BattleWorld& world,
               ParticleSystem& particles,
               SimpleExhaustRenderer& exhaust,

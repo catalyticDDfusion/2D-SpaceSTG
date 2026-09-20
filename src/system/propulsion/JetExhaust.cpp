@@ -20,51 +20,6 @@ void JetExhaust::setState(const ExhaustState& s) {
 }
 
 // ============================================================
-// drawLayer — 梯形喷流 (从喷口半径 R_exit 开始, 半角发散)
-// ============================================================
-void JetExhaust::drawLayer(sf::RenderTarget& target, float exitRadius,
-                           float length, float halfAngle,
-                           sf::Color core, sf::Color tip,
-                           float alphaScale) const {
-    if (!m_state.active || length <= 0.f || alphaScale <= 0.f) return;
-
-    float halfRad  = halfAngle * Const::PI / 180.f;
-    float nearHalf = exitRadius;
-    float farHalf  = exitRadius + length * std::tan(halfRad);
-
-    sf::Vector2f dir  = m_state.direction;
-    sf::Vector2f perp(-dir.y, dir.x);
-
-    sf::VertexArray strip(sf::PrimitiveType::TriangleStrip, 4);
-
-    sf::Color src = core;
-    src.a = static_cast<uint8_t>(std::clamp(core.a * alphaScale, 0.f, 255.f));
-
-    strip[0].position = m_state.nozzlePos - perp * nearHalf;
-    strip[0].color    = src;
-    strip[1].position = m_state.nozzlePos + perp * nearHalf;
-    strip[1].color    = src;
-
-    strip[2].position = m_state.nozzlePos + dir * length - perp * farHalf;
-    strip[2].color    = tip;
-    strip[3].position = m_state.nozzlePos + dir * length + perp * farHalf;
-    strip[3].color    = tip;
-
-    sf::RenderStates states;
-    states.blendMode = sf::BlendAdd;
-    target.draw(strip, states);
-}
-
-// ============================================================
-// drawPurpleGlow
-// ============================================================
-void JetExhaust::drawPurpleGlow(sf::RenderTarget& target, float exitRadius,
-                                float length, float halfAngle, float alpha) const {
-    if (alpha <= 0.f) return;
-    drawLayer(target, exitRadius, length, halfAngle, purpleCore, purpleTip, alpha);
-}
-
-// ============================================================
 // calcLength — 可见长度
 // L = (R_e / k_tan) × ((I₀/I_min)^(1/p) − 1)
 // ============================================================
@@ -291,10 +246,8 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     // ==========================================================
     // Step 9: Bloom 泛光 (通用 BloomRenderer) —— 未注入则不画
     // ==========================================================
-    // ★ 这里以前有个兜底：m_bloom 为空就造一个函数级 static BloomRenderer。
-    //   那等于把渲染器藏在 sim 层的函数静态里 —— 首次调用即永久存活、绕开所有
-    //   生命周期管理，而且和外部注入的那个是两个实例（各自持有 RT/着色器）。
-    //   注入点只有一个：PlayingState 给玩家船 setBloom。没注入就是不画泛光。
+    // ★ m_bloom 由外部注入（唯一注入点：PlayingState 给玩家船 setBloom）；未注入则不画泛光。
+    //   不要在这里造函数级 static —— 那会绕开生命周期管理，且与注入实例变成两个。
     if (m_bloom) {
         float bloomSum = m_I0_H + m_I0_O + m_I0_Br;
         float bloomMax = (bloomSum > 0.f) ? std::log10(1.f + bloomSum) : 0.f;

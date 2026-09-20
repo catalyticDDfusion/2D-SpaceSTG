@@ -37,16 +37,16 @@ void ExhaustImpingement::update(const ShipEntity& player,
                                  const std::list<ShipEnemy>& enemies,
                                  float jetPower, float thrustForce,
                                  float tanO, float tanH) {
+    // ★ 本函数自己清缓冲，不依赖渲染侧 clear()：「跑了 update 没跑 render」的帧
+    //   否则会让 m_data 无界增长，遮挡列表也会拿到重复项。
+    m_data.clear();
+
     if (thrustForce < 1.f) return;
 
     // ★ 喷口锚点必须与尾焰本体【同源】：走 ShipEntity::plumeNozzle()
-    //   (= m_hardware.nozzleModuleId，装配期按 ModuleRole::Nozzle 解析)。
-    //   旧写法 armor.FindModule("Nozzle") 是按【模块名】精确匹配字符串，而模块定义里
-    //   name = "nozzle_pPR" / "nozzle_eEG"（名字 = id），只有 role = Nozzle 标识喷管，
-    //   因此 FindModule("Nozzle") 恒返回 -1 → 本函数恒提前返回 →
-    //   m_data 恒为空 → 遮挡列表恒为空 → 尾焰阴影永不出现。
-    //   顺带收益：anchor 由「模块甲片质心」换成「喷口尾缘」（与 shader 的 nozzlePos
-    //   严格同点），backDir 也改用真实喷流轴向而非 player.angle 反推。
+    //   （= m_hardware.nozzleModuleId，装配期按 ModuleRole::Nozzle 解析）。
+    //   ★ 不要改成“按名字找模块”：模块定义里 name == id（如 nozzle_pPR），
+    //     没有任何一个叫 "Nozzle"，按名字恒找不到。
     sf::Vector2f nPos, backDir;
     if (!player.plumeNozzle(nPos, backDir)) return;
 
@@ -110,6 +110,7 @@ void ExhaustImpingement::update(const ShipEntity& player,
 // clear / draw
 // ============================================================
 
+// 渲染侧在 draw 之后调用；update() 开头也会清一次（双保险，防漏帧累积）
 void ExhaustImpingement::clear() {
     m_data.clear();
 }

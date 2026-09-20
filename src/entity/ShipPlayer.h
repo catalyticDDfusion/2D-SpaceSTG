@@ -14,7 +14,7 @@ class BloomRenderer;
 // ShipPlayer — 玩家飞船 (执行层)
 // ============================================================
 // 职责: 接收 ShipCommand → 验证 → 执行 → 产出 TelemetrySnapshot。
-// 共享状态/渲染/物理尾段/查询在 ShipEntity；本类只留【玩家差异核】：
+// 共享状态/渲染/运动学推进/查询在 ShipEntity；本类只留【玩家差异核】：
 //   推进+反应堆(PropulsionSystem)、控制态、乘员血量/乘员舱死亡、ASM/核弹、
 //   加力音、反应堆几何喂 exhaust。控制核不模板化（见 ShipEntity 注释）。
 // 不读键盘/鼠标，不读 UI。所有输入通过 ShipCommand 进入。
@@ -24,15 +24,16 @@ class ShipPlayer : public ShipEntity {
 public:
     ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel);
 
-    // ── 核心新接口 ──
-    // ★ executeCommand 只设状态（推力/旋转/反应堆/核弹请求），物理积分在 updatePhysics；
+    // ── 核心接口 ──
+    // ★ executeCommand 只设状态（推力/旋转/反应堆/核弹请求）；位姿推进在帧末的
+    //   ShipEntity::updateKinematics（每 tick 一次，玩家/敌舰同帧序）。
     //   fireWeapons 已统一到 ShipEntity（炮管预转/主炮/CIWS/导弹发射共用同一帧序）。
     std::vector<TelemetrySnapshot::Feedback>
         executeCommand(const ShipCommand& cmd, float dt) override;
     TelemetrySnapshot snapshot() const override;
 
-    // ── 物理更新 ──
-    void updatePhysics(float dt) override;
+    // ── 物理阶段准备：引擎/推力/注水/音效 + 尾焰几何喂出 ──
+    void prepareStep(float dt) override;
 
     // ── 渲染 ──
     // 船体 draw 在 ShipEntity（含尾焰渲染器由引擎内部接管）；本类不再有 draw。

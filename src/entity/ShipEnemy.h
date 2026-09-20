@@ -13,7 +13,7 @@ class SimpleExhaustRenderer;
 // ShipEnemy — 敌舰 (执行层)
 // ============================================================
 // 职责: 接收 ShipCommand → 验证 → 执行 → 产出 TelemetrySnapshot。
-// AI 决策在 EnemyCmd 完成。共享状态/渲染/物理尾段/查询在 ShipEntity；
+// AI 决策在 EnemyCmd 完成。共享状态/渲染/运动学推进/查询在 ShipEntity；
 // 本类只留【敌舰差异核】：化学推力(储罐抽 H2O)、bang-bang 转向、
 // trackTurret 单程对敌、enemyNavParams、结构死亡判定。
 // ★ 推进: 不继承 Rocket（那是"本身就是火箭"的实体用的），
@@ -25,15 +25,15 @@ class ShipEnemy : public ShipEntity {
 public:
     ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel);
 
-    // ── 核心新接口 ──
-    // ★ executeCommand 只设状态（推进/旋转），物理积分在 updatePhysics；
+    // ── 核心接口 ──
+    // ★ executeCommand 只设状态（推进/旋转）；位姿推进在帧末的 ShipEntity::updateKinematics。
     //   fireWeapons 已统一到 ShipEntity（共用玩家同一帧序, 差异只是 cfg 门控容差更严/音效静默）。
     std::vector<TelemetrySnapshot::Feedback>
         executeCommand(const ShipCommand& cmd, float dt) override;
     TelemetrySnapshot snapshot() const override;
 
-    // ── 物理更新 ──
-    void updatePhysics(float dt) override;
+    // ── 物理阶段准备：熄火判定 + 尾焰几何喂出 ──
+    void prepareStep(float dt) override;
 
     // ── 渲染 ──
     // 船体 draw 在 ShipEntity。
@@ -53,7 +53,7 @@ private:
     // 化学推进: 从储罐抽 H2O 反应质量, 按火箭方程施加推力
     void applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir);
 
-    // ── 尾焰（物理积分后提交: 此时装甲位姿已同步, 锚点才准）──
+    // ── 尾焰（物理阶段末提交；锚点与本帧渲染的船体同基准 —— 位姿在 tick 末才推进）──
     void submitExhaust();
 
     // ── 外观 ──

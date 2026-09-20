@@ -6,8 +6,8 @@
 // ============================================================
 class NuclearWarhead : public Warhead {
 public:
-    // ★ 默认半径 20000m 会覆盖整个战场（敌人刷新仅 1 万米外）并波及己方；
-    //   改为战术级 2000m，与 10kt 当量/反舰定位匹配。
+    // ★ 半径取战术级 2000m：20000m 会覆盖整个战场（敌人刷新仅 1 万米外）并波及己方，
+    //   2000m 与 10kt 当量/反舰定位匹配。
     NuclearWarhead(float yield_J, float mass_kg,
                    float etaKinetic = 0.05f, float radius_m = 2000.f);
 

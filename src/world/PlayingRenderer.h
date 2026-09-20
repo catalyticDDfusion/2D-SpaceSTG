@@ -54,7 +54,9 @@ struct RenderSystems {
 class PlayingRenderer {
 public:
     // 绘制整帧：世界层（相机 view）→ 切 UI 视图 → 覆盖层（窗口像素）。
-    // camera 收非 const：snapTo/syncUiView 会对准并同步视图尺寸。
+    // camera 收非 const：syncUiView 会在绘制 UI 前把 UI 视图同步到当前窗口尺寸。
+    // ★ 世界视图的“对准”不在这里做 —— 它在物理阶段开头由 Camera::update 完成；
+    //   全 tick 只有一个状态，故绘制只需 setView。
     void draw(sf::RenderWindow& window, Camera& camera,
               BattleWorld& world,
               const Levels::LevelSession& level,

@@ -17,7 +17,7 @@
 //   1 = 开发用，拿回入口。编辑器代码一直保留可编译，只控制这一个菜单项。
 //   （与 PlayingState.cpp 的 ENABLE_MOUSE_CAMERA_LOOKAHEAD 同一套局部 #define 风格）
 // ============================================================
-#define ENABLE_SHIP_EDITOR_UI 0
+#define ENABLE_SHIP_EDITOR_UI 1
 
 // ============================================================
 // 构造

@@ -36,12 +36,6 @@ int ArmorSystem::AddLayer(const Material* mat, float thickness) {
     return static_cast<int>(m_layers.size()) - 1;
 }
 
-const ArmorSystem::LayerInfo& ArmorSystem::GetLayer(int id) const {
-    static LayerInfo dummy{&Materials::STEEL, 0.1f};
-    if (id < 0 || id >= static_cast<int>(m_layers.size())) return dummy;
-    return m_layers[id];
-}
-
 // ============================================================
 // 外壳甲片
 // ============================================================
@@ -54,14 +48,6 @@ void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     p.moduleId = -1;
     InitPlate(p, layer.defaultMaterial, layer.defaultThickness);
     m_plates.push_back(p);
-}
-
-void ArmorSystem::AddHullPlates(int layerId, const std::vector<sf::Vector2f>& verts) {
-    if (verts.size() < 2) return;
-    for (size_t i = 0; i < verts.size(); ++i) {
-        size_t j = (i + 1) % verts.size();
-        AddHullPlate(layerId, verts[i], verts[j]);
-    }
 }
 
 void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& sections) {
@@ -242,13 +228,6 @@ const ModuleDef* ArmorSystem::GetModuleDef(int moduleId) const {
     return &m_modules[moduleId];
 }
 
-int ArmorSystem::FindModule(const char* name) const {
-    for (int i = 0; i < static_cast<int>(m_modules.size()); ++i) {
-        if (m_modules[i].name == name) return i;
-    }
-    return -1;
-}
-
 sf::Vector2f ArmorSystem::GetModuleWorldCenter(int moduleId) const {
     sf::Vector2f sum(0.f, 0.f);
     int count = 0;
@@ -300,40 +279,6 @@ sf::FloatRect ArmorSystem::GetAABB() const {
 }
 
 // ============================================================
-// 射线求交
-// ============================================================
-std::vector<RayHit> ArmorSystem::IntersectRay(sf::Vector2f worldOrigin,
-                                                sf::Vector2f worldVelocity) const {
-    std::vector<RayHit> hits;
-
-    sf::Vector2f lp  = WorldToLocal(worldOrigin);
-    sf::Vector2f lp2 = WorldToLocal(worldOrigin + worldVelocity);
-    sf::Vector2f lv  = lp2 - lp;
-
-    for (int i = 0; i < static_cast<int>(m_plates.size()); ++i) {
-        const auto& plate = m_plates[i];
-        if (plate.IsDestroyed()) continue;
-
-        HitResult hr = LineSegmentIntersect(lp, lv, plate.localA, plate.localB);
-        if (!hr.hit) continue;
-
-        RayHit rh;
-        rh.t          = hr.time;
-        rh.plateId    = i;
-        rh.layerId    = plate.layerId;
-        rh.moduleId   = plate.moduleId;
-        rh.localPoint = hr.localPoint;
-        rh.worldPoint = LocalToWorld(hr.localPoint);
-        hits.push_back(rh);
-    }
-
-    std::sort(hits.begin(), hits.end(),
-        [](const RayHit& a, const RayHit& b) { return a.t < b.t; });
-
-    return hits;
-}
-
-// ============================================================
 // 船-船撞击塌板
 // ============================================================
 void ArmorSystem::CrumplePlate(int plateIdx) {
@@ -348,7 +293,7 @@ void ArmorSystem::CrumplePlate(int plateIdx) {
 }
 
 // ============================================================
-// 自适应射线数
+// 自适应射线数 (尾焰)
 // ============================================================
 int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const {
     sf::FloatRect aabb = GetAABB();
@@ -359,20 +304,19 @@ int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth
         (c.y - worldOrigin.y) * (c.y - worldOrigin.y));
     if (dist < 1.f) dist = 1.f;
 
-    float shipLen  = std::max(aabb.size.x, aabb.size.y);
-    float plateCnt = static_cast<float>(m_plates.size());
-    if (plateCnt < 1.f) plateCnt = 1.f;
-    float plateW    = shipLen / plateCnt;
-    float raySpacing = plateW * 0.25f;
+    // 角向跨度（由扇区弧宽换算；小角度下 ≈ fanWidth / dist）
+    const float angularSpan = 2.f * std::atan2(fanWidth * 0.5f, dist);
 
-    float angularSpan = 2.f * std::atan2(fanWidth * 0.5f, dist);
-    float angleStep   = raySpacing / dist;
-    if (angleStep < 0.001f) angleStep = 0.001f;
+    // 密度与核弹 ComputeRayFan 同源：弧间距 = 甲片标准长/8，按"最远甲片"定标
+    //   ⇒ 最远那片正面朝射线时拿到 8 个采样点（平行于射线时自然不足 8，属预期）。
+    //   ★ 与核弹的唯一差别是最远距离的取法：这里 dist + 半船长（O(1)，不遍历甲片）；
+    //     核弹遍历甲片取"质心 → 最远端点"的真值。
+    const float farDist = dist + 0.5f * std::max(aabb.size.x, aabb.size.y);
+    const float dTheta  = (m_segmentLen * 0.125f) / farDist;   // 0.125 = 1/8
+    if (!(dTheta > 0.f)) return 0;                             // 退化 ⇒ 调用方跳过
 
-    int count = static_cast<int>(std::ceil(angularSpan / angleStep));
-    if (count < 16)  count = 16;
-    if (count > 2048) count = 2048;
-    return count;
+    const int count = static_cast<int>(std::ceil(angularSpan / dTheta));
+    return (count > 0) ? count : 1;   // 无上限截断；至少 1（调用方要拿它当分母）
 }
 
 // ============================================================

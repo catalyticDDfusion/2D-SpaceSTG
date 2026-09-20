@@ -40,6 +40,8 @@ public:
     void handleEvent(const sf::Event& event, sf::RenderWindow& window) override;
     void update(float deltaTime) override;
     void render(sf::RenderWindow& window) override;
+    // 本 tick 末尾的运动学推进（位姿唯一写点，晚于 render）—— 见 IGameState 时序说明
+    void updateKinematics(float deltaTime) override;
     void onEnter() override;
     void onExit() override;
 
@@ -118,6 +120,4 @@ private:
     void rebuildUiView();  // 相机视图对齐窗口 + 重建模糊 RT
 
     void captureLevelResult(); // 终局采样：读双方实体 → 交回 m_level.finish()，一局一次
-
-    static float getDist(sf::Vector2f a, sf::Vector2f b);
 };

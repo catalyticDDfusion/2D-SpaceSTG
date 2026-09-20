@@ -70,7 +70,7 @@ bool Gun::tryFire(float dt,
 
     bullets.emplace_back(muzzlePos, bulletVel, bulletId++,
                          ammo->projMaterial, ammo->projRadius_m, ammo->projLength_m,
-                         ownerType, color, shotAngle, 6.f, ammo->tracerWidth);
+                         ownerType, color, shotAngle, 6.f);
 
     m_slots[m_currentSlot].current -= perShot;
     timer = 0.f;
