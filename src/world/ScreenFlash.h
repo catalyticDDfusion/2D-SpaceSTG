@@ -6,7 +6,7 @@
 // ScreenFlash — 核爆白屏（全屏致盲）
 // ============================================================
 // 单例（与 SoundEffectPlayer / MusicPlayer 同一套做法）：引爆点在
-// NuclearWarhead::detonate，那里拿不到相机/玩家，所以用「注册观察点 + 触发」两段式：
+// detonateWarhead 的核分支，那里拿不到相机/玩家，所以用「注册观察点 + 触发」两段式：
 //   · PlayingState 每帧 setObserver(玩家位置)（initWorld 也先设一次）
 //   · 核弹引爆处 trigger(nukePos) —— 用【引爆瞬间】的观察点距离算峰值
 //

@@ -177,8 +177,8 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             break;
         }
         case ModuleRole::Tank: {
-            TankSlot slot{ m.tank, i };
-            slot.def.capacity_kg = TankCapacityKg(m.geom.hw, m.geom.hh, slot.def.fluid);  // ★ 硬件推导: 胶囊体积×密度
+            TankSlot slot{ m.tank, i, sf::Vector2f{ m.geom.cx, m.geom.cy } };
+            slot.def.capacity_kg = TankCapacityKg(m.geom.hw, m.geom.hh, slot.def.fluid);
             out.tankSlots.push_back(slot);
             break;
         }
@@ -187,7 +187,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             out.hasEngine      = true;
             out.engineModuleId = i;
             out.engine         = m.engine;
-            out.engine.reactorVolume_m3 = ReactorVolumeM3(m.geom.hw);  // ★ 硬件推导: 半球宽为半径的球体积
+            out.engine.reactorVolume_m3 = ReactorVolumeM3(m.geom.hw);
             break;
         case ModuleRole::Nozzle: {
             out.nozzleModuleId = i;

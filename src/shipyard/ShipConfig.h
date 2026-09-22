@@ -74,6 +74,8 @@ struct CiwsDef {
 // ── 流体储罐 ──
 struct TankDef {
     FluidType fluid          = FluidType::Deut;
+    // ★ 派生量：capacity = TankCapacityKg(hw, hh, fluid)，由 ShipHardware::Build / 编辑器回写。
+    //   不参与文件读写（txt 里的 capacity 键已废弃）—— 避免"能填但不生效"。
     float     capacity_kg    = 0.f;
     int       priority       = 0;       // 0=优先消耗, 1=常规, 2=应急
     float     reserveFraction = 0.1f;   // 应急保留 = capacity × reserveFraction
@@ -85,6 +87,8 @@ struct EngineDef {
     Type type = Type::None;
 
     // Fusion（PropulsionSystem::init 消费）
+    // ★ 派生量：reactorVolume_m3 = ReactorVolumeM3(hw)，由 ShipHardware::Build / 编辑器回写。
+    //   不参与文件读写（txt 里的 reactorVolume 键已废弃）—— 避免"能填但不生效"。
     float reactorVolume_m3  = 0.f;
     float expansionRatio    = 0.f;
 
@@ -93,8 +97,7 @@ struct EngineDef {
     float exhaustVelocity_mps = 0.f;
 };
 
-// 反应堆容积 (m³) = 以模块半宽(正方形半边长)为半径的球体积 —— 硬件推导
-// ShipHardware::Build 装配时覆盖 reactorVolume_m3，取代预制数值。
+// 反应堆容积 (m³) = 以模块半宽(正方形半边长)为半径的球体积（唯一推导式；配置里没有该键）
 inline float ReactorVolumeM3(float halfWidth) {
     const float r  = halfWidth;
     return (4.f/3.f)*Const::PI*r*r*r;
@@ -159,32 +162,6 @@ struct ShipModule {
     CiwsDef      ciws;      // role==Ciws
     TankDef      tank;      // role==Tank
     EngineDef    engine;    // role==Engine
-
-    // ── 静态工厂（数据表达辅助，非游戏逻辑）──
-    static ShipModule Hull(ModuleSpec geom) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Hull; return m;
-    }
-    static ShipModule Gun(ModuleSpec geom, const GunDef& g) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Gun; m.gun = g; return m;
-    }
-    static ShipModule Launcher(ModuleSpec geom, const LauncherDef& l) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Launcher; m.launcher = l; return m;
-    }
-    static ShipModule Magazine(ModuleSpec geom, const MagazineDef& mag) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Magazine; m.magazine = mag; return m;
-    }
-    static ShipModule Ciws(ModuleSpec geom, const CiwsDef& c) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Ciws; m.ciws = c; return m;
-    }
-    static ShipModule Tank(ModuleSpec geom, const TankDef& t) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Tank; m.tank = t; return m;
-    }
-    static ShipModule Engine(ModuleSpec geom, const EngineDef& e) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Engine; m.engine = e; return m;
-    }
-    static ShipModule Nozzle(ModuleSpec geom) {
-        ShipModule m; m.geom = geom; m.role = ModuleRole::Nozzle; return m;
-    }
 };
 
 // ════════════════════════════════════════════════════════════
@@ -208,7 +185,7 @@ struct ShipConfig {
     BaseClass baseClass = BaseClass::Rocket;
 
     // ── 运动参数 ──
-    // 质量/质心/转动惯量由 ShipMassModel 推导（装甲+结构+燃料），"干质量"概念已退役。
+    // 质量/质心/转动惯量 = ShipMassModel（装甲+结构残余）+ 存活燃料聚合；"干质量"已退役。
     // 本字段只存"未建模的结构残余"(手填, 当前 0)，作为质量模型的加性旋钮。
     float structureMass_kg   = 0.f;
     float maxAngularVel_dps  = 240.f;
@@ -216,10 +193,6 @@ struct ShipConfig {
     // 魔法动量轮扭矩上限 (N·m)。0 → 由 angularAccel_dps2 × I_full 自动推导，
     // 使满载舰恰好达到 maxAngAccel（保持手感）；I 越大 → 实际角加速度越小 → 真变慢。
     float reactionWheelTorque_Nm = 0.f;
-
-    // ── 尺寸 (用于转动惯量推算) ──
-    float colliderW = 50.f;
-    float colliderH = 100.f;
 
     // ── 甲块宽度（Player 0.01m, Enemy 0.1m）──
     float blockWidth_m = 0.1f;
@@ -261,20 +234,21 @@ struct ShipConfig {
 };
 
 // ════════════════════════════════════════════════════════════
-// 干质量推导: 干质量 = 模块 + 装甲 + 结构
+// 装甲质量（几何）：单段质量 = 梯形面积 × 厚度 × 层材料密度
 // ════════════════════════════════════════════════════════════
-// 装甲质量推导: 单层装甲质量 (kg) = Σ(段面面积×厚度×层材料密度)  [几何推导]
-// 全舰质量/质心/转动惯量由 ShipMassModel 统一推导（含装甲段位置），此处仅按层算总质量
-// 供编辑器显示；ShipDryMassKg("干质量") 概念已退役。
+// ★ 唯一实现：ShipMassModel::build 与 ArmorLayerMassKg（编辑器按层显示）共用。
 // ════════════════════════════════════════════════════════════
-// 单层装甲质量 (kg)：Σ(段面面积×厚度×层材料密度)  [几何推导]
+// 单个装甲段的质量 (kg)；material 为空/密度非正 → 回退钢 (7800 kg/m³)
+inline float ArmorSectionMassKg(const HullSection& s, const Material* mat, float thickness_m) {
+    const float rho  = (mat && mat->density > 0.f) ? mat->density : 7800.f;
+    const float area = (s.wStart + s.wEnd) * 0.5f * (s.yEnd - s.yStart);  // 梯形面面积 (w=全宽)
+    return area * thickness_m * rho;
+}
+
+// 单层装甲质量 (kg) = Σ 段质量 —— 仅供编辑器按层显示
 inline float ArmorLayerMassKg(const HullLayerDef& l) {
-    const float rho = (l.material && l.material->density > 0.f)
-                          ? l.material->density : 7800.f;
     float m = 0.f;
-    for (const auto& s : l.hullSections) {
-        const float area = (s.wStart + s.wEnd) * 0.5f * (s.yEnd - s.yStart);  // 梯形面面积 (w=全宽)
-        m += area * l.thickness_m * rho;
-    }
+    for (const auto& s : l.hullSections)
+        m += ArmorSectionMassKg(s, l.material, l.thickness_m);
     return m;
 }

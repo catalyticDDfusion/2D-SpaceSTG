@@ -15,7 +15,6 @@ type = PowerGen
 canCookoff = false
 [module.engine]
 type = Chemical
-reactorVolume = 113.097
 expansionRatio = 0
 maxThrust = 48000000
 exhaustVelocity = 3000

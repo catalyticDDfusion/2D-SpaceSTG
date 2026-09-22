@@ -49,7 +49,8 @@ struct ShipHardware {
     std::deque<LaunchCommand> asmQueue;
 
     // ── 流体储罐（role==Tank → 实体用于组装 FluidSystem）──
-    struct TankSlot { TankDef def; int moduleId = -1; };
+    // localPos = 罐心（装甲本地系）—— FluidSystem 用它做质量分布求和
+    struct TankSlot { TankDef def; int moduleId = -1; sf::Vector2f localPos{0.f, 0.f}; };
     std::vector<TankSlot> tankSlots;
 
     // ── 引擎（role==Engine，≤1）──

@@ -57,7 +57,7 @@ space_stg/
 ├── src/shipyard/                  # 舰船配置与工厂
 │   ├── ShipConfig.h               # ★ 舰船配置（纯数据）：引擎/武器/装甲/传感器/乘员/碰撞箱
 │   ├── ShipConfigIO.h / .cpp      # ★ 舰船配置文本读取：load（严格校验 payload-role 守恒）+ save（编辑器用）
-│   ├── ShipMassModel.h            # ★ 质量模型：装甲几何+结构残余+燃料→总质量/质心/绕质心转动惯量（随燃料实时变）
+│   ├── ShipMassModel.h            # ★ 质量模型（结构）：装甲几何+结构残余 → 与存活燃料聚合合成质量/质心/绕质心惯量
 │   ├── ShipHardware.h / .cpp      # ★ 装配器：ShipConfig → 运行时子系统（BuildArmorGeometry 共享）
 │   ├── ModuleRegistry.h / .cpp    # 模块定义注册表（data/modules/*.txt）
 │   ├── ModuleDefIO.h / .cpp       # 模块定义读写（pathFor / save）
@@ -254,8 +254,9 @@ Body (刚体力学核心: position即质心 + 绕质心转动惯量 + 力矩/冲
 
 - **作用点施力** `applyForceAt(force, worldPoint)`：线加速度 F/M + 力矩 τ=r×F（r=作用点−质心）→ 推力在喷管尾缘施力，产生力矩。
 - **角冲量** `applyImpulseAt(impulse, worldPoint)`：Δv=J/M + Δω_z=(r×J)/I（船-船碰撞用）。
-- **转动惯量**：来自 `ShipMassModel::evaluate()`，随燃料消耗实时更新 → 船越轻转得越快。
-- **"干质量"已退役**：质量由 ShipMassModel（装甲几何+结构残余+燃料）推导，不再由配置的干质量驱动。
+- **转动惯量**：结构属性由 `ShipMassModel::evaluate()` 合成，燃料侧权威量来自 `FluidSystem::getMassAggregate()`，随耗油**与储罐损毁**实时更新 → 船越轻转得越快。
+- **质量求和单一实现**：`FluidSystem::getMassAggregate()` 只求和存活罐，是"燃料有多少 / 在哪儿"的唯一来源；质量模型只做刚体叠加（接口只收 kg / m / kg·m²）。
+- **"干质量"已退役**：结构质量由 ShipMassModel（装甲几何+结构残余）推导，不再由配置的干质量驱动。
 - **动量轮 = 固定扭矩源**：玩家 1 MN·m、敌舰 5 MN·m。控制器先求期望角加速度 α(deg/s²)，所需扭矩 τ=α_rad·I，与轮上限(N·m)同单位 clamp，再经 `applyTorque` 换算成 deg 单位。实际角加速度 α=τ/I。
 
 ---
@@ -398,12 +399,13 @@ ArmorSystem (一艘船的全部防护)
 
 ```
 FluidSystem (全舰流体分配)
-  ├── Tank[] — 多储罐（Deut/H2O）
+  ├── Tank[] — 多储罐（Deut/H2O），罐心 localPos 用于质量分布求和
   │   ├── priority (0=优先消耗, 1=常规, 2=应急)
   │   ├── reserve (应急保留量)
-  │   └── isAlive (模块损伤标记)
-  ├── draw(type, amount) — 按优先级+填充率排序抽取
-  └── reload(type, amount) — 按优先级降序+空罐优先补充
+  │   └── module (所属装甲模块：模块被摧毁 → 罐停用, 燃料视为泄空丢失)
+  ├── draw(type, amount) — 按优先级+填充率排序抽取（唯一通路；补给/加油未接线）
+  ├── getTotal / getCapacity — 存活罐存量 / 容量
+  └── getMassAggregate() — 存活罐质量/质心/绕质心惯量（质心与惯量的唯一来源）
 ```
 
 ---

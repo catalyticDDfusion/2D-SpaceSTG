@@ -1,44 +1,63 @@
 #pragma once
+#include "../../../contract/WarheadDef.h"   // WarheadDef（配置 = 运行时唯一真源）
 #include <SFML/System/Vector2.hpp>
+#include <SFML/Graphics/Color.hpp>
 #include <vector>
-#include <list>
 
-class Missile;
 class ArmorSystem;
-struct Material;
 
 // ============================================================
-// DetonationContext — 战斗部引爆时所需的外部信息
+// ProjectileSpec — 战斗部要生成的一枚弹射物（纯数据）
 // ============================================================
-struct DetonationContext {
-    sf::Vector2f position;                       // 爆心世界坐标
-    sf::Vector2f velocity;                       // 爆炸初速 (用于视觉漂移)
-    const std::vector<ArmorSystem*>& armorTargets; // 范围内所有装甲（★ 已含存活导弹）
-    std::list<Missile>& missiles;              // 同场其它导弹（当前无消费者，留白）
-    int ownerType = 0;                           // 0=player, 1=enemy
+struct ProjectileSpec {
+    sf::Vector2f    position;
+    sf::Vector2f    velocity;
+    const Material* material = nullptr;
+    float           radius_m = 0.f;
+    float           length_m = 0.f;
+    float           angleDeg = 0.f;
+    int             ownerType = 0;
+    sf::Color       color = sf::Color::White;
+    float           ttl_s = 0.5f;
 };
 
 // ============================================================
-// Warhead — 战斗部基类
+// IProjectileSink — 弹丸输出端口（世界侧实现，见 solidImpact::BulletSink）
 // ============================================================
-class Warhead {
+class IProjectileSink {
 public:
-    virtual ~Warhead() = default;
-
-    // 弹头物理质量 (kg)。核弹头同时也是等离子体质量。
-    float mass_kg = 0.f;
-
-    // 引爆（近炸 / 碰炸 / 空爆）
-    // 只做伤害。视听效果由战斗部自己内置（核弹闪光+音效等）。
-    virtual void detonate(const DetonationContext& ctx) const = 0;
-
-    virtual const char* getName() const = 0;
-
-    // 动能战斗部：命中后蜕皮成投射物走 crater 管线
-    virtual bool isKinetic() const { return false; }
-
-    // 蜕皮投射物的材料（碰撞系统取密度算弹芯长度）。
-    // ★ 与 isKinetic() 配对：仅动能战斗部返回非空，其余一律 nullptr。
-    //   调用方据此拿材料，不必向下转型到具体子类。
-    virtual const Material* projectileMaterial() const { return nullptr; }
+    virtual ~IProjectileSink() = default;
+    virtual void spawn(const ProjectileSpec& spec) = 0;
 };
+
+// ============================================================
+// DetonationContext — 引爆/命中时战斗部可用的全部输入
+// ============================================================
+// ★ 单一入参是刻意的：拆成"点效应/弹丸类"两个结构的话，调用方就得先判断自己哪一类，
+//   那正是要消灭的分支（旧 isKinetic()）。用不到的字段是栈上 struct，零成本。
+struct DetonationContext {
+    // ── 事件（两类都可能用）──
+    sf::Vector2f position;      // 爆心 / 命中点
+    sf::Vector2f velocity;      // 弹体速度 → 弹丸初速
+    sf::Vector2f flightDir;     // 碰炸法向 → 弹柱朝向（近炸/空爆时 = velocity 归一）
+    int          ownerType = 0; // 0=player, 1=enemy
+
+    // ── 弹体几何（"把弹体蜕皮成弹丸"的战斗部用）──
+    float bodyWidth_m = 0.f;    // → 弹柱直径
+    float bodyMass_kg = 0.f;    // → 弹柱长度 = 质量 /(πr²·ρ)
+
+    // ── 面积杀伤目标（核）──
+    const std::vector<ArmorSystem*>& armorTargets;
+
+    // ── 弹丸输出端口（动能 / 未来破片）；点效应战斗部不读，可为 nullptr ──
+    IProjectileSink* projectiles = nullptr;
+};
+
+// ============================================================
+// detonateWarhead — 战斗部效果的唯一入口
+// ============================================================
+// 碰炸 / 近炸 / 手动空爆 三种触发都只调这一句。"做什么"由 def.kind 决定：
+//   Nuclear → 音效 + 核爆白屏 + 面积杀伤
+//   Kinetic → 把弹体蜕皮成等宽钢柱，交给 ctx.projectiles
+// ★ 战斗部没有实例、没有虚函数、没有子类：WarheadDef 就是全部数据。
+void detonateWarhead(const WarheadDef& def, const DetonationContext& ctx);

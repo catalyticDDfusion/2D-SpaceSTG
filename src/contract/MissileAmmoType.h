@@ -19,14 +19,11 @@ enum class FuzeMode : uint8_t {
 // MissileTuning — 导弹调参（导引率 / 引信模式 / 近炸距离）
 // ============================================================
 // ★ 唯一来源是 ShipCommand（由各舰 cmd 层硬编码下发）—— 弹种定义与弹架槽位都不再持有。
-// ★ 哪几项真正生效由弹头类型自行决定，无需额外标志位：
-//     动能弹头 → 只吃 navGain（近炸被 Missile::resolveProximityFuse 的 isKinetic 早退挡掉）
-//     核弹头   → navGain + fuze + proxDist 三项全吃
-//   因此"动能 ASM 忽略引信/近炸"不是特例分支，而是弹头类型天然的选择结果。
+// ★ 引信是纯配置：只有 fuze==Proximity 才近炸（见 resolveProximityFuse）。
 struct MissileTuning {
     float    navGain  = 2.f;                 // 导引率（PN 增益；0 = 纯追踪）
     FuzeMode fuze     = FuzeMode::Contact;   // 引信模式（近炸/碰炸）
-    float    proxDist = 200.f;               // 近炸距离 (m)（仅 fuze==Proximity 且非动能弹头生效）
+    float    proxDist = 200.f;               // 近炸距离 (m)（仅 fuze==Proximity 生效）
 };
 
 // 碰炸距离 (m)：全弹统一写死，不进调参通道（引信模式与它无关 —— 两种弹头都走这条判定）。

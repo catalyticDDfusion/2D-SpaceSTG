@@ -177,8 +177,6 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "reactionWheelTorque") return setF(c, s.reactionWheelTorque_Nm, v);
     if (k == "blockWidth")     return setF(c, s.blockWidth_m, v);
     if (k == "armorSegmentLen") return setF(c, s.armorSegmentLen_m, v);
-    if (k == "colliderW")      return setF(c, s.colliderW, v);
-    if (k == "colliderH")      return setF(c, s.colliderH, v);
     if (k == "hasCrew")        return setB(c, s.hasCrew, v);
     if (k == "crewHP")         return setF(c, s.crewHP, v);
     if (k == "canTrackTarget") return setB(c, s.canTrackTarget, v);
@@ -388,7 +386,6 @@ bool applyModuleCiws(ParseCtx& c, const std::string& k, const std::string& v) {
 bool applyModuleTank(ParseCtx& c, const std::string& k, const std::string& v) {
     TankDef& t = c.mod->tank;
     if (k == "fluid")          { int e; if (!setE(c, e, kFluid, v)) return false; t.fluid = (FluidType)e; return true; }
-    if (k == "capacity")       return setF(c, t.capacity_kg, v);
     if (k == "priority")       return setI(c, t.priority, v);
     if (k == "reserveFraction")return setF(c, t.reserveFraction, v);
     return c.fail("unknown [module.tank] key: '" + k + "'");
@@ -397,7 +394,6 @@ bool applyModuleTank(ParseCtx& c, const std::string& k, const std::string& v) {
 bool applyModuleEngine(ParseCtx& c, const std::string& k, const std::string& v) {
     EngineDef& e = c.mod->engine;
     if (k == "type")           { int e2; if (!setE(c, e2, kEngineType, v)) return false; e.type = (EngineDef::Type)e2; return true; }
-    if (k == "reactorVolume")  return setF(c, e.reactorVolume_m3, v);
     if (k == "expansionRatio") return setF(c, e.expansionRatio, v);
     if (k == "maxThrust")      return setF(c, e.maxThrust_N, v);
     if (k == "exhaustVelocity")return setF(c, e.exhaustVelocity_mps, v);
@@ -752,7 +748,6 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
     case ModuleRole::Tank: {
         f << "[module.tank]\n";
         f << "fluid = "           << enumStr(kFluid, static_cast<int>(m.tank.fluid)) << "\n";
-        f << "capacity = "        << fmtF(m.tank.capacity_kg) << "\n";
         f << "priority = "        << fmtI(m.tank.priority) << "\n";
         f << "reserveFraction = " << fmtF(m.tank.reserveFraction) << "\n";
         break;
@@ -760,7 +755,6 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
     case ModuleRole::Engine: {
         f << "[module.engine]\n";
         f << "type = "            << enumStr(kEngineType, static_cast<int>(m.engine.type)) << "\n";
-        f << "reactorVolume = "   << fmtF(m.engine.reactorVolume_m3) << "\n";
         f << "expansionRatio = "  << fmtF(m.engine.expansionRatio) << "\n";
         f << "maxThrust = "       << fmtF(m.engine.maxThrust_N) << "\n";
         f << "exhaustVelocity = " << fmtF(m.engine.exhaustVelocity_mps) << "\n";
@@ -796,8 +790,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "reactionWheelTorque = " << F(cfg.reactionWheelTorque_Nm) << "\n";
     f << "blockWidth = "    << F(cfg.blockWidth_m) << "\n";
     f << "armorSegmentLen = " << F(cfg.armorSegmentLen_m) << "\n";
-    f << "colliderW = "     << F(cfg.colliderW) << "\n";
-    f << "colliderH = "     << F(cfg.colliderH) << "\n";
     f << "hasCrew = "       << B(cfg.hasCrew) << "\n";
     f << "crewHP = "        << F(cfg.crewHP) << "\n";
     f << "canTrackTarget = "<< B(cfg.canTrackTarget) << "\n";
