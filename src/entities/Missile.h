@@ -4,13 +4,11 @@
 #include "../system/armor/ArmorSystem.h"
 #include <SFML/Graphics.hpp>
 #include <vector>
-#include <list>
-#include <memory>
 
 class Body;
 class ParticleSystem;
 class SimpleExhaustRenderer;
-class Warhead;
+class IProjectileSink;
 
 class Missile : public Rocket {
 private:
@@ -28,8 +26,8 @@ private:
 
 public:
     int ownerType;
-    // ★ 导弹自持的战斗部实例（构造时由弹种 warheadDef 自造）。引爆经 detonate()。
-    std::unique_ptr<Warhead> m_warhead;
+    // 战斗部数据（构造时从弹种 warheadDef 拷入）。配置即运行时，无实例/虚函数。
+    WarheadDef m_warhead;
 
     // 制导 & 引信（构造时从 LaunchCommand 快照，挂载后冻结）
     // ★ 前三项由 cmd 层下发（ShipCommand::MissileTuning），此处的默认值仅为占位 ——
@@ -49,10 +47,6 @@ public:
             Body* target,
             const MissileAmmoType& ammo, const LaunchCommand& cmd);
 
-    // ★ 出线析构：m_warhead 是 unique_ptr<Warhead>，需在此处可见完整类型
-    //   （Warhead 前向声明于本头，实现见 Missile.cpp）。
-    ~Missile();
-
     void update(float deltaTime);           // 物理阶段：制导/推力/燃料与自毁计时
     void updateKinematics(float deltaTime); // 帧末：运动学推进 + 弹体/装甲位姿同步
     void draw(sf::RenderWindow& window) const;
@@ -62,18 +56,19 @@ public:
     unsigned long long getId() const { return m_id; }
     bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }
 
-    /// 引爆：委托给战斗部（战斗部自内置伤害+视听）
-    /// ★ m_warhead 由导弹自持（构造时从弹种 warheadDef 自造），随导弹销毁——
-    ///   无跨容器裸指针，彻底消除"发射舰已毁仍引爆其战斗部"的 use-after-free。
-    void detonate(const std::vector<ArmorSystem*>& allTargets,
-                  std::list<Missile>& missiles);
+    /// 引爆（就近：近炸 / 手动空爆）。爆心 = 当前位置，弹柱朝向 = 速度方向。
+    void detonate(const std::vector<ArmorSystem*>& armorTargets,
+                  IProjectileSink* projectiles);
 
-    /// ★ 近炸引信（自决）：读距目标中心距离，进入空爆半径则自行引爆（airburst）。
-    /// 导弹自己负责近炸判定，不依赖外部甲片几何模块（碰炸才委托板级求交）。
-    /// allTargets/missiles 仅用于施加爆炸伤害；dt 用于外推本 tick 末将要执行的那一步位移。
-    /// 动能弹头不近炸（碰炸蜕皮走弹射物管线）。
+    /// 引爆（碰炸）。hitPoint = 真实命中点（弹柱生于此，不退接触提前量）。
+    void detonate(sf::Vector2f hitPoint, sf::Vector2f flightDir,
+                  const std::vector<ArmorSystem*>& armorTargets,
+                  IProjectileSink* projectiles);
+
+    /// 近炸引信（自决）：进空爆半径即自行引爆。是否近炸只看 m_fuze（配置数据）。
+    /// dt 用于外推本 tick 末将要执行的那一步位移。
     bool resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
-                              std::list<Missile>& missiles, float dt);
+                              IProjectileSink* projectiles, float dt);
 
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
     void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }
@@ -85,7 +80,6 @@ public:
 
     bool isDead() const override;
     sf::FloatRect getBounds() const override;
-    float getBodyWidth() const { return m_bodyWidth; }   // ★ 动能穿甲宽度 (等宽铁柱)
 
     sf::FloatRect GetSweptAABB(float dt) const;
 

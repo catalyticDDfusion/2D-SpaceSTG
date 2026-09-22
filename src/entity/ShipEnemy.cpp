@@ -167,8 +167,7 @@ void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir)
     exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点（与旧三元式等价）
     applyForceAt(d * thrustN, nPos);
     m_thrustActive = true;   // 真的有工质流出 → 本帧点亮尾焰
-    // fuelMass 无需在此手写求和 —— 帧末 updateKinematics→recomputeMassFromFuel
-    // 已按储罐总量重算并推质心/惯量（求和的唯一实现）。
+    // fuelMass 不在此手写 —— 帧末 updateKinematics → recomputeMassFromFuel 统一推质心/惯量。
 }
 
 // ============================================================

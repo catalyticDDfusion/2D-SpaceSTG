@@ -23,27 +23,24 @@ void ShipEntity::buildHardware(const ShipConfig& cfg, int ownerType) {
 }
 
 // ── 流体系统：从 Tank 模块装配（推进反应质量 H2O 从储罐抽取）──
-// fuelMass 不再在此赋初值 —— 由构造后期 initMassModel → recomputeMassFromFuel
-// 统一按储罐总量种下，求和只留在 recomputeMassFromFuel 一处。
+// fuelMass 不在此赋初值 —— 由构造后期 initMassModel → recomputeMassFromFuel 统一推导。
 void ShipEntity::assembleFluidTanks() {
     for (const auto& ts : m_hardware.tankSlots) {
         int id = m_fluid.addTank(ts.def.fluid, ts.def.capacity_kg,
-                                 ts.def.priority, ts.def.reserveFraction);
+                                 ts.def.priority, ts.def.reserveFraction,
+                                 ts.localPos);
         m_fluid.bindTankModule(id, &armor, ts.moduleId);
     }
 }
 
-// ── 刚体质量模型（质心 + 转动惯量唯一来源；"干质量"退役）──
+// ── 质量模型：结构属性（装甲+残余）+ 存活燃料聚合 → 质心/惯量（"干质量"退役）──
 // 动量轮 = 固定扭矩源(N·m)。角加速度由 α = τ/I 决定（I 随燃料变 → 船越轻转越快）。
 void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
     setAngularMode(AngularMode::Simulated);
     m_maxAngVel   = cfg.maxAngularVel_dps;
     m_maxAngAccel = cfg.angularAccel_dps2;
-    m_mass.build(cfg);
-    dryMass = m_mass.structuralMass;
-    // 初始满燃料 → recomputeMassFromFuel 按储罐总量种下 fuelMass 并推满载质心/惯量
-    // （燃料求和的唯一实现；不在此处重复 evaluate）
-    recomputeMassFromFuel();
+    dryMass = m_mass.build(cfg);   // 结构质量只存一处（evaluate 时传回）
+    recomputeMassFromFuel();       // 初始满罐 → 推满载质心/惯量
     // 配置显式给出 reactionWheelTorque_Nm 则以其为准，否则用阵营默认（玩家 1e8 / 敌 5e6）
     m_wheelTorque = (cfg.reactionWheelTorque_Nm > 0.f)
         ? cfg.reactionWheelTorque_Nm
@@ -53,22 +50,20 @@ void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
 // ============================================================
 // 运动学推进（两舰逐字共享，每 tick 末统一调用）
 // ============================================================
-// 1) 燃料消耗 → 实时移动质心 / 降低转动惯量
+// 1) 燃料消耗/储罐损毁 → 实时移动质心 / 降低转动惯量（权威量来自 FluidSystem）
 // 2) 运动学积分 (Body::commitStep)
 // 3) 装甲世界态同步
 // 子类 prepareStep 在物理阶段把【引擎推力喂给】与【尾焰几何喂出】做完 ——
 // 两者读的都是推进前的状态（= 本帧渲染用的那一份），故不必关心调用序。
 
 void ShipEntity::recomputeMassFromFuel() {
-    fuelMass = m_fluid.getTotal(FluidType::Deut) + m_fluid.getTotal(FluidType::H2O);
-    {
-        float cap = m_fluid.getCapacity(FluidType::Deut) + m_fluid.getCapacity(FluidType::H2O);
-        float frac = (cap > 0.f) ? fuelMass / cap : 0.f;
-        float cm; sf::Vector2f ccom; float cI;
-        m_mass.evaluate(frac, cm, ccom, cI);
-        setComLocal(ccom);
-        setMomentOfInertia(cI);
-    }
+    // 权威量直取：存活罐的质量/质心/绕质心惯量（唯一求和见 FluidSystem::getMassAggregate）
+    const FluidSystem::MassAggregate fa = m_fluid.getMassAggregate();
+    fuelMass = fa.mass;
+    const ShipMassModel::MassProperties mp =
+        m_mass.evaluate(dryMass, fa.mass, fa.centroid, fa.inertia);
+    setComLocal(mp.com);
+    setMomentOfInertia(mp.inertia);
 }
 
 void ShipEntity::syncVisuals() {

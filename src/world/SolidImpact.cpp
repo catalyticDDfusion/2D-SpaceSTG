@@ -1,7 +1,5 @@
 #include "SolidImpact.h"
-#include "core/Constants.h"   // Const::PI
 #include "../system/armor/ArmorCollision.h"
-#include "../system/weapon/warhead/Warhead.h"
 #include "music.h"  // SoundEffectPlayer (命中音)
 #include <functional>
 #include <cmath>
@@ -65,6 +63,9 @@ void run(World& w, float dt) {
     std::vector<ArmorSystem*>& wreckArmors  = targets.wreck;
     const std::vector<ArmorSystem*>& allTargets = targets.all;
 
+    // 战斗部生成弹丸的输出端口（动能蜕皮 → w.bullets；将来破片弹同一条路）
+    BulletSink sink(w.bullets, w.bulletId);
+
     // ── 导弹：近炸(自决) + 碰炸(委托板级求交) ──
     for (auto& m : m_missiles) {
         if (m.isDead()) continue;
@@ -74,7 +75,7 @@ void run(World& w, float dt) {
         if (!tgtArmor) continue;
 
         // 近炸引信自决：命中即空爆，本帧不再走碰炸
-        if (m.resolveProximityFuse(allTargets, m_missiles, dt)) continue;
+        if (m.resolveProximityFuse(allTargets, &sink, dt)) continue;
 
         // ── 碰炸：Swept AABB 粗筛（半宽 = max(2×弹长, |v*dt|)）──
         sf::FloatRect missileAABB = m.GetSweptAABB(dt);
@@ -121,30 +122,8 @@ void run(World& w, float dt) {
 
                 m.position = worldHit - flightDir * m.m_contactStandoff;
 
-                if (m.m_warhead && m.m_warhead->isKinetic()) {
-                    // ★ 动能弹即导弹本体：命中后蜕皮成"等宽铁柱"投射物，走 CollisionSystem 子弹管线。
-                    //   此刻它不再是导弹——直接进 w.bullets 的弹射物途径，与本导弹再无关系。
-                    //   ★ 材料经 Warhead 虚接口取（不再向下转型到 KineticWarhead）。
-                    const Material* projMat = m.m_warhead->projectileMaterial();
-                    float angle = std::atan2(flightDir.y, flightDir.x) * 180.f / Const::PI;
-                    float radius = m.getBodyWidth() * 0.5f;
-                    float length = m.getTotalMass()
-                                 / (Const::PI * radius * radius * projMat->density);
-                    m_bullets.emplace_back(
-                        worldHit,
-                        m.getVelocity(),
-                        w.bulletId++,
-                        projMat,
-                        radius,
-                        length,
-                        m.ownerType,
-                        sf::Color::White,
-                        angle,
-                        0.5f);
-                    m.destroy();
-                } else {
-                    m.detonate(allTargets, m_missiles);
-                }
+                // 不分弹种：核爆还是蜕皮成钢柱由战斗部决定
+                m.detonate(worldHit, flightDir, allTargets, &sink);
             }
         }
     }

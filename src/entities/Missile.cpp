@@ -1,23 +1,12 @@
 #include "Missile.h"
 #include "core/Constants.h"   // Const::PI
 #include "../world/effects.h"
-#include "../system/weapon/warhead/NuclearWarhead.h"
 #include "../world/SimpleExhaustRenderer.h"
 #include "../world/ShipRenderer.h"
-#include "../system/weapon/warhead/KineticWarhead.h"
+#include "../system/weapon/warhead/Warhead.h"   // detonateWarhead / DetonationContext
 #include <cmath>
 
 #include "../world/Nagv.h"
-
-namespace {
-// 弹种战斗部定义 → 具体战斗部实例（自持给本导弹用）。
-// ★ 配置(warheadDef)是唯一真源：导弹自造自持，不需池/地址稳定/跨容器指针。
-std::unique_ptr<Warhead> makeWarhead(const WarheadDef& w) {
-    if (w.kind == WarheadDef::Kind::Nuclear)
-        return std::make_unique<NuclearWarhead>(w.yield_J, w.plasmaMass_kg);
-    return std::make_unique<KineticWarhead>(w.material, w.mass_kg);
-}
-}  // namespace
 
 // 稳定唯一 ID 计数器
 unsigned long long Missile::s_nextId = 1;
@@ -36,7 +25,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
                .propellantMass_kg   = ammo.propellantMass_kg
              })
     , ownerType(ownerType)
-    , m_warhead(makeWarhead(ammo.warheadDef))   // ★ 自造自持，随本导弹销毁
+    , m_warhead(ammo.warheadDef)   // ★ 配置即运行时：直接拷入弹种里的 WarheadDef
     , m_target(target)
     , m_fuze(cmd.fuze)
     , m_proxFuseDist(cmd.proxDist)
@@ -71,7 +60,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
 // 更新
 // ============================================================
 void Missile::update(float deltaTime) {
-    // 已引爆/已毁：不再推进（粒子已由 detonate/destroy 立即发出，独立存活，与此帧无关）
+    // 已引爆/已毁：不再推进（粒子由 destroy 发出，独立存活，与此帧无关）
     if (m_destroyed) return;
     sf::Vector2f targetPos(0.f, 0.f);
     sf::Vector2f targetVel(0.f, 0.f);
@@ -125,7 +114,7 @@ void Missile::update(float deltaTime) {
     if (m_targetDied) {
         m_noTargetTimer += deltaTime;
         if (m_noTargetTimer > 3.f)
-            m_destroyed = true;  // 目标死后 3s 自毁
+            m_destroyed = true;  // 目标死后 3s 自毁（不放粒子）
     }
 
     // ── 拦截弹飞越目标判定 ──
@@ -136,7 +125,7 @@ void Missile::update(float deltaTime) {
         if (dot < 5.f) {  // 不再接近目标 → 废了
             m_wastedTimer += deltaTime;
             if (m_wastedTimer > 3.f)
-                m_destroyed = true;  // 飞越目标，直接消失
+                m_destroyed = true;  // 飞越目标，直接消失（不放粒子）
         } else {
             m_wastedTimer = 0.f;
         }
@@ -192,10 +181,9 @@ void Missile::destroy() {
 // 导弹不是弹射物：近炸只读距目标距离，不走板级几何。
 // ============================================================
 bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
-                                  std::list<Missile>& missiles, float dt) {
-    // 近炸判定条件：近炸引信 + 非动能弹头 + 有活目标（调用方已保证 target 存在）
+                                  IProjectileSink* projectiles, float dt) {
+    // 是否近炸只看配置（FuzeMode）：“动能弹不近炸”由 cmd 层给 Contact 表达。
     if (m_fuze != FuzeMode::Proximity) return false;
-    if (m_warhead && m_warhead->isKinetic()) return false;  // 动能弹不近炸（碰炸蜕皮）
     if (!m_target || m_target->isDead()) return false;
     ArmorSystem* tgtArmor = m_target->getArmorSystem();
     if (!tgtArmor) return false;
@@ -211,26 +199,41 @@ bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
     float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
               + (nextPos.y - tc.y) * (nextPos.y - tc.y);
     if (nd2 < triggerR * triggerR) {
-        detonate(allTargets, missiles);
+        detonate(allTargets, projectiles);
         return true;
     }
     return false;
 }
 
 // ============================================================
-// 引爆 — 委托给战斗部（伤害+视听由战斗部自内置）
+// 引爆 — 触发层 → 战斗部（唯一桥梁）
 // ============================================================
-void Missile::detonate(const std::vector<ArmorSystem*>& allTargets,
-                       std::list<Missile>& missiles) {
-    m_destroyed = true;  // 弹头引爆，不另加粒子（防与爆炸特效干扰）
+// 只把弹体数据填进 context；炸什么 / 生成什么弹丸由 detonateWarhead 按 kind 决定。
+void Missile::detonate(const std::vector<ArmorSystem*>& armorTargets,
+                       IProjectileSink* projectiles) {
+    // 就近引爆：爆心 = 当前位置，弹柱朝向 = 速度方向
+    sf::Vector2f dir = velocity;
+    const float len2 = dir.x * dir.x + dir.y * dir.y;
+    dir = (len2 > 0.0001f) ? dir / std::sqrt(len2) : sf::Vector2f(1.f, 0.f);
+    detonate(position, dir, armorTargets, projectiles);
+}
 
-    if (!m_warhead) return;
+void Missile::detonate(sf::Vector2f hitPoint, sf::Vector2f flightDir,
+                       const std::vector<ArmorSystem*>& armorTargets,
+                       IProjectileSink* projectiles) {
+    m_destroyed = true;
 
     DetonationContext ctx{
-        position, velocity * 0.1f,
-        allTargets, missiles, ownerType
+        hitPoint, velocity, flightDir, ownerType,
+        m_bodyWidth, getTotalMass(),
+        armorTargets, projectiles
     };
-    m_warhead->detonate(ctx);
+    detonateWarhead(m_warhead, ctx);
+
+    // 弹体碎解粒子：核弹由闪屏取代，其余都放。
+    // ★ 本函数唯一的 kind 判断 —— 待战斗部有粒子出口后移入其视听。
+    if (m_warhead.kind != WarheadDef::Kind::Nuclear)
+        destroy();
 }
 
 bool Missile::isDead() const {
@@ -260,7 +263,4 @@ sf::FloatRect Missile::GetSweptAABB(float dt) const {
     float y1 = std::max(position.y, end.y) + halfH;
     return sf::FloatRect({x0, y0}, {x1 - x0, y1 - y0});
 }
-
-// 出线析构：确保 m_warhead（unique_ptr<Warhead>）在此可见完整类型后释放。
-Missile::~Missile() = default;
 

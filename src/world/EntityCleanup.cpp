@@ -69,9 +69,11 @@ void entityCleanup::run(BattleWorld& world) {
     forEachLiveFireControl(world, [](FireControl& fc) { fc.cleanupDeadTracks(); });
     forEachLiveFireControl(world, [&world](FireControl& fc) { fc.updateBatches(world.missiles); });
 
-    // 甲片被外部击穿而死的导弹，补发破片云
+    // 甲片被外部击穿而死的导弹，补发破片云。
+    // ★ 唯一例外：「耗尽推进剂」的报废弹安静消失（不放粒子）。
+    //   其余两种无粒子死因（错过目标 / 核爆）根本走不到这里 —— 它们已自己置了 m_destroyed。
     for (auto& m : world.missiles) {
-        if (!m.isDestroyed() && m.isDead()) {
+        if (!m.isDestroyed() && m.isDead() && m.getPropellantMass() > 0.f) {
             m.destroy();
         }
     }

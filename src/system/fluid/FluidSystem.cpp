@@ -1,20 +1,15 @@
 #include "FluidSystem.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 
 // ============================================================
 // 储罐注册
 // ============================================================
 int FluidSystem::addTank(FluidType type, float capacity_kg,
-                          int priority, float reserveFraction) {
-    m_tanks.emplace_back(type, capacity_kg, priority, reserveFraction);
+                          int priority, float reserveFraction,
+                          sf::Vector2f localPos) {
+    m_tanks.emplace_back(type, capacity_kg, priority, reserveFraction, localPos);
     return static_cast<int>(m_tanks.size()) - 1;
-}
-
-void FluidSystem::setTankAlive(int id, bool alive) {
-    if (id >= 0 && id < static_cast<int>(m_tanks.size()))
-        m_tanks[id].isAlive = alive;
 }
 
 void FluidSystem::bindTankModule(int id, ArmorSystem* armor, int moduleId) {
@@ -71,56 +66,12 @@ float FluidSystem::draw(FluidType type, float amount_kg) {
 }
 
 // ============================================================
-// 补给 — 对称算法
-// ============================================================
-float FluidSystem::reload(FluidType type, float amount_kg) {
-    if (amount_kg <= 0.f) return 0.f;
-
-    std::array<int, 16> candBuf;
-    int n = 0;
-    for (int i = 0; i < static_cast<int>(m_tanks.size()); ++i) {
-        if (m_tanks[i].type == type && m_tanks[i].active() && n < 16)
-            candBuf[n++] = i;
-    }
-
-    // 排序: priority 降序, 空罐优先补满
-    std::sort(candBuf.begin(), candBuf.begin() + n, [this](int a, int b) {
-        return compareForReload(m_tanks[a], m_tanks[b]);
-    });
-
-    float remaining = amount_kg;
-    for (int k = 0; k < n; ++k) {
-        int idx = candBuf[k];
-        float space = m_tanks[idx].capacity - m_tanks[idx].current;
-        if (space <= 0.f) continue;
-        float take = (space < remaining) ? space : remaining;
-        m_tanks[idx].current += take;
-        remaining -= take;
-        if (remaining <= 0.f) break;
-    }
-
-    return amount_kg - remaining;
-}
-
-void FluidSystem::reloadAll() {
-    for (auto& t : m_tanks)
-        t.reloadFull();
-}
-
-// ============================================================
 // 查询
 // ============================================================
 float FluidSystem::getTotal(FluidType type) const {
     float sum = 0.f;
     for (const auto& t : m_tanks)
         if (t.type == type && t.active()) sum += t.current;  // 只算存活罐：被毁罐燃料视为泄空丢失
-    return sum;
-}
-
-float FluidSystem::getAvailable(FluidType type) const {
-    float sum = 0.f;
-    for (const auto& t : m_tanks)
-        if (t.type == type) sum += t.available();
     return sum;
 }
 
@@ -131,12 +82,25 @@ float FluidSystem::getCapacity(FluidType type) const {
     return sum;
 }
 
-bool FluidSystem::isLow(FluidType type) const {
+// 存活罐两遍求和：质量 + 一阶矩 → 质心，再二阶矩绕质心。
+FluidSystem::MassAggregate FluidSystem::getMassAggregate() const {
+    MassAggregate agg;
     for (const auto& t : m_tanks) {
-        if (t.type == type && t.active() && !t.isBelowReserve())
-            return false;  // 至少有一个罐在 reserve 之上
+        if (!t.active() || t.current <= 0.f) continue;
+        agg.mass       += t.current;
+        agg.centroid.x += t.current * t.localPos.x;
+        agg.centroid.y += t.current * t.localPos.y;
     }
-    return true;
+    if (agg.mass <= 0.f) return agg;              // 无存活燃料 → 全零
+    agg.centroid.x /= agg.mass;
+    agg.centroid.y /= agg.mass;
+    for (const auto& t : m_tanks) {
+        if (!t.active() || t.current <= 0.f) continue;
+        const float dx = t.localPos.x - agg.centroid.x;
+        const float dy = t.localPos.y - agg.centroid.y;
+        agg.inertia += t.current * (dx * dx + dy * dy);
+    }
+    return agg;
 }
 
 float FluidSystem::getTankCurrent(int id) const {
@@ -152,9 +116,4 @@ float FluidSystem::getTankCapacity(int id) const {
 const Tank* FluidSystem::getTank(int id) const {
     if (id < 0 || id >= static_cast<int>(m_tanks.size())) return nullptr;
     return &m_tanks[id];
-}
-
-void FluidSystem::reset() {
-    for (auto& t : m_tanks)
-        t.reloadFull();
 }

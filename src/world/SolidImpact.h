@@ -2,6 +2,7 @@
 #include "../entities/Bullet.h"
 #include "../entities/Missile.h"
 #include "../system/armor/ArmorSystem.h"
+#include "../system/weapon/warhead/Warhead.h"   // ProjectileSpec / IProjectileSink
 #include <list>
 #include <vector>
 #include <random>
@@ -9,11 +10,10 @@
 // ============================================================
 // SolidImpact — 弹道-甲片物理核（导弹碰炸/动能蜕皮 + 弹丸-甲片 + 破片生成）
 // ============================================================
-// 概念契约（与用户敲定）：
-//   • 导弹不是"弹射物"。近炸 = 导弹自决（Missile::resolveProximityFuse，见 Missile.h）。
-//   • 碰炸 = 导弹委托本模块做板级求交判定；动能弹命中即蜕皮成铁柱 → 直接进
-//     w.bullets 的"投射物/弹射物"管线（与玩家/敌子弹同一条），此后与导弹无关。
-//   • 核爆/区域伤害面(allTargets 扫场)留在 Warhead 内部，本模块只传容器。
+// 概念契约：
+//   • 导弹不是"弹射物"。近炸 = 导弹自决（Missile::resolveProximityFuse）。
+//   • 碰炸 = 本模块只做板级求交判定，命中后统一调 Missile::detonate()；
+//     核爆还是蜕皮成铁柱由【战斗部】决定，本模块不分支。
 // PlayingState 不写这些碰撞物理：编排在调用方 PhysicsStep::step（只填 World 引用后调 run）。
 namespace solidImpact {
 
@@ -32,6 +32,26 @@ struct World {
 
 // 一帧的弹道-甲片物理：导弹近炸/碰炸/动能蜕皮 → 弹丸-甲片 → 破片生成 → 破片-甲片。
 void run(World& w, float dt);
+
+// ============================================================
+// BulletSink — 战斗部"生成弹丸"的输出端口（适配器）
+// ============================================================
+// 唯一同时认识 ProjectileSpec 与 Bullet 的地方，故放世界层。
+class BulletSink : public IProjectileSink {
+public:
+    BulletSink(std::vector<Bullet>& bullets, int& nextId)
+        : m_bullets(bullets), m_nextId(nextId) {}
+
+    void spawn(const ProjectileSpec& s) override {
+        m_bullets.emplace_back(s.position, s.velocity, m_nextId++,
+                               s.material, s.radius_m, s.length_m,
+                               s.ownerType, s.color, s.angleDeg, s.ttl_s);
+    }
+
+private:
+    std::vector<Bullet>& m_bullets;
+    int&                 m_nextId;
+};
 
 // ============================================================
 // ArmorTargets — 本帧的装甲目标集合

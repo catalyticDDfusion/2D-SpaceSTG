@@ -15,7 +15,6 @@ type = PowerGen
 canCookoff = false
 [module.engine]
 type = Fusion
-reactorVolume = 523.599
 expansionRatio = 50
 maxThrust = 0
 exhaustVelocity = 0

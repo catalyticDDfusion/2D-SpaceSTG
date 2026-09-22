@@ -128,11 +128,11 @@ protected:
     int   m_ownerType    = 0;    // 0 玩家 / 1 敌 / -1 残骸 (ctor 注入 0/1; becomeWreck→-1)
     float m_fireAlignDeg = 15.f; // 门控容差 ±deg (cfg.combat.gunAlignTolerance_deg: 玩家 15 / 敌 5)
 
-    // ── 质量模型（质心 + 转动惯量唯一来源）──
+    // ── 质量模型：结构属性 + 存活燃料聚合 → 质心/惯量 ──
     ShipMassModel m_mass;
 
 protected:
     void syncVisuals();   // armor 世界态 = hullOrigin/velocity/angle+90
 private:
-    void recomputeMassFromFuel();  // fuelMass ← 储罐总量, 实时质心/惯量
+    void recomputeMassFromFuel();  // fuelMass ← 存活罐质量 → 实时质心/惯量
 };

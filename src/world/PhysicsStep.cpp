@@ -128,11 +128,12 @@ void PhysicsStep::detonateBeamNukes(BattleWorld& world, solidImpact::World& sim)
     const std::vector<ArmorSystem*> targets =
         solidImpact::ArmorTargets::build(sim).all;
 
+    solidImpact::BulletSink sink(world.bullets, world.bulletId);
+
     for (auto& m : world.missiles) {
         if (m.isDead()) continue;
         if (m.ownerType != 0) continue;   // 只引爆己方
         if (m.m_target) continue;         // 有跟踪目标的导弹不归空格管
-        if (!m.m_warhead) continue;
-        m.detonate(targets, world.missiles);
+        m.detonate(targets, &sink);       // 就近空爆（爆心 = 当前位置）
     }
 }

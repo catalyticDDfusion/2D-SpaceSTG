@@ -35,12 +35,9 @@ struct ShipCommand {
     } gun;
 
     // ── 导弹调参（cmd 是唯一来源；弹种定义 / 弹架槽位都不再持有）──
-    // ★ 按用途分两套预设。哪几项生效由弹头类型自行决定（动能弹头忽略引信与近炸距离，
-    //   核弹头三项全吃）—— 见 MissileTuning，不需要额外的标志位或分支。
-    // ★ 拦截弹这套由 FireControl 读取后塞进拦截批次。引信/近炸距离当前用不上
-    //   （拦截弹是动能弹头），一并发布是为了将来换核拦截弹时自动生效。
-    MissileTuning asmTuning         { 5.f, FuzeMode::Contact,   200.f };   // 导引率 2 → 5
-    MissileTuning interceptorTuning { 20.f, FuzeMode::Proximity, 200.f };
+    // ★ 引信是纯配置：只有 Proximity 才近炸（见 resolveProximityFuse）。
+    MissileTuning asmTuning         { 5.f, FuzeMode::Contact, 200.f };   // 反舰核弹：碰炸
+    MissileTuning interceptorTuning { 20.f, FuzeMode::Contact, 200.f };  // 拦截动能弹：碰炸
 
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
     struct LaunchASM {
