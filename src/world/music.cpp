@@ -96,6 +96,17 @@ MusicPlayer& MusicPlayer::getInstance() {
 }
 
 void MusicPlayer::play(const std::string& filename, bool loop) {
+    m_loop = loop;   // 记住循环标志（总开关重新打开时按此恢复）
+
+    // ★ 总开关关闭：不出声，但记住"请求过这个文件"，重新启用时自动恢复。
+    //   这样启动流程 / 关卡流程里那些 play() 调用点在音乐关闭时都不会出声。
+    if (!m_enabled) {
+        currentFile_ = filename;
+        if (music_.getStatus() != sf::SoundSource::Status::Stopped)
+            music_.stop();
+        return;
+    }
+
     // 如果已在播放同一文件，直接返回
     if (currentFile_ == filename && !isStopped() && !isPaused())
         return;
@@ -118,6 +129,8 @@ void MusicPlayer::pause() {
 }
 
 void MusicPlayer::resume() {
+    // ★ 总开关关闭时，任何"恢复"调用（如暂停浮层退出）都不出声
+    if (!m_enabled) return;
     if (music_.getStatus() == sf::SoundSource::Status::Paused)
         music_.play();
 }
@@ -149,4 +162,22 @@ bool MusicPlayer::isStopped() const {
 
 std::string MusicPlayer::getCurrentMusicName() const {
     return currentFile_;
+}
+
+// ★ 音乐总开关实现：
+//   关闭 → 用 stop() 而不是 pause()：SFML 3 文档（SoundStream.hpp）说明 stop() 会
+//          "reset the playing position (unlike pause())" 并结束流的推进 ⇒ 释放流/缓冲，
+//          更省资源；currentFile_ 保留为"请求过的文件"，供重新打开时用。
+//   打开 → 重新 play()（openFromFile 会把位置归零）⇒ 必然从头播。
+void MusicPlayer::setEnabled(bool on) {
+    if (m_enabled == on) return;
+    m_enabled = on;
+
+    if (!m_enabled) {
+        music_.stop();     // 不是 pause()：见上方说明
+        return;
+    }
+
+    if (currentFile_.empty()) return;
+    play(currentFile_, m_loop);
 }

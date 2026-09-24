@@ -21,6 +21,11 @@ public:
     void  setCameraLookAheadEnabled(bool on) { m_camLookEnabled = on; }
     void  setCameraLookAheadStrength(float s);   // 内部 clamp 到 [0,1]
 
+    // ── 背景音乐总开关（默认开；关闭后重启仍保持关闭）──
+    //   生效方式：设置页点击时立即写入 MusicPlayer::setEnabled()，存盘后开局再应用。
+    bool  musicEnabled() const { return m_musicEnabled; }
+    void  setMusicEnabled(bool on) { m_musicEnabled = on; }
+
     // ── 存盘 / 读盘 ──
     void load(const std::string& path);   // 记下路径并读取；文件不存在则保持默认
     void save() const;                    // 写回 m_path
@@ -32,4 +37,5 @@ private:
     std::string m_path = "data/settings.txt";
     bool  m_camLookEnabled  = true;    // 视野随动默认开启
     float m_camLookStrength = 0.40f;   // 默认强度 40%
+    bool  m_musicEnabled    = true;    // 背景音乐默认开启
 };

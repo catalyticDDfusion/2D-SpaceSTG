@@ -2,6 +2,7 @@
 #include "PlayingState.h"
 #include "MainMenuState.h"
 #include "LevelSelectState.h"
+#include "BriefingState.h"
 #include "PausedState.h"
 #include "SettingsState.h"
 #include "EditorState.h"
@@ -35,12 +36,18 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
     mainMenu->setOnStartGame([&fsm, &window]() {
         // Start Game → 关卡选择(压栈) → 选关 → 直接清栈进入 Playing。
         // （独立简报页已废弃：简报内容并入关卡选择页右侧，选关即进入。）
+        // ★ 2026-09-23 变更：中间新增"出击简报页"（浮层）—— 选关后先压入该页，
+        //   Continue / Enter 才清栈进入 Playing，Back / Esc 返回选关页；
+        //   上一条"简报并入右侧 / 选关即进入"已被本次变更取代（选关页右侧简报预览仍保留）。
         // Return / Esc 由各状态 onBack 处理：pop 回上一层。
         auto levelSelect = std::make_unique<LevelSelectState>();
         levelSelect->setWindow(&window);
         levelSelect->setOnBack([&fsm]() { fsm.pop(); });   // 选关 Esc/Return → 回主菜单
-        levelSelect->setOnSelectLevel([&fsm, &window](int levelId) {
-            // 清空(主菜单/选关)整栈后，Playing 作为根状态进入游戏。
+
+        // 进入关卡：清空"主菜单 / 选关 / 简报"整栈后，Playing 作为根状态进入游戏。
+        // 局部 lambda —— 按【值】拷贝给各回调；它捕获的是 Game 成员的引用（fsm / window 常驻），
+        // 因此外层装配函数返回后依然有效。
+        auto enterLevel = [&fsm, &window](int levelId) {
             fsm.clear();
             auto playing = std::make_unique<PlayingState>();
             playing->setWindow(&window);
@@ -68,6 +75,16 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
             });
 
             fsm.push(std::move(playing));
+        };
+
+        // 关卡选择：选关 → 压入出击简报页（浮层；选关页留在栈里，Back/Esc pop 后原样恢复）
+        levelSelect->setOnSelectLevel([&fsm, &window, enterLevel](int levelId) {
+            auto briefing = std::make_unique<BriefingState>();
+            briefing->setWindow(&window);
+            briefing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
+            briefing->setOnBack([&fsm]() { fsm.pop(); });   // 简报 Back/Esc → 回选关页
+            briefing->setOnContinue([enterLevel, levelId]() { enterLevel(levelId); });
+            fsm.push(std::move(briefing));
         });
         fsm.push(std::move(levelSelect));
     });
@@ -111,8 +128,12 @@ void Game::initStateMachine() {
     buildMainMenu();
 
     // 启动背景音乐
-    MusicPlayer::getInstance().play("assets/bgm.ogg", true);
-    MusicPlayer::getInstance().setVolume(10.f);
+    // ★ 先按持久化设置决定是否出声：音乐开关关掉并存盘后，下次启动仍保持静音
+    //   （门控在 MusicPlayer 内部，故 main.cpp 里那次 play() 也不会出声）
+    MusicPlayer& bgm = MusicPlayer::getInstance();
+    bgm.setEnabled(GameSettings::getInstance().musicEnabled());
+    bgm.play("assets/bgm.ogg", true);
+    bgm.setVolume(10.f);
 }
 
 // ============================================================
