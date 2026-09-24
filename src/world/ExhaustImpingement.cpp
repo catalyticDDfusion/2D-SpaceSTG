@@ -126,7 +126,7 @@ void ExhaustImpingement::draw(sf::RenderTarget& target) {
     }
 
     for (const auto& d : m_data) {
-        // exhaustDir = 敌舰→喷口。shader 里 z>0 = 朝向喷口（前半圆）, z<0 = 尾锥
+        // exhaustDir = 敌舰→喷口。shader 里 z>0 = 朝向喷口（前半圆）， z<0 = 尾锥
         sf::Vector2f dir  = d.exhaustDir;
         sf::Vector2f perp(-dir.y, dir.x);
 
