@@ -25,6 +25,11 @@ public:
     // ★ 返回成员复用缓冲的 const 引用：避免每舰每帧堆分配
     const std::vector<SensorTrack*>& threatsByTTI();
 
+    // 只读遍历（渲染侧 FireControl::trackFor 用）。
+    // ★ 与 threatsByTTI 的区别：不排序、不碰复用缓冲、不做任何写入 ——
+    //   后者非 const（要清并重填 m_threatBuf），不能给渲染用。
+    const std::list<SensorTrack>& tracks() const { return m_tracks; }
+
     // 移除指定航迹（导弹死亡时由 FireControl 调用）
     void removeDead();
 

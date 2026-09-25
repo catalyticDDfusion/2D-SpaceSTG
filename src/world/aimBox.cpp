@@ -15,7 +15,7 @@
 //   玩家本体  蓝 (51,153,255)   —— 维持现色
 //   玩家导弹  绿 (0,200,0)
 //   敌舰      红 (255,0,0)      —— 维持现色
-//   敌导弹    黄 (255,255,0)    —— 维持现色
+//   敌导弹    黄 (255,255,0)    —— 基础色；★ 临时任务按处置状态改色（threatMarkColor）
 //   残骸      白 (255,255,255)  —— 中立目标(debrisBox)
 //   关卡目标区 青白 (200,230,255) —— 非派系(levelTargetBox, 与关卡步骤提示文字同色)
 //   命中提前量 = 与宿主同色
@@ -87,6 +87,20 @@ constexpr float kArrowHeightPx     = 14.f;   // ↓ 箭头高
 // 乘透明度
 sf::Color fade(const sf::Color& c, float t) {
     return sf::Color(c.r, c.g, c.b, static_cast<uint8_t>(255 * t));
+}
+
+// ★ 临时任务：敌方来袭弹的处置配色（按 ThreatMark 选基础色，再走 fade 统一淡化）。
+//   黄(现状)=没人管 / 橙=已被判为威胁 / 紫=进了近防炮射程 /
+//   青=已派拦截弹 / 品红=近防炮当前目标（最紧迫）。
+//   未来重写时连 ThreatMark 一起删。
+sf::Color threatMarkColor(ThreatMark m) {
+    switch (m) {
+        case ThreatMark::Tracked:       return sf::Color(255, 140,   0);  // 橙
+        case ThreatMark::CiwsCandidate: return sf::Color(200, 120, 255);  // 紫
+        case ThreatMark::Intercepted:   return sf::Color(  0, 220, 200);  // 青
+        case ThreatMark::CiwsTarget:    return sf::Color(255,  60, 170);  // 品红
+        case ThreatMark::None: default: return sf::Color(255, 255,   0);  // 黄(现状)
+    }
 }
 
 // ── 命中提前量 ──
@@ -278,7 +292,8 @@ void enemyAimBox::draw(sf::RenderWindow& window, float zoom,
 void enemyMissileAimBox::draw(sf::RenderWindow& window, float zoom,
                           const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
-    const sf::Color col = fade(sf::Color(255, 255, 0), transparency);
+    // ★ 临时任务：颜色随处置状态变（见 threatMarkColor / ThreatMark）
+    const sf::Color col = fade(threatMarkColor(m_threatMark), transparency);
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
