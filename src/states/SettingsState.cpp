@@ -1,6 +1,7 @@
 #include "SettingsState.h"
 #include "Utility.h"
 #include "GameSettings.h"
+#include "../world/music.h"     // MusicPlayer（背景音乐总开关）
 #include <algorithm>
 #include <cstdio>
 
@@ -9,7 +10,8 @@
 // ============================================================
 namespace {
 constexpr float kTitleY      = 100.f;   // 标题 y
-constexpr float kRowY        = 300.f;   // 首个设置行 y
+constexpr float kRowY        = 300.f;   // 首个设置行 y（视野随动）
+constexpr float kRow2Y       = 430.f;   // 第二个设置行 y（背景音乐开关）
 constexpr float kLabelX      = 300.f;   // 设置项标签 x
 constexpr float kToggleW     = 120.f;
 constexpr float kToggleH     = 44.f;
@@ -56,10 +58,28 @@ SettingsState::SettingsState()
         gs.save();
         refreshLookUi();
     });
+
+    // ── 背景音乐开关（复用同一个 ON/OFF 开关模式）──
+    m_musicLabel.setText("Background Music");
+    m_musicLabel.setCharacterSize(24);
+    m_musicLabel.setColor(sf::Color::White);
+
+    m_musicToggle.setSize(sf::Vector2f(kToggleW, kToggleH));
+
+    // 开关：切换音乐总开关 → ① 立刻生效（MusicPlayer 内部门控）
+    //                       ② 写盘（下次启动仍保持该状态）
+    m_musicToggle.setCallback([this]() {
+        GameSettings& gs = GameSettings::getInstance();
+        gs.setMusicEnabled(!gs.musicEnabled());
+        MusicPlayer::getInstance().setEnabled(gs.musicEnabled());
+        gs.save();
+        refreshMusicUi();
+    });
 }
 
 void SettingsState::onEnter() {
     refreshLookUi();
+    refreshMusicUi();
 }
 
 void SettingsState::onExit() {
@@ -99,9 +119,15 @@ void SettingsState::refreshLookUi() {
                         m_track.getPosition().y + (kTrackH - kKnobH) * 0.5f});
 }
 
+// 背景音乐开关：文本与 GameSettings 同步（开关点击时已存盘）
+void SettingsState::refreshMusicUi() {
+    m_musicToggle.setText(GameSettings::getInstance().musicEnabled() ? "ON" : "OFF");
+}
+
 void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     m_backButton.handleEvent(event, window);
     m_lookToggle.handleEvent(event, window);
+    m_musicToggle.handleEvent(event, window);
 
     const float mouseX = static_cast<float>(sf::Mouse::getPosition(window).x);
 
@@ -150,6 +176,9 @@ void SettingsState::render(sf::RenderWindow& window) {
     window.draw(m_knob);
     m_lookValue.draw(window);
 
+    m_musicLabel.draw(window);
+    m_musicToggle.render(window);
+
     m_backButton.render(window);
 
     m_mouseCrosshair.drawAt(window, 1.f);   // 自绘鼠标（OS 光标已隐藏）
@@ -173,10 +202,15 @@ void SettingsState::layoutForWindow(const sf::RenderWindow& window) {
     m_track.setPosition(sf::Vector2f(kTrackX, kRowY + 62.f));
     m_lookValue.setPosition(sf::Vector2f(kValueX, kRowY + 50.f));
 
+    // 背景音乐行：标签 + ON/OFF 开关（无滑条）
+    m_musicLabel.setPosition(sf::Vector2f(kLabelX, kRow2Y));
+    m_musicToggle.setPosition(sf::Vector2f(kLabelX, kRow2Y + 50.f));
+
     m_backButton.setPosition(sf::Vector2f(50.f, h - 80.f));
     m_backButton.setCallback([this]() {
         if (m_onBack) m_onBack();
     });
 
     refreshLookUi();
+    refreshMusicUi();
 }

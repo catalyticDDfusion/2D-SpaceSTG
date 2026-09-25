@@ -67,10 +67,20 @@ public:
     bool isStopped() const;
     std::string getCurrentMusicName() const;
 
+    // ★ 音乐总开关（供设置页 / 持久化设置使用）：
+    //   关闭 = 立刻停止（用 stop() 释放流，比 pause() 省资源）并记住"请求过哪个文件"；
+    //   重新打开 = 从头播放该文件。
+    //   放在 MusicPlayer 内部门控，是为了避免"暂停浮层 resume() / 关卡 pause()"
+    //   这些调用点在开关关闭时把音乐又放出来。
+    void setEnabled(bool on);
+    bool isEnabled() const { return m_enabled; }
+
 private:
     MusicPlayer() = default;
     ~MusicPlayer() = default;
 
     sf::Music music_;
     std::string currentFile_;
+    bool m_enabled = true;   // 总开关：false → play() 不出声、resume() 无效
+    bool m_loop    = true;   // 记住最近一次 play() 的循环标志（重新启用时用）
 };
