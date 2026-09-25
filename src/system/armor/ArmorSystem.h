@@ -114,6 +114,10 @@ public:
     std::vector<ArmorPlate>&       GetPlates()       { return m_plates; }
     const std::vector<ArmorPlate>& GetPlates() const { return m_plates; }
 
+    // 本地 → 世界变换。★ 渲染侧一次取用、交给 GPU 做 model-view 矩阵
+    //   （逐顶点 LocalToWorld = 每顶点重建 Transform + sin/cos）。
+    sf::Transform getTransform() const;
+
     // ---- 状态 ----
     void Reset();          // 损伤重置：只清甲块蚀损/摧毁 + 模块健康，保留几何
     void ClearGeometry();  // 清空全部几何（层/甲片/模块），重建前调用
@@ -123,7 +127,6 @@ public:
     std::function<void(int moduleId)> onModuleDisabled;
 
 private:
-    sf::Transform getTransform() const;
     sf::Transform getInverseTransform() const;
     sf::Color GetPlateColor(const ArmorPlate& plate) const;
     void OnPlateDestroyed(int plateId);

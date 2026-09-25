@@ -4,13 +4,11 @@
 #include <functional>
 
 // ============================================================
-// BriefingState — 出击简报状态（浮层，压在关卡选择页之上）
+// BriefingState — 出击页状态（浮层，压在关卡选择页之上）
 // ============================================================
-// isTransparent() = true → 下层关卡选择页继续【渲染】（本页自带压暗），
-// 但 update 只走栈顶 ⇒ 选关转盘在简报页期间静止，返回后原样恢复。
-// 包装 BriefingPage，通过回调驱动 StateMachine：
-//   - Continue / Enter → onContinue（由 Game 接去清栈进 Playing）
-//   - Back / Esc       → onBack（pop 回关卡选择页）
+// 进游戏前的配置宿主：Continue / Enter 进入关卡，Back / Esc 回选关页。
+// isTransparent() = true → 下层选关页继续渲染（本页自带压暗）；
+// update 只走栈顶 ⇒ 转盘在本页期间静止，返回后原样恢复。
 // ============================================================
 class BriefingState : public IGameState {
 public:

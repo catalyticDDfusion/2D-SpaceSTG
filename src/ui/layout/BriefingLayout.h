@@ -2,14 +2,13 @@
 #include <SFML/Graphics.hpp>
 
 // ============================================================
-// BriefingLayout — 出击简报页（选关 → 出击之间的中间页）专属排版
+// BriefingLayout — 出击页专属排版（只服务 BriefingPage）
 // ============================================================
-// 只服务 BriefingPage。配色一律复用现成的，不在此重复定义：
-//   背景压暗   → CommonLayout.h（DIM）
-//   关卡名颜色 → LevelSelectLayout.h（BRIEF_TITLE，与选关页右侧标题同色）
+// 配色复用现成的，不在此重复定义：
+//   背景压暗    → CommonLayout.h（DIM）
+//   关卡名颜色  → LevelSelectLayout.h（BRIEF_TITLE，与选关页右侧标题同色）
 //   按钮三态/文字 → WidgetLayout.h（组件出厂默认值，本页未覆盖）
-//
-// ★ 后续给本页加"装备选择"一类功能时，新增的排版常量继续往这里放。
+// ★ 新增"进游戏前配置"控件时，排版常量继续往这里放。
 // ============================================================
 namespace BriefingLayout {
 
