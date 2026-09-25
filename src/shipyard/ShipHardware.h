@@ -33,11 +33,11 @@ struct ShipHardware {
     // ── 导弹：通用发射管（role==Launcher，无任务/无弹架绑定）──
     std::vector<MissileLauncher> launchers;
 
-    // ── 弹药架（role==Magazine：弹种 + 战斗部 + 任务归属）──
+    // ── 弹药架（role==Magazine：弹种 + 战斗部）──
+    // 弹架只回答"我装了什么弹"，不声明任务：任务归属是弹种的使用建议（MissileAmmoType::roles）。
     struct MagazineSlot {
         MissileMagazine mag;
-        MagazineDef::Mission mission = MagazineDef::Mission::AntiShip;
-        bool canBeamRiding = false;
+        bool canBeamRiding = false;   // 弹架物理能力：能否驾束制导（与"弹能干什么"正交）
         int  moduleId = -1;
     };
     std::vector<MagazineSlot> magazines;
@@ -75,9 +75,20 @@ struct ShipHardware {
     static void Build(ShipHardware& out, ArmorSystem& armor,
                       const ShipConfig& cfg, int ownerType);
 
+    // ── 装甲分辨率（★ 生成时常数，不进配置文件；与 Build 里的 collisionHealth 同类）──
+    //   两种阵营都是“每片甲 100 块”：玩家细（1m 段 / 0.01m 块），敌舰粗（10m 段 / 0.1m 块）。
+    //   编辑器预览不参与模拟 → 统一用粗规格（甲片少 10 倍；rebuildPreview 每次编辑都跑）。
+    static constexpr float kPlayerSegLen_m  = 1.f;
+    static constexpr float kPlayerBlockW_m  = 0.01f;
+    static constexpr float kEnemySegLen_m   = 10.f;
+    static constexpr float kEnemyBlockW_m   = 0.1f;
+    static constexpr float kPreviewSegLen_m = kEnemySegLen_m;
+    static constexpr float kPreviewBlockW_m = kEnemyBlockW_m;
+
     // 装甲几何装配（层 + 段 + 模块）——Build 的前半段。
-    // 编辑器预览与 Build 共用，保证"所见 = 游戏所得"。
-    static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
+    // 编辑器预览与 Build 共用（形状所见即所得；网格密度由调用方给的规格决定）。
+    static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg,
+                                   float blockWidth_m, float segLen_m);
 
     // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);
@@ -87,11 +98,23 @@ struct ShipHardware {
 
     // ── 查询 ──
     // 在所有弹架中按弹种 id 找"余量≥need"的槽（outMag 接收所在弹架，返回槽索引，-1 无）。
-    // 路由依据是弹种 id，不再按弹架 mission 过滤 → 通用载荷（一个弹架混装反舰/拦截）天然成立。
+    // ★ 点名弹种时的唯一定位入口（玩家手动选型 / 显式指定）。
     int findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag);
-    // 在所有弹架中按角色挑槽：反舰(true)优先核战斗部、拦截(false)优先动能战斗部。
-    // 无角色匹配 → -1（下单方据此丢弃/跳过）。
-    int findSlotByRole(bool antiShip, int need, MissileMagazine** outMag);
+
+    // ── 选弹：任务 → 弹槽（自动 / 手动统一入口）──
+    // 候选 = 所有【声明了该 Mission】的弹，按 priority 降序，同分按 弹架序×槽序。
+    //   • 自动（未手动选型）：从候选首位起，取第一个够打的槽。
+    //   • 手动（玩家按过选型按钮）：从选中弹种起轮转，弹尽自动顺延 → 不会因选中的弹打完而死锁。
+    // 未声明该 Mission 的弹一律不入选（硬过滤）；全不可用 → -1。
+    int pickSlot(Mission mission, int need, MissileMagazine** outMag);
+
+    // 当前对舰选型会打出去的那枚弹（HUD 显示用，与 pickSlot 同一套挑选逻辑）；无 → nullptr。
+    const MissileAmmoType* selectedAsmAmmo() const;
+
+    // 手动选型：在"反舰任务候选序"上前进到下一个有弹可发的弹种。
+    // ★ 与 Gun::selectNextSlot 同口径（只表达"换一个"，不携带槽号）；一轮找不到 → 停在原处。
+    void cycleAsmAmmo();
+
     const MissileMagazine* findBeamRidingMagazine() const;
     const Gun* primaryGun() const;
 
@@ -111,4 +134,9 @@ struct ShipHardware {
     // ── 发射管每帧驱动：各管自取双队列（先拦截后对舰）发射 ──
     void updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
                          std::list<Missile>& missiles);
+
+private:
+    // 手动选型的锚点弹种 id（nullptr = 自动模式）。指向注册表驻留字符串，进程级存活。
+    // ★ 语义 = "从这枚开始轮转"，不是"只能用这枚"：该弹打光会自动顺延（见 pickSlot）。
+    const char* m_asmAnchorId = nullptr;
 };

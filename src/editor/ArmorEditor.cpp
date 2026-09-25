@@ -135,7 +135,7 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
             addRow(FieldKey{li, si, FieldKind::SecYEnd},     fieldString({li, si, FieldKind::SecYEnd}));
             addRow(FieldKey{li, si, FieldKind::SecWStart},   fieldString({li, si, FieldKind::SecWStart}));
             addRow(FieldKey{li, si, FieldKind::SecWEnd},     fieldString({li, si, FieldKind::SecWEnd}));
-            // 段数不编辑：BuildHull 按 armorSegmentLen 程序推导
+            // 段数不编辑：BuildHull 按装配时注入的段长程序推导（已不是配置项）
         }
 
         // ── 加顶点按钮（该层段列表末尾）──

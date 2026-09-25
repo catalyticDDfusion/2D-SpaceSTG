@@ -25,17 +25,22 @@ enum class ModField : uint8_t {
     GunCooldown,
     GunRotSpeed, GunBarrelLength, GunBarrelRadius, GunFiringArcStart, GunFiringArcEnd,
     GunSlotName, GunSlotMaterial, GunSlotRadius, GunSlotLength, GunSlotSpeed,
+    GunSlotSpreadPar, GunSlotSpreadPerp,
     GunSlotColor, GunSlotAmmoPerShot, GunSlotTracerWidth, GunSlotCapacity,
+    // 弹头：名字下拉（选项 = 硬编码表 Warheads 里 usableOnShell 的项；下拉索引 0 = 无弹头）
+    GunSlotWarhead,
     // Launcher
     LauncherCooldown,
     // Magazine
-    MagMission, MagCanBeamRiding,
+    MagCanBeamRiding,
     MagCandidateAdd,   // 定义：追加候选弹种（下拉选项 = MissileRegistry::ids()）
     MagSlotMissile, MagSlotCount,   // 槽级：弹种 id 下拉 + 数量 (extra=槽)
-    // 注：导引率/引信/近炸距离不在编辑器暴露 —— 唯一来源是 cmd 层（ShipCommand::MissileTuning）
+    // 注：弹架不声明任务（任务归属是弹种的使用建议 MissileAmmoType::roles）；
+    //     弹种参数（导引率/引信/近炸距离）也不在编辑器暴露 —— 它们定义在弹种里。
     // Ciws
     CiwsCooldown, CiwsClosingTime, CiwsCapacity,
-    CiwsMat, CiwsRadius, CiwsLength, CiwsSpeed, CiwsColor, CiwsPerShot, CiwsTracerWidth,
+    CiwsMat, CiwsRadius, CiwsLength, CiwsSpeed, CiwsSpreadPar, CiwsSpreadPerp,
+    CiwsColor, CiwsPerShot, CiwsTracerWidth,
     CiwsRotSpeed, CiwsBarrelLength, CiwsBarrelRadius, CiwsFiringArcStart, CiwsFiringArcEnd,
     // Tank
     TankFluid, TankPriority, TankReserveFraction,

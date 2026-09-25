@@ -118,6 +118,8 @@ public:
 
 private:
   void refreshWindowBases(); // 按窗口尺寸/内容重算各窗口内容基区
+  void refreshGunAmmoBtn(const TelemetrySnapshot &snap); // 按钮标签 = 当前主炮弹种名
+  void refreshMissileAmmoBtn(const TelemetrySnapshot &snap); // 按钮标签 = 当前对舰选型弹种名
 
   CommandQueue m_cmdQueue;
 
@@ -125,6 +127,15 @@ private:
   std::unique_ptr<HudWindow> m_reactorWin; // 左上：反应堆/消耗品
   std::unique_ptr<HudWindow> m_controlWin; // 左下：运动学滑条
   std::unique_ptr<HudWindow> m_weaponsWin; // 右上：弹药 + 反应堆按钮
+
+  // 主炮弹种切换按钮（点一下 → UICommandType::GunAmmoNext → 切到下一个有弹的槽）。
+  // ★ 屏幕锚定、不进信息框（与车钟同款）：框内点击会与拖拽抢事件（HudWindow 不收 CommandQueue）。
+  //   位置由 refreshWindowBases 跟着弹药行数走，初始贴在主炮弹药行下方。
+  Button m_gunAmmoBtn;
+
+  // 导弹选型切换按钮（点一下 → UICommandType::MissileAmmoNext → 候选序上换下一个有弹的弹种）。
+  // 与主炮弹种按钮同款排布，紧贴在它下方。
+  Button m_missileAmmoBtn;
 
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};

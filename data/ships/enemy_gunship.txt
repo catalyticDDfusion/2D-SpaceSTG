@@ -7,8 +7,6 @@ structureMass = 0
 maxAngularVel = 240
 angularAccel = 360
 reactionWheelTorque = 0
-blockWidth = 0.1
-armorSegmentLen = 10
 hasCrew = false
 crewHP = 100
 canTrackTarget = false
@@ -101,6 +99,9 @@ count = 256
 [mount.slot]
 missile = "KE_IV"
 count = 512
+[mount.slot]
+missile = "FRG_ASV"
+count = 256
 [mount]
 module = "launcher_eEG"
 cx = 13

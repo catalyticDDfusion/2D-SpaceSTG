@@ -36,12 +36,6 @@ constexpr EngineDef::Type kEngineTypes[] = {
 constexpr const char* kEngineTypeNames[] = { "None", "Fusion", "Chemical" };
 constexpr FluidType kFluids[] = { FluidType::Deut, FluidType::H2O };
 constexpr const char* kFluidNames[] = { "Deut", "H2O" };
-constexpr MagazineDef::Mission kMissions[] = {
-    MagazineDef::Mission::AntiShip, MagazineDef::Mission::Interceptor,
-};
-constexpr const char* kMissionNames[] = { "AntiShip", "Interceptor" };
-// 注：导弹调参（导引率/引信/近炸距离）不在编辑器暴露 —— 唯一来源是 cmd 层
-//     （ShipCommand::MissileTuning），弹架槽只编辑弹种与数量。
 constexpr const Material* kMaterials[] = {
     &Materials::STEEL, &Materials::TUNGSTEN, &Materials::ALUMINUM, &Materials::TITANIUM,
 };
@@ -170,13 +164,14 @@ int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
     case ModField::Material:       return static_cast<int>(kMatCount);
     case ModField::EngineType:     return static_cast<int>(sizeof(kEngineTypes) / sizeof(kEngineTypes[0]));
     case ModField::TankFluid:      return static_cast<int>(sizeof(kFluids) / sizeof(kFluids[0]));
-    case ModField::MagMission:     return static_cast<int>(sizeof(kMissions) / sizeof(kMissions[0]));
     case ModField::MagSlotMissile:
     case ModField::MagCandidateAdd: {
         if (const std::vector<const char*>* c = candList(magCand))
             return static_cast<int>(c->size());
         return static_cast<int>(MissileRegistry::ids().size());
     }
+    // 弹头：下拉索引 0 = "(none)"（无弹头 = 纯穿甲弹），其余 = 可挂炮弹的弹头表项
+    case ModField::GunSlotWarhead: return 1 + Warheads::shellPickableCount();
     case ModField::MountDef:       return static_cast<int>(ModuleRegistry::ids().size());
     case ModField::GunSlotMaterial:
     case ModField::CiwsMat:        return static_cast<int>(kMatCount);
@@ -191,9 +186,13 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     case ModField::Material:   return ModEnumTables::kMaterialNames[idx];
     case ModField::EngineType: return kEngineTypeNames[idx];
     case ModField::TankFluid:  return kFluidNames[idx];
-    case ModField::MagMission: return kMissionNames[idx];
     case ModField::MagSlotMissile: return missileIdAt(idx, magCand);
     case ModField::MagCandidateAdd: return missileIdAt(idx, nullptr);   // 候选来源=全局注册表
+    case ModField::GunSlotWarhead: {
+        if (idx <= 0) return "(none)";                    // 0 = 无弹头
+        const WarheadDef* w = Warheads::shellPickableAt(idx - 1);
+        return w ? w->name : "";
+    }
     // 下拉显示显示名（可重复）；选中/赋值一律走 id
     case ModField::MountDef:   return ModuleRegistry::displayName(static_cast<size_t>(idx));
     case ModField::GunSlotMaterial:
@@ -210,7 +209,6 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
     case ModField::Material:   return idxOfMat(M.geom.material);
     case ModField::EngineType: return idxOf(M.engine.type, kEngineTypes);
     case ModField::TankFluid:  return idxOf(M.tank.fluid, kFluids);
-    case ModField::MagMission: return idxOf(M.magazine.mission, kMissions);
     case ModField::MagSlotMissile: {
         if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return 0;
         return missileIndexOf(M.magazine.slots[extra].missileId, magCand);
@@ -225,6 +223,12 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
         const AmmoSlot* s = gunSlot(M, extra);
         return s ? idxOfMat(s->ammo.projMaterial) : 0;
     }
+    case ModField::GunSlotWarhead: {
+        const AmmoSlot* s = gunSlot(M, extra);
+        if (!s) return 0;
+        const int i = Warheads::shellPickableIndex(s->ammo.warhead());
+        return i < 0 ? 0 : i + 1;   // 不在可选清单 → 显示为 (none)
+    }
     case ModField::CiwsMat:    return idxOfMat(M.ciws.ammo.projMaterial);
     default: return 0;
     }
@@ -238,7 +242,6 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
     case ModField::Material:   M.geom.material = kMaterials[idx]; return false;
     case ModField::EngineType: M.engine.type = kEngineTypes[idx]; return true;
     case ModField::TankFluid:  M.tank.fluid = kFluids[idx]; return true;
-    case ModField::MagMission: M.magazine.mission = kMissions[idx]; return false;
     case ModField::MountDef: {   // 只改挂载键；整块重新解析由 ModuleEditor 负责
         const auto& ids = ModuleRegistry::ids();
         if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
@@ -267,6 +270,14 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
     }
     case ModField::GunSlotMaterial: {
         if (AmmoSlot* s = gunSlot(M, extra)) s->ammo.projMaterial = kMaterials[idx];
+        return false;
+    }
+    case ModField::GunSlotWarhead: {
+        AmmoSlot* s = gunSlot(M, extra);
+        if (!s) return false;
+        const WarheadDef* w = (idx <= 0) ? nullptr : Warheads::shellPickableAt(idx - 1);
+        // 指向表内字面量（进程级稳定），与解析期指向文档串池同寿命口径
+        s->ammo.warheadId = w ? w->name : nullptr;
         return false;
     }
     case ModField::CiwsMat:    M.ciws.ammo.projMaterial = kMaterials[idx]; return false;
@@ -322,9 +333,12 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::GunSlotRadius:
     case ModField::GunSlotLength:
     case ModField::GunSlotSpeed:
+    case ModField::GunSlotSpreadPar:
+    case ModField::GunSlotSpreadPerp:
     case ModField::GunSlotColor:
     case ModField::GunSlotAmmoPerShot:
     case ModField::GunSlotTracerWidth:
+    case ModField::GunSlotWarhead:
     case ModField::GunSlotCapacity: {
         const AmmoSlot* s = gunSlot(*M, extra);
         if (!s) return "";
@@ -334,9 +348,12 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
         case ModField::GunSlotRadius: return ValueParse::formatFloat(s->ammo.projRadius_m);
         case ModField::GunSlotLength: return ValueParse::formatFloat(s->ammo.projLength_m);
         case ModField::GunSlotSpeed:  return ValueParse::formatFloat(s->ammo.bulletSpeed);
+        case ModField::GunSlotSpreadPar:  return ValueParse::formatFloat(s->ammo.spreadParallel);
+        case ModField::GunSlotSpreadPerp: return ValueParse::formatFloat(s->ammo.spreadPerp);
         case ModField::GunSlotColor:  return colorStr(s->ammo.color);
         case ModField::GunSlotAmmoPerShot: return std::to_string(s->ammo.ammoPerShot);
         case ModField::GunSlotTracerWidth: return ValueParse::formatFloat(s->ammo.tracerWidth);
+        case ModField::GunSlotWarhead: return s->ammo.warheadId ? s->ammo.warheadId : "";
         case ModField::GunSlotCapacity: return std::to_string(s->capacity);
         default: return "";
         }
@@ -344,7 +361,6 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     // ── Launcher ──
     case ModField::LauncherCooldown: return ValueParse::formatFloat(M->launcher.cooldown_s);
     // ── Magazine ──
-    case ModField::MagMission:     return eName(M->magazine.mission, kMissions, kMissionNames);
     case ModField::MagCandidateAdd: return "(+ add candidate)";
     case ModField::MagCanBeamRiding: return M->magazine.canBeamRiding ? "true" : "false";
     case ModField::MagSlotMissile:
@@ -365,6 +381,8 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::CiwsRadius:     return ValueParse::formatFloat(M->ciws.ammo.projRadius_m);
     case ModField::CiwsLength:     return ValueParse::formatFloat(M->ciws.ammo.projLength_m);
     case ModField::CiwsSpeed:      return ValueParse::formatFloat(M->ciws.ammo.bulletSpeed);
+    case ModField::CiwsSpreadPar:  return ValueParse::formatFloat(M->ciws.ammo.spreadParallel);
+    case ModField::CiwsSpreadPerp: return ValueParse::formatFloat(M->ciws.ammo.spreadPerp);
     case ModField::CiwsColor:      return colorStr(M->ciws.ammo.color);
     case ModField::CiwsPerShot:    return std::to_string(M->ciws.ammo.ammoPerShot);
     case ModField::CiwsTracerWidth: return ValueParse::formatFloat(M->ciws.ammo.tracerWidth);
@@ -417,6 +435,8 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::GunSlotRadius:
     case ModField::GunSlotLength:
     case ModField::GunSlotSpeed:
+    case ModField::GunSlotSpreadPar:
+    case ModField::GunSlotSpreadPerp:
     case ModField::GunSlotColor:
     case ModField::GunSlotAmmoPerShot:
     case ModField::GunSlotTracerWidth:
@@ -428,6 +448,8 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
         case ModField::GunSlotRadius: return P.f(s->ammo.projRadius_m, "radius", true);
         case ModField::GunSlotLength: return P.f(s->ammo.projLength_m, "length", true);
         case ModField::GunSlotSpeed:  return P.f(s->ammo.bulletSpeed, "speed", true);
+        case ModField::GunSlotSpreadPar:  return P.f(s->ammo.spreadParallel, "spreadParallel", false);
+        case ModField::GunSlotSpreadPerp: return P.f(s->ammo.spreadPerp,     "spreadPerp",     false);
         case ModField::GunSlotColor:  return P.c(s->ammo.color);
         case ModField::GunSlotAmmoPerShot: return P.i(s->ammo.ammoPerShot, "ammoPerShot", 1);
         case ModField::GunSlotTracerWidth: return P.f(s->ammo.tracerWidth, "tracerWidth", true);
@@ -449,6 +471,8 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::CiwsRadius:     return P.f(M->ciws.ammo.projRadius_m, "radius", true);
     case ModField::CiwsLength:     return P.f(M->ciws.ammo.projLength_m, "length", true);
     case ModField::CiwsSpeed:      return P.f(M->ciws.ammo.bulletSpeed, "speed", true);
+    case ModField::CiwsSpreadPar:  return P.f(M->ciws.ammo.spreadParallel, "spreadParallel", false);
+    case ModField::CiwsSpreadPerp: return P.f(M->ciws.ammo.spreadPerp,     "spreadPerp",     false);
     case ModField::CiwsColor:      return P.c(M->ciws.ammo.color);
     case ModField::CiwsPerShot:    return P.i(M->ciws.ammo.ammoPerShot, "ammoPerShot", 1);
     case ModField::CiwsTracerWidth: return P.f(M->ciws.ammo.tracerWidth, "tracerWidth", true);
@@ -467,8 +491,9 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     // 枚举/材料/布尔：由 cycle/toggle 按钮处理
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:
-    case ModField::MagMission: case ModField::MagSlotMissile:
+    case ModField::MagSlotMissile:
     case ModField::GunSlotMaterial: case ModField::CiwsMat:
+    case ModField::GunSlotWarhead:
     case ModField::MountDef: case ModField::MagCandidateAdd:
     case ModField::CanCookoff: case ModField::MagCanBeamRiding:
         err = "use button"; return false;

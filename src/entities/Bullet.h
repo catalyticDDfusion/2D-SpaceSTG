@@ -1,6 +1,6 @@
 #pragma once
 #include "../contract/Material.h"
-#include "core/Constants.h"   // Const::PI
+#include "../contract/WarheadDef.h"   // WarheadDef（弹头表项，可为空）
 #include <SFML/Graphics.hpp>
 
 class BloomRenderer;
@@ -8,14 +8,17 @@ class BloomRenderer;
 class Bullet {
 public:
     // 曳光半宽由弹丸半径推导（见 .cpp 构造）
+    // warhead：nullptr = 纯动能弹（破片/蜕皮产物/穿甲弹）。非空时 burstHeight/fuseTime 才有效。
+    // burstHeight_m：★ 发射时从弹头装订进来的值（载具自持，引爆侧不回读弹头）。
     Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
            const Material* projMat, float radius_m, float length_m,
            int ownerType, sf::Color color = sf::Color::Yellow,
-           float initialAngle = -1e9f, float lifetime = 6.f);
+           float lifetime = 6.f,
+           const WarheadDef* warhead = nullptr,
+           float burstHeight_m = 0.f, float fuseTime_s = 0.f);
 
     // 帧末运动学推进：曳光历史 + 位置 + 寿命（本类唯一的位姿写点）
     void updateKinematics(float deltaTime);
-    void draw(sf::RenderWindow& window) const;
 
     // --- 光晕 ---
     void addBloom(BloomRenderer& bloom) const;
@@ -46,6 +49,15 @@ public:
     int   getId()        const { return Id; }
     int   getOwnerType() const { return ownerType; }
 
+    // ── 战斗部 / 引信（nullptr = 纯动能弹 ⇒ 下面两个引信量都是死值）──
+    bool  hasWarhead()  const { return m_warhead != nullptr; }
+    const WarheadDef* warhead() const { return m_warhead; }
+    float burstHeight() const { return m_burstHeight; }   // 碰炸后退量 (m)，0 = 碰炸
+    // 定时引信剩余秒数：物理阶段（SolidImpact）每 tick 递减一次，归零即引爆。
+    // ★ 只在物理阶段减 —— 同 tick 同一颗弹会被多路碰撞判定调用，放那里会重复扣。
+    float fuseTimer()  const { return m_fuseTimer; }
+    void  setFuseTimer(float t) { m_fuseTimer = t; }
+
     bool active = true;
 
 private:
@@ -55,7 +67,6 @@ private:
         past[0] = p;
     }
 
-    sf::RectangleShape shape;
     sf::Vector2f position;
     sf::Vector2f past[4];            // 近 4 格历史坐标 (past[0]最近), 曳光用
     sf::Vector2f velocity;
@@ -68,6 +79,11 @@ private:
     int   Id;
     int   ownerType;
     float mTime = 6.f;
+
+    // ── 战斗部 / 引信（发射时从弹种 + 火控快照，此后不再变）──
+    const WarheadDef* m_warhead     = nullptr;   // 指向硬编码表项 Warheads（进程级稳定）
+    float             m_burstHeight = 0.f;       // 炸高 (m)，仅碰炸引信读
+    float             m_fuseTimer   = 0.f;       // 定时引信剩余秒数，0 = 无定时引信
 
     // ── 命中定格 ──
     // m_dying：已定格（不再参与碰撞）；本 tick 末的运动学更新把它置 active=false，

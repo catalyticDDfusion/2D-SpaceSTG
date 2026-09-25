@@ -97,7 +97,7 @@ void ShipEntity::updateKinematics(float dt) {
 //   炮管常开预转 → 主炮(门控=cfg 容差) → 火控触发 → 评估 →
 //   CIWS(ENGAGED 反馈) → 导弹入列(无备弹自动丢弃批次, 防 pending 泄漏) → 发射管自取。
 // 仅差异: 开火音(真空不传声, ownerType 0 玩家才播)与门控容差(m_fireAlignDeg 由 cfg 注入)。
-// 敌舰导弹共用同路径——"备弹 0"时 findSlotByRole 拿空弹 → 走丢弃分支, 不用注释掉发射代码。
+// 敌舰导弹共用同路径——"无可用备弹"时 pickSlot 返回 -1 → 走丢弃分支, 不用注释掉发射代码。
 
 std::vector<TelemetrySnapshot::Feedback>
 ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
@@ -108,6 +108,14 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
 
     const float shipAng = angle * Const::PI / 180.f;   // 船头世界角 (与 armor 约定一致)
     const float tolRad  = m_fireAlignDeg * (Const::PI / 180.f);
+
+    // ── 0. 弹种切换（意图 → 状态）：全舰主炮统一切到下一个有弹的槽 ──
+    // 与火控开关无关：可以在待机时先把弹种选好。
+    if (cmd.gun.cycleAmmo) {
+        for (auto& g : m_hardware.guns) g.selectNextSlot();
+    }
+    // 导弹选型同理：在对舰任务候选序上前进到下一个有弹的弹种（弹尽自动顺延）。
+    if (cmd.missile.cycleAmmo) m_hardware.cycleAsmAmmo();
 
     // ── 1+2. 主炮瞄准/开火：火控开关关 → 待机(不 track, 炮保持相对静止) ──
     // 逐门炮各自解指向 → 多主炮(挂架偏移/弹速不同)提前量各自正确，无"只对中心那门对"偏差。
@@ -136,7 +144,27 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
             for (auto& g : m_hardware.guns) {
                 if (!g.isAligned()) continue;
                 sf::Vector2f fireDir = g.barrelWorldDir(shipAng);
-                if (g.tryFire(dt, hullOrigin(), velocity, fireDir, bullets, bulletId))
+
+                // 定时引信装订时间（仅带战斗部的弹种用；无弹头 → 死值 0）：
+                //   mode1 = 预瞄解算的命中时间（|拦截向量| = 弹速 × t，见 Nagv）
+                //   mode0 = 炮口 → 瞄准点距离 / 弹速（手动直射）
+                float fuseT = 0.f;
+                if (const AmmoType* at = g.getAmmoTypePtr(); at && at->warhead()) {
+                    const float vBullet = g.getBulletSpeed();
+                    if (cmd.gun.mode == 1) {
+                        const sf::Vector2f iv = predictiveInterceptVector(
+                            g.mountPoint(hullOrigin()), velocity,
+                            cmd.gun.aimPos, cmd.gun.targetVel, vBullet);
+                        fuseT = std::sqrt(iv.x * iv.x + iv.y * iv.y) / vBullet;
+                    } else {
+                        const sf::Vector2f muzzle =
+                            g.mountPoint(hullOrigin()) + fireDir * g.barrel().length_m;
+                        const sf::Vector2f d = cmd.gun.aimPos - muzzle;
+                        fuseT = std::sqrt(d.x * d.x + d.y * d.y) / vBullet;
+                    }
+                }
+
+                if (g.tryFire(dt, hullOrigin(), velocity, fireDir, bullets, bulletId, fuseT))
                     mainFired = true;
             }
             // 反馈与实际击发对齐：无炮对准/无弹 → 不谎报 FIRED
@@ -154,9 +182,8 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     if (cmd.launchNuke.active) m_fireControl.triggerNuke();
 
     // ── 4. 火控评估：每帧一次，拦截批次直接入 hw.interceptorQueue ──
-    // 拦截弹调参随 cmd 传入（FireControl 不持有配置，只按 cmd 快照成拦截请求）
-    auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity,
-                                           m_hardware, cmd.interceptorTuning);
+    // FireControl 不持有配置：拦截请求只带任务主张 + 选中弹种 id。
+    auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity, m_hardware);
 
     // ── 5. CIWS（目标由 FireControl 分配, 所有存活炮台共享同一目标）──
     {
@@ -177,31 +204,29 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
 
         if (fcOrders.launchASM && fcOrders.asmTarget && fcOrders.asmCount > 0) {
             MissileMagazine* mag = nullptr;
-            const int slotIdx = m_hardware.findSlotByRole(true, 1, &mag);   // 反舰 → 优先核战斗部槽
+            const int slotIdx = m_hardware.pickSlot(Mission::AntiShip, 1, &mag);
             const MissileAmmoType* ammo = mag ? mag->getSlotAmmo(slotIdx) : nullptr;
             if (ammo) {
-                // ★ 调参来自 cmd（下单时快照，挂载后冻结）；动能 ASM 会在弹内自行忽略引信/近炸
+                // ★ 只下发任务与点名弹种；导引率/引信/近炸距离是弹种配置，发射时由弹自读。
                 for (int i = 0; i < fcOrders.asmCount; ++i) {
                     LaunchCommand lc;
-                    lc.target          = fcOrders.asmTarget;
-                    lc.missileId       = ammo->id;
-                    lc.navGain         = cmd.asmTuning.navGain;
-                    lc.fuze            = cmd.asmTuning.fuze;
-                    lc.proxDist        = cmd.asmTuning.proxDist;
-                    lc.contactStandoff = kMissileContactStandoff;
+                    lc.target    = fcOrders.asmTarget;
+                    lc.mission   = Mission::AntiShip;
+                    lc.missileId = ammo->id;
                     m_hardware.asmQueue.push_back(lc);
                 }
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
                 totalQueued += fcOrders.asmCount;
             } else {
-                // 本舰无反舰备弹 → 丢弃批次（防 pending 泄漏）——敌舰 ammo=0 也走此丢弃
+                // 本舰无可用对舰备弹 → 丢弃批次（防 pending 泄漏）——敌舰 ammo=0 也走此丢弃
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
             }
         }
 
         // 驾束核弹 — 入 asmQueue（beam-riding 弹架）
-        // ★ 本弹不参与调参：无实体目标 → 不制导（navGain 无读取点）、不能近炸（proxDist 无读取点）、
-        //   不进碰撞判定（contactStandoff 无读取点）；引爆走空格（PlayingState::detonateBeamNukes）。
+        // ★ 走弹架能力（canBeamRiding）而非任务选弹：无实体目标 → 不制导，
+        //   且 resolveProximityFuse 需要 m_target（无目标直接 false）→ 引信值无读取点；
+        //   引爆走空格（PlayingState::detonateBeamNukes）。
         //   因此这里只给"驾束指向源 + 弹种"两项，其余留 LaunchCommand 兜底值。
         if (fcOrders.launchNuke) {
             if (const MissileMagazine* mag = m_hardware.findBeamRidingMagazine()) {

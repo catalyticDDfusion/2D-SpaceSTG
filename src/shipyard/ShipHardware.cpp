@@ -37,14 +37,14 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
         queue.pop_front(); return PullResult::Discarded;
     }
 
-    // 定位本次要发射的槽：按弹种 id 精确；未指定 → 按角色（isInterceptor）跨弹架选。
-    // ★ 不再按弹架 mission 路由 —— 通用载荷（一弹架混装反舰/拦截）也可发任意备弹。
+    // 定位本次要发射的槽：按弹种 id 精确；未指定 → 按任务挑
+    //（候选 = 弹自报能干什么 + 优先级；状态在执行层，cmd 不知道弹架/槽）。
     MissileMagazine* mag = nullptr;
     int slotIdx;
     if (front.missileId)
         slotIdx = hw.findSlotByMissileId(front.missileId, 1, &mag);
     else
-        slotIdx = hw.findSlotByRole(!front.isInterceptor, 1, &mag);
+        slotIdx = hw.pickSlot(front.mission, 1, &mag);
     if (slotIdx < 0 || !mag) return PullResult::Blocked;   // 无可用备弹 → 保留请求等补弹/装填
 
     const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
@@ -73,9 +73,10 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
 // BuildArmorGeometry — 装甲几何装配（Build 前半段，编辑器预览共用）
 // ============================================================
 
-void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg) {
-    armor.SetBlockWidth(cfg.blockWidth_m);
-    armor.SetSegmentLen(cfg.armorSegmentLen_m);
+void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg,
+                                      float blockWidth_m, float segLen_m) {
+    armor.SetBlockWidth(blockWidth_m);
+    armor.SetSegmentLen(segLen_m);
     // ★ 装配不变量: 装甲层 id = cfg.layers 下标 (按序 AddLayer, 无过滤/重排)。
     //   编辑器选中层高亮(m_selLayers 存 cfg 下标)与运行时装甲板 layerId 依赖此一一对应。
     for (size_t li = 0; li < cfg.layers.size(); ++li) {
@@ -109,8 +110,11 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.combat = cfg.combat;
     out.installedCaps = DeriveInstalled(cfg);
 
-    // ── 装甲几何 ──
-    BuildArmorGeometry(armor, cfg);
+    // ── 装甲几何（分辨率按阵营，与下面的碰撞韧性同源；不进配置文件）──
+    const bool isPlayer = (ownerType == 0);
+    BuildArmorGeometry(armor, cfg,
+                       isPlayer ? kPlayerBlockW_m : kEnemyBlockW_m,
+                       isPlayer ? kPlayerSegLen_m : kEnemySegLen_m);
 
     // ── 船-船碰撞韧性: 玩家薄壳(1次撞塌) / 敌舰厚壳(10次) ──
     {
@@ -160,16 +164,15 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         }
         case ModuleRole::Magazine: {
             MagazineSlot slot;
-            slot.mission      = m.magazine.mission;
             slot.canBeamRiding = m.magazine.canBeamRiding;
             slot.moduleId     = i;
 
             // 逐槽装配：从配置槽拷贝弹种 → addSlot
-            // ★ 战斗部实例不再在此装配/注入——导弹发射时凭槽内 warheadDef 自造自持
+            // ★ 弹头不再在此装配/注入：弹种只存弹头【名字】，导弹发射时自己查硬编码表
             //   （见 Missile 构造），避免"导弹借发射舰硬件生命周期"导致的 use-after-free。
-            // ★ 调参（导引率/引信/近炸距离）不随槽 —— 发射时由 cmd 层下发（见 ShipCommand）。
+            // ★ 弹种自带全部表现参数（导引率/引信/近炸距离）—— 发射时由弹自读。
             for (const auto& cs : m.magazine.slots) {
-                MissileAmmoType resolved = cs.ammo;      // 弹种拷贝（含 id/warheadDef，id 驻留注册表池）
+                MissileAmmoType resolved = cs.ammo;      // 弹种拷贝（含 id 与弹头名）
                 slot.mag.addSlot(resolved, cs.count);
             }
             slot.mag.bindModule(&armor, i);
@@ -298,7 +301,7 @@ const MissileMagazine* ShipHardware::findBeamRidingMagazine() const {
 }
 
 // 跨所有弹架按弹种 id 定位"余量≥need"的槽。
-// ★ 路由依据是弹种 id，与弹架 mission 无关 → 通用载荷（一弹架混装反舰/拦截）天然成立。
+// ★ 点名弹种时用它；按任务选弹走 pickSlot。两者都不看弹架（弹架不声明任务）。
 int ShipHardware::findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag) {
     for (auto& ms : magazines) {
         const int idx = ms.mag.slotByMissileId(missileId);
@@ -310,23 +313,95 @@ int ShipHardware::findSlotByMissileId(const char* missileId, int need, MissileMa
     return -1;
 }
 
-// 跨所有弹架按角色挑槽：反舰(true)优先核战斗部、拦截(false)优先动能战斗部。
-// 无角色匹配 → -1（下单方据此丢弃/跳过，不拿错误弹种硬发）。
-int ShipHardware::findSlotByRole(bool antiShip, int need, MissileMagazine** outMag) {
-    for (auto& ms : magazines) {
-        MissileMagazine& mag = ms.mag;
+// ════════════════════════════════════
+// 选弹 — 任务 → 弹槽
+// ════════════════════════════════════
+namespace {
+
+// 候选槽 = 弹架下标 + 槽下标 + 优先级。
+// ★ 存下标而非指针：同一份收集/排序逻辑既能服务于非 const 的选弹（要改弹量），
+//   也能服务于 const 的遥测查询（只读）。
+struct AmmoCand { int magIdx; int slot; int priority; };
+
+typedef std::vector<ShipHardware::MagazineSlot> MagazineSlots;
+
+// 收集"声明了 mission 的弹"，按 priority 降序（stable_sort 保证同分保持 弹架序×槽序）。
+// 未声明该 Mission 的弹不入选 —— 硬过滤，所以"拦截任务永不选到核弹"不需要任何一条 if。
+std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission mission) {
+    std::vector<AmmoCand> cands;
+    for (int mi = 0; mi < static_cast<int>(mags.size()); ++mi) {
+        const MissileMagazine& mag = mags[static_cast<size_t>(mi)].mag;
         for (int i = 0; i < mag.getSlotCount(); ++i) {
-            if (!mag.canSpendAt(i, need)) continue;
             const MissileAmmoType* a = mag.getSlotAmmo(i);
             if (!a) continue;
-            const bool isNuclear = (a->warheadDef.kind == WarheadDef::Kind::Nuclear);
-            if (isNuclear == antiShip) {
-                if (outMag) *outMag = &mag;
-                return i;
-            }
+            const int p = a->priorityOf(mission);
+            if (p > 0) cands.push_back({mi, i, p});
         }
     }
+    std::stable_sort(cands.begin(), cands.end(),
+                     [](const AmmoCand& x, const AmmoCand& y) { return x.priority > y.priority; });
+    return cands;
+}
+
+// 手动锚点在候选序里的下标；无锚点 / 锚点已不在（弹尽或已卸下）→ -1（退回首位）。
+int anchorIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
+                const char* anchorId) {
+    if (!anchorId) return -1;
+    for (int k = 0; k < static_cast<int>(cands.size()); ++k) {
+        const AmmoCand& c = cands[k];
+        const MissileAmmoType* a = mags[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+        if (a && a->id && std::strcmp(a->id, anchorId) == 0) return k;
+    }
     return -1;
+}
+
+// 在候选序上取"第一个够打的槽"的候选下标；全不够打 → -1。
+int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
+                       const char* anchorId, int need) {
+    const int n = static_cast<int>(cands.size());
+    if (n == 0) return -1;
+    const int cur = anchorIndex(cands, mags, anchorId);
+    for (int k = 0; k < n; ++k) {
+        const int idx = (cur + 1 + k) % n;
+        const AmmoCand& c = cands[static_cast<size_t>(idx)];
+        if (mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, need)) return idx;
+    }
+    return -1;
+}
+
+}  // namespace
+
+int ShipHardware::pickSlot(Mission mission, int need, MissileMagazine** outMag) {
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
+    const int k = pickCandidateIndex(cands, magazines, m_asmAnchorId, need);
+    if (k < 0) return -1;
+    const AmmoCand& c = cands[static_cast<size_t>(k)];
+    if (outMag) *outMag = &magazines[static_cast<size_t>(c.magIdx)].mag;
+    return c.slot;
+}
+
+const MissileAmmoType* ShipHardware::selectedAsmAmmo() const {
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, Mission::AntiShip);
+    const int k = pickCandidateIndex(cands, magazines, m_asmAnchorId, 1);
+    if (k < 0) return nullptr;
+    const AmmoCand& c = cands[static_cast<size_t>(k)];
+    return magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+}
+
+void ShipHardware::cycleAsmAmmo() {
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, Mission::AntiShip);
+    const int n = static_cast<int>(cands.size());
+    if (n == 0) { m_asmAnchorId = nullptr; return; }
+
+    // 前进到下一个"有弹可发"的弹种；一轮找不到 → 停在原处（与 Gun::selectNextSlot 同口径）。
+    const int cur = anchorIndex(cands, magazines, m_asmAnchorId);
+    for (int k = 1; k <= n; ++k) {
+        const AmmoCand& c = cands[static_cast<size_t>((cur + k + n) % n)];
+        if (!magazines[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, 1)) continue;
+        const MissileAmmoType* a = magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+        m_asmAnchorId = a ? a->id : nullptr;
+        return;
+    }
 }
 
 const Gun* ShipHardware::primaryGun() const {
@@ -340,7 +415,7 @@ const Gun* ShipHardware::primaryGun() const {
 // ============================================================
 // 每根存活管：冷却到 → 先拉高优先拦截队列，空了/被堵再拉对舰队列。
 // 任意管可发射任意任务 → 多管互为备份（死一根 = 少一个消费者）。
-// 队列只分优先级（拦截高 / 对舰低）；弹架定位由订单的弹种 id / 角色决定，不再按 mission。
+// 队列只分优先级（拦截高 / 对舰低）；弹架定位由订单的 弹种 id / 任务 决定。
 // ============================================================
 
 void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,

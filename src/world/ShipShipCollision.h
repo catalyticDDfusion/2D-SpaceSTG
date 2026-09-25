@@ -15,4 +15,6 @@ class Body;
 //
 // bodies: 帧内全部存活的可碰撞 Body（玩家/敌/残骸，经 getCollisionType 判同阵营跳过）。
 //         元素为非常量 Body*（函数对其施力/塌板），vector 本身只读不增删。
-void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt);
+// playerInvincible: true → 玩家(ownerType 0)仍吃碰撞冲量，但装甲韧性/塌板全免。
+void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
+                               bool playerInvincible);

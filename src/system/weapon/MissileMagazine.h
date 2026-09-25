@@ -15,7 +15,7 @@
 class MissileMagazine {
 public:
     struct Slot {
-        MissileAmmoType ammo;   // 弹种（含 warheadDef；warhead 由 Missile 构造时自造）
+        MissileAmmoType ammo;   // 弹种（含弹头名；表项由 Missile 发射时自取）
         int count    = 0;       // 当前余量
         int capacity = 0;       // 装填量
     };
@@ -23,7 +23,7 @@ public:
     MissileMagazine() = default;
 
     // 逐槽装填（Build 装配时调用）：弹种拷贝 + 装 n 枚
-    // ★ 导引率/引信/炸距不随槽 —— 唯一来源是 ShipCommand::MissileTuning（cmd 层）。
+    // ★ 弹种参数（导引率/引信/炸距/战斗部）全在弹种里，槽只持有弹种与数量。
     void addSlot(const MissileAmmoType& type, int n) {
         Slot s;
         s.ammo     = type;

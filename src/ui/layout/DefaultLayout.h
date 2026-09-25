@@ -54,6 +54,10 @@ constexpr float AMMO_TOP_Y = 74.f;   // 面板顶部锚定 y（使框顶紧贴�
 constexpr float AMMO_ROW_GAP = 60.f; // 行距
 constexpr float AMMO_BAR_W = 140.f;  // 血条宽
 constexpr float AMMO_BAR_H = 10.f;   // 血条高
+// 主炮弹种切换按钮（贴在弹药面板基区下缘；位置由 GameUI 跟着行数算）
+constexpr float AMMO_BTN_W = 240.f;
+constexpr float AMMO_BTN_H = 32.f;
+constexpr float AMMO_BTN_GAP = 14.f;  // 与最后一行弹药的间距
 
 // ── 可折叠信息窗（HudWindow）──
 // 每个可拖拽信息框顶部有一条无装饰标题栏（仅标题文字 + 右侧斜切三角按钮），

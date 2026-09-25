@@ -1,5 +1,5 @@
 #pragma once
-#include "../../../contract/WarheadDef.h"   // WarheadDef（配置 = 运行时唯一真源）
+#include "../../../contract/WarheadDef.h"   // WarheadDef / Warheads（硬编码弹头表）
 #include <SFML/System/Vector2.hpp>
 #include <SFML/Graphics/Color.hpp>
 #include <vector>
@@ -15,7 +15,6 @@ struct ProjectileSpec {
     const Material* material = nullptr;
     float           radius_m = 0.f;
     float           length_m = 0.f;
-    float           angleDeg = 0.f;
     int             ownerType = 0;
     sf::Color       color = sf::Color::White;
     float           ttl_s = 0.5f;
@@ -54,10 +53,11 @@ struct DetonationContext {
 };
 
 // ============================================================
-// detonateWarhead — 战斗部效果的唯一入口
+// detonateWarhead — 弹头效果的唯一入口
 // ============================================================
 // 碰炸 / 近炸 / 手动空爆 三种触发都只调这一句。"做什么"由 def.kind 决定：
 //   Nuclear → 音效 + 核爆白屏 + 面积杀伤
 //   Kinetic → 把弹体蜕皮成等宽钢柱，交给 ctx.projectiles
-// ★ 战斗部没有实例、没有虚函数、没有子类：WarheadDef 就是全部数据。
+// ★ 弹头没有实例/虚函数/子类：表项（WarheadDef）就是全部数据。
+// ★ 不变量：本函数不得读引信字段（burstHeight_m）—— 炸高由发射方装订进载具。
 void detonateWarhead(const WarheadDef& def, const DetonationContext& ctx);

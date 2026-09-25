@@ -114,8 +114,7 @@ FireControl::Orders FireControl::evaluate(
     float dt,
     const std::list<Missile>& allMissiles,
     sf::Vector2f hostPos, sf::Vector2f hostVel,
-    ShipHardware& hw,
-    const MissileTuning& interceptorTuning)
+    ShipHardware& hw)
 {
     (void)dt;
     Orders orders;
@@ -132,7 +131,7 @@ FireControl::Orders FireControl::evaluate(
     orders.ciwsTarget = assignCIWS(threats, hostPos);
 
     // ── 4. 批次拦截器分配（→ 共享拦截队列，发射管自取）──
-    assignBatches(threats, allMissiles, hw, interceptorTuning);
+    assignBatches(threats, allMissiles, hw);
 
     // ── 5. 对舰导弹 ──
     if (m_pendingASM.remaining > 0) {
@@ -179,24 +178,20 @@ Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
 void FireControl::assignBatches(
     const std::vector<SensorTrack*>& threats,
     const std::list<Missile>& allMissiles,
-    ShipHardware& hw,
-    const MissileTuning& tuning)
+    ShipHardware& hw)
 {
-    // 无反舰备弹 → 不创建批次（拦截能力不存在）
+    // 无"声明了拦截任务"的备弹 → 不创建批次（拦截能力不存在）
     MissileMagazine* mag = nullptr;
-    const int slotIdx = hw.findSlotByRole(false, 1, &mag);   // 拦截 → 优先动能战斗部槽
-    if (!mag) return;
+    const int slotIdx = hw.pickSlot(Mission::AntiMissile, 1, &mag);
+    if (slotIdx < 0 || !mag) return;
     const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
     if (!ammo) return;   // 拦截备弹无 → 不创建批次
 
-    // 拦截请求预设 = cmd 下发的拦截弹调参（下单时快照；弹种/槽位不再持有这些值）
+    // 拦截请求 = 任务主张（AntiMissile）+ 点名弹种。
+    // ★ 引信/导引率/近炸距离不在此处：它们是选中那枚弹的自我描述，发射时由弹自读。
     LaunchCommand base;
-    base.missileId       = ammo->id;
-    base.navGain         = tuning.navGain;
-    base.fuze            = tuning.fuze;
-    base.proxDist        = tuning.proxDist;
-    base.contactStandoff = kMissileContactStandoff;
-    base.isInterceptor   = true;
+    base.missileId = ammo->id;
+    base.mission   = Mission::AntiMissile;
 
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;

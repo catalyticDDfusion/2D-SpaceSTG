@@ -235,6 +235,16 @@ GameUI::GameUI() {
     // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
     m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
 
+    // 主炮弹种切换按钮（交互控件，同样不进框）：点一下切到下一个有弹的槽
+    m_gunAmmoBtn.setSize(sf::Vector2f(AMMO_BTN_W, AMMO_BTN_H));
+    m_gunAmmoBtn.setText("MG AMMO: --");
+    m_gunAmmoBtn.setCallback([this] { m_cmdQueue.push(UICommandType::GunAmmoNext); });
+
+    // 导弹选型切换按钮（交互控件）：点一下在对舰任务候选序上换下一个有弹的弹种
+    m_missileAmmoBtn.setSize(sf::Vector2f(AMMO_BTN_W, AMMO_BTN_H));
+    m_missileAmmoBtn.setText("MSL: --");
+    m_missileAmmoBtn.setCallback([this] { m_cmdQueue.push(UICommandType::MissileAmmoNext); });
+
     m_fpsText.setText("FPS: --");   // 位置由 layoutForWindow 右下锚定
 }
 
@@ -252,6 +262,34 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     // 车钟：读当前档位 + 推进游标动画（与矩形信息框互不干扰）
     m_reactorTelegraph->bind(snap);
     m_reactorTelegraph->update(deltaTime);
+
+    // 主炮弹种按钮：标签跟随当前槽的弹种名
+    refreshGunAmmoBtn(snap);
+    refreshMissileAmmoBtn(snap);
+}
+
+// 按钮标签 = 首门主炮当前槽的弹种名（无主炮/无槽 → 占位）
+// ★ 多门主炮时只显示首门 —— 切换是全舰统一的，故显示哪门都一样。
+void GameUI::refreshGunAmmoBtn(const TelemetrySnapshot& snap) {
+    const char* name = "--";
+    if (!snap.mainGuns.empty()) {
+        const auto& t = snap.mainGuns.front();
+        const int i = t.currentSlot;
+        if (i >= 0 && i < static_cast<int>(t.slots.size()) && t.slots[i].name && *t.slots[i].name)
+            name = t.slots[i].name;
+    }
+    m_gunAmmoBtn.setText(std::string("MG AMMO: ") + name);
+}
+
+// 按钮标签 = 本帧对舰选型落到的弹种名（自动按优先级 / 手动按玩家选择，同一套挑选逻辑）
+void GameUI::refreshMissileAmmoBtn(const TelemetrySnapshot& snap) {
+    const char* name = "--";
+    for (const auto& m : snap.missiles) {
+        if (!m.selected) continue;
+        if (m.name && *m.name) name = m.name;
+        break;
+    }
+    m_missileAmmoBtn.setText(std::string("MSL: ") + name);
 }
 
 void GameUI::render(sf::RenderWindow& window) {
@@ -259,6 +297,8 @@ void GameUI::render(sf::RenderWindow& window) {
     m_controlWin->render(window);
     m_weaponsWin->render(window);
     m_reactorTelegraph->render(window);
+    m_gunAmmoBtn.render(window);
+    m_missileAmmoBtn.render(window);
     m_fpsText.draw(window);
 }
 
@@ -296,6 +336,12 @@ void GameUI::refreshWindowBases() {
     const float bot = AMMO_TOP_Y + static_cast<float>(rows) * AMMO_ROW_GAP;
     m_weaponsWin->setBase(sf::FloatRect(
         {AMMO_LEFT_X - 80.f, top}, {AMMO_BAR_W + 200.f, bot - top}));
+
+    // 主炮弹种按钮：贴在同一块基区的下缘（弹药行数变了跟着走）
+    const float btnX = AMMO_LEFT_X - 80.f;
+    const float btnY = bot + AMMO_BTN_GAP;
+    m_gunAmmoBtn.setPosition(sf::Vector2f(btnX, btnY));
+    m_missileAmmoBtn.setPosition(sf::Vector2f(btnX, btnY + AMMO_BTN_H + AMMO_BTN_GAP));
 }
 
 void GameUI::setFPS(float fps) {
@@ -306,6 +352,8 @@ void GameUI::setFPS(float fps) {
 
 void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     m_reactorTelegraph->handleEvent(event, window, m_cmdQueue);
+    m_gunAmmoBtn.handleEvent(event, window);   // 点击 → 回调自身推 GunAmmoNext
+    m_missileAmmoBtn.handleEvent(event, window);
     m_reactorWin->handleEvent(event, window);
     m_controlWin->handleEvent(event, window);
     m_weaponsWin->handleEvent(event, window);

@@ -48,6 +48,7 @@ void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     p.moduleId = -1;
     InitPlate(p, layer.defaultMaterial, layer.defaultThickness);
     m_plates.push_back(p);
+    m_aabbDirty = true;   // 几何变了 → AABB 缓存失效
 }
 
 void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& sections) {
@@ -59,7 +60,7 @@ void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& section
 
     // ★ 零高段（yStart==yEnd）= 横向截面（cap）：平头/平尾/水平切面的唯一表达。
     //   它不走侧腿逻辑（零高段的侧腿会塌成零向量），而是直接生成一条水平甲片：
-    //   跨度 ±max(wStart,wEnd)/2（max 消掉 start/end 顺序歧义），按 armorSegmentLen 细分
+    //   跨度 ±max(wStart,wEnd)/2（max 消掉 start/end 顺序歧义），按装配注入的段长细分
     //   （与侧板同粒度）。全宽 ≤0（退化）→ 跳过。
     auto addCap = [&](const HullSection& s) {
         float fullW = std::max(s.wStart, s.wEnd);
@@ -77,7 +78,7 @@ void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& section
         // 零高段 → 横向截面，不生成侧腿
         if (s.yEnd <= s.yStart) { addCap(s); continue; }
 
-        // ★ 段数不配置：按段长向上取整推导（segments ≈ ceil(段纵向跨度 / armorSegmentLen)，
+        // ★ 段数不配置：按段长向上取整推导（segments ≈ ceil(段纵向跨度 / 段长)，
         //   玩家 1m / 敌人 10m → 每片甲板约固定长度，块数与尺寸无关）。
         const int segs = std::max(1, static_cast<int>(std::ceil((s.yEnd - s.yStart) / m_segmentLen)));
         for (int i = 0; i < segs; ++i) {
@@ -109,6 +110,7 @@ void ArmorSystem::AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
     p.moduleId = moduleId;
     InitPlate(p, mat, thickness);
     m_plates.push_back(p);
+    m_aabbDirty = true;   // 几何变了 → AABB 缓存失效
 }
 
 void ArmorSystem::AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
@@ -264,7 +266,15 @@ sf::Vector2f ArmorSystem::LocalToWorld(sf::Vector2f l) const {
 }
 
 sf::FloatRect ArmorSystem::GetAABB() const {
-    if (m_plates.empty()) return sf::FloatRect();
+    // ★ 惰性缓存：本函数遍历全部甲片，却被碰撞粗筛按【弹数 × 甲目标数】调用
+    //   （SolidImpact 每帧 7 趟）⇒ 位姿/几何不变时只算一次。
+    if (!m_aabbDirty) return m_aabbCache;
+    m_aabbDirty = false;
+
+    if (m_plates.empty()) {
+        m_aabbCache = sf::FloatRect();
+        return m_aabbCache;
+    }
     sf::Transform t = getTransform();
     sf::Vector2f first = t.transformPoint(m_plates[0].localA);
     float minX = first.x, minY = first.y, maxX = first.x, maxY = first.y;
@@ -275,7 +285,8 @@ sf::FloatRect ArmorSystem::GetAABB() const {
             if (wp.x > maxX) maxX = wp.x; if (wp.y > maxY) maxY = wp.y;
         }
     }
-    return sf::FloatRect({minX, minY}, {maxX - minX, maxY - minY});
+    m_aabbCache = sf::FloatRect({minX, minY}, {maxX - minX, maxY - minY});
+    return m_aabbCache;
 }
 
 // ============================================================
@@ -564,4 +575,5 @@ void ArmorSystem::ClearGeometry() {
     m_modules.clear();
     m_layers.clear();
     m_reflective = false;
+    m_aabbDirty  = true;   // 几何变了 → AABB 缓存失效
 }

@@ -45,7 +45,7 @@ public:
     void spawn(const ProjectileSpec& s) override {
         m_bullets.emplace_back(s.position, s.velocity, m_nextId++,
                                s.material, s.radius_m, s.length_m,
-                               s.ownerType, s.color, s.angleDeg, s.ttl_s);
+                               s.ownerType, s.color, s.ttl_s);
     }
 
 private:

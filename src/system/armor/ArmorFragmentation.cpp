@@ -85,7 +85,8 @@ static void computeSpall(const Input& in, float craterRadius,
     float lChar = rSpall * (1.f - s->brittleness);
     lChar = std::clamp(lChar, 0.001f, rSpall);
     float mFrag = s->density * lChar * lChar * lChar;
-    int   nFrag = (mSpall > mFrag) ? static_cast<int>(std::round(mSpall / mFrag)) : 1;
+    // ★ 允许 0：可用质量不足一枚特征碎片 → 不产生崩落碎片（不再有地板 1）
+    int   nFrag = (mSpall > mFrag) ? static_cast<int>(std::round(mSpall / mFrag)) : 0;
 
     out.hasSpall        = true;
     out.spallDepth_m    = hSpall;
@@ -134,8 +135,9 @@ static void computeEjecta(const Input& in, float craterDepth, float craterRadius
     float lChar = craterRadius * (1.f - s->brittleness);
     lChar = std::clamp(lChar, 0.001f, craterRadius);
     float mMedian = s->density * lChar * lChar * lChar;
+    // ★ 允许 0：可用质量不足一枚特征碎片 → 不喷破片（不再有地板 1，级联靠物理自然断代）
     int   nFrag   = (mSolid > mMedian)
-                  ? static_cast<int>(std::round(mSolid / mMedian)) : 1;
+                  ? static_cast<int>(std::round(mSolid / mMedian)) : 0;
 
     // 7. 前向 / 后向分配 (穿透才有后向)
     if (penetrated) {

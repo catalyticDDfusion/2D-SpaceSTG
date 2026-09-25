@@ -3,6 +3,7 @@
 #include "../../entities/Bullet.h"
 #include <cmath>
 #include <algorithm>
+#include <random>
 
 namespace {
 // 规范化到 (-π, π]
@@ -43,7 +44,8 @@ float Gun::getBulletSpeed() const {
 bool Gun::tryFire(float dt,
                    sf::Vector2f hostPos, sf::Vector2f hostVel,
                    sf::Vector2f aimDir,
-                   std::vector<Bullet>& bullets, int& bulletId) {
+                   std::vector<Bullet>& bullets, int& bulletId,
+                   float fuseTime_s) {
     timer += dt;
 
     if (timer < cooldown) return false;
@@ -61,16 +63,31 @@ bool Gun::tryFire(float dt,
     float bulletSpeed = ammo->bulletSpeed;
     sf::Color color   = ammo->color;
 
+    // 出膛散布：两条独立正态误差（1σ = 比例 × 初速），平行沿 aimDir、垂直垂直于它。
+    // 随机源 = 本文件的固定种子引擎（同 Warhead.cpp：跨进程可复现）。
     sf::Vector2f bulletVel = aimDir * bulletSpeed + hostVel;
+    if (ammo->spreadParallel != 0.f || ammo->spreadPerp != 0.f) {
+        static std::mt19937 rng;
+        std::normal_distribution<float> distPar (0.f, ammo->spreadParallel * bulletSpeed);
+        std::normal_distribution<float> distPerp(0.f, ammo->spreadPerp     * bulletSpeed);
+        const sf::Vector2f perpDir(-aimDir.y, aimDir.x);   // 逆时针 90°
+        bulletVel += aimDir * distPar(rng) + perpDir * distPerp(rng);
+    }
 
     // 炮口 = 挂架点 + 瞄准偏移 = 炮管长度 (弹丸从炮口尖端出膛, 与视觉一致)
     sf::Vector2f mount = m_module.bound() ? m_module.center() : hostPos;
     sf::Vector2f muzzlePos = mount + aimDir * m_barrel.length_m;
-    float shotAngle = std::atan2(aimDir.y, aimDir.x) * 180.f / Const::PI + 90.f;
 
+    // ── 装订：弹头 [+ 引信量] 在发射这一刻进载具 ──
+    //   无弹头（纯穿甲弹）→ 三项全空值；有弹头 → 炸高取该弹头的推荐值，
+    //   定时引信取火控现算的装订时间。此后引爆侧只读弹丸，不回读弹头。
+    const WarheadDef* wh = ammo->warhead();
     bullets.emplace_back(muzzlePos, bulletVel, bulletId++,
                          ammo->projMaterial, ammo->projRadius_m, ammo->projLength_m,
-                         ownerType, color, shotAngle, 6.f);
+                         ownerType, color, 6.f,
+                         wh,
+                         wh ? wh->burstHeight_m : 0.f,
+                         wh ? fuseTime_s : 0.f);
 
     m_slots[m_currentSlot].current -= perShot;
     timer = 0.f;
