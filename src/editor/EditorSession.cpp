@@ -55,6 +55,21 @@ std::string lowerCopy(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
+
+// 显示名 → 唯一文件路径。文件名不参与身份（引用键是文件里的 id），
+// 这里只保证不覆盖别的定义：撞名就追加 " (2)"、" (3)"…（keepPath = 当前文件，不算撞）。
+std::string uniqueModulePath(const std::string& name, const std::string& keepPath) {
+    std::string path = ModuleDefIO::pathForName(name);
+    if (path.empty()) return path;
+    std::error_code ec;
+    if (path == keepPath || !std::filesystem::exists(path, ec)) return path;
+    for (int n = 2; n < 1000; ++n) {
+        std::string alt = ModuleDefIO::pathForName(name + " (" + std::to_string(n) + ")");
+        if (alt.empty()) break;
+        if (alt == keepPath || !std::filesystem::exists(alt, ec)) return alt;
+    }
+    return path;
+}
 }  // namespace
 
 EditorSession::EditorSession()
@@ -103,9 +118,15 @@ EditorSession::EditorSession()
     m_openButton = makeNavButton("Open", [this]() { openFileList(); });
     m_saveButton = makeNavButton("Save", [this]() {
         if (!hasDoc()) return;
-        const std::string& path = (m_mode == EditorMode::Library) ? m_libPath : m_currentPath;
-        if (path.empty()) { beginSaveAs(); return; }
-        saveCurrent(path);
+        if (m_mode == EditorMode::Library) {
+            // 保存目标按显示名推导 → 改了 name 就在此把文件挪到新名字（引用键 id 不变）
+            if (m_libDoc.cfg.modules.empty()) return;
+            const char* nm = m_libDoc.cfg.modules.front().geom.name;
+            saveCurrent(uniqueModulePath(nm ? nm : "", m_libPath));
+            return;
+        }
+        if (m_currentPath.empty()) { beginSaveAs(); return; }
+        saveCurrent(m_currentPath);
     });
     m_saveAsButton = makeNavButton("Save As", [this]() {
         if (hasDoc()) beginSaveAs();
@@ -346,6 +367,11 @@ void EditorSession::saveCurrent(const std::string& path) {
             m_statusText.setText(err);
             return;
         }
+        // 文件路径由显示名决定 → 显示名变了就把旧文件挪走（= 重命名，引用键 id 不变）
+        if (!m_libPath.empty() && m_libPath != path) {
+            std::error_code ec;
+            std::filesystem::remove(m_libPath, ec);
+        }
         m_libPath = path;
         ModuleRegistry::reload();   // 定义变了 → 挂载解析取到新值
         return;
@@ -364,13 +390,19 @@ void EditorSession::saveCurrent(const std::string& path) {
 void EditorSession::beginSaveAs() {
     if (!hasDoc()) return;
 
-    // 预填当前文件名（去掉目录前缀），无则留空
+    // 预填：模块库填当前显示名（弹窗改的是显示名，不是文件路径）；舰船填当前文件名
     const std::string& cur = (m_mode == EditorMode::Library) ? m_libPath : m_currentPath;
     std::string base;
-    if (!cur.empty()) {
+    if (m_mode == EditorMode::Library) {
+        if (!m_libDoc.cfg.modules.empty()) {
+            const char* nm = m_libDoc.cfg.modules.front().geom.name;
+            if (nm && *nm) base = nm;
+        }
+    }
+    if (base.empty() && !cur.empty()) {
         size_t slash = cur.find_last_of("/\\");
         base = cur.substr(slash == std::string::npos ? 0 : slash + 1);
-        // 模块库：弹窗里填的是 id（= 文件名主干），去掉 .txt 让用户直接改
+        // 模块库兜底：name 为空 → 取当前文件名主干
         if (m_mode == EditorMode::Library && base.size() > 4 &&
             base.compare(base.size() - 4, 4, ".txt") == 0)
             base.erase(base.size() - 4);
@@ -388,11 +420,11 @@ void EditorSession::confirmSaveAs() {
         return;  // 保持弹窗打开，让用户改正
     }
     if (m_mode == EditorMode::Library) {
-        // 定义另存为 = 以【新 id】复制一份：旧 id 与旧文件原样保留，引用旧 id 的舰船不受影响。
-        // 只想改显示名 → 用左面板的 name 输入框（id 不动，引用不断）。
-        if (!m_libDoc.cfg.modules.empty())
-            m_libDoc.cfg.modules.front().geom.id = dupString(m_libDoc, name);
-        saveCurrent(ModuleDefIO::pathFor(name));
+        // 弹窗输入的是【显示名】：id（引用键）不变 → 引用不断；只把文件挪到按显示名算出的新路径。
+        if (!m_libDoc.cfg.modules.empty()) {
+            m_libDoc.cfg.modules.front().geom.name = dupString(m_libDoc, name);
+            saveCurrent(uniqueModulePath(name, m_libPath));
+        }
     } else {
         saveCurrent(std::string(kShipDir) + "/" + name + ".txt");
     }
@@ -438,11 +470,11 @@ std::string EditorSession::genModuleId(const std::string& baseSlug) const {
     while (!slug.empty() && slug.back() == '_') slug.pop_back();
     if (slug.empty()) slug = "module";
 
-    // 占用 = 现存模块文件名主干 ∪ 仍被任何舰船引用的 id。
+    // 占用 = 现存定义的 id ∪ 仍被任何舰船引用的 id。
     // 后半条兜住"删光整个 slug 家族后 anew 会捡回旧 id"的路径。
+    ModuleRegistry::reload();   // 目录可能被外部改过 → 重扫拿最新 id（文件名不再参与身份）
     std::vector<std::string> taken;
-    for (const auto& f : ModuleDefIO::scan(kModuleDir))
-        taken.push_back(lowerCopy(std::filesystem::path(f).stem().string()));
+    for (const auto& id : ModuleRegistry::ids()) taken.push_back(lowerCopy(id));
     for (const auto& id : referencedModuleIds()) taken.push_back(lowerCopy(id));
 
     if (std::find(taken.begin(), taken.end(), slug) == taken.end()) return slug;
@@ -462,15 +494,18 @@ std::string EditorSession::genModuleId(const std::string& baseSlug) const {
 void EditorSession::newModule() {
     if (m_mode != EditorMode::Library) return;
 
-    const std::string id = genModuleId("NewModule");
-    const std::string path = ModuleDefIO::pathFor(id);
+    const std::string id = genModuleId("NewModule");     // 唯一引用键（与文件名无关）
+    // 文件落在显示名上；撞名自动加后缀，显示名跟着走（两者保持可辨认）
+    const std::string path = uniqueModulePath("New Module", "");
     if (path.empty()) return;
+    const std::string fname = std::filesystem::path(path).filename().string();
+    const std::string name  = std::filesystem::path(path).stem().string();
 
     // 默认定义：Hull 角色（不带载荷，避免角色/载荷校验），与 +Module 的默认值一致。
     // id/name 是局部量，save() 立即写出，无需驻留。
     ShipModule m;
     m.geom.id        = id.c_str();
-    m.geom.name      = "New Module";
+    m.geom.name      = name.c_str();
     m.geom.shape     = ModuleShape::Rect;
     m.geom.cx        = 0.f;
     m.geom.cy        = 0.f;
@@ -492,7 +527,6 @@ void EditorSession::newModule() {
 
     ModuleRegistry::reload();   // 新定义 → 挂载下拉立刻可见
     openFileList();             // 重扫（会清掉当前文档与选中态）
-    const std::string fname = id + ".txt";
     auto it = std::find(m_shipFiles.begin(), m_shipFiles.end(), fname);
     if (it != m_shipFiles.end())
         loadFromList(static_cast<size_t>(it - m_shipFiles.begin()));
@@ -503,8 +537,9 @@ void EditorSession::beginDeleteModule() {
     if (m_mode != EditorMode::Library || !m_libLoaded || m_libPath.empty()) return;
 
     const std::string fname = std::filesystem::path(m_libPath).filename().string();
-    const std::string stem  = std::filesystem::path(m_libPath).stem().string();
-    const std::vector<std::string> refs = shipsReferencing(stem);
+    const char* idp = m_libDoc.cfg.modules.empty() ? nullptr : m_libDoc.cfg.modules.front().geom.id;
+    const std::vector<std::string> refs = (idp && *idp) ? shipsReferencing(idp)
+                                                        : std::vector<std::string>{};
 
     // 删文件是真实的运行时破坏：引用它的舰船会在 PlayingState 加载时整艘被跳过，
     // 所以把引用数直接写进确认文案，而不是留一句泛泛的"确定吗"。
