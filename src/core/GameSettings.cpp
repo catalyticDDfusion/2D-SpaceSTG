@@ -32,6 +32,8 @@ void GameSettings::load(const std::string& path) {
             } catch (...) {
                 // 数值损坏 → 忽略该行，保持当前值
             }
+        } else if (key == "music_enabled") {
+            m_musicEnabled = (val == "1" || val == "true");
         }
     }
 }
@@ -41,4 +43,5 @@ void GameSettings::save() const {
     if (!out) return;
     out << "camera_lookahead_enabled=" << (m_camLookEnabled ? 1 : 0) << "\n";
     out << "camera_lookahead_strength=" << m_camLookStrength << "\n";
+    out << "music_enabled=" << (m_musicEnabled ? 1 : 0) << "\n";
 }
