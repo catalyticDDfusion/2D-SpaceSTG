@@ -26,6 +26,9 @@ public:
     // ── 弹药槽管理 ──
     int  addAmmoSlot(const AmmoType& type, int capacity);  // 返回 slot 索引
     void selectSlot(int slot);        // 切换当前槽位
+    // 切到下一个【有弹】的槽（HUD 按钮的执行层入口）。
+    // 全部槽都空 → 原地不动（不把玩家卡在空槽上）；单槽/空炮 → 无操作。
+    void selectNextSlot();
     int  currentSlot() const { return m_currentSlot; }
     int  getSlotCount() const { return static_cast<int>(m_slots.size()); }
 
@@ -38,10 +41,13 @@ public:
 
     // ── 尝试开火（使用当前选中槽位）──
     // aimDir: 单位向量。返回 true = 本帧成功开火。
+    // fuseTime_s: 定时引信装订时间 (s)，由火控现算（预瞄命中时间 / 炮口→鼠标点距离÷弹速）。
+    //             只对带战斗部的弹种有效；无弹头弹种一律为空值。
     bool tryFire(float dt,
                  sf::Vector2f hostPos, sf::Vector2f hostVel,
                  sf::Vector2f aimDir,
-                 std::vector<Bullet>& bullets, int& bulletId);
+                 std::vector<Bullet>& bullets, int& bulletId,
+                 float fuseTime_s = 0.f);
 
     // ── 当前槽位查询 ──
     float getBulletSpeed()  const;
@@ -134,6 +140,20 @@ inline int Gun::addAmmoSlot(const AmmoType& type, int capacity) {
 inline void Gun::selectSlot(int slot) {
     if (slot >= 0 && slot < static_cast<int>(m_slots.size()))
         m_currentSlot = slot;
+}
+
+// 下一个能开火的槽 = current 够打一发（与 tryFire 的判定同一口径）。
+// 一轮找不到 → 停在原槽（全空时报 "打不出去"，但不至于被困在某个槽上）。
+inline void Gun::selectNextSlot() {
+    const int n = static_cast<int>(m_slots.size());
+    if (n <= 1) return;
+    for (int k = 1; k <= n; ++k) {
+        const int i = (m_currentSlot + k) % n;
+        if (m_slots[i].current >= m_slots[i].ammoType.ammoPerShot) {
+            m_currentSlot = i;
+            return;
+        }
+    }
 }
 
 inline const AmmoType& Gun::getAmmoType(int slot) const {

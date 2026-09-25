@@ -212,6 +212,12 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     //   而 m_thrustHandle 是玩家的成员，届时无法再访问。
     if (event.is<sf::Event::KeyPressed>()) {
         const auto& key = event.getIf<sf::Event::KeyPressed>();
+        // F1：玩家无敌即时开关（调试用，不存盘）
+        if (key->code == sf::Keyboard::Key::F1) {
+            m_playerInvincible = !m_playerInvincible;
+            std::cout << "[Cheat] player invincible = "
+                      << (m_playerInvincible ? "ON" : "OFF") << "\n";
+        }
         if (key->code == sf::Keyboard::Key::Escape && m_onPause) {
             MusicPlayer::getInstance().pause();
             if (m_world.player && m_world.player->m_thrustHandle >= 0) {
@@ -341,7 +347,8 @@ void PlayingState::update(float deltaTime) {
     m_playerCmd.syncAfterburner(m_world.player->cmdAfterburner());
 
     // 物理阶段（弹道 → 碰撞 → 制导 → 核弹 → 尾焰）。段内顺序即契约，见 world/PhysicsStep.h
-    m_physics.step(m_world, m_particles, m_simpleExhaust, m_impingement, deltaTime);
+    m_physics.step(m_world, m_particles, m_simpleExhaust, m_impingement,
+                   deltaTime, m_playerInvincible);
 
     // 物理阶段末回收（渲染前）。★ 位置是契约：物理之后、关卡判定与遥测之前 ——
     //   判定读到的存活数必须是本帧最终值；放在 render 之前，死物就不会多画一帧。

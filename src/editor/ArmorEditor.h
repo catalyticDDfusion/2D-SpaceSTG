@@ -19,7 +19,7 @@ enum class FieldKind : uint8_t {
     LayerMaterial,   // 层：材料（Steel/Tungsten/...）
     LayerThickness,  // 层：厚度 (m)
     SecYStart, SecYEnd, SecWStart, SecWEnd,  // 段：坐标 (m)
-    // 段数不编辑：BuildHull 按 armorSegmentLen 程序推导
+    // 段数不编辑：BuildHull 按装配时注入的段长程序推导（已不是配置项）
 };
 struct FieldKey {
     int layer   = -1;

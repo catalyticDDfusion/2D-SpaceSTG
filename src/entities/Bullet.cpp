@@ -1,15 +1,14 @@
 #include "Bullet.h"
 #include "../world/Bloom.h"
-#include "core/Constants.h"   // Const::PI
-#include <cmath>
 #include <algorithm>
 
 Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
                const Material* projMat, float radius_m, float length_m,
                int ownerType, sf::Color color,
-               float initialAngle, float lifetime)
+               float lifetime,
+               const WarheadDef* warhead, float burstHeight_m, float fuseTime_s)
     : position(pos)
-    , velocity(vel + sf::Vector2f(rand() % 30 - 15, rand() % 30 - 15))
+    , velocity(vel)   // 散布属炮管（Gun::tryFire）；本类不抖 ⇒ 破片天然零散布
     , m_color(color)
     , m_material(projMat)
     , m_length(length_m)
@@ -19,25 +18,12 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
     , m_tracerWidth(radius_m)   // 曳光半宽 = 弹丸半径（口径唯一，待“3px 下限”定案时改这里）
     , Id(id), ownerType(ownerType)
     , mTime(lifetime)
+    , m_warhead(warhead)
+    , m_burstHeight(burstHeight_m)
+    , m_fuseTimer(fuseTime_s)
 {
     // 历史预填出生点，使头几帧曳光退化为短点而非乱连
     for (int i = 0; i < 4; ++i) past[i] = position;
-
-    // ★ 本体矩形尺寸 = 物理长宽注入（长度×5、宽度=物理直径=半径×2）。
-    //   仅兜底标记（亚像素、常不可见），曳光才是可见主体；穿透后弹芯缩短不在此体现。
-    const float visW = 2.f * m_radius;     // 宽度 = 物理直径
-    const float visL = m_length * 5.f;     // 长度 = 物理长度 ×5
-    shape.setSize(sf::Vector2f(visW, visL));
-    shape.setOrigin(sf::Vector2f(visW * 0.5f, visL * 0.5f));
-    shape.setFillColor(color);
-    shape.setPosition(position);
-
-    if (initialAngle > -1e8f) {
-        shape.setRotation(sf::degrees(initialAngle));
-    } else {
-        float a = std::atan2(velocity.y, velocity.x) * 180.f / Const::PI;
-        shape.setRotation(sf::degrees(a + 90.f));
-    }
 }
 
 void Bullet::ApplyPenetration(float exitLength_m, float plateDensity) {
@@ -52,7 +38,6 @@ void Bullet::Kill(sf::Vector2f deathWorldPos) {
     m_dying = true;
     pushPast(position);              // 最后一个实弹位置进历史
     position = deathWorldPos;        // 曳光延伸到命中点
-    shape.setPosition(position);
 }
 
 void Bullet::updateKinematics(float deltaTime) {
@@ -65,13 +50,8 @@ void Bullet::updateKinematics(float deltaTime) {
     }
     pushPast(position);                  // 旧位置进入历史(t-1)
     position += velocity * deltaTime;
-    shape.setPosition(position);
     mTime -= deltaTime;
     if (mTime <= 0.f) active = false;
-}
-
-void Bullet::draw(sf::RenderWindow& window) const {
-    window.draw(shape);
 }
 
 void Bullet::addBloom(BloomRenderer& bloom) const {

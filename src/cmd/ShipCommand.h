@@ -1,5 +1,4 @@
 #pragma once
-#include "../contract/MissileAmmoType.h"   // MissileTuning / FuzeMode
 #include <SFML/System/Vector2.hpp>
 
 // ============================================================
@@ -32,12 +31,18 @@ struct ShipCommand {
         sf::Vector2f aimPos;
         sf::Vector2f targetVel;
         bool fire        = false;
+        // 弹种切换意图（HUD 按钮 → UICommand → 这里）：执行层按 Gun 现状切到下一个有弹的槽。
+        // ★ 只表达"切下一个"，不携带槽号 —— cmd 不知道 Gun 当前在哪个槽（状态在执行层）。
+        bool cycleAmmo   = false;
     } gun;
 
-    // ── 导弹调参（cmd 是唯一来源；弹种定义 / 弹架槽位都不再持有）──
-    // ★ 引信是纯配置：只有 Proximity 才近炸（见 resolveProximityFuse）。
-    MissileTuning asmTuning         { 5.f, FuzeMode::Contact, 200.f };   // 反舰核弹：碰炸
-    MissileTuning interceptorTuning { 20.f, FuzeMode::Contact, 200.f };  // 拦截动能弹：碰炸
+    // ── 导弹选型（HUD 按钮 → UICommand → 这里）──
+    // ★ 只表达"换下一枚"，不携带弹种/槽号 —— 当前选中的是哪枚是执行层状态（ShipHardware）。
+    //   与 GunCmd::cycleAmmo 同一约定。
+    //   导引率/引信/近炸距离不在 cmd 层：它们是弹的自我描述（MissileAmmoType）。
+    struct MissileCmd {
+        bool cycleAmmo = false;
+    } missile;
 
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
     struct LaunchASM {

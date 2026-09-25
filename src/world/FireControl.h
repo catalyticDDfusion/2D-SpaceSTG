@@ -2,7 +2,7 @@
 #include "TrackStore.h"
 #include "FireBatch.h"
 #include "../shipyard/ShipConfig.h"   // CombatDef
-#include "../contract/MissileAmmoType.h"   // MissileTuning
+#include "../contract/MissileAmmoType.h"   // Mission
 #include <SFML/System/Vector2.hpp>
 #include <vector>
 #include <unordered_map>
@@ -64,13 +64,12 @@ public:
     // 主评估接口：刷新航迹 → 批次管理 → 返回 Orders。
     // ★ 拦截批次直接入 hw.interceptorQueue（高优先级队列），
     //   由任意存活发射管自取发射（互为备份）。
-    // ★ interceptorTuning = cmd 下发的拦截弹调参（导引率/引信/近炸距离），
-    //   拦截请求生成时快照进 LaunchCommand，此后不再变。
+    // ★ 拦截请求只带任务（AntiMissile）；弹种选型与引信/导引率由弹自己提供
+    //   （弹种声明了 AntiMissile 才会被选中）。
     Orders evaluate(float dt,
                     const std::list<Missile>& allMissiles,
                     sf::Vector2f hostPos, sf::Vector2f hostVel,
-                    ShipHardware& hw,
-                    const MissileTuning& interceptorTuning);
+                    ShipHardware& hw);
 
     void reportASMLaunched(int count);
 
@@ -104,6 +103,5 @@ private:
                         sf::Vector2f hostPos);
     void assignBatches(const std::vector<SensorTrack*>& threats,
                        const std::list<Missile>& allMissiles,
-                       ShipHardware& hw,
-                       const MissileTuning& tuning);
+                       ShipHardware& hw);
 };

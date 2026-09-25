@@ -7,8 +7,6 @@ structureMass = 0
 maxAngularVel = 240
 angularAccel = 3600
 reactionWheelTorque = 0
-blockWidth = 0.01
-armorSegmentLen = 10
 hasCrew = true
 crewHP = 100
 canTrackTarget = false
@@ -99,7 +97,7 @@ yEnd = 20
 wStart = 7
 wEnd = 7
 [mount]
-module = "gun_main_pPR"
+module = "gun_main_nuke_pPR"
 cx = 0
 cy = -26.5
 rotation = 0
@@ -165,6 +163,9 @@ count = 128
 [mount.slot]
 missile = "KE_IV"
 count = 256
+[mount.slot]
+missile = "FRG_ASV"
+count = 128
 [mount]
 module = "launcher_pPR"
 cx = 4.9

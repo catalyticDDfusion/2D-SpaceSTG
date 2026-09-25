@@ -16,6 +16,8 @@ enum class UICommandType {
     ReactorCombat,
     ReactorShutdown,
     ReactorDepress,
+    GunAmmoNext,     // 主炮弹种切换：切到下一个有弹的槽（HUD 按钮）
+    MissileAmmoNext, // 导弹选型切换：切到下一个有弹的弹种（HUD 按钮）
     // 未来:
     // RadarToggle,
     // ECMToggle,

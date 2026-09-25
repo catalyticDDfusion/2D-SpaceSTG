@@ -19,24 +19,25 @@ private:
     float m_bodyWidth       = 0.2f; // 弹宽 (m)，动能穿甲宽度 (等宽铁柱)
     float m_wastedTimer   = 0.f;   // 飞越目标后的计时器 (>3s → 自毁)
     float m_noTargetTimer = 0.f;   // 目标死亡后的计时器 (>3s → 自毁)
-    bool  m_isInterceptor = false; // 是否为拦截弹 (动能弹头)
     bool  m_destroyed = false;     // 已被摧毁 (isDead() 返回 true)
     unsigned long long m_id = 0;   // 稳定唯一 ID（跨帧引用防悬空指针）
     static unsigned long long s_nextId;
 
 public:
     int ownerType;
-    // 战斗部数据（构造时从弹种 warheadDef 拷入）。配置即运行时，无实例/虚函数。
-    WarheadDef m_warhead;
+    // 弹头：指向硬编码表项 Warheads（进程级稳定，不拷贝、无悬空风险）。
+    // 发射时按弹种引用查表（见 Missile 构造）。无实例/无虚函数。
+    const WarheadDef* m_warhead = nullptr;
 
-    // 制导 & 引信（构造时从 LaunchCommand 快照，挂载后冻结）
-    // ★ 前三项由 cmd 层下发（ShipCommand::MissileTuning），此处的默认值仅为占位 ——
-    //   Missile 构造一律从 cmd 覆盖。碰炸距离全弹统一，用共享常量。
+    // 制导 & 引信（构造时从弹种快照 —— 弹的自我描述，船不覆盖）
+    // ★ 任务（m_mission）是船下发的唯一意图；其余三项是弹自己的性能参数。
+    //   碰炸距离全弹统一，用共享常量。
     Body*        m_target         = nullptr;
+    Mission      m_mission        = Mission::AntiShip;  // ★ 这一发的任务（决定拦截弹行为）
     bool         m_targetDied     = false;  // cleanup 置位 → Missile::update 3s 自毁
     int          m_batchId        = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
     float        m_navGain        = 2.f;
-    FuzeMode     m_fuze           = FuzeMode::Proximity;
+    FuzeMode     m_fuze           = FuzeMode::Contact;
     float        m_proxFuseDist   = 200.f;
     float        m_contactStandoff = kMissileContactStandoff;
     sf::Vector2f        m_aimPoint;         // 静态飞行方向点
@@ -52,7 +53,10 @@ public:
     void draw(sf::RenderWindow& window) const;
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
-    bool isInterceptor() const { return m_isInterceptor; }
+    /// 本发的任务是否为拦截（决定飞越自毁 / 是否成为威胁 / 粒子配色）。
+    /// ★ 由"本次任务"决定，不是弹的能力标签 —— 双角色弹（反舰+拦截共用一种弹）
+    ///   被当反舰弹发射时必须不带拦截弹行为。
+    bool isInterceptor() const { return m_mission == Mission::AntiMissile; }
     unsigned long long getId() const { return m_id; }
     bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }
 

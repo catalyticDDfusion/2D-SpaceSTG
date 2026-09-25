@@ -49,10 +49,9 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             sf::Vector2f(window.mapCoordsToPixel(enemy.getPosition())));
     }
 
-    // ══ RenderLayer::WorldEffect — 子弹/碎片/爆炸/粒子/尾焰/导弹（船体之上）══
-    for (const auto& bullet  : world.bullets)    bullet.draw(window);
-    for (const auto& frag    : world.fragments)  frag.draw(window);
-
+    // ══ RenderLayer::WorldEffect — 爆炸/粒子/尾焰/导弹（船体之上）══
+    // ★ 弹丸/破片本体不在此逐弹 draw（1 万弹 = 1 万次 draw call）；
+    //   它们唯一的可见形态是下方 Bloom 层的批量曳光。
     if (!world.player->isWreck())
         world.player->m_propulsion.drawExhaust(window);  // 玩家尾焰（引擎内部渲染器）置于船体之上
 

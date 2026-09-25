@@ -47,13 +47,15 @@ public:
     int  GetModuleCount() const { return static_cast<int>(m_modules.size()); }
 
     // ---- 世界变换 ----
-    void SetPosition(sf::Vector2f pos) { m_pos = pos; }
-    void SetRotation(float deg)       { m_rot = deg; }
+    void SetPosition(sf::Vector2f pos) { m_pos = pos; m_aabbDirty = true; }
+    void SetRotation(float deg)       { m_rot = deg; m_aabbDirty = true; }
     void SetVelocity(sf::Vector2f vel){ m_vel = vel; }
     sf::Vector2f GetPosition() const  { return m_pos; }
     sf::Vector2f GetVelocity() const  { return m_vel; }
     sf::Vector2f WorldToLocal(sf::Vector2f world) const;
     sf::Vector2f LocalToWorld(sf::Vector2f local) const;
+    // 惰性缓存的世界包围盒：遍历全部甲片算一次，位姿/几何不变则直接返回缓存
+    // （失效点见 m_aabbDirty；本函数被碰撞粗筛按【弹数 × 甲目标数】调用）。
     sf::FloatRect GetAABB() const;
 
     // ---- 质心 ----
@@ -132,13 +134,24 @@ private:
     std::vector<ArmorPlate> m_plates;
     std::vector<ModuleDef>  m_modules;
     std::vector<LayerInfo>  m_layers;
-    float m_blockWidth = 0.1f;   // 默认 0.1m (Enemy), Player 覆盖为 0.01m
-    float m_segmentLen = 10.f;   // 默认 10m (Enemy), Player 覆盖为 1m
+    // ★ 这两个只是兜底值（导弹装甲就用它们）：真实值由装配器按阵营注入 ——
+    //   ShipHardware::kPlayerBlockW_m / kPlayerSegLen_m（玩家）与 kEnemy*（敌舰），
+    //   编辑器预览用 kPreview*。不再进舰船配置文件。
+    float m_blockWidth = 0.1f;
+    float m_segmentLen = 10.f;
     bool  m_reflective = false;  // 整船反射开关（热辐射 99% 减免；残余穿透率见 ArmorSystem.cpp 的 kReflectiveTransmit）
     sf::Vector2f m_pos;
     float        m_rot = 0.f;
     sf::Vector2f m_vel;
     sf::Vector2f m_comLocal{0.f, 0.f};   // 质心相对装甲枢轴（= 船体原点）的偏移，装甲本地系
+
+    // ── AABB 惰性缓存 ──
+    // ★ GetAABB 要遍历全部甲片（O(甲片数)），而碰撞粗筛每帧按【弹数 × 甲目标数】调它
+    //   （SolidImpact 一帧 7 趟）—— 位姿/几何不变时重算纯属浪费。
+    //   失效点：SetPosition / SetRotation / AddHullPlate / AddModulePlate / ClearGeometry。
+    //   （Reset 只清损伤、不动几何 ⇒ 不需置脏；localA/localB 仅在构造时写入。）
+    mutable sf::FloatRect m_aabbCache;
+    mutable bool          m_aabbDirty = true;
 };
 
 #endif  // ARMOR_SYSTEM_H

@@ -44,7 +44,7 @@ space_stg/
 │   ├── ArmorPlate.h               # ★ ArmorPlate(离散甲块+originalThickness)/ModuleDef/HullSection/ModuleSpec
 │   ├── AmmoType.h                 # 弹种定义：材料+半径+长度→质量推导, 速度, 颜色
 │   ├── MissileAmmoType.h          # 导弹弹种定义 + LaunchCommand + GuidanceMode/FuzeMode枚举
-│   ├── WarheadDef.h               # 战斗部定义（弹种配置）
+│   ├── WarheadDef.h               # 弹头表（硬编码：名字 + 参数）+ 发射时装订引信
 │   ├── FluidType.h                # 流体类型（Deut/H2O）+ 密度
 │   ├── TelemetrySnapshot.h        # ★ 遥测快照（纯数据）：游戏→UI 单向数据流
 │   └── CommandQueue.h             # UI命令队列：UI→Cmd 层的单向数据流
@@ -379,7 +379,7 @@ ArmorSystem (一艘船的全部防护)
   └── 世界变换: SetPosition/SetRotation/Move + WorldToLocal/LocalToWorld
 ```
 
-**零高段截面**（BuildHull 自动）: `yStart==yEnd` 的 section = 横向截面（平头/平尾/水平切面），生成一条水平甲片, 跨度 ±max(wStart,wEnd)/2, 按 armorSegmentLen 细分; 不再是两根零长侧腿。尖头由侧腿随宽度收敛到 0 自然成形。尾部默认不封口（喷管/排气/尾焰需开口）。
+**零高段截面**（BuildHull 自动）: `yStart==yEnd` 的 section = 横向截面（平头/平尾/水平切面），生成一条水平甲片, 跨度 ±max(wStart,wEnd)/2, 按装配注入的段长细分; 不再是两根零长侧腿。尖头由侧腿随宽度收敛到 0 自然成形。尾部默认不封口（喷管/排气/尾焰需开口）。
 
 **甲块损伤模型**（韧性/冲量通道已移除，全部走厚度）:
 - **局部厚度** — `blocks[].thickness_m`: 动能 crater（Holsapple π-定理）经 `ApplyImpactCrater` 抛物线轮廓切削, 单块 ≤0 → 死, >75% 块死 → 甲片死 (`IsDestroyed`)

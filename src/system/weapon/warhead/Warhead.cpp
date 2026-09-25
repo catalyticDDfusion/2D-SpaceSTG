@@ -5,12 +5,16 @@
 #include "../../../world/ScreenFlash.h"     // ScreenFlash (核爆白屏)
 #include "../../../world/music.h"           // SoundEffectPlayer (核弹音效)
 #include <cmath>
+#include <random>
+#include <algorithm>
 
 namespace {
 
 // 核弹固定参数（未走配置序列化）。
 constexpr float kNukeEtaKinetic    = 0.05f;
-constexpr float kNukeBlastRadius_m = 2000.f;
+// 杀伤截断 = 能量通量阈值 (J/m²)：爆心处通量 E_thermal/(4πr²) 低于它 → 该目标不收。
+// （替代原 2000 m 固定半径：改由当量现算，默认 10 kt 时约 17.8 km。）
+constexpr float kNukeMinFluence_Jpm2 = 10.f * 1000.f;
 
 // ── 核：音效 + 全屏白屏 + 面积杀伤 ──
 void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
@@ -20,15 +24,18 @@ void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
     //   峰值按【引爆瞬间】到玩家（观察点）的距离一次反比，0.5 s 内散尽。
     ScreenFlash::getInstance().trigger(ctx.position);
 
-    // --- 收集范围内所有装甲 (平等遍历) ---
+    // --- 收集所有装甲 (平等遍历；通量低于阈值则不收) ---
     //   距离基准 = 质心（装甲位姿枢轴是船体原点，两者相差 Body::m_comLocal）。
+    //   通量判据 E/(4πd²) ≥ F_min  ⇔  d² ≤ E/(4πF_min)：先折成平方距离，免开方。
+    const float E_thermal = def.yield_J * (1.f - kNukeEtaKinetic);
+    const float d2Max     = E_thermal / (4.f * Const::PI * kNukeMinFluence_Jpm2);
     std::vector<ArmorSystem*> inRange;
     for (auto* armor : ctx.armorTargets) {
         if (!armor) continue;
         const sf::Vector2f c = armor->GetCenterOfMassWorld();
         const float dx = ctx.position.x - c.x;
         const float dy = ctx.position.y - c.y;
-        if (std::sqrt(dx * dx + dy * dy) < kNukeBlastRadius_m)
+        if (dx * dx + dy * dy <= d2Max)
             inRange.push_back(armor);
     }
     if (inRange.empty()) return;
@@ -55,7 +62,6 @@ void detonateKinetic(const WarheadDef& def, const DetonationContext& ctx) {
     s.material  = def.material;
     s.radius_m  = radius;
     s.length_m  = ctx.bodyMass_kg / (Const::PI * radius * radius * def.material->density);
-    s.angleDeg  = std::atan2(ctx.flightDir.y, ctx.flightDir.x) * 180.f / Const::PI;
     s.ownerType = ctx.ownerType;
     s.color     = sf::Color::White;
     s.ttl_s     = 0.5f;
@@ -63,11 +69,51 @@ void detonateKinetic(const WarheadDef& def, const DetonationContext& ctx) {
     ctx.projectiles->spawn(s);
 }
 
+// ── 破片：撒 N 枚等宽高圆柱片（弹体自身质量/几何不参与，只借弹体速度）──
+//   炸药的化学能部分暂忽略：均速/速度σ/扩散角σ 都是直接参数。
+void detonateFragmentation(const WarheadDef& def, const DetonationContext& ctx) {
+    if (!ctx.projectiles || !def.material) return;
+    if (def.fragmentCount <= 0 || def.fragmentMass_kg <= 0.f) return;
+
+    // 等宽高圆柱（与所有投射物同一约定：直径 = 长度）：
+    //   m = ρ·π·r²·L, L = 2r  ⇒  r = ∛(m / (2πρ))
+    const float r = std::cbrt(def.fragmentMass_kg / (2.f * Const::PI * def.material->density));
+    if (r <= 0.f) return;
+
+    // 随机源：本文件自带单一引擎，无需从 props 穿参进来。
+    // 进程内持续消耗 ⇒ 每次引爆图案都不同；固定种子 ⇒ 跨进程可复现。
+    static std::mt19937 rng;
+    std::normal_distribution<float> speedDist(def.fragmentSpeed_mps, def.fragmentSpeedSigma_mps);
+    std::normal_distribution<float> angleDist(0.f, def.fragmentSpreadSigma_deg);
+
+    const float baseDeg = std::atan2(ctx.flightDir.y, ctx.flightDir.x) * 180.f / Const::PI;
+    const float limit   = def.fragmentSpreadSigma_deg * 3.f;   // 角度截断到 ±3σ
+
+    for (int i = 0; i < def.fragmentCount; ++i) {
+        const float ang = (baseDeg + std::clamp(angleDist(rng), -limit, limit)) * Const::PI / 180.f;
+        const sf::Vector2f dir(std::cos(ang), std::sin(ang));
+        const sf::Vector2f vel = dir * std::max(speedDist(rng), 0.f) + ctx.velocity;
+
+        ProjectileSpec s;
+        s.position  = ctx.position;
+        s.velocity  = vel;
+        s.material  = def.material;
+        s.radius_m  = r;
+        s.length_m  = 2.f * r;   // 等宽高
+        s.ownerType = ctx.ownerType;
+        s.color     = sf::Color::Yellow;
+        s.ttl_s     = 2.f;
+
+        ctx.projectiles->spawn(s);
+    }
+}
+
 }  // namespace
 
 void detonateWarhead(const WarheadDef& def, const DetonationContext& ctx) {
     switch (def.kind) {
-    case WarheadDef::Kind::Nuclear: detonateNuclear(def, ctx); break;
-    case WarheadDef::Kind::Kinetic: detonateKinetic(def, ctx); break;
+    case WarheadDef::Kind::Nuclear:       detonateNuclear(def, ctx); break;
+    case WarheadDef::Kind::Kinetic:       detonateKinetic(def, ctx); break;
+    case WarheadDef::Kind::Fragmentation: detonateFragmentation(def, ctx); break;
     }
 }

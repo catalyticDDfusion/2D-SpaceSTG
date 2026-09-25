@@ -239,6 +239,9 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.missileCount = totalMissiles;
 
     // 导弹逐弹型：遍历各弹架各槽（多槽混装 → 一弹型一状态）
+    // ★ "选中"标记同样走选弹逻辑（selectedAsmAmmo），标签才与实际会打出去的那枚一致。
+    //   指针相等即命中：两边都取的是 magazines 里的同一个 MissileAmmoType。
+    const MissileAmmoType* selAmmo = m_hardware.selectedAsmAmmo();
     snap.missiles.clear();
     for (const auto& slot : m_hardware.magazines) {
         const MissileMagazine& mag = slot.mag;
@@ -249,18 +252,21 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
             ms.name     = ammo ? ammo->name : "";
             ms.count    = mag.getSlotCount(i);
             ms.capacity = mag.getSlotCapacity(i);
+            ms.selected = (ammo && ammo == selAmmo);
             snap.missiles.push_back(std::move(ms));
         }
     }
 
-    // 多炮塔：每门主炮/近防炮 → TurretStatus（存活 + 每槽弹量）
+    // 多炮塔：每门主炮/近防炮 → TurretStatus（存活 + 当前槽 + 每槽弹量/弹种名）
     for (const auto& g : m_hardware.guns) {
         TelemetrySnapshot::TurretStatus ts;
-        ts.alive = g.isAlive();
+        ts.alive       = g.isAlive();
+        ts.currentSlot = g.currentSlot();
         for (int i = 0; i < g.getSlotCount(); ++i) {
             TelemetrySnapshot::SlotStatus ss;
             ss.ammo     = static_cast<float>(g.getAmmoCount(i));
             ss.capacity = static_cast<float>(g.getAmmoCapacity(i));
+            ss.name     = g.getAmmoType(i).name;
             ts.slots.push_back(ss);
         }
         snap.mainGuns.push_back(std::move(ts));
@@ -269,10 +275,12 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         TelemetrySnapshot::TurretStatus ts;
         ts.alive = c.isAlive();
         const Gun& g = c.getGun();
+        ts.currentSlot = g.currentSlot();
         for (int i = 0; i < g.getSlotCount(); ++i) {
             TelemetrySnapshot::SlotStatus ss;
             ss.ammo     = static_cast<float>(g.getAmmoCount(i));
             ss.capacity = static_cast<float>(g.getAmmoCapacity(i));
+            ss.name     = g.getAmmoType(i).name;
             ts.slots.push_back(ss);
         }
         snap.ciwsGuns.push_back(std::move(ts));

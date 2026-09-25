@@ -4,7 +4,6 @@
 #include <fstream>
 #include <filesystem>
 #include <algorithm>
-#include <cstring>
 
 // ============================================================
 // MissileRegistry — 全局导弹类型表（data/missiles/*.txt）
@@ -12,7 +11,9 @@
 // 文件格式（与舰船 txt 同风格分节）：
 //   [missile]              — 开始一个新弹种（必填 id）
 //     id/name/dryMass/...   — MissileAmmoType 各字段
-//   [missile.warhead]       — 战斗部定义（WarheadDef）
+//     role = 任务:优先级,... — 使用建议：声明了才会被该任务选中（未声明 = 不可选）
+//     navGain/fuze/proxDist — 弹体表现参数（发射后由弹自读，船不覆盖）
+//     warhead = "名字"       — 弹头（引用硬编码表 Warheads；不写 = 无弹头）
 // 一个文件可含多个 [missile]。
 // ============================================================
 
@@ -26,14 +27,38 @@ const char* const kMissileDirs[] = {
     "../assets/missiles/",
 };
 
-const char* const kWarKindK[] = { "Kinetic", "Nuclear" };
-// 注：导引率/引信/近炸距离没有弹种级文本键 —— 唯一来源是 ShipCommand::MissileTuning（cmd 层）。
+// role = Mission:priority [, Mission:priority]*
+// 同一 Mission 重复声明 → 后者覆盖（可预测，避免静默取首项）。
+bool applyRole(MissileAmmoType& a, const std::string& v) {
+    using namespace ValueParse;
+    size_t pos = 0;
+    while (pos <= v.size()) {
+        const size_t comma = v.find(',', pos);
+        const std::string item = trim(v.substr(
+            pos, comma == std::string::npos ? std::string::npos : comma - pos));
+        if (!item.empty()) {
+            const size_t colon = item.find(':');
+            const std::string name = trim(item.substr(0, colon));
+            int prio = 1;
+            if (colon != std::string::npos) {
+                if (!parseInt(item.substr(colon + 1), prio)) return false;
+            }
+            if (prio < 1) return false;
 
-template <size_t N>
-bool matchEnum(const char* const (&t)[N], const std::string& s, int& out) {
-    for (int i = 0; i < static_cast<int>(N); ++i)
-        if (s == t[i]) { out = i; return true; }
-    return false;
+            Mission m;
+            if      (name == "AntiShip")    m = Mission::AntiShip;
+            else if (name == "AntiMissile") m = Mission::AntiMissile;
+            else return false;
+
+            bool replaced = false;
+            for (auto& r : a.roles)
+                if (r.mission == m) { r.priority = prio; replaced = true; break; }
+            if (!replaced) a.roles.push_back({m, prio});
+        }
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+    return true;
 }
 
 bool applyBody(MissileAmmoType& a, const std::string& k, const std::string& v) {
@@ -48,16 +73,20 @@ bool applyBody(MissileAmmoType& a, const std::string& k, const std::string& v) {
     if (k == "bodyWidth")       { float f; if (!parseFloat(v, f)) return false; a.bodyWidth = f; return true; }
     if (k == "ammoPerShot")     { int i; if (!parseInt(v, i)) return false; a.ammoPerShot = i; return true; }
     if (k == "color")           { sf::Color c; if (!parseColor(v, c)) return false; a.color = c; return true; }
-    return false;
-}
 
-bool applyWarhead(WarheadDef& w, const std::string& k, const std::string& v) {
-    using namespace ValueParse;
-    if (k == "kind")       { int e; if (!matchEnum(kWarKindK, trim(v), e)) return false; w.kind = (WarheadDef::Kind)e; return true; }
-    if (k == "material")   { const Material* m = ShipConfigIO::materialByName(trim(v).c_str()); if (!m) return false; w.material = m; return true; }
-    if (k == "mass")       { float f; if (!parseFloat(v, f)) return false; w.mass_kg = f; return true; }
-    if (k == "yield")      { float f; if (!parseFloat(v, f)) return false; w.yield_J = f; return true; }
-    if (k == "plasmaMass") { float f; if (!parseFloat(v, f)) return false; w.plasmaMass_kg = f; return true; }
+    // 使用建议（选弹依据）
+    if (k == "role")            return applyRole(a, v);
+
+    // 弹体表现（自我描述）
+    if (k == "navGain")         { float f; if (!parseFloat(v, f)) return false; a.navGain = f; return true; }
+    if (k == "proxDist")        { float f; if (!parseFloat(v, f)) return false; a.proxDist = f; return true; }
+    if (k == "fuze") {
+        const std::string s = trim(v);
+        if      (s == "Proximity") a.fuze = FuzeMode::Proximity;
+        else if (s == "Contact")   a.fuze = FuzeMode::Contact;
+        else return false;
+        return true;
+    }
     return false;
 }
 
@@ -102,7 +131,7 @@ int MissileRegistry::ensureLoaded() {
         std::ifstream f(file);
         if (!f) continue;
 
-        bool inMissile = false, inWarhead = false;
+        bool inMissile = false;
         std::string tmpId, tmpName;
         MissileAmmoType cur;
 
@@ -126,8 +155,7 @@ int MissileRegistry::ensureLoaded() {
                 size_t close = t.find(']');
                 if (close == std::string::npos) continue;
                 std::string name = t.substr(1, close - 1);
-                if (name == "missile") { commit(); inMissile = true; inWarhead = false; tmpId.clear(); tmpName.clear(); }
-                else if (name == "missile.warhead") inWarhead = inMissile;
+                if (name == "missile") { commit(); inMissile = true; tmpId.clear(); tmpName.clear(); }
                 continue;
             }
 
@@ -136,9 +164,15 @@ int MissileRegistry::ensureLoaded() {
             std::string k = ValueParse::trim(t.substr(0, eq));
             std::string v = ValueParse::trim(t.substr(eq + 1));
             if (!inMissile) continue;
-            if (inWarhead) { applyWarhead(cur.warheadDef, k, v); continue; }
             if (k == "id")   { tmpId = ValueParse::trim(v); continue; }
             if (k == "name") { ValueParse::parseString(v, tmpName); continue; }
+            if (k == "warhead") {   // 弹头名 → 硬编码表项（未知名忽略）
+                std::string w;
+                if (!ValueParse::parseString(v, w)) continue;
+                if (const WarheadDef* def = Warheads::byName(w.c_str()))
+                    cur.warheadId = def->name;   // 表内驻留字面量（进程级稳定）
+                continue;
+            }
             applyBody(cur, k, v);
         }
         commit();

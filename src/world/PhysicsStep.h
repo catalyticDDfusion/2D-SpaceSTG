@@ -26,11 +26,15 @@ class PhysicsStep {
 public:
     // 调用方须保证：玩家已存在，且本帧的 executeCommand/prepareStep/fireWeapons 已跑完
     //（即双方的意图与力都已落到刚体上，只差帧末的运动学推进）。
+    // ★ playerInvincible=true → 玩家【装甲】不进任何伤害目标列表（弹丸/破片/导弹/核爆
+    //   全靠这份列表），且船-船撞击对玩家只施冲量、不塌板。敌舰与该帧敌方弹丸的判定
+    //   完全不受影响。纯运行时开关（PlayingState 的 F1），不进舰船定义。
     void step(BattleWorld& world,
               ParticleSystem& particles,
               SimpleExhaustRenderer& exhaust,
               ExhaustImpingement& impingement,
-              float dt);
+              float dt,
+              bool playerInvincible);
 
     // 本帧尾焰遮挡表（每帧重建）。
     // ★ 交给玩家推进系统的是【本向量的地址】(JetExhaust 只存指针)，故它必须活到

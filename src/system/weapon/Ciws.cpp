@@ -1,9 +1,15 @@
 #include "Ciws.h"
 #include "../../entities/Missile.h"
 #include "../../entities/Bullet.h"
-#include "../../world/Nagv.h"        // perpPropUnitVector (比例导引)
+#include "../../world/Nagv.h"        // perpPropUnitVector (比例导引) / predictiveInterceptVector
 #include "../../world/music.h"
 #include <cmath>
+#include <algorithm>
+
+namespace {
+// CIWS 定时引信提前量 (s)：装订时间 = 预计命中时间 − 本值（用户定）。
+constexpr float kCiwsFuseLead_s = 0.2f;
+}  // namespace
 
 Ciws::Ciws(const AmmoType& ammo, int capacity, float cooldown,
            int owner, float closingTime)
@@ -54,7 +60,21 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
 
     // —— 开火：沿炮口实际世界指向（跟踪已使炮口对准拦截点）——
     sf::Vector2f fireDir = gun.barrelWorldDir(shipWorldAngleRad);
-    if (gun.tryFire(deltaTime, hostPos, hostVel, fireDir, bullets, bulletId)) {
+
+    // —— 定时引信装订时间（只对带战斗部的 CIWS 弹种有意义；其余弹种是死值）——
+    //   口径与主炮一致：|拦截向量| = 弹速 × t_hit（见 ShipEntity::fireWeapons），
+    //   再减去提前量 → 爆点落在预计命中点之前。
+    float fuseT = 0.f;
+    if (const AmmoType* at = gun.getAmmoTypePtr(); at && at->warhead()) {
+        const sf::Vector2f iv = predictiveInterceptVector(
+            hostPos, hostVel,
+            target->getPosition(), target->getVelocity(),
+            bulletSpeed);
+        const float L = std::sqrt(iv.x * iv.x + iv.y * iv.y);
+        if (L > 0.f) fuseT = std::max(0.f, L / bulletSpeed - kCiwsFuseLead_s);
+    }
+
+    if (gun.tryFire(deltaTime, hostPos, hostVel, fireDir, bullets, bulletId, fuseT)) {
         if (ownerType == 0) {
             SoundEffectPlayer::getInstance().play("shoot", 20.f, 1.f);
         }

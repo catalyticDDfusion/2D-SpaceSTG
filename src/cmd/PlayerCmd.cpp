@@ -182,6 +182,12 @@ void PlayerCmd::consumeUICommands(ShipCommand& cmd,
             cmd.reactor.active = true;
             cmd.reactor.mode   = ShipCommand::ReactorCmd::DEPRESS;
             break;
+        case UICommandType::GunAmmoNext:
+            cmd.gun.cycleAmmo = true;
+            break;
+        case UICommandType::MissileAmmoNext:
+            cmd.missile.cycleAmmo = true;
+            break;
         default:
             break;
         }

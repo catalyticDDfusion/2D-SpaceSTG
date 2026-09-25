@@ -14,6 +14,5 @@ color = 200,200,200
 type = Ammo
 canCookoff = false
 [module.magazine]
-mission = Interceptor
 canBeamRiding = true
-candidates = "KE_IV", "N_ASV"
+candidates = "KE_IV", "N_ASV", "FRG_ASV"

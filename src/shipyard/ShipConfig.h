@@ -3,7 +3,7 @@
 #include "core/Constants.h"                 // Const::PI
 #include "../contract/ArmorPlate.h"    // ModuleSpec, HullSection, ModuleShape, ModuleType
 #include "../contract/AmmoType.h"     // AmmoType, AmmoSlot
-#include "../contract/MissileAmmoType.h" // FuzeMode
+#include "../contract/MissileAmmoType.h" // MissileAmmoType / MissileRole / Mission
 #include "../contract/FluidType.h"          // FluidType
 #include <vector>
 
@@ -103,12 +103,12 @@ inline float ReactorVolumeM3(float halfWidth) {
     return (4.f/3.f)*Const::PI*r*r*r;
 }
 
-// ── 弹药架（多槽混装：每槽 = 弹种引用 + 数量；任务归属）──
+// ── 弹药架（多槽混装：每槽 = 弹种引用 + 数量）──
 // 弹种定义独立在 data/missiles/*.txt（全局 id），弹架只"选哪种弹 + 装几枚"。
+// ★ 弹架不声明任务：任务归属是弹种的使用建议（MissileAmmoType::roles）；
+//   容器不该有意图，它只回答"我装了什么弹"。
 struct MagazineDef {
-    enum class Mission { AntiShip, Interceptor };
-    Mission mission      = Mission::AntiShip;  // 弹架任务（发射请求按任务找弹架）
-    bool    canBeamRiding = false;             // 弹架支持驾束核弹（V 键意图）
+    bool canBeamRiding = false;   // 弹架支持驾束核弹（V 键意图）
 
     // ── 候选弹种（模块定义的固有属性）──
     // 挂载时实例只能从这份清单里选弹种（编辑器下拉的数据源，杜绝手打 id 出错）。
@@ -116,10 +116,10 @@ struct MagazineDef {
     std::vector<const char*> candidates;
 
     // 弹架槽：引用一个全局弹种 id，装 count 枚
-    // ★ 导引率/引信/近炸距离不随槽 —— 唯一来源是 ShipCommand::MissileTuning（cmd 层）。
+    // ★ 弹种的一切参数（导引率/引信/近炸距离/战斗部）都在弹种里，槽只"选哪种弹 + 装几枚"。
     struct Slot {
         const char*     missileId = nullptr;  // 引用的全局导弹 id（驻留舰船池）
-        MissileAmmoType ammo;                 // 注册表解析拷贝（含 id/warheadDef；warhead 由 Missile 构造时自造）
+        MissileAmmoType ammo;                 // 注册表解析拷贝（含 id 与弹头名；弹头表项由 Missile 发射时自取）
         int             count = 0;            // 装几枚
     };
     std::vector<Slot> slots;
@@ -193,12 +193,6 @@ struct ShipConfig {
     // 魔法动量轮扭矩上限 (N·m)。0 → 由 angularAccel_dps2 × I_full 自动推导，
     // 使满载舰恰好达到 maxAngAccel（保持手感）；I 越大 → 实际角加速度越小 → 真变慢。
     float reactionWheelTorque_Nm = 0.f;
-
-    // ── 甲块宽度（Player 0.01m, Enemy 0.1m）──
-    float blockWidth_m = 0.1f;
-
-    // ── 船壳段长（Player 1m, Enemy 10m）：段按此向上取整切片成多边形边数 ──
-    float armorSegmentLen_m = 10.f;
 
     // ── 反射层开关（整船：REF_on/REF_off；对所有船壳层生效 → 装甲热辐射 99% 减免）──
     bool isReflective = false;

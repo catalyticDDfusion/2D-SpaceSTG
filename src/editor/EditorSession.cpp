@@ -544,7 +544,10 @@ void EditorSession::confirmDeleteModule() {
 void EditorSession::rebuildPreview() {
     if (!m_shipLoaded || m_mode == EditorMode::Library) return;   // 模块库无舰船几何
     m_armorPreview.ClearGeometry();
-    ShipHardware::BuildArmorGeometry(m_armorPreview, m_shipDoc.cfg);
+    // 预览不参与模拟 → 固定粗规格（甲片少 10 倍；rebuildPreview 每次编辑都跑）。
+    ShipHardware::BuildArmorGeometry(m_armorPreview, m_shipDoc.cfg,
+                                     ShipHardware::kPreviewBlockW_m,
+                                     ShipHardware::kPreviewSegLen_m);
 
     // 刷新每层重量标签
     m_armor.updateWeightLabels(m_shipDoc);

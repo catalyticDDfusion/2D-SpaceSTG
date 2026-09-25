@@ -1,10 +1,17 @@
 # Space STG missile types — read by MissileRegistry (data/missiles/*.txt)
 # Each [missile] block defines one globally-referenced missile type by unique id.
 # Ship magazine slots reference these ids:  [module.magazine.slot] missile = <id>
-# 注：导引率/引信/近炸距离不在此定义 —— 唯一来源是 cmd 层（ShipCommand::MissileTuning）。
-#     弹种只描述"弹体 + 战斗部"；哪种战斗部决定调参里哪几项生效。
+#
+# 键分两类（见 src/contract/MissileAmmoType.h）：
+#   role = 任务:优先级,...  —— 使用建议：这枚弹能干哪些任务、有多适配。
+#                             未声明的任务【选不到】这枚弹（硬过滤）。
+#                             刻度只在同一任务内比较 —— 同一枚弹可以在反舰里排最后、
+#                             在拦截里排第一（动能弹就是）。
+#   navGain/fuze/proxDist   —— 弹体表现参数（自我描述），发射后由弹自读，船不覆盖。
+#   warhead = "名字"        —— 弹头（引用硬编码表 Warheads；不写 = 无弹头）。
 
 # ── HVAR 对舰核弹（驾束可用：被 beam-riding 弹架引用）──
+# 不声明 AntiMissile → 拦截任务永远选不到它（无需一条 if）。
 [missile]
 id = N_ASV
 name = "NASV"
@@ -18,13 +25,13 @@ bodyLength = 2
 bodyWidth = 0.200000003
 ammoPerShot = 1
 color = 255,255,0
+role = AntiShip:10
+navGain = 5
+fuze = Contact
+proxDist = 200
+warhead = "Nuke10kt"
 
-[missile.warhead]
-kind = Nuclear
-yield = 4.18399985e+13
-plasmaMass = 100
-
-# ── KINETIC_INT 动能拦截弹 ──
+# ── KINETIC_INT 动能拦截弹（反舰兜底、拦截首选）──
 [missile]
 id = KE_IV
 name = "KEIV"
@@ -38,8 +45,30 @@ bodyLength = 2
 bodyWidth = 0.200000003
 ammoPerShot = 1
 color = 0,255,255
+role = AntiShip:3, AntiMissile:10
+navGain = 20
+fuze = Contact
+proxDist = 200
+warhead = "Kinetic5kg"
 
-[missile.warhead]
-kind = Kinetic
-material = Steel
-mass = 5
+# ── FRG_ASV 破片弹（反舰次选、拦截次选 —— 双角色弹）──
+# ★ 双角色弹正是 "isInterceptor() 必须由本次任务决定" 的原因：
+#   被当反舰弹发射时不能带拦截弹的飞越自毁行为。
+[missile]
+id = FRG_ASV
+name = "FRGV"
+dryMass = 100
+propellantMass = 200
+thrust = 30000
+exhaustVelocity = 5500
+bodyMaterial = Aluminum
+bodyThickness = 0.00300000003
+bodyLength = 2
+bodyWidth = 0.200000003
+ammoPerShot = 1
+color = 255,140,60
+role = AntiShip:5, AntiMissile:5
+navGain = 12
+fuze = Proximity
+proxDist = 300
+warhead = "FragTungsten"

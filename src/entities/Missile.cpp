@@ -18,21 +18,21 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
                  Body* target,
                  const MissileAmmoType& ammo, const LaunchCommand& cmd)
     : Rocket(pos, vel,
-             ammo.dryMass_kg + ammo.warheadDef.runtimeMass_kg(),
+             ammo.dryMass_kg + (ammo.warhead() ? ammo.warhead()->runtimeMass_kg() : 0.f),
              Rocket::Config{
                .maxThrust_N         = ammo.thrust_N,
                .exhaustVelocity_mps = ammo.exhaustVelocity_mps,
                .propellantMass_kg   = ammo.propellantMass_kg
              })
     , ownerType(ownerType)
-    , m_warhead(ammo.warheadDef)   // ★ 配置即运行时：直接拷入弹种里的 WarheadDef
+    , m_warhead(ammo.warhead())   // ★ 弹种引用表项名，发射时解析成表指针（表和进程同寿）
     , m_target(target)
-    , m_fuze(cmd.fuze)
-    , m_proxFuseDist(cmd.proxDist)
-    , m_contactStandoff(cmd.contactStandoff)
+    , m_mission(cmd.mission)
+    , m_fuze(ammo.fuze)
+    , m_proxFuseDist(ammo.proxDist)
+    , m_contactStandoff(kMissileContactStandoff)
     , m_aimPoint(cmd.aimPoint)
     , m_aimSource(cmd.aimSource)
-    , m_isInterceptor(cmd.isInterceptor)
     , m_batchId(cmd.batchId)
     , m_bodyLength(ammo.bodyLength)
     , m_bodyWidth(ammo.bodyWidth)
@@ -43,7 +43,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     shape.setFillColor(ammo.color);
     shape.setPosition(position);
 
-    m_navGain = 0.95f * cmd.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
+    m_navGain = 0.95f * ammo.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
 
     // ── 装甲：等腰三角形甲片 (尺寸来自弹种配置) ──
     float hl = ammo.bodyLength * 0.5f;  // 半长
@@ -117,8 +117,8 @@ void Missile::update(float deltaTime) {
             m_destroyed = true;  // 目标死后 3s 自毁（不放粒子）
     }
 
-    // ── 拦截弹飞越目标判定 ──
-    if (hasTarget && m_isInterceptor) {
+    // ── 拦截弹飞越目标判定（任务 = 拦截，不是弹的能力标签）──
+    if (hasTarget && isInterceptor()) {
         sf::Vector2f toTarget = targetPos - position;
         sf::Vector2f relVel   = velocity - targetVel;
         float dot = toTarget.x * relVel.x + toTarget.y * relVel.y;
@@ -171,7 +171,7 @@ void Missile::destroy() {
             speed * 0.3f, 50.f,
             count,
             0.8f, 0.3f,
-            m_isInterceptor ? sf::Color(100, 200, 255) : sf::Color(255, 200, 80)
+            isInterceptor() ? sf::Color(100, 200, 255) : sf::Color(255, 200, 80)
         );
     }
 }
@@ -182,7 +182,7 @@ void Missile::destroy() {
 // ============================================================
 bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
                                   IProjectileSink* projectiles, float dt) {
-    // 是否近炸只看配置（FuzeMode）：“动能弹不近炸”由 cmd 层给 Contact 表达。
+    // 是否近炸只看弹种配置（FuzeMode）："动能弹不近炸"由弹种给 Contact 表达。
     if (m_fuze != FuzeMode::Proximity) return false;
     if (!m_target || m_target->isDead()) return false;
     ArmorSystem* tgtArmor = m_target->getArmorSystem();
@@ -228,11 +228,11 @@ void Missile::detonate(sf::Vector2f hitPoint, sf::Vector2f flightDir,
         m_bodyWidth, getTotalMass(),
         armorTargets, projectiles
     };
-    detonateWarhead(m_warhead, ctx);
+    if (m_warhead) detonateWarhead(*m_warhead, ctx);
 
     // 弹体碎解粒子：核弹由闪屏取代，其余都放。
     // ★ 本函数唯一的 kind 判断 —— 待战斗部有粒子出口后移入其视听。
-    if (m_warhead.kind != WarheadDef::Kind::Nuclear)
+    if (!m_warhead || m_warhead->kind != WarheadDef::Kind::Nuclear)
         destroy();
 }
 

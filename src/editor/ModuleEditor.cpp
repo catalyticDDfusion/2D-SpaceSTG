@@ -153,10 +153,13 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
             addModInput((p + " radius").c_str(),  mi, ModField::GunSlotRadius, s);
             addModInput((p + " length").c_str(),  mi, ModField::GunSlotLength, s);
             addModInput((p + " speed").c_str(),   mi, ModField::GunSlotSpeed, s);
+            addModInput((p + " sprdPar").c_str(), mi, ModField::GunSlotSpreadPar, s);
+            addModInput((p + " sprdPrp").c_str(), mi, ModField::GunSlotSpreadPerp, s);
             addModInput((p + " color").c_str(),   mi, ModField::GunSlotColor, s);
             addModInput((p + " perShot").c_str(), mi, ModField::GunSlotAmmoPerShot, s);
             addModInput((p + " tracer").c_str(),  mi, ModField::GunSlotTracerWidth, s);
             addModInput((p + " capacity").c_str(), mi, ModField::GunSlotCapacity, s);
+            addModEnum ((p + " warhead").c_str(),  mi, ModField::GunSlotWarhead, s);
             addModOp((p + " —").c_str(), "-slot", ModOp::DelGunSlot, mi, s);
         }
         addModOp("slots —", "+slot", ModOp::AddGunSlot, mi, -1);
@@ -166,7 +169,6 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModInput("cooldown", mi, ModField::LauncherCooldown, -1);
         break;
     case ModuleRole::Magazine: {
-        addModEnum ("mission",    mi, ModField::MagMission, -1);
         addModBool ("beamRiding", mi, ModField::MagCanBeamRiding, -1);
         // 候选弹种清单（挂载实例只能从这里选）；槽本身是实例数据，定义里不编辑
         for (int i = 0; i < static_cast<int>(M.magazine.candidates.size()); ++i) {
@@ -186,6 +188,8 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModInput("radius",      mi, ModField::CiwsRadius, -1);
         addModInput("length",      mi, ModField::CiwsLength, -1);
         addModInput("speed",       mi, ModField::CiwsSpeed, -1);
+        addModInput("sprdPar",     mi, ModField::CiwsSpreadPar, -1);
+        addModInput("sprdPrp",     mi, ModField::CiwsSpreadPerp, -1);
         addModInput("color",       mi, ModField::CiwsColor, -1);
         addModInput("perShot",     mi, ModField::CiwsPerShot, -1);
         addModInput("tracerWidth", mi, ModField::CiwsTracerWidth, -1);

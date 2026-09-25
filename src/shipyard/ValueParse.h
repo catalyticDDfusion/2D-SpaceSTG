@@ -76,20 +76,12 @@ inline bool parseColor(const std::string& s, sf::Color& out) {
     return true;
 }
 
-// 编辑器文本框显示：三位小数四舍五入（%.3f），再去掉尾随 0 与尾随小数点
-//   （1000.000→1000, 12.114451→12.114, 1.10000000000005→1.1）。
-// 显示侧与保存侧共用同一格式 —— 编辑器初次显示、提交后重显示、以及
-// ShipConfigIO::save 写盘全部走这里，聚焦/失焦与往返都不漂移。
+// 编辑器显示 + 文件写盘共用（聚焦/失焦与往返都不漂移）：4 位有效数字、%g 记法。
+// ★ 别改回 %.3f —— 那会把 |v| < 5e-4 抹成 0（如子弹散布比例 4e-4）。
 inline std::string formatFloat(float v) {
     char buf[48];
-    std::snprintf(buf, sizeof buf, "%.3f", static_cast<double>(v));
-    std::string s(buf);
-    if (!s.empty() && s.find('.') != std::string::npos) {
-        size_t n = s.find_last_not_of('0');
-        if (s[n] == '.') --n;              // "1.000" → "1"
-        s.erase(n + 1);
-    }
-    return s;
+    std::snprintf(buf, sizeof buf, "%.4g", static_cast<double>(v));
+    return std::string(buf);
 }
 
 // 定点小数：p 位小数（编辑器显示用，如厚度显示到 3 位）

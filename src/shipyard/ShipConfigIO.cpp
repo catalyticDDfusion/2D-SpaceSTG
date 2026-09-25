@@ -11,7 +11,10 @@
 // 字段改名/新增需要旧文件迁移时，在此递增并按版本分支处理。
 // ════════════════════════════════════════════════════════════
 namespace {
-constexpr int kFormatVersion = 7;
+constexpr int kFormatVersion = 8;
+// v8: 弹头改硬编码表 + 名字引用 —— [module.gun.slot] 新增 warhead = "名字"；
+//     删 [module.gun.slot.warhead] 子节、burstHeight 键、[missile.warhead] 子节
+//     （弹头参数不再落盘，见 contract/WarheadDef.h 的 Warheads 表）。
 // v7: [module] 新增 id —— 稳定挂载引用键 / 定义文件名主干；name 退化为可自由编辑的显示标签。
 //     旧文件缺 id 时由 ModuleRegistry 回填文件名主干（挂载引用一字不改）。
 // v6: 舰船文件模块改挂载格式 —— [mount] = 模块名 + 实例参数（位置/朝向/射界/初始备弹/长宽），
@@ -30,7 +33,7 @@ constexpr int kFormatVersion = 7;
 //   （空行忽略）
 //
 // 值类型：
-//   float/int  → C 十进制（%.9g 写出，9 位有效数字保证 float 无损往返）
+//   float/int  → C 十进制（float 用 %.4g = 4 位有效数字，见 ValueParse::formatFloat）
 //   bool       → true / false
 //   string     → 裸 token 或 "带引号字符串"（支持 \" \\ 转义）
 //   color      → r,g,b（0-255）
@@ -66,11 +69,7 @@ const EnumEntry kModuleType[]  = { {"Structure",0}, {"Attack",1}, {"PowerGen",2}
 const EnumEntry kRole[]        = { {"Hull",0}, {"Gun",1}, {"Launcher",2}, {"Magazine",3},
                                    {"Ciws",4}, {"Tank",5}, {"Engine",6}, {"Nozzle",7} };
 const EnumEntry kEngineType[]  = { {"None",0}, {"Fusion",1}, {"Chemical",2} };
-const EnumEntry kWarheadKind[] = { {"Kinetic",0}, {"Nuclear",1} };
-// 注：导弹调参（导引率/引信/近炸距离）没有文本键 —— 唯一来源是 cmd 层硬编码的
-//     ShipCommand::MissileTuning，弹种定义与弹架槽位都不再落盘。
 const EnumEntry kFluid[]       = { {"Deut",0}, {"H2O",1} };
-const EnumEntry kMission[]     = { {"AntiShip",0}, {"Interceptor",1} };
 
 template <size_t N>
 bool enumFrom(const EnumEntry (&t)[N], const std::string& s, int& out) {
@@ -175,8 +174,6 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "maxAngularVel")  return setF(c, s.maxAngularVel_dps, v);
     if (k == "angularAccel")   return setF(c, s.angularAccel_dps2, v);
     if (k == "reactionWheelTorque") return setF(c, s.reactionWheelTorque_Nm, v);
-    if (k == "blockWidth")     return setF(c, s.blockWidth_m, v);
-    if (k == "armorSegmentLen") return setF(c, s.armorSegmentLen_m, v);
     if (k == "hasCrew")        return setB(c, s.hasCrew, v);
     if (k == "crewHP")         return setF(c, s.crewHP, v);
     if (k == "canTrackTarget") return setB(c, s.canTrackTarget, v);
@@ -301,9 +298,20 @@ bool applyModuleGunSlot(ParseCtx& c, const std::string& k, const std::string& v)
     if (k == "radius")     return setF(c, a.projRadius_m, v);
     if (k == "length")     return setF(c, a.projLength_m, v);
     if (k == "speed")      return setF(c, a.bulletSpeed, v);
+    if (k == "spreadParallel") return setF(c, a.spreadParallel, v);
+    if (k == "spreadPerp")     return setF(c, a.spreadPerp, v);
     if (k == "color")      return setC(c, a.color, v);
     if (k == "ammoPerShot")return setI(c, a.ammoPerShot, v);
     if (k == "tracerWidth")return setF(c, a.tracerWidth, v);
+    // 弹头：按【名字】引用硬编码表（Warheads）。不写此键 = 无弹头（纯穿甲弹）。
+    if (k == "warhead") {
+        std::string nm;
+        if (!parseString(v, nm)) return c.fail("bad warhead name: '" + v + "'");
+        const WarheadDef* w = Warheads::byName(nm.c_str());
+        if (!w) return c.fail("unknown warhead: '" + nm + "'");
+        a.warheadId = c.intern(w->name);   // 与 cfg 其余 const char* 同口径：指向文档串池
+        return true;
+    }
     if (k == "capacity")   return setI(c, s.capacity, v);
     return c.fail("unknown [module.gun.slot] key: '" + k + "'");
 }
@@ -316,7 +324,6 @@ bool applyModuleLauncher(ParseCtx& c, const std::string& k, const std::string& v
 
 bool applyModuleMagazine(ParseCtx& c, const std::string& k, const std::string& v) {
     MagazineDef& m = c.mod->magazine;
-    if (k == "mission")         { int e; if (!setE(c, e, kMission, v)) return false; m.mission = (MagazineDef::Mission)e; return true; }
     if (k == "canBeamRiding")   return setB(c, m.canBeamRiding, v);
     // 候选弹种清单（逗号分隔的引号 id 列表）：挂载实例的弹种只能从中选
     if (k == "candidates") {
@@ -350,7 +357,7 @@ bool applyModuleMagazineSlot(ParseCtx& c, const std::string& k, const std::strin
         const MissileAmmoType* def = MissileRegistry::get(id.c_str());
         if (!def) return c.fail("unknown missile type id: '" + id + "'");
         s.missileId = c.intern(id);
-        s.ammo      = *def;                        // 弹种拷贝（warhead 由 Missile 构造时自造）
+        s.ammo      = *def;                        // 弹种拷贝（含弹头名，参数在 Warheads 表）
         return true;
     }
     if (k == "count") {
@@ -377,6 +384,8 @@ bool applyModuleCiws(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "radius")      return setF(c, a.projRadius_m, v);
     if (k == "length")      return setF(c, a.projLength_m, v);
     if (k == "speed")       return setF(c, a.bulletSpeed, v);
+    if (k == "spreadParallel") return setF(c, a.spreadParallel, v);
+    if (k == "spreadPerp")     return setF(c, a.spreadPerp, v);
     if (k == "color")       return setC(c, a.color, v);
     if (k == "ammoPerShot") return setI(c, a.ammoPerShot, v);
     if (k == "tracerWidth") return setF(c, a.tracerWidth, v);
@@ -701,9 +710,13 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
             f << "radius = "      << fmtF(a.projRadius_m) << "\n";
             f << "length = "      << fmtF(a.projLength_m) << "\n";
             f << "speed = "       << fmtF(a.bulletSpeed) << "\n";
+            f << "spreadParallel = " << fmtF(a.spreadParallel) << "\n";
+            f << "spreadPerp = "     << fmtF(a.spreadPerp) << "\n";
             f << "color = "       << fmtC(a.color) << "\n";
             f << "ammoPerShot = " << fmtI(a.ammoPerShot) << "\n";
             f << "tracerWidth = " << fmtF(a.tracerWidth) << "\n";
+            // 弹头：按名字引用硬编码表；不写 = 无弹头（纯穿甲弹）
+            if (a.warheadId) f << "warhead = " << fmtS(a.warheadId) << "\n";
             f << "capacity = "    << fmtI(slot.capacity) << "\n";
         }
         break;
@@ -715,7 +728,6 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
     }
     case ModuleRole::Magazine: {
         f << "[module.magazine]\n";
-        f << "mission = "       << enumStr(kMission, static_cast<int>(m.magazine.mission)) << "\n";
         f << "canBeamRiding = " << fmtB(m.magazine.canBeamRiding) << "\n";
         // 候选弹种清单（挂载实例的弹种来源）；槽本身是实例数据，定义里不写
         f << "candidates = ";
@@ -740,6 +752,8 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
         f << "radius = "      << fmtF(a.projRadius_m) << "\n";
         f << "length = "      << fmtF(a.projLength_m) << "\n";
         f << "speed = "       << fmtF(a.bulletSpeed) << "\n";
+        f << "spreadParallel = " << fmtF(a.spreadParallel) << "\n";
+        f << "spreadPerp = "     << fmtF(a.spreadPerp) << "\n";
         f << "color = "       << fmtC(a.color) << "\n";
         f << "ammoPerShot = " << fmtI(a.ammoPerShot) << "\n";
         f << "tracerWidth = " << fmtF(a.tracerWidth) << "\n";
@@ -788,8 +802,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "maxAngularVel = " << F(cfg.maxAngularVel_dps) << "\n";
     f << "angularAccel = "  << F(cfg.angularAccel_dps2) << "\n";
     f << "reactionWheelTorque = " << F(cfg.reactionWheelTorque_Nm) << "\n";
-    f << "blockWidth = "    << F(cfg.blockWidth_m) << "\n";
-    f << "armorSegmentLen = " << F(cfg.armorSegmentLen_m) << "\n";
     f << "hasCrew = "       << B(cfg.hasCrew) << "\n";
     f << "crewHP = "        << F(cfg.crewHP) << "\n";
     f << "canTrackTarget = "<< B(cfg.canTrackTarget) << "\n";
@@ -812,7 +824,7 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             f << "yEnd = "     << F(s.yEnd) << "\n";
             f << "wStart = "   << F(s.wStart) << "\n";
             f << "wEnd = "     << F(s.wEnd) << "\n";
-            // segments 不落盘：程序按 armorSegmentLen 推导
+            // segments 不落盘：程序按装配时注入的段长推导
         }
     }
 

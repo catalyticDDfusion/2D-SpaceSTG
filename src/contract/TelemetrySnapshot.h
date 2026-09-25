@@ -53,9 +53,11 @@ struct TelemetrySnapshot {
     struct SlotStatus {
         float ammo     = 0.f;   // 当前槽弹量
         float capacity = 0.f;   // 槽容量（算填充比）
+        const char* name = "";  // 弹种名（AmmoType::name，如 "AP"/"Nuke"）——切换显示用
     };
     struct TurretStatus {
         bool  alive = false;              // 炮塔存活（含模块摧毁判定）
+        int   currentSlot = 0;            // 当前选中槽（弹种切换的显示真源）
         std::vector<SlotStatus> slots;    // 每槽弹药（主炮可多槽；CIWS 单槽）
     };
     std::vector<TurretStatus> mainGuns;   // 每门主炮
@@ -67,6 +69,7 @@ struct TelemetrySnapshot {
         const char* name     = "";        // 弹型名（如 "HVAR"）
         int         count    = 0;         // 该弹型当前余量
         int         capacity = 0;         // 该弹型装填量
+        bool        selected = false;     // 本帧对舰选型是否落在这一槽（选型按钮的显示真源）
     };
     std::vector<MissileTypeStatus> missiles;   // 每弹型一槽
 
