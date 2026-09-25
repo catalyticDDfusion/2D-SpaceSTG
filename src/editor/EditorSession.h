@@ -62,7 +62,7 @@ private:
     void confirmSaveAs();                        // 校验并保存弹窗输入的名字
 
     // ── 模块库：新建 / 删除定义文件 ──
-    void newModule();                  // 生成新 id → 写默认定义 → 刷新列表并打开
+    void newModule();                  // 生成新 id（唯一引用键）→ 按显示名写文件 → 刷新列表并打开
     void beginDeleteModule();          // 打开删除确认弹窗（含引用该 id 的舰船数）
     void confirmDeleteModule();        // 删文件 → 刷新列表
     std::string genModuleId(const std::string& baseSlug) const;   // 唯一 id（只增后缀，不复用）
@@ -90,7 +90,7 @@ private:
     bool  m_shipLoaded = false;
     bool  m_libLoaded  = false;
     std::string m_currentPath;              // 当前保存目标（加载/保存的文件路径）
-    std::string m_libPath;                  // 当前定义文件路径（模块库）
+    std::string m_libPath;                  // 当前定义文件的【实际路径】（模块库；随显示名重命名而移动）
     EditorKind m_kind = EditorKind::Ship;   // 编辑器种类（入口页设定）
     EditorMode m_mode = EditorMode::Armor;
     float m_zoom = 1.f;

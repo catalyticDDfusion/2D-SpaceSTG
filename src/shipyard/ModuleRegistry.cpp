@@ -8,7 +8,7 @@
 // ============================================================
 // 每个定义文件 = 一个 [module] 块（ShipConfig 文本格式子集）→ 直接复用
 // ShipConfigIO::load 解析（文件其余顶层字段取默认值，无副作用）。
-// 挂载键取 [module] 的 id；缺失则回退文件名（去 .txt）。
+// 挂载键取 [module] 的 id（必填；缺 id 的定义无法被引用 → 跳过）。文件名不参与身份。
 // ============================================================
 
 namespace {
@@ -52,17 +52,12 @@ int ModuleRegistry::ensureLoaded() {
 
         def.module = def.doc.cfg.modules.front();
 
-        // 引用键 = id；缺 id 的旧定义回退文件名主干（v7 之前写出的文件）
+        // 引用键 = id（必填）。无 id 的定义无法被 [mount] 引用 → 跳过。
         const char* idv = def.module.geom.id;
-        std::string key = (idv && *idv) ? std::string(idv) : file.stem().string();
-        if (key.empty()) continue;
+        if (!idv || !*idv) continue;
+        const std::string key = idv;
 
-        // ★ 回填：id/name 必须指向 def.doc.strings（deque → 地址稳定）。
-        //   不回填 id 的话 geom.id 是 nullptr，会经 resolveOne 一路拷进舰船 cfg，
-        //   下游按 id 查找的地方（挂载编辑器取定义、弹药架候选表）全部落空。
-        if (!def.module.geom.id || !*def.module.geom.id)
-            def.module.geom.id = def.doc.strings.emplace_back(key).c_str();
-        // name 为空 → 回落 id，保证 displayName() 永远返回非空且指向文档池
+        // name 缺省 → 回落 id（name 只是显示标签；文件名不参与身份）。
         if (!def.module.geom.name || !*def.module.geom.name)
             def.module.geom.name = def.doc.strings.emplace_back(key).c_str();
 

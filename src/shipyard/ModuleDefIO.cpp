@@ -38,15 +38,11 @@ std::vector<std::string> scan(const char* dir) {
 
 bool fillIdentity(ShipModule& m, ShipConfigIO::ShipDocument& doc,
                   const std::string& path, std::string* err) {
-    // id 缺省 → 回落文件名主干（与 ModuleRegistry::ensureLoaded 同规则）。
-    // ★ 必须驻留进 doc.strings：不驻留则 geom.id 是 nullptr，保存会失败、下游按 id 查全落空。
+    (void)doc;   // 仅为调用方保持签名（字符串池已由 ShipConfigIO::load 填好）
+    // id = 稳定引用键，必须写在文件里；文件名只是显示名的落盘位置，不再回落。
     if (!m.geom.id || !*m.geom.id) {
-        std::string stem = std::filesystem::path(path).stem().string();
-        if (!isSafeId(stem)) {
-            if (err) *err = "definition has no id and no usable filename: " + path;
-            return false;
-        }
-        m.geom.id = doc.strings.emplace_back(stem).c_str();
+        if (err) *err = "definition has no id: " + path;
+        return false;
     }
     // 显示名缺省 → 回落 id（name 可自由留空，UI 各处都按这个规则兜底）
     if (!m.geom.name || !*m.geom.name) m.geom.name = m.geom.id;
@@ -89,9 +85,20 @@ bool save(const ShipModule& m, const std::string& path, std::string* err) {
     return static_cast<bool>(f);
 }
 
-std::string pathFor(const std::string& id) {
-    if (!isSafeId(id)) return "";
-    return std::string(kDefaultDir) + id + ".txt";
+std::string pathForName(const std::string& name) {
+    // 显示名 → 文件名主干：丢掉路径分隔符与 Windows 非法字符，去掉首尾空白与结尾的点。
+    static const std::string kIllegal = "/\\:*?\"<>|";
+    std::string stem;
+    for (char ch : name) {
+        const unsigned char u = static_cast<unsigned char>(ch);
+        if (u < 0x20 || kIllegal.find(ch) != std::string::npos) continue;
+        stem += ch;
+    }
+    while (!stem.empty() && (stem.front() == ' ' || stem.front() == '.')) stem.erase(stem.begin());
+    while (!stem.empty() && (stem.back() == ' ' || stem.back() == '.')) stem.pop_back();
+    if (stem.empty()) stem = "module";
+    if (!isSafeId(stem)) return "";
+    return std::string(kDefaultDir) + stem + ".txt";
 }
 
 }  // namespace ModuleDefIO

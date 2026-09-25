@@ -26,7 +26,7 @@ public:
     float coreFraction   = 0.12f;  // 光晕占比
     float glowBrightness = 1.0f;   // 亮度倍率
     float excessScale    = 1.5f;   // 功率→范围
-    float zoomPower      = -0.9f;
+    float zoomPower      = -0.7f;
 
     // ---- 批量参数 ----
     float batchGaussSigma  = 2.2f;   // 高斯模糊 σ (RT 像素)

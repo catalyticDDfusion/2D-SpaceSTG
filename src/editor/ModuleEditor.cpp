@@ -96,7 +96,7 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
         enumOptionName(ModField::Role, enumCurrentIndex(M, ModField::Role, -1));
 
     if (m_editMode == ModEditMode::Mount) {
-        m_def = ModuleRegistry::get(M.geom.id ? M.geom.id : M.geom.name);
+        m_def = ModuleRegistry::get(M.geom.id);
         m_modTitle.setText("Mount " + std::to_string(mi + 1) + "/" +
                              std::to_string(mods.size()) + "  " +
                              (M.geom.name ? M.geom.name : "(unknown)") + "  [" + roleName + "]");
@@ -121,7 +121,7 @@ const std::vector<const char*>* ModuleEditor::magCand() const {
 void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
     // ── 通用字段 ──
     // name = 显示标签，可自由改（允许重复、允许留空；留空时各显示处回落 id）。
-    // 引用键是 id，所以改名不会断开任何舰船的 [mount]。
+    // 引用键是 id，所以改名不会断开任何舰船的 [mount]；文件也会跟着 name 挪（保存时）。
     addModInput ("name",  mi, ModField::Name, -1);
     addModEnum ("role",  mi, ModField::Role, -1);
     addModEnum ("shape", mi, ModField::Shape, -1);
