@@ -79,6 +79,21 @@ public:
     /// 清理 TrackStore 中已死亡导弹的航迹
     void cleanupDeadTracks() { m_trackStore.removeDead(); }
 
+    // ── 只读查询（渲染侧）：本舰对某来袭弹的处置结论 ──
+    // ★ 键一律用 Missile::getId()（与 FireBatch / s_globalBatches 同口径），
+    //   不往外传指针 —— 防悬空/ABA（全 tick 的销毁点都在 render 之前）。
+    // ★ 现调现用：数据由本帧 evaluate 产出，render 在同 tick 读，不跨帧存活。
+
+    /// 本舰对某来袭弹的威胁航迹；不在威胁名单 → nullptr。
+    /// 航迹上的 ciwsCandidate / ciwsTarget 即本帧的近防炮处置（见 SensorTrack.h）。
+    /// 代价：线性查（威胁数是个位数），每帧每枚来袭弹一次。
+    const SensorTrack* trackFor(unsigned long long missileId) const;
+
+    /// 本舰已派给某来袭弹的拦截弹发数（0 = 未分配）。
+    /// ★ 直接读全局批次表（键 = targetId）折算，不落任何新状态：
+    ///   本舰一个 FireControl ⇒ 本舰批次 ≡ 本 ownerType 的全局批次数。
+    int interceptorCount(unsigned long long missileId) const;
+
 private:
     int m_ownerType;
     TrackStore m_trackStore;

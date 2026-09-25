@@ -4,6 +4,22 @@
 class ShipEntity;
 class Body;
 
+// ============================================================
+// ThreatMark — 敌方来袭弹的「处置状态」（★ 临时任务，未来会重写）
+// ============================================================
+// 数据源 = 【玩家火控】的只读查询（FireControl::trackFor / interceptorCount），
+// 由 PlayingRenderer 每帧查出后喂给 enemyMissileAimBox —— aimBox 只认这个枚举，
+// 不认识 FireControl / SensorTrack，保持「只画不管」。
+// 优先级：CiwsTarget > Intercepted > CiwsCandidate > Tracked > None
+//         （前两者可以同时成立，取前者）。
+enum class ThreatMark {
+    None,          // 不在玩家威胁名单里（含敌方拦截弹）→ 维持现状配色
+    Tracked,       // 在威胁名单里，但没被任何系统处理
+    CiwsCandidate, // 通过近防炮门限（进了射程/航线），但不是当前分配目标
+    Intercepted,   // 已派拦截弹（interceptorCount > 0）
+    CiwsTarget,    // 近防炮当前的分配目标
+};
+
 class AimBox {
 protected:
     sf::Vector2f targetPos;
@@ -53,8 +69,14 @@ public:
 
 class enemyMissileAimBox : public AimBox {
 public:
+    // ★ 临时任务：每帧设目标前先喂处置状态（渲染侧查表得到），仅供配色。
+    void setThreatMark(ThreatMark m) { m_threatMark = m; }
+
     void draw(sf::RenderWindow& window, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
+
+private:
+    ThreatMark m_threatMark = ThreatMark::None;
 };
 
 class playerMissileBox : public AimBox {

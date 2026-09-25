@@ -1,12 +1,25 @@
 #include "PlayingRenderer.h"
 #include "Camera.h"
 #include "ScreenFlash.h"
+#include "FireControl.h"          // ★ 临时任务：敌方导弹瞄准框的处置配色数据源
 #include "../levels/LevelSession.h"
 
 namespace {
 
 // 教学步骤提示的纵向位置（UI 视图像素空间，y 自顶向下；顶部居中，避开 HUD 面板）
 constexpr float kStepTextY = 90.f;
+
+// ★ 临时任务：把【玩家火控】的处置结论折算成瞄准框配色档位。
+//   优先级：近防炮当前目标 > 已派拦截弹 > 近防炮候选 > 仅在威胁名单 > 不在名单。
+//   ★ 现在是每枚弹一次线性查（O(威胁数 × 来袭弹数)）；未来应换 O(1) 查表或一次收集。
+ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
+    const SensorTrack* tr = fc.trackFor(m.getId());
+    if (!tr)                                return ThreatMark::None;
+    if (tr->ciwsTarget)                     return ThreatMark::CiwsTarget;
+    if (fc.interceptorCount(m.getId()) > 0) return ThreatMark::Intercepted;
+    if (tr->ciwsCandidate)                  return ThreatMark::CiwsCandidate;
+    return ThreatMark::Tracked;
+}
 
 }  // namespace
 
@@ -80,8 +93,11 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             m_enemyAimBox.drawLockMarker(window, camera.zoom());
         m_enemyAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
     }
+    // ★ 临时任务：敌方来袭弹的处置配色，数据源 = 玩家火控（只读查询）
+    const FireControl& fc = world.player->fireControl();
     for (const auto& m : world.missiles) {
         if (m.ownerType == 1) {
+            m_enemyMissileAimBox.setThreatMark(enemyMissileMark(fc, m));   // ★ 临时任务
             m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
             m_enemyMissileAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         } else {

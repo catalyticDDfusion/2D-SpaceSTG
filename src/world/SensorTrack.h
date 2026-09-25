@@ -22,4 +22,10 @@ struct SensorTrack {
     float sinTheta      = 0.f;        // sin(relPos, relVel 夹角)
     float timeToClosest = 1e9f;       // 抵达最近点的时间 (s)
     float closestDist   = 1e9f;       // 最近点距离 (m)
+
+    // ── 本舰火控【本帧】的处置结论（渲染只读，出口见 FireControl::trackFor）──
+    // ★ 语义是「本舰怎么看它」，属观察方、不属弹 —— 故随航迹走，不随弹走。
+    // ★ 每帧由 assignCIWS 先清零再写，故 render 读到的必是本帧值。
+    bool ciwsCandidate = false;       // 通过近防炮门限 → 在近防炮威胁名单里
+    bool ciwsTarget    = false;       // 本舰近防炮当前的分配目标（= 候选里的头名）
 };

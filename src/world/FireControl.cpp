@@ -161,14 +161,26 @@ FireControl::Orders FireControl::evaluate(
 
 Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
                                   sf::Vector2f hostPos) {
+    // ★ 这里同时是「近防炮处置结论」的唯一写点（渲染侧只读）：
+    //   遍历时先清零、再按门限打候选标记，故别处不需要维护它。
+    // ★ 返回值与旧版逐条提前 return 完全一致（= 第一个通过者），行为不变；
+    //   之所以走完整个列表，是为了把「近防炮威胁名单」完整标出来。
+    Missile* target = nullptr;
     for (auto* t : threats) {
+        t->ciwsCandidate = false;   // 本帧重算（threats 覆盖全部航迹）
+        t->ciwsTarget    = false;
+
         if (!t->ptr || t->ptr->isDead()) continue;
         if (t->sinTheta > combat.phi * 0.5f) continue;
         if (t->timeToClosest > combat.ciwsMaxTime) continue;
 
-        return t->ptr;
+        t->ciwsCandidate = true;
+        if (!target) {              // 头名 = 当前分配目标
+            target = t->ptr;
+            t->ciwsTarget = true;
+        }
     }
-    return nullptr;
+    return target;
 }
 
 // ============================================================
@@ -226,6 +238,25 @@ void FireControl::assignBatches(
             hw.interceptorQueue.push_back(std::move(cmd));
         }
     }
+}
+
+// ============================================================
+// 只读查询（渲染侧）
+// ============================================================
+
+const SensorTrack* FireControl::trackFor(unsigned long long missileId) const {
+    // 航迹由本帧 evaluate 刷新；render 之前唯一的 free 点是 entityCleanup 的
+    // world.missiles.remove_if，而它之前已跑 cleanupDeadTracks
+    // → render 时残留航迹的 ptr 必定指向存活弹（本查询也只读 flags，不碰 ptr 内容）。
+    for (const auto& t : m_trackStore.tracks()) {
+        if (t.ptr && t.ptr->getId() == missileId) return &t;
+    }
+    return nullptr;
+}
+
+int FireControl::interceptorCount(unsigned long long missileId) const {
+    // 批次数 → 发数：一个批次发射 batchSize 发（见 assignBatches）
+    return globalBatchCount(missileId, m_ownerType) * combat.batchSize;
 }
 
 // ============================================================
