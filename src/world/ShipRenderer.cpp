@@ -435,17 +435,19 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor,
     buildModuleFills(modFills, armor, highlightModules, wreck);
     buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules, wreck);
 
-    // 本地 → 世界(统一过 armor 变换; 炮管已是世界坐标, 不变换)
-    for (sf::Vertex& v : vol)      v.position = armor.LocalToWorld(v.position);
-    for (sf::Vertex& v : modFills) v.position = armor.LocalToWorld(v.position);
-    for (sf::Vertex& v : bands)    v.position = armor.LocalToWorld(v.position);
+    // ★ 本地 → 世界交给 model-view 矩阵:每颗只建一次 Transform。
+    //   旧写法逐顶点 armor.LocalToWorld() → 每顶点新建 sf::Transform + 一次 sin/cos
+    //   (372 颗 × ~324 顶点 ≈ 12 万次/帧,实测占导弹本体耗时 ~80%)。
+    //   RenderStates 会把该变换与当前 view 复合,与逐顶点结果等价。
+    const sf::Transform xf = armor.getTransform();
 
     // 层序:体积(垫底) → 炮管 → 模块填充 → 甲带。模块填充盖住炮管根部
     // (炮管装在模块下方); 甲带(外轮廓)最上。
-    target.draw(vol);
+    // 炮管已是世界坐标,不加变换。
+    target.draw(vol,      xf);
     target.draw(barrelVA);
-    target.draw(modFills);
-    target.draw(bands);
+    target.draw(modFills, xf);
+    target.draw(bands,    xf);
 }
 
 bool isWireframe() { return g_wireframe; }

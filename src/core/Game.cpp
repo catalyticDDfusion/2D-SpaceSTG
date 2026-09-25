@@ -34,11 +34,8 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
     auto mainMenu = std::make_unique<MainMenuState>();
     mainMenu->setWindow(&window);
     mainMenu->setOnStartGame([&fsm, &window]() {
-        // Start Game → 关卡选择(压栈) → 选关 → 直接清栈进入 Playing。
-        // （独立简报页已废弃：简报内容并入关卡选择页右侧，选关即进入。）
-        // ★ 2026-09-23 变更：中间新增"出击简报页"（浮层）—— 选关后先压入该页，
-        //   Continue / Enter 才清栈进入 Playing，Back / Esc 返回选关页；
-        //   上一条"简报并入右侧 / 选关即进入"已被本次变更取代（选关页右侧简报预览仍保留）。
+        // Start Game → 关卡选择(压栈) → 选关 → 出击页(浮层) → 清栈进 Playing。
+        // 出击页 = 进游戏前的配置宿主：Continue / Enter 进入关卡，Back / Esc 回选关页。
         // Return / Esc 由各状态 onBack 处理：pop 回上一层。
         auto levelSelect = std::make_unique<LevelSelectState>();
         levelSelect->setWindow(&window);

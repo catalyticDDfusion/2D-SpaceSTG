@@ -6,15 +6,13 @@
 #include <functional>
 
 // ============================================================
-// BriefingPage — 出击简报页（关卡选择与进入关卡之间的中间页）
+// BriefingPage — 出击页（选关 → 进关卡之间）：进游戏前的配置宿主
 // ============================================================
-// 构成：全屏压暗 + 关卡名标题（居中）+ 纵排两个按钮
-//   Continue → 进入关卡（回调由 Game 注入：清栈后进 Playing）
-//   Back     → 返回上一层（关卡选择页；pop 后原样保留）
-// 键盘：Esc = 返回 / Enter = 继续 —— 由 BriefingState 转成 requestBack() /
-//   requestContinue()，与鼠标点击走【同一条回调路径】，不重复逻辑。
-// 背景用 CommonLayout::DIM 压暗而非铺实色：本页是浮层，下层选关页仍可见。
-// 后续"装备选择"一类功能可继续挂在本页。
+// 全屏压暗（用 CommonLayout::DIM 而非实色：本页是浮层，下层选关页仍可见）
+//   + 关卡名标题 + Continue / Back。
+// 键盘 Esc / Enter 由 BriefingState 转成 requestBack() / requestContinue()，
+//   与鼠标点击走同一条回调路径，不重复逻辑。
+// ★ 后续"装备选择"一类进游戏前配置继续挂在本页。
 // ============================================================
 class BriefingPage : public Page {
 public:
