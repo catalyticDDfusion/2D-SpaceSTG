@@ -101,17 +101,16 @@ protected:
     void initMassModel(const ShipConfig& cfg, float wheelDefaultNm); // 刚体: 质心/惯量/动量轮
 
     // ── 喷管尾缘世界锚点（原点+外法向, 装甲局部→世界）；无 Nozzle 模块 → false ──
-    //    ★ 保持"无喷管 = false"这一原始契约：外部（PlayingState 的尾焰伤害门控、
-    //      ExhaustImpingement 遮挡）靠它区分"有没有喷管"，不得改成恒真。
-    //    ★ 已含矢量偏转（尾缘/轴向绕枢轴转 m_gimbalAngleDeg）—— 全项目唯一的喷管锚点：
-    //      尾焰渲染 / 尾焰伤害锥 / 遮挡阴影 / 推力 全走它，故四者自动一致。
+    //    ★ 全项目唯一的喷管锚点，已含矢量偏转：尾焰渲染 / 尾焰伤害锥 / 遮挡阴影 / 推力
+    //      四者全走它 → 自动一致。不要绕开它另算锚点。
+    //    ★ 保持"无喷管 = false"契约：上述消费方靠它区分"有没有喷管"，不得改成恒真。
     bool computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
 
     // ── 尾焰/施力点锚点：无 Nozzle 模块时回退到船体原点 + 船尾向（恒给出有效锚点）──
     //    渲染喂料与"在喷口施力"共用；与 computeNozzleAnchor 的差别只在回退。
     void exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
-    // ── 动量轮：按目标角加速度 (deg/s²) 施加 clamp 后的扭矩 ──
-    //    玩家/敌舰共用同一公式（τ = α_rad·I → ±扭矩上限 → 转回 applyTorque 单位）。
+    // ── 动量轮：按目标角加速度 (deg/s²) 算所需扭矩 τ = α_rad·I，按轮上限 clamp 后施加 ──
+    //    玩家/敌舰共用同一公式（差异只在 m_wheelTorque）。
     void applyReactionWheelTorque(float alphaDeg);
 
     // ── 主发矢量（喷管绕顶边中点摆动；真几何：就地重建甲片）──

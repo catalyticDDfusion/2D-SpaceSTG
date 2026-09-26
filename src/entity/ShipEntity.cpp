@@ -307,8 +307,7 @@ void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const
     outPos = hullOrigin();
     outDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
 }
-// 动量轮 = 固定扭矩源：所需扭矩 τ = α_rad·I = α_deg·(π/180)·I，与轮上限同单位(N·m) clamp。
-// applyTorque 收的就是真 N·m（弧度换算在它内部），此处不再代转。
+// 动量轮 = 固定扭矩源：所需扭矩 τ = α_rad·I，与轮上限同单位(N·m) clamp 后施加。
 void ShipEntity::applyReactionWheelTorque(float alphaDeg) {
     const float I = getMomentOfInertia();
     float torqueNm = alphaDeg * (Const::PI / 180.f) * I;
@@ -359,6 +358,5 @@ void ShipEntity::updateNozzleGimbal(float turnRequest, float dt) {
         pts[i] = sf::Vector2f(m_nozzlePivotLocal.x + r.x * c - r.y * s,
                               m_nozzlePivotLocal.y + r.x * s + r.y * c);
     }
-    // ★ 只改端点、不增删甲片：刚体旋转保长 ⇒ 块数/损伤/所有 plateIdx 原地有效。
-    armor.SetModulePlatePoints(m_hardware.nozzleModuleId, pts);
+    armor.SetModulePlatePoints(m_hardware.nozzleModuleId, pts);   // 保长变形，见该函数契约
 }

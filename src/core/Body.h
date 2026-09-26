@@ -33,8 +33,8 @@ public:
     void applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint);
 
     // --- 角运动接口 ---
-    // 累加力矩 (N·m)，内部按 α = τ/I 转为角加速度后换算成 deg/s²，I = 绕质心转动惯量。
-    // ★ 与 applyForceAt 的 r×F、applyImpulseAt 的 (r×J) 同一口径：三者都收真 N·m / N·m·s。
+    // 累加力矩 (N·m)：内部按 α = τ/I 换算成 deg/s²。★ 与 applyForceAt / applyImpulseAt 同口径
+    //   （都收真 N·m / N·m·s），弧度换算已在各自内部，调用方不得再乘 180/π。
     // ★ AngularMode::None 的刚体（导弹）会【静默丢弃】力矩 —— 给它加力矩不会有任何
     //   反应也不报错；要让它转必须先切 Simulated。
     void applyTorque(float torque);
@@ -64,6 +64,7 @@ public:
     sf::Vector2f getPosition() const;
     sf::Vector2f getVelocity() const;
     float getAngle() const;
+    float getAngularVelocity() const { return angularVelocity; }  // 度/秒（碰撞接触点速度 ω×r 用）
 
     // --- 存活状态 (子类重写) ---
     virtual bool isDead() const { return false; }
