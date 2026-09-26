@@ -249,6 +249,11 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             TimeScale::getInstance().cycle();
             std::cout << "[TimeScale] x" << TimeScale::getInstance().steps() << "\n";
         }
+        // F2：敌舰导航调试打印开关
+        if (key->code == sf::Keyboard::Key::F2) {
+            m_debugNav = !m_debugNav;
+            std::cout << "[Nav] debug print " << (m_debugNav ? "ON" : "OFF") << "\n";
+        }
         if (key->code == sf::Keyboard::Key::Escape && m_onPause) {
             MusicPlayer::getInstance().pause();
             if (m_world.player && m_world.player->m_thrustHandle >= 0) {
@@ -375,6 +380,10 @@ void PlayingState::update(float deltaTime) {
     //    残骸不执行（位姿漂移同样由帧末 updateKinematics 统一推进）。
     // ★ 用运行下标与舰队成员下标（= enemies 列表下标）对齐。
     {
+        // 调试打印节流：每 0.5s 一次
+        const bool dbgPrint = m_debugNav && m_debugNavTimer <= 0.f;
+        if (m_debugNav) { m_debugNavTimer -= deltaTime; if (dbgPrint) m_debugNavTimer = 0.5f; }
+
         int enemyIndex = 0;
         for (auto& enemy : m_world.enemies) {
             if (enemy.isDead()) { ++enemyIndex; continue; }
@@ -395,6 +404,18 @@ void PlayingState::update(float deltaTime) {
                 m_world.player->getVelocity(),
                 deltaTime,
                 enemy.shipAiState);
+
+            if (dbgPrint) {
+                std::cout << "[Nav] e" << enemyIndex
+                          << " coast=" << (station.coast ? 1 : 0)
+                          << " ang=" << selfSnap.angle
+                          << " w=" << selfSnap.angularVelocity
+                          << " sp=" << selfSnap.speed_mps
+                          << " thr=" << enemy.shipAiState.currentThrottle
+                          << " aimDx=" << (enemyCmd.aimDirection.x - selfSnap.position.x)
+                          << " aimDy=" << (enemyCmd.aimDirection.y - selfSnap.position.y)
+                          << "\n";
+            }
 
             enemy.executeCommand(enemyCmd, deltaTime);
             enemy.prepareStep(deltaTime);

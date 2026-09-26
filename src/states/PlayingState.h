@@ -122,6 +122,10 @@ private:
     //   生效点全在物理阶段：见 PhysicsStep::step 的 playerInvincible 参数说明。
     bool m_playerInvincible = false;
 
+    // ── 敌舰导航调试（F2 切换；每 0.5s 打印角速度/节流/coast；纯运行时）──
+    bool  m_debugNav = false;
+    float m_debugNavTimer = 0.f;
+
     // ── 内部方法 ──
     void initWorld();
     void spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
