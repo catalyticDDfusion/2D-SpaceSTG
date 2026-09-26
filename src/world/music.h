@@ -17,6 +17,10 @@ public:
     // 预加载音效，name 是调用 play 时使用的标识名
     bool loadSound(const std::string& name, const std::string& filepath);
 
+    // 注册一个【程序生成】的缓冲（不走文件）。
+    // name 与 loadSound 的标识名同义；注册后即可被 play / playLooped 使用。
+    void registerBuffer(const std::string& name, sf::SoundBuffer&& buffer);
+
     // 播放音效（非阻塞，允许多个同时播放）
     void play(const std::string& name, float volume = 100.f, float pitch = 1.f);
 

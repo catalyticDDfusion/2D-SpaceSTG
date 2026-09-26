@@ -6,13 +6,13 @@ using namespace HUDLayout;
 
 EditorMenuPage::EditorMenuPage()
 {
-    titleText.setText("EDITOR");
+    titleText.setText("编辑器");
     titleText.setCharacterSize(FONT_SIZE_TITLE);
     titleText.setColor(sf::Color(220, 220, 255, 255));
 
     // 舰船编辑器（装甲 + 挂载）
     shipButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    shipButton.setText("Ship Editor");
+    shipButton.setText("舰船编辑器");
     shipButton.setColors(
         sf::Color(30, 60, 90, 200),
         sf::Color(45, 90, 130, 220),
@@ -21,7 +21,7 @@ EditorMenuPage::EditorMenuPage()
 
     // 模块编辑器（data/modules 定义）
     moduleButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    moduleButton.setText("Module Editor");
+    moduleButton.setText("模块编辑器");
     moduleButton.setColors(
         sf::Color(40, 70, 50, 200),
         sf::Color(60, 110, 75, 220),
@@ -30,7 +30,7 @@ EditorMenuPage::EditorMenuPage()
 
     // 返回主页
     returnButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    returnButton.setText("Return");
+    returnButton.setText("返回");
     returnButton.setColors(
         sf::Color(80, 40, 40, 200),
         sf::Color(140, 60, 60, 220),

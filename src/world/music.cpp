@@ -16,6 +16,10 @@ bool SoundEffectPlayer::loadSound(const std::string& name, const std::string& fi
     return true;
 }
 
+void SoundEffectPlayer::registerBuffer(const std::string& name, sf::SoundBuffer&& buffer) {
+    buffers_[name] = std::move(buffer);
+}
+
 void SoundEffectPlayer::play(const std::string& name, float volume, float pitch) {
     auto it = buffers_.find(name);
     if (it == buffers_.end())

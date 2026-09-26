@@ -41,46 +41,16 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
         levelSelect->setWindow(&window);
         levelSelect->setOnBack([&fsm]() { fsm.pop(); });   // 选关 Esc/Return → 回主菜单
 
-        // 进入关卡：清空"主菜单 / 选关 / 简报"整栈后，Playing 作为根状态进入游戏。
-        // 局部 lambda —— 按【值】拷贝给各回调；它捕获的是 Game 成员的引用（fsm / window 常驻），
-        // 因此外层装配函数返回后依然有效。
-        auto enterLevel = [&fsm, &window](int levelId) {
-            fsm.clear();
-            auto playing = std::make_unique<PlayingState>();
-            playing->setWindow(&window);
-            playing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
-
-            // ── Playing 的导航接线 ──
-            // ★ Playing 自己不认识 StateMachine / Game / PausedState，只上报"想暂停 /
-            //   想回主菜单"，怎么切栈在这里决定 —— 与主菜单、选关、编辑器同一套模式。
-            //   回调引用捕获常驻的 fsm/window（Game 成员，生命周期 > 状态机栈内容），
-            //   因此"pop 会销毁 Playing"波及不到回调本身。
-            playing->setOnPause([&fsm, &window]() {
-                auto paused = std::make_unique<PausedState>();
-                paused->setOnResume([&fsm]() { fsm.pop(); });   // Paused → Playing
-                paused->setOnReturnToMenu([&fsm, &window]() {
-                    fsm.pop();   // Paused
-                    fsm.pop();   // Playing
-                    Game::buildMainMenu(fsm, window);   // 复用 Game 的装配（含 Ship Editor）
-                });
-                paused->layoutForWindow(window);
-                fsm.push(std::move(paused));
-            });
-            playing->setOnQuitToMenu([&fsm, &window]() {
-                fsm.pop();       // Playing
-                Game::buildMainMenu(fsm, window);
-            });
-
-            fsm.push(std::move(playing));
-        };
-
         // 关卡选择：选关 → 压入出击简报页（浮层；选关页留在栈里，Back/Esc pop 后原样恢复）
-        levelSelect->setOnSelectLevel([&fsm, &window, enterLevel](int levelId) {
+        levelSelect->setOnSelectLevel([&fsm, &window](int levelId) {
             auto briefing = std::make_unique<BriefingState>();
             briefing->setWindow(&window);
             briefing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
             briefing->setOnBack([&fsm]() { fsm.pop(); });   // 简报 Back/Esc → 回选关页
-            briefing->setOnContinue([enterLevel, levelId]() { enterLevel(levelId); });
+            // 出击 → 进关卡。与命令行 --level 共用 Game::enterLevel 同一份装配（见下）。
+            briefing->setOnContinue([&fsm, &window, levelId]() {
+                Game::enterLevel(fsm, window, levelId, /*forceHotStart=*/false);
+            });
             fsm.push(std::move(briefing));
         });
         fsm.push(std::move(levelSelect));
@@ -116,6 +86,49 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
 
 void Game::buildMainMenu() {
     buildMainMenu(m_fsm, m_window);
+}
+
+// ============================================================
+// 进入关卡 —— 菜单路径与命令行路径共用的唯一装配点
+// ============================================================
+// 从 buildMainMenu 里的局部 lambda 提升为静态成员：命令行 --level 需要同一份
+// 装配（清栈 + PlayingState + 导航回调），否则 CLI 得把这段接线抄一遍。
+
+void Game::enterLevel(StateMachine& fsm, sf::RenderWindow& window,
+                      int levelId, bool forceHotStart) {
+    // 清空"主菜单 / 选关 / 简报"整栈后，Playing 作为根状态进入游戏。
+    fsm.clear();
+    auto playing = std::make_unique<PlayingState>();
+    playing->setWindow(&window);
+    playing->setLevelId(levelId);              // 在 push(延迟执行) 前设置：对象已构造
+    playing->setForceHotStart(forceHotStart);
+
+    // ── Playing 的导航接线 ──
+    // ★ Playing 自己不认识 StateMachine / Game / PausedState，只上报"想暂停 /
+    //   想回主菜单"，怎么切栈在这里决定 —— 与主菜单、选关、编辑器同一套模式。
+    //   回调引用捕获常驻的 fsm/window（Game 成员，生命周期 > 状态机栈内容），
+    //   因此"pop 会销毁 Playing"波及不到回调本身。
+    playing->setOnPause([&fsm, &window]() {
+        auto paused = std::make_unique<PausedState>();
+        paused->setOnResume([&fsm]() { fsm.pop(); });   // Paused → Playing
+        paused->setOnReturnToMenu([&fsm, &window]() {
+            fsm.pop();   // Paused
+            fsm.pop();   // Playing
+            Game::buildMainMenu(fsm, window);   // 复用 Game 的装配（含 Ship Editor）
+        });
+        paused->layoutForWindow(window);
+        fsm.push(std::move(paused));
+    });
+    playing->setOnQuitToMenu([&fsm, &window]() {
+        fsm.pop();       // Playing
+        Game::buildMainMenu(fsm, window);
+    });
+
+    fsm.push(std::move(playing));
+}
+
+void Game::startLevel(int levelId, bool forceHotStart) {
+    enterLevel(m_fsm, m_window, levelId, forceHotStart);
 }
 
 void Game::initStateMachine() {

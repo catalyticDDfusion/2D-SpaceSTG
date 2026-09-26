@@ -51,6 +51,11 @@ public:
     // 关卡：由 Game 在 push 前设置，onEnter → initWorld 按此查表生成
     void setLevelId(int id) { m_levelId = id; }
 
+    // 强制反应堆热启（命令行 --hotstart）。
+    // ★ 关卡表 Levels::allLevels() 是 static const，禁止回写 —— 故覆盖只能住在这里，
+    //   在 spawnPlayer 中与 level.init.reactorHotStart 取或。
+    void setForceHotStart(bool on) { m_forceHotStart = on; }
+
     // ── 导航回调（由 Game 接线，见 Game::buildMainMenu）──
     // 本状态不认识 StateMachine / Game / PausedState，只说"我想暂停 / 我想回主菜单"。
     // 空则说明没接，对应按键不响应。
@@ -64,6 +69,7 @@ private:
     std::function<void()> m_onQuitToMenu;
 
     int m_levelId = 0;              // 关卡 id（Levels::findLevel 的查找键）
+    bool m_forceHotStart = false;   // --hotstart：无视关卡表强制热启，见 setForceHotStart
 
     // 用时累计 / 余韵倒计时 / 定格 / 结算数据 / 关卡推进器都在这里 ——
     // 本状态只问它"这一局该停了没"，不自己记时间。时间轴见 levels/LevelSession.h。
@@ -124,4 +130,7 @@ private:
     void rebuildUiView();  // 相机视图对齐窗口 + 重建模糊 RT
 
     void captureLevelResult(); // 终局采样：读双方实体 → 交回 m_level.finish()，一局一次
+
+    // 命令行合成点击（--click）：把脚本里到点的点击注入 handleEvent，见 ClickScript.h
+    void injectScriptedClicks(float deltaTime);
 };

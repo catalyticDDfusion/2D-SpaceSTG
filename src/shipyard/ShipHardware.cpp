@@ -486,6 +486,32 @@ void ShipHardware::cycleAsmAmmo() {
     }
 }
 
+// 直接选中指定弹种 id（右下武器框点击某一行用）。
+// ★ 关键：m_asmAnchorId 的语义是【轮转起点】，不是"当前选中项" —— pickCandidateIndex
+//   从 anchor 的【下一个】开始取（见该函数）。故要让第 hit 项成为实际选中项，
+//   锚点必须记它的【前一项】，否则会出现"点了 A 却选中 B"的错位。
+// ★ 复用同一套候选序（collectCandidates）与同一套出口（m_asmAnchorId），
+//   不引入第二套选弹逻辑；未命中候选序（例如纯拦截弹）→ 无操作。
+void ShipHardware::selectAsmAmmoById(const char* missileId) {
+    if (!missileId || !*missileId) return;
+
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, Mission::AntiShip);
+    const int n = static_cast<int>(cands.size());
+    if (n == 0) return;
+
+    int hit = -1;
+    for (int k = 0; k < n; ++k) {
+        const AmmoCand& c = cands[static_cast<size_t>(k)];
+        const MissileAmmoType* a = magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+        if (a && a->id && std::strcmp(a->id, missileId) == 0) { hit = k; break; }
+    }
+    if (hit < 0) return;   // 不在反舰候选序里 → 无操作
+
+    const AmmoCand& prev = cands[static_cast<size_t>((hit - 1 + n) % n)];
+    const MissileAmmoType* a = magazines[static_cast<size_t>(prev.magIdx)].mag.getSlotAmmo(prev.slot);
+    m_asmAnchorId = a ? a->id : nullptr;
+}
+
 const Gun* ShipHardware::primaryGun() const {
     for (const auto& g : guns)
         if (g.isAlive()) return &g;

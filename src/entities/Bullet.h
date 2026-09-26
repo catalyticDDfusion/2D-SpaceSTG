@@ -23,6 +23,14 @@ public:
     // --- 光晕 ---
     void addBloom(BloomRenderer& bloom) const;
 
+    /// 曳光：把近 5 个航迹点画成一条【无光晕】的细条带（世界坐标，调用时世界视图须已激活）。
+    /// ★ 为什么不走 addBloom：炮弹是【曳光弹】—— 要的是清晰的轨迹，而不是一团光晕。
+    ///   而 bloom 的模糊是全局共享的，没有"给单发子弹单独收小光晕"的旋钮
+    ///   （见 P28 的说明），所以只能把炮弹从 bloom 里摘出来直接画。
+    /// worldPerPixel = 主视图 1 像素对应多少世界单位（= camera.zoom()）——
+    ///   用来给条带宽度设【像素下限】，免得远看时细到看不见。
+    void drawTracer(sf::RenderTarget& target, float worldPerPixel) const;
+
     // --- 碰撞系统接口 ---
     sf::Vector2f   GetPosition()         const { return position; }
     sf::Vector2f   GetVelocity()         const { return velocity; }

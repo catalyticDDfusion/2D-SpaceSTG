@@ -24,6 +24,12 @@ public:
     /// 预设锁定态（默认构造即锁定）
     void setLocked(bool locked) { m_locked = locked; }
 
+    /// 当前【动画中】的整框高度（已含标题栏与折叠插值）。
+    /// 供外层做左侧栏的纵向堆叠：按它推进 y，折叠时后面的条目会自动上移。
+    float frameHeight() const;
+    /// 当前折叠目标态
+    bool collapsed() const { return m_collapsed; }
+
     void handleEvent(const sf::Event& event, const sf::RenderWindow& window);
     void update(float dt);   // 推进折叠动画
     void render(sf::RenderWindow& window);

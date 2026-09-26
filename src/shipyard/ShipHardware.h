@@ -127,6 +127,12 @@ struct ShipHardware {
     // ★ 与 Gun::selectNextSlot 同口径（只表达"换一个"，不携带槽号）；一轮找不到 → 停在原处。
     void cycleAsmAmmo();
 
+    // 手动选型：直接选中指定弹种 id（右下武器框点击某一行用）。
+    // id 不在"反舰任务候选序"里、或为 nullptr → 无操作。
+    // ★ 内部仍写 m_asmAnchorId（"轮转起点"），故 id 命中后会按 pickSlot 的同一套语义生效，
+    //   与 cycleAsmAmmo 走完全相同的出口，不存在第二套选弹逻辑。
+    void selectAsmAmmoById(const char* missileId);
+
     const MissileMagazine* findBeamRidingMagazine() const;
     const Gun* primaryGun() const;
 

@@ -13,7 +13,9 @@ struct ShipCommand {
     float thrustRequest = 0.f;          // 推进开关 (0/1)：玩家=W; 敌=canThrust。量(节流)在 throttleTarget
     float throttleTarget = 1.0f;        // 节流目标。量纲按类型: 玩家 0.25..4.0(功率比,Z/X); 敌 0..1(节流, min..max 线性)
     float afterburnerTarget = 0.f;      // 加力目标 k (0..1), 玩家 LShift/LCtrl; 敌未用
-    bool  shiftHeld = false;            // 玩家物理按住 Shift: 过载>10g 时 按住→乘员掉血 / 松手→泄加力。敌未用
+    bool  shiftHeld = false;            // ★ 撑杆键（物理按住）：过载>10g 时 按住→乘员掉血 / 松开→泄加力。
+                                        //   必须与【加力键】同键，否则加力会在 >10g 时被自动泄掉
+                                        //   （曾因只搬其中一个而踩出回归）。敌未用
 
     // ── 旋转 ──
     float turnRequest = 0.f;            // -1..1, 左/右转请求
@@ -31,17 +33,22 @@ struct ShipCommand {
         sf::Vector2f aimPos;
         sf::Vector2f targetVel;
         bool fire        = false;
-        // 弹种切换意图（HUD 按钮 → UICommand → 这里）：执行层按 Gun 现状切到下一个有弹的槽。
-        // ★ 只表达"切下一个"，不携带槽号 —— cmd 不知道 Gun 当前在哪个槽（状态在执行层）。
+        // 弹种切换意图（HUD → UICommand → 这里）：
+        //   cycleAmmo  —— 只表达"切下一个"，不携带槽号（cmd 不知道 Gun 当前在哪个槽）。
+        //   selectSlot —— 直接选中某槽（右下武器框点击某一行用）。
+        // ★ 两者互斥；同一帧都来则 selectSlot 后写、最终生效。
         bool cycleAmmo   = false;
+        int  selectSlot  = -1;   // >=0 = 直接选中该槽位下标；-1 = 无操作
     } gun;
 
-    // ── 导弹选型（HUD 按钮 → UICommand → 这里）──
-    // ★ 只表达"换下一枚"，不携带弹种/槽号 —— 当前选中的是哪枚是执行层状态（ShipHardware）。
-    //   与 GunCmd::cycleAmmo 同一约定。
+    // ── 导弹选型（HUD → UICommand → 这里）──
+    // ★ cycleAmmo 只表达"换下一枚"，不携带弹种/槽号 —— 当前选中的是哪枚是执行层状态（ShipHardware）。
+    //   selectId 表达"直接选中这个弹种 id"（右下武器框点击某一行用）。
     //   导引率/引信/近炸距离不在 cmd 层：它们是弹的自我描述（MissileAmmoType）。
     struct MissileCmd {
         bool cycleAmmo = false;
+        // nullptr = 无操作。指向注册表驻留字符串（进程级存活），此处不拥有。
+        const char* selectId = nullptr;
     } missile;
 
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
