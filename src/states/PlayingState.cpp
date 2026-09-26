@@ -413,6 +413,8 @@ void PlayingState::update(float deltaTime) {
                           << " w=" << selfSnap.angularVelocity
                           << " sp=" << selfSnap.speed_mps
                           << " thr=" << enemy.shipAiState.currentThrottle
+                          << " fuel=" << selfSnap.propellant_kg
+                          << " aMax=" << selfSnap.maxAccel_mps2
                           << " aimDx=" << (enemyCmd.aimDirection.x - selfSnap.position.x)
                           << " aimDy=" << (enemyCmd.aimDirection.y - selfSnap.position.y)
                           << "\n";
