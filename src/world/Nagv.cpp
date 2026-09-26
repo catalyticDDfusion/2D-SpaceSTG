@@ -2,6 +2,7 @@
 #include "../core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>
+
 //PP
 sf::Vector2f chaseUnitVector(sf::Vector2f fromP, sf::Vector2f toP) {
     sf::Vector2f dir = toP - fromP;
@@ -16,13 +17,6 @@ sf::Vector2f mouseChase(sf::Vector2f fromP, sf::Vector2f toP) {
     if (length != 0.f) return dir / length;
     return sf::Vector2f(0.f, 0.f);
 }
-//VP
-sf::Vector2f coSpeedUnitVector(sf::Vector2f fromV, sf::Vector2f toV) {
-    sf::Vector2f dir = toV - fromV;
-    float length = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-    if (length != 0.f) return dir / length;
-    return sf::Vector2f(0.f, 0.f);
-}
 //PN
 sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV) {
     sf::Vector2f dir = toP - fromP;
@@ -31,16 +25,16 @@ sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f
 
     // 视线方向的单位向量
     sf::Vector2f u = dir / dist;
-    
+
     // 相对速度
     sf::Vector2f v_rel = toV - fromV;
-    
+
     // 相对速度在视线方向上的投影
     float v_rel_dot_u = v_rel.x * u.x + v_rel.y * u.y;
-    
+
     // 相对速度在垂直于视线方向上的分量
     sf::Vector2f v_perp = v_rel - v_rel_dot_u * u;
-    
+
     // 除以距离得到角速度
     sf::Vector2f angularVelocity = v_perp / std::max(dist, 0.1f);
     // 返回
@@ -62,49 +56,6 @@ sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP,
     if (length > 0.0001f) {
         return mixed / length;
     }
-    return sf::Vector2f(0.f, 0.f);
-}
-
-// 敌舰船ai
-NagvOutput enemyAI(sf::Vector2f playerP, sf::Vector2f playerV, sf::Vector2f enemyP, sf::Vector2f enemyV, const EnemyNavParams& params) {
-    sf::Vector2f toPlayer = playerP - enemyP;
-    float distance = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
-
-    if (distance <= 0.0001f) return {sf::Vector2f(0.f, 0.f), 0.f, 0.f};
-    sf::Vector2f dirToPlayer = toPlayer / distance;
-
-    // 1. 径向场：指向主角的场
-    float radialMag = params.radialFactor * (distance - params.optimalDistance);
-    sf::Vector2f radialForce = dirToPlayer * radialMag;
-
-    // 2. 旋场：垂直于连线方向
-    // 基础正交向量 (-y, x)，乘以方向开关参数
-    sf::Vector2f tangentialDir(-dirToPlayer.y, dirToPlayer.x);
-    sf::Vector2f tangentialForce = tangentialDir * (params.tangentialFactor * params.orbitDirection);
-    sf::Vector2f mix = radialForce + tangentialForce;
-
-    // 线性阻尼
-    sf::Vector2f v_rel = enemyV - playerV;
-    sf::Vector2f dragForce = -params.linearDamping * v_rel * 60.0f;
-
-    // ── 误差（供上层 urgency 计算）──
-    float posError = std::abs(distance - params.optimalDistance);
-    float velError = std::sqrt(v_rel.x * v_rel.x + v_rel.y * v_rel.y);
-
-    // 计算意图推进方向
-    sf::Vector2f desiredThrust = 8.0f * mix + dragForce;
-    float thrustMag = std::sqrt(desiredThrust.x * desiredThrust.x + desiredThrust.y * desiredThrust.y);
-    if (thrustMag > 3.f) {
-        return {desiredThrust / thrustMag, posError, velError};
-    }
-    return {sf::Vector2f(0.f, 0.f), posError, velError};
-}
-
-// 自机狙
-sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f toP) {
-    sf::Vector2f dir = toP - fromP;
-    float length = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-    if (length != 0.f) return dir / length;
     return sf::Vector2f(0.f, 0.f);
 }
 
@@ -173,7 +124,7 @@ sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
 // 新导航原语
 // ============================================================
 
-// 整数度归一化到 (-180, 180]
+// 角度归一化到 (-180, 180]
 float wrapPiDeg(float deg) {
     while (deg >  180.f) deg -= 360.f;
     while (deg < -180.f) deg += 360.f;

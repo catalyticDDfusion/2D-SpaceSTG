@@ -54,13 +54,6 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型）──
     initMassModel(cfg, /*wheelDefaultNm=*/5e6f);
 
-    // ── AI 导航参数 ──
-    enemyNavParams.optimalDistance  = 750.f + rand() % 200;
-    enemyNavParams.radialFactor     = 0.05f;
-    enemyNavParams.tangentialFactor = 3.0f;
-    enemyNavParams.orbitDirection   = (rand() % 2 == 0) ? 1.0f : -1.0f;
-    enemyNavParams.linearDamping    = 0.005f;
-
     // ★ 装甲世界位姿由构造期直接推导（不依赖“推进过一次”）——出生帧就会被渲染，
     //   而渲染读的就是这个位姿。活船下一次 updateKinematics 会照常覆盖它。
     syncVisuals();
@@ -237,6 +230,16 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
 // ============================================================
 // 死亡判定
 // ============================================================
+
+bool ShipEnemy::canManeuver() const {
+    // 引擎模块被摧毁 → 无力推进
+    if (m_hardware.hasEngine && armor.IsModuleDestroyed(m_hardware.engineModuleId))
+        return false;
+    // 无反应质量（H2O）→ 无法产生推力（"无法达到目标加速度"）
+    if (m_maxThrust_N > 0.f && m_fluid.getTotal(FluidType::H2O) <= 0.f)
+        return false;
+    return true;
+}
 
 bool ShipEnemy::isDead() const {
     // 战斗死亡 = 已无任何可作战的攻击模块 → 由 entityCleanup::run 转残骸。

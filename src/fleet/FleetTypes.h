@@ -47,6 +47,7 @@ struct FleetOrder {
     int          targetId    = -1;              // 目标实体 id（-1 = 无）
     sf::Vector2f anchor{0.f, 0.f};              // 舰队期望锚点（世界系）
     sf::Vector2f anchorVel{0.f, 0.f};           // 锚点期望速度（前导量）
+    sf::Vector2f facing{1.f, 0.f};              // 舰队朝向轴（单位向量；编队偏移沿它排布）
     float        standoff    = 0.f;             // 交战/环绕半径（m）
     float        orbitDir    = 1.f;             // 环绕方向 +1 / -1
     int          formation   = 0;               // 编队型（取值待定）
@@ -61,4 +62,20 @@ struct FleetState {
     sf::Vector2f centroid{0.f, 0.f};            // 舰队质心（世界系）
     sf::Vector2f meanVelocity{0.f, 0.f};        // 平均速度
     int          aliveCount = 0;                // 存活成员数
+};
+
+// ── 成员信息（上层每帧喂入，舰队层不持实体/指针）──
+// 下标 = BattleWorld::enemies 的稳定下标，与 Fleet 的成员下标一致。
+struct FleetMemberInfo {
+    sf::Vector2f pos{0.f, 0.f};
+    sf::Vector2f vel{0.f, 0.f};
+    bool  alive       = false;   // 存活（非残骸/未死）
+    bool  canManeuver = false;   // 尚有推进能力（引擎完好且有余料）→ 否则 detach
+    float maxAccel    = 0.f;     // 满油门线加速度 (m/s²)
+};
+
+// ── 决策者输入的世界信息（只读）──
+struct FleetWorld {
+    sf::Vector2f playerPos{0.f, 0.f};
+    sf::Vector2f playerVel{0.f, 0.f};
 };

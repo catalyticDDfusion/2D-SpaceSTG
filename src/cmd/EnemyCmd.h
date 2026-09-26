@@ -2,14 +2,15 @@
 #include "ShipCommand.h"
 #include "ShipCapabilities.h"
 #include "../contract/TelemetrySnapshot.h"
-#include "../world/Nagv.h"          // EnemyNavParams, NagvOutput
+#include "../world/Nagv.h"          // Station / ShipAiState / NavTuning
 #include <SFML/System/Vector2.hpp>
 
 // ============================================================
 // EnemyCmd — AI 指令层
 // ============================================================
-// 职责: 读战场状态 + 飞船能力, 产出 ShipCommand。
-// 同一套代码适配所有船型——AI 风格由能力自动推导。
+// 职责: 读战场状态 + 本舰阵位(Station) + 飞船能力, 产出 ShipCommand。
+// 单舰层导航：跟踪舰队层给的阵位（guidanceAccel + arbitrateAttitude）。
+// 同一套代码适配所有船型 —— AI 风格由能力自动推导。
 // ============================================================
 
 class EnemyCmd {
@@ -20,37 +21,32 @@ public:
     void bindCapabilities(const ShipCapabilities& caps);
     const ShipCapabilities& caps() const { return m_defaultCaps; }
 
-    // 每帧主接口: 根据自身遥测 + 战场状态 产出 ShipCommand
-    // dt 用于节流速率限幅，navParams 用于导航矢量场
-    // navParams 为每舰持久参数（跨帧节流状态存于此，防多舰串扰）
+    // 每帧主接口: 自身遥测 + 本舰阵位 + 战场状态 → ShipCommand
+    //   station   : 舰队层解算的阵位；不属于舰队时上层传"原地保持"阵位
+    //   aiState   : 每舰持久状态（跨帧节流/计时；防多舰串扰）
     ShipCommand build(const TelemetrySnapshot& self,
-                       sf::Vector2f playerPos, sf::Vector2f playerVel,
-                       float dt,
-                       EnemyNavParams& navParams);
+                      const Station& station,
+                      sf::Vector2f playerPos, sf::Vector2f playerVel,
+                      float dt,
+                      ShipAiState& aiState);
 
 private:
     void buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                          sf::Vector2f playerPos, sf::Vector2f playerVel,
-                          float dt, EnemyNavParams& navParams);
+                          const Station& station, sf::Vector2f playerPos,
+                          float dt, ShipAiState& aiState);
     void buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                      sf::Vector2f playerPos, sf::Vector2f playerVel);
-    void buildMissileCmd(ShipCommand& cmd, float dt, EnemyNavParams& navParams);
+    void buildMissileCmd(ShipCommand& cmd, float dt, ShipAiState& aiState);
 
     ShipCapabilities m_defaultCaps;
 
-    // ── ASM 投送节奏（冷却计时器在每舰 EnemyNavParams.asmBatchTimer）──
+    // ── 导航调参（常数集中处）──
+    NavTuning m_tuning;
+
+    // ── ASM 投送节奏（冷却计时器在每舰 ShipAiState.asmBatchTimer）──
     int   m_asmBatchSize = 6;      // 单轮投送量 (发)
     float m_asmBatchCd   = 3.0f;    // 投送冷却 (s)
 
-    // AI 风格参数（从能力推导）
-    float m_engageDist    = 800.f;
-    float m_disengageDist = 0.f;
-    bool  m_preferKiting  = false;
-
-    // ── urgency / 节流参数 ──
-    // (节流窗 min/max 暂内联为 0..1 于 buildMovementCmd；未来改由舰船配置/编辑器提供)
-    float m_throttleRate  = 0.5f;    // 节流速率 (1/s), 2秒 0→1
-    float m_R_saturate    = 2000.f;  // 距离满急标度 (m)
-    float m_V_saturate    = 500.f;   // 相对速度满急标度 (m/s)
-    float m_combatUrgency = 0.f;     // 战斗紧迫度 [0,1]，暂恒为0
+    // ── 节流速率限幅 ──
+    float m_throttleRate  = 0.5f;    // 节流速率 (1/s)
 };

@@ -6,6 +6,7 @@
 #include "../world/EntityCleanup.h"
 #include "../world/FireControl.h"
 #include "../world/ScreenFlash.h"
+#include "../fleet/EnemyFleetCommander.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
@@ -79,6 +80,10 @@ void PlayingState::initWorld() {
 
     spawnPlayer(*level);
     spawnEnemies(*level);
+
+    // 舰队决策者：敌方统一下令（当前策略 = 开局随机模式 + 随机参数）。
+    // 每局重建以重新随机；FleetForce::clear() 不清决策者，故此处显式重设。
+    m_enemyFleets.setCommander(std::make_unique<EnemyFleetCommander>());
 
     m_camera.reset(m_world.player->getPosition());
 
@@ -341,29 +346,55 @@ void PlayingState::update(float deltaTime) {
         results.insert(results.end(), fireRes.begin(), fireRes.end());
     }
 
-    // 舰队层：① 职能变更（预留 seam）② 决策者统一下令。
-    // 当前无决策者 → 空转，不改变任何行为；下一轮接入决策律后在此产出 FleetOrder。
-    m_enemyFleets.update(deltaTime);
+    // 舰队层：① 职能变更（预留 seam）② 维护(剔除死亡/detach) ③ 决策者下令 → 阵位。
+    // 成员信息按 enemies 下标喂入（依赖写在签名上，舰队层不持实体）。
+    {
+        std::vector<FleetMemberInfo> members;
+        members.reserve(m_world.enemies.size());
+        for (auto& e : m_world.enemies) {
+            FleetMemberInfo mi;
+            mi.pos         = e.getPosition();
+            mi.vel         = e.getVelocity();
+            mi.alive       = !e.isDead();
+            mi.canManeuver = e.canManeuver();
+            mi.maxAccel    = e.maxAccel();
+            members.push_back(mi);
+        }
+        const FleetWorld fw{m_world.player->getPosition(), m_world.player->getVelocity()};
+        m_enemyFleets.update(members, fw, deltaTime);
+    }
 
     // 4. 敌人: EnemyCmd → 意图 → 物理阶段准备 → 开火。
     //    残骸不执行（位姿漂移同样由帧末 updateKinematics 统一推进）。
-    for (auto& enemy : m_world.enemies) {
-        if (enemy.isDead()) continue;
+    // ★ 用运行下标与舰队成员下标（= enemies 列表下标）对齐。
+    {
+        int enemyIndex = 0;
+        for (auto& enemy : m_world.enemies) {
+            if (enemy.isDead()) { ++enemyIndex; continue; }
 
-        enemy.setExhaustRenderer(&m_simpleExhaust);
+            enemy.setExhaustRenderer(&m_simpleExhaust);
 
-        m_enemyCmd.bindCapabilities(enemy.getCapabilities());
-        TelemetrySnapshot selfSnap = enemy.snapshot();
-        ShipCommand enemyCmd = m_enemyCmd.build(
-            selfSnap,
-            m_world.player->getPosition(),
-            m_world.player->getVelocity(),
-            deltaTime,
-            enemy.enemyNavParams);
+            // 阵位：隶属舰队 → 用舰队解算的；否则原地保持（不推进、仅对敌）
+            const Station* st = m_enemyFleets.stationOf(enemyIndex);
+            const Station holdStation{enemy.getPosition(), enemy.getVelocity(), sf::Vector2f(0.f, 0.f)};
+            const Station& station = st ? *st : holdStation;
 
-        enemy.executeCommand(enemyCmd, deltaTime);
-        enemy.prepareStep(deltaTime);
-        enemy.fireWeapons(enemyCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
+            m_enemyCmd.bindCapabilities(enemy.getCapabilities());
+            TelemetrySnapshot selfSnap = enemy.snapshot();
+            ShipCommand enemyCmd = m_enemyCmd.build(
+                selfSnap,
+                station,
+                m_world.player->getPosition(),
+                m_world.player->getVelocity(),
+                deltaTime,
+                enemy.shipAiState);
+
+            enemy.executeCommand(enemyCmd, deltaTime);
+            enemy.prepareStep(deltaTime);
+            enemy.fireWeapons(enemyCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
+
+            ++enemyIndex;
+        }
     }
 
     // 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd

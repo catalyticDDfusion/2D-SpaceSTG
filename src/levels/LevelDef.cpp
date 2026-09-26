@@ -70,8 +70,8 @@ const std::vector<LevelDef> &allLevels() {
             "交战",     // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f},
-                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
+                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
 
             },
             {
@@ -80,6 +80,8 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
+            // 编组示例：一艘舰队(Flag)，两名成员
+            {}, {{1, FleetRole::Flag}},
         },
         // 超级高难关卡
         {
@@ -88,10 +90,10 @@ const std::vector<LevelDef> &allLevels() {
             "高难度交战", // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f},
-                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
-                {"enemy_remake", sf::Vector2f(6000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f},
-                {"enemy_gunship", sf::Vector2f(6000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f},
+                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(6000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_gunship", sf::Vector2f(6000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
             },
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
@@ -101,6 +103,8 @@ const std::vector<LevelDef> &allLevels() {
             },
             // ★ 初始化选项：反应堆热启 —— 开局即 FLANK(COMBAT) 档 + 预加压到 20 keV/200 MPa
             {true},
+            // 编组示例：两支舰队（Flag / Screen）
+            {{1, FleetRole::Flag}, {2, FleetRole::Screen}},
         },
 
     };
