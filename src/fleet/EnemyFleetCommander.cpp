@@ -22,6 +22,9 @@ constexpr float kFlyCruiseSpeed = 400.f;    // 危险区巡航速度 (m/s)
 
 // ── Parallel（同航战）──
 constexpr float kParallelDist   = 1500.f;   // 舷侧站位距离 (m)
+// 威胁距离：外=同步相对速度+站位；内=像飞掠一样滑行迎弹（不主动纠正，容忍小偏差）
+constexpr float kParallelThreatRange = 3000.f;   // 进入威胁距离 (m)
+constexpr float kParallelThreatExit  = 3600.f;   // 脱出威胁距离（迟滞，防边界抖动）(m)
 
 constexpr unsigned kRngSeed     = 20260926u;
 
@@ -133,13 +136,29 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.facing      = -p.ftDir;       // 前进方向
             o.standoff    = 0.f;
         } else {
-            // Parallel（同航战）：保持相对玩家的舷侧站位 + 速度匹配。
-            // 速度匹配后 PD 误差≈0 → 不推进，只剩动量轮控姿（迎弹）。
-            o.anchor      = world.playerPos + p.parallelOffset;
-            o.anchorVel   = world.playerVel;
-            o.anchorAccel = sf::Vector2f(0.f, 0.f);
-            o.facing      = norm(world.playerPos - o.anchor);
-            o.standoff    = kParallelDist;
+            // Parallel（同航战）：按"威胁距离"分两段，避免在边界附近像苍蝇一样反复修正。
+            //   外段：同步相对速度 + 占据舷侧站位（主动接近/匹配）。
+            //   内段：像飞掠一样滑行迎弹——锚点跟随舰队自身，不再主动纠速，容忍小偏差。
+            //   脱出（迟滞）后重新同步。
+            sf::Vector2f toPlayer = world.playerPos - states[i].centroid;
+            const float  dist = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
+
+            if (!p.parallelInThreat && dist <= kParallelThreatRange) p.parallelInThreat = true;
+            else if (p.parallelInThreat && dist >= kParallelThreatExit) p.parallelInThreat = false;
+
+            if (!p.parallelInThreat) {
+                o.anchor      = world.playerPos + p.parallelOffset;
+                o.anchorVel   = world.playerVel;
+                o.anchorAccel = sf::Vector2f(0.f, 0.f);
+                o.facing      = norm(world.playerPos - o.anchor);
+            } else {
+                // 滑行：锚点=舰队自身（aDes≈0 → 不推进、船头对敌）
+                o.anchor      = states[i].centroid;
+                o.anchorVel   = states[i].meanVelocity;
+                o.anchorAccel = sf::Vector2f(0.f, 0.f);
+                o.facing      = norm(toPlayer);
+            }
+            o.standoff = kParallelDist;
         }
 
         out[i] = o;

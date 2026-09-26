@@ -46,6 +46,7 @@ private:
 
         // Parallel（同航战）
         sf::Vector2f parallelOffset{0.f, 0.f};  // 相对玩家的舷侧站位（世界系固定偏移）
+        bool         parallelInThreat = false;  // 是否已在"威胁距离"内（迟滞用）
 
         bool init = false;
     };

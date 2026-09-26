@@ -51,12 +51,21 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
     sf::Vector2f aDes = guidanceAccel(self.position, self.velocity, station,
                                       self.maxAccel_mps2, m_tuning);
 
+    // ── 1b. 机动迟滞：防止 aDes 在死区边界反复横跳导致船头来回摆（"苍蝇"）──
+    // 进入：> aDead；退出：< 0.4·aDead（滞回）。
+    {
+        const float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
+        if (!aiState.maneuvering) { if (aLen > m_tuning.aDead) aiState.maneuvering = true; }
+        else                       { if (aLen < m_tuning.aDead * 0.4f) aiState.maneuvering = false; }
+    }
+    const sf::Vector2f aForAtt = aiState.maneuvering ? aDes : sf::Vector2f(0.f, 0.f);
+
     // ── 2. 姿态仲裁：对敌（指向玩家）优先，机动用喷管解耦 ──
     // ★ gimbal 开关关闭时传 0 → 仲裁退化为"机动时船头=推力方向、否则对敌"，
     //   且不产生任何喷管偏转（避免反扭矩自转）。见 m_gimbalEnabled。
     const float gimbalLimit = m_gimbalEnabled ? self.gimbalLimit_deg : 0.f;
     sf::Vector2f aimDir = playerPos - self.position;
-    AttitudeOutput att = arbitrateAttitude(aimDir, aDes, gimbalLimit, m_tuning);
+    AttitudeOutput att = arbitrateAttitude(aimDir, aForAtt, gimbalLimit, m_tuning);
 
     cmd.aimDirection  = self.position + att.noseDir;   // 船头目标（世界点）
     cmd.gimbalRequest = att.gimbal;

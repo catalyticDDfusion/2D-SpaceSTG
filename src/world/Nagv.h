@@ -13,6 +13,7 @@
 struct ShipAiState {
     float currentThrottle = 0.05f;   // 当前节流（速率限幅用）
     float asmBatchTimer   = 0.f;     // ASM 投送冷却计时
+    bool  maneuvering     = false;   // 机动中（迟滞）：防"对准/对敌"在死区边界反复横跳
 };
 
 // ── 阵位：本舰期望到达的运动状态（世界系）──
