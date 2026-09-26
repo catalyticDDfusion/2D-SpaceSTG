@@ -31,6 +31,9 @@ constexpr float kFlameSlantDeg  = 30.f;    // 斜边与喷流轴向夹角
 constexpr float kFlameLongRatio = 10.f;    // 长边 / 短边
 constexpr float kFlameAlpha     = 64.f;    // 近端 alpha (0~255)
 
+// ── 转向 P 增益 (1/s)：期望角速度 = 角度误差 × 本值，再限幅到配置最大角速度 ──
+constexpr float kAngularKp      = 3.0f;
+
 }  // namespace
 
 // ============================================================
@@ -83,41 +86,26 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
         }
     }
 
-    // ── 旋转：bang-bang 控制器，每帧根据 (误差, 当前角速度) 决定加速/减速 ──
+    // ── 旋转：P 控制器（角度误差 → 期望角速度 → 角加速度），限幅到物理上限 ──
+    // ★ 与玩家 executeRotation 同构（稳定）。替代原 bang-bang：
+    //   bang-bang 用配置角加速度估刹车距离，但实际可达角加速度受动量轮上限限制，
+    //   二者不符时会刹不住 → 过冲 → 越摆越大（自转）。P 控制器对执行器饱和天然稳定。
     if (cmd.aimDirection.x != 0.f || cmd.aimDirection.y != 0.f) {
         sf::Vector2f toTarget = cmd.aimDirection - position;
         float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
         if (len2 > 0.0001f) {
             float desiredAngle = std::atan2(toTarget.y, toTarget.x) * 180.f / Const::PI;
-            float error = desiredAngle - angle;
-            while (error > 180.f)  error -= 360.f;
-            while (error < -180.f) error += 360.f;
+            float error = wrapPiDeg(desiredAngle - angle);   // 归一化到 (-180,180]
 
-            // 以当前角速度刹车所需距离 (deg)
-            float stopDist = (angularVelocity * angularVelocity) / (2.f * m_maxAngAccel);
+            // 期望角速度 ∝ 角度误差（限幅到最大角速度）
+            float targetAngVel = error * kAngularKp;
+            if (targetAngVel >  m_maxAngVel) targetAngVel =  m_maxAngVel;
+            if (targetAngVel < -m_maxAngVel) targetAngVel = -m_maxAngVel;
 
-            float alpha;
-            if (std::abs(error) < 0.5f && std::abs(angularVelocity) < 1.f) {
-                alpha = 0.f;  // 到达目标，停住
-            } else if (error > 0.f) {
-                // 目标在逆时针方向
-                if (angularVelocity < -1.f) {
-                    alpha =  m_maxAngAccel;   // 正往反方向转 → 刹车（逆时针加力）
-                } else if (error <= stopDist) {
-                    alpha = -m_maxAngAccel;   // 快到了 → 减速
-                } else {
-                    alpha =  m_maxAngAccel;   // 加速接近
-                }
-            } else {
-                // 目标在顺时针方向
-                if (angularVelocity > 1.f) {
-                    alpha = -m_maxAngAccel;   // 正往反方向转 → 刹车
-                } else if (-error <= stopDist) {
-                    alpha =  m_maxAngAccel;   // 快到了 → 减速
-                } else {
-                    alpha = -m_maxAngAccel;   // 加速接近
-                }
-            }
+            // 角加速度 = (期望角速度 − 当前角速度)/dt，限幅到配置上限
+            float alpha = (dt > 1e-6f) ? (targetAngVel - angularVelocity) / dt : 0.f;
+            if (alpha >  m_maxAngAccel) alpha =  m_maxAngAccel;
+            if (alpha < -m_maxAngAccel) alpha = -m_maxAngAccel;
 
             applyReactionWheelTorque(alpha);
         }
