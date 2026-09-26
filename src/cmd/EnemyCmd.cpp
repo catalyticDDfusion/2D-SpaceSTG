@@ -35,7 +35,7 @@ ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
 
     buildMovementCmd(cmd, self, station, playerPos, dt, aiState);
     buildGunCmd(cmd, self, playerPos, playerVel);
-    buildMissileCmd(cmd, dt, aiState, station.weaponsFree);
+    buildMissileCmd(cmd, self.position, playerPos, dt, aiState, station.weaponsFree);
 
     return cmd;
 }
@@ -144,9 +144,18 @@ void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 // 对舰导弹投送
 // ============================================================
 
-void EnemyCmd::buildMissileCmd(ShipCommand& cmd, float dt, ShipAiState& aiState, bool weaponsFree) {
+void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f playerPos,
+                               float dt, ShipAiState& aiState, bool weaponsFree) {
     if (!m_defaultCaps.canLaunchMissile) return;
-    if (!weaponsFree) return;   // 意图阶段未到（如导弹突击的接近前段/脱离段）→ 不发射
+    if (!weaponsFree) return;   // 意图阶段未到（如突击前段/脱离段）→ 不发射
+
+    // ── 发射距离门控：贴到 m_launchRange_m 内才开始释放 ──
+    // 距离外不计时（并清零），一进入距离立即起第一轮齐射。
+    const sf::Vector2f d = playerPos - selfPos;
+    if (d.x * d.x + d.y * d.y > m_launchRange_m * m_launchRange_m) {
+        aiState.asmBatchTimer = 0.f;
+        return;
+    }
 
     aiState.asmBatchTimer += dt;
     if (aiState.asmBatchTimer < m_asmBatchCd) return;
