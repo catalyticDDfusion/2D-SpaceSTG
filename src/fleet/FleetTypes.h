@@ -47,6 +47,7 @@ struct FleetOrder {
     int          targetId    = -1;              // 目标实体 id（-1 = 无）
     sf::Vector2f anchor{0.f, 0.f};              // 舰队期望锚点（世界系）
     sf::Vector2f anchorVel{0.f, 0.f};           // 锚点期望速度（前导量）
+    sf::Vector2f anchorAccel{0.f, 0.f};         // 锚点期望加速度（前导量；环绕=向心）
     sf::Vector2f facing{1.f, 0.f};              // 舰队朝向轴（单位向量；编队偏移沿它排布）
     float        standoff    = 0.f;             // 交战/环绕半径（m）
     float        orbitDir    = 1.f;             // 环绕方向 +1 / -1

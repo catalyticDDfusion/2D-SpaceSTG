@@ -56,7 +56,7 @@ void Fleet::updateStations() {
         Station s;
         s.pos   = m_order.anchor + f * off + perp * lateral;
         s.vel   = m_order.anchorVel;
-        s.accel = sf::Vector2f(0.f, 0.f);
+        s.accel = m_order.anchorAccel;   // 前导加速度（环绕=向心，由引擎提供）
         m_stations[i] = s;
     }
 }
