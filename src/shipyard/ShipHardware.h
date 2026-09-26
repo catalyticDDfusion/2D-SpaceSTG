@@ -65,6 +65,10 @@ struct ShipHardware {
     sf::Vector2f nozzleTailAxis{0.f, 1.f};   // 尾缘外法向单位 (装甲局部坐标)
     float        nozzleTailHalfWidth = 0.f;  // 尾缘半宽 (几何宽度/2)
 
+    // 矢量摆动枢轴 = 顶边中点（装甲局部坐标），不是模块几何中心。
+    //   物理含义 = 喉部铰点（与引擎对接的那一面），喷管绕它摆、尾缘甩出去。
+    //   ★ 尾焰方向 nozzleTailAxis 仍为【安装朝向】，不随矢量偏转（尚未接线）。
+    sf::Vector2f nozzlePivotLocal{0.f, 0.f};
     // ── 已安装能力 + 交战规则 ──
     ShipCapabilities installedCaps;
     CombatDef        combat;

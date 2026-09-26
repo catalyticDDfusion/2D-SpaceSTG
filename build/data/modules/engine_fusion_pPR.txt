@@ -18,3 +18,5 @@ type = Fusion
 expansionRatio = 50
 maxThrust = 0
 exhaustVelocity = 0
+gimbalRate = 60
+gimbalLimit = 30

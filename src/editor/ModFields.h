@@ -46,6 +46,7 @@ enum class ModField : uint8_t {
     TankFluid, TankPriority, TankReserveFraction,
     // Engine
     EngineType, EngineExpansionRatio, EngineMaxThrust, EngineVe,
+    EngineGimbalRate, EngineGimbalLimit,
 };
 struct ModFieldKey {
     int      module = -1;

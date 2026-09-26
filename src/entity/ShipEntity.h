@@ -103,15 +103,23 @@ protected:
     // ── 喷管尾缘世界锚点（原点+外法向, 装甲局部→世界）；无 Nozzle 模块 → false ──
     //    ★ 保持"无喷管 = false"这一原始契约：外部（PlayingState 的尾焰伤害门控、
     //      ExhaustImpingement 遮挡）靠它区分"有没有喷管"，不得改成恒真。
+    //    ★ 已含矢量偏转（尾缘/轴向绕枢轴转 m_gimbalAngleDeg）—— 全项目唯一的喷管锚点：
+    //      尾焰渲染 / 尾焰伤害锥 / 遮挡阴影 / 推力 全走它，故四者自动一致。
     bool computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
 
     // ── 尾焰/施力点锚点：无 Nozzle 模块时回退到船体原点 + 船尾向（恒给出有效锚点）──
     //    渲染喂料与"在喷口施力"共用；与 computeNozzleAnchor 的差别只在回退。
     void exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
-
     // ── 动量轮：按目标角加速度 (deg/s²) 施加 clamp 后的扭矩 ──
     //    玩家/敌舰共用同一公式（τ = α_rad·I → ±扭矩上限 → 转回 applyTorque 单位）。
     void applyReactionWheelTorque(float alphaDeg);
+
+    // ── 主发矢量（喷管绕顶边中点摆动；真几何：就地重建甲片）──
+    // initNozzleGimbal：采集喷管甲片顶点（相对枢轴），在 buildHardware 末尾自动调用。
+    void initNozzleGimbal();
+    // updateNozzleGimbal：按发动机 gimbalRate/gimbalLimit 向 (−turnRequest)×半角 积分，
+    //   角度变化时把顶点旋转后写回甲片。turnRequest=0 → 回中。
+    void updateNozzleGimbal(float turnRequest, float dt);
 
     // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
     ShipHardware m_hardware;
@@ -123,6 +131,12 @@ protected:
     float m_maxAngVel   = 180.f;
     float m_maxAngAccel = 240.f;
     float m_wheelTorque = 0.f;
+
+    // ── 主发矢量状态 ──
+    sf::Vector2f              m_nozzlePivotLocal{0.f, 0.f};  // 枢轴（装甲本地系，顶边中点）
+    std::vector<sf::Vector2f> m_nozzleRelVerts;             // 甲片顶点相对枢轴（顺序 = 建片顺序）
+    float m_gimbalAngleDeg  = 0.f;   // 当前偏转角（相对安装朝向）
+    float m_gimbalBuiltDeg  = 0.f;   // 已写回甲片的角（相同则跳过重建）
 
     // ── 阵营 / 主炮开火门控容差 ──
     int   m_ownerType    = 0;    // 0 玩家 / 1 敌 / -1 残骸 (ctor 注入 0/1; becomeWreck→-1)

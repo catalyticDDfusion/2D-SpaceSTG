@@ -33,7 +33,8 @@ public:
     void applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint);
 
     // --- 角运动接口 ---
-    // 累加力矩 (N·m)，内部按 α = τ/I 转为角加速度，I = 绕质心转动惯量。
+    // 累加力矩 (N·m)，内部按 α = τ/I 转为角加速度后换算成 deg/s²，I = 绕质心转动惯量。
+    // ★ 与 applyForceAt 的 r×F、applyImpulseAt 的 (r×J) 同一口径：三者都收真 N·m / N·m·s。
     // ★ AngularMode::None 的刚体（导弹）会【静默丢弃】力矩 —— 给它加力矩不会有任何
     //   反应也不报错；要让它转必须先切 Simulated。
     void applyTorque(float torque);
@@ -93,7 +94,7 @@ protected:
     // 角运动
     AngularMode angularMode;
     float angularVelocity;     // 度/秒
-    float angularAcc;          // 累加器：跨帧存活，commitStep() 后清零
+    float angularAcc;          // 累加器：跨帧存活，commitStep() 后清零；单位 度/秒²
     float m_inertia = 1.f;     // 绕质心转动惯量 (kg·m²)，由质量模型喂入
     sf::Vector2f m_comLocal{0.f, 0.f};  // 质心相对原点偏移（本地坐标）
 

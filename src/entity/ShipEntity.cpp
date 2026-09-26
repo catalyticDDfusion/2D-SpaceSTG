@@ -4,6 +4,7 @@
 #include "../world/music.h"    // SoundEffectPlayer (开火音, 仅玩家播)
 #include "../world/Nagv.h"     // predictiveInterceptVector (mode1 逐炮现算提前量)
 #include <cmath>
+#include <algorithm>   // std::clamp
 
 // ============================================================
 // 构造：完成 FireControl 阵营初始化；其余装配由子类 ctor 经助手完成
@@ -20,6 +21,7 @@ ShipEntity::ShipEntity(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
 // ── 装配器：装甲几何 + 子系统模块 + 能力 + 交战规则（ownerType 决定装甲形态/侧向）──
 void ShipEntity::buildHardware(const ShipConfig& cfg, int ownerType) {
     ShipHardware::Build(m_hardware, armor, cfg, ownerType);
+    initNozzleGimbal();   // 几何已就绪 → 采集喷管甲片顶点（相对枢轴）
 }
 
 // ── 流体系统：从 Tank 模块装配（推进反应质量 H2O 从储罐抽取）──
@@ -275,12 +277,24 @@ float ShipEntity::getBulletSpeed() const {
 }
 
 // 喷管尾缘世界锚点: 原点 = 尾缘中心, 外法向 = 尾缘轴向 (装甲局部 → 世界)
+// ★ 已含矢量偏转：尾缘中点与轴向绕枢轴（顶边中点）转 m_gimbalAngleDeg。
+//   算式与 updateNozzleGimbal 写回甲片的那一套逐字一致 ⇒ 锚点 = 本帧渲染/碰撞看到的那点。
 bool ShipEntity::computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const {
     if (m_hardware.nozzleModuleId < 0) return false;
+
     const sf::Vector2f& tl = m_hardware.nozzleTailLocal;
     const sf::Vector2f& ta = m_hardware.nozzleTailAxis;
-    outPos = armor.LocalToWorld(tl);
-    outDir = armor.LocalToWorld(tl + ta) - armor.LocalToWorld(tl);  // 平移抵消 → 纯旋转
+
+    // 局部系绕枢轴刚体旋转（偏转角 0 时恒等于 tl / ta，故无喷管时不改变任何行为）
+    const float rad = m_gimbalAngleDeg * Const::PI / 180.f;
+    const float c = std::cos(rad), s = std::sin(rad);
+    const sf::Vector2f rel  = tl - m_nozzlePivotLocal;
+    const sf::Vector2f tail = m_nozzlePivotLocal +
+                              sf::Vector2f(rel.x * c - rel.y * s, rel.x * s + rel.y * c);
+    const sf::Vector2f axis(ta.x * c - ta.y * s, ta.x * s + ta.y * c);
+
+    outPos = armor.LocalToWorld(tail);
+    outDir = armor.LocalToWorld(tail + axis) - armor.LocalToWorld(tail);  // 平移抵消 → 纯旋转
     float len = std::hypot(outDir.x, outDir.y);
     if (len > 1e-4f) outDir /= len;
     return true;
@@ -293,13 +307,58 @@ void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const
     outPos = hullOrigin();
     outDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
 }
-
-// 动量轮 = 固定扭矩源 (N·m)：所需扭矩 τ = α_rad·I = α_deg·(π/180)·I，
-// 与轮上限同单位(N·m) clamp；再转回 applyTorque 期望的 deg/s²·kg·m²。
+// 动量轮 = 固定扭矩源：所需扭矩 τ = α_rad·I = α_deg·(π/180)·I，与轮上限同单位(N·m) clamp。
+// applyTorque 收的就是真 N·m（弧度换算在它内部），此处不再代转。
 void ShipEntity::applyReactionWheelTorque(float alphaDeg) {
     const float I = getMomentOfInertia();
     float torqueNm = alphaDeg * (Const::PI / 180.f) * I;
     if (torqueNm >  m_wheelTorque) torqueNm =  m_wheelTorque;
     if (torqueNm < -m_wheelTorque) torqueNm = -m_wheelTorque;
-    applyTorque(torqueNm * (180.f / Const::PI));
+    applyTorque(torqueNm);
+}
+
+// ============================================================
+// 主发矢量（喷管绕顶边中点摆动；真几何 = 就地重建甲片）
+// ============================================================
+
+// 采集喷管甲片顶点（相对枢轴）。顺序 = AddModulePlates 的边顺序（第 k 片 = (v_k, v_k+1)），
+// 与 ShipRenderer::rebuildModulePolygon 的“连续去重”依赖同一不变量。
+void ShipEntity::initNozzleGimbal() {
+    m_nozzleRelVerts.clear();
+    m_gimbalAngleDeg = m_gimbalBuiltDeg = 0.f;   // 初始几何 = 安装朝向（偏转 0）
+    if (m_hardware.nozzleModuleId < 0) return;
+
+    m_nozzlePivotLocal = m_hardware.nozzlePivotLocal;
+    for (const auto& p : armor.GetPlates())
+        if (p.moduleId == m_hardware.nozzleModuleId)
+            m_nozzleRelVerts.push_back(p.localA - m_nozzlePivotLocal);
+}
+
+// 偏转：目标角 = −turnRequest × 半角上限（Q/E 转向时喷管全偏、喷射方向与转向同侧，松手回中），
+// 以发动机 gimbalRate_dps 限速步进。角度变化才重建几何（回中/限位静止时零开销）。
+void ShipEntity::updateNozzleGimbal(float turnRequest, float dt) {
+    if (m_nozzleRelVerts.empty()) return;
+
+    const EngineDef& e = m_hardware.engine;
+    const float target = -std::clamp(turnRequest, -1.f, 1.f) * e.gimbalLimit_deg;
+    const float step   = e.gimbalRate_dps * dt;
+    const float diff   = target - m_gimbalAngleDeg;
+    m_gimbalAngleDeg = (std::abs(diff) <= step)
+        ? target                                                   // 本帧到位 → 精确落在目标
+        : m_gimbalAngleDeg + (diff > 0.f ? step : -step);
+    if (m_gimbalAngleDeg == m_gimbalBuiltDeg) return;
+    m_gimbalBuiltDeg = m_gimbalAngleDeg;
+
+    // 顶点按同一算式算一次 → 相邻甲片共享的端点逐位相同（重建多边形依赖此）
+    const float rad = m_gimbalAngleDeg * Const::PI / 180.f;
+    const float c = std::cos(rad), s = std::sin(rad);
+    const size_t n = m_nozzleRelVerts.size();
+    std::vector<sf::Vector2f> pts(n);
+    for (size_t i = 0; i < n; ++i) {
+        const sf::Vector2f& r = m_nozzleRelVerts[i];
+        pts[i] = sf::Vector2f(m_nozzlePivotLocal.x + r.x * c - r.y * s,
+                              m_nozzlePivotLocal.y + r.x * s + r.y * c);
+    }
+    // ★ 只改端点、不增删甲片：刚体旋转保长 ⇒ 块数/损伤/所有 plateIdx 原地有效。
+    armor.SetModulePlatePoints(m_hardware.nozzleModuleId, pts);
 }

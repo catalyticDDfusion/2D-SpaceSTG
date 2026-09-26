@@ -122,6 +122,8 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     if (alpha < -m_maxAngAccel) alpha = -m_maxAngAccel;
 
     applyReactionWheelTorque(alpha);
+    // 主发矢量：与转向同向偏转喷管（真几何：就地重建甲片）。松开 Q/E → 回中。
+    updateNozzleGimbal(cmd.turnRequest, dt);
     return {"ROTATION", "OK"};
 }
 
@@ -156,9 +158,6 @@ void ShipPlayer::prepareStep(float dt) {
 
         float totalMass = getTotalMass();
 
-        float rad = angle * Const::PI / 180.f;
-        sf::Vector2f forwardDir(std::cos(rad), std::sin(rad));
-
         // ── 引擎：推力/注水/crew 伤害 ──
         EngineConsumption consumed = m_propulsion.update(
             dt, totalMass, m_fluid, wPressed, shiftHeld);
@@ -171,12 +170,14 @@ void ShipPlayer::prepareStep(float dt) {
             if (m_crewHP < 0.f) m_crewHP = 0.f;
         }
 
-        // 推力：在喷管尾缘施力（力臂 → 力矩）；无 Nozzle 模块 → 回退船中心
+        // 推力：在喷管尾缘施力（力臂 → 力矩）；无 Nozzle 模块 → 回退船中心。
+        // ★ 跟随矢量偏转：施力点 = 摆动后的真实尾缘，方向 = 安装轴向再叠偏转角
+        //   ⇒ 偏轴施力经 applyForceAt 的 r×F 自动产生转向力矩（转向更快靠的就是它）。
         float thrustN = m_propulsion.getThrust();
         if (thrustN > 0.f) {
             sf::Vector2f nPos, nDir;
-            exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点
-            applyForceAt(forwardDir * thrustN, nPos);
+            exhaustAnchor(nPos, nDir);   // 已含 gimbal；无喷管 → 回退船体原点 + 船尾向
+            applyForceAt(-nDir * thrustN, nPos);   // nDir = 排焰方向 → 推力取反
         }
 
         // 音效：加力注水工质在流动(waterFlow>0)才响——纯巡航(按 W、无注水)不响
@@ -194,6 +195,7 @@ void ShipPlayer::prepareStep(float dt) {
     }
 
     // 尾焰位置（绑定到 Nozzle 模块尾缘; 无喷管模块 → 回退船中心 + 船尾向）
+    // ★ 与推力同锚点（computeNozzleAnchor 已含 gimbal）⇒ 尾焰、伤害锥、遮挡一起跟随偏转。
     if (!isWreck()) {
         sf::Vector2f nPos, nDir;
         exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船尾向

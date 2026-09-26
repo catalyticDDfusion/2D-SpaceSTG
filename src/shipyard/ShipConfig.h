@@ -95,6 +95,11 @@ struct EngineDef {
     // Chemical（推进剂由储罐提供，不在此声明）
     float maxThrust_N         = 0.f;
     float exhaustVelocity_mps = 0.f;
+
+    // ── 主发矢量（喷口偏转）──
+    // ★ 仅有数据与编辑器，执行层未接线（偏转不产生侧向力/力矩）。
+    float gimbalRate_dps  = 60.f;   // 偏转速率上限 (°/s)
+    float gimbalLimit_deg = 30.f;   // 偏转半角上限 (°)：喷流可偏 ±该值
 };
 
 // 反应堆容积 (m³) = 以模块半宽(正方形半边长)为半径的球体积（唯一推导式；配置里没有该键）
