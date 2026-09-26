@@ -21,10 +21,10 @@ constexpr float kFlyResetRange  = 20000.f;  // 越过玩家多远后重置、准
 constexpr float kFlyCruiseSpeed = 400.f;    // 危险区巡航速度 (m/s)
 
 // ── Parallel（同航战）──
-constexpr float kParallelDist   = 1500.f;   // 舷侧站位距离 (m)
-// 威胁距离：外=同步相对速度+站位；内=像飞掠一样滑行迎弹（不主动纠正，容忍小偏差）
-constexpr float kParallelThreatRange = 3000.f;   // 进入威胁距离 (m)
-constexpr float kParallelThreatExit  = 3600.f;   // 脱出威胁距离（迟滞，防边界抖动）(m)
+// 主力舰对炮距离应在 10km+ 级别；威胁距离取更大，进入后滑行迎弹。
+constexpr float kParallelDist   = 12000.f;  // 舷侧站位/对炮距离 (m)
+constexpr float kParallelThreatRange = 14000.f;  // 进入威胁距离：此后滑行迎弹 (m)
+constexpr float kParallelThreatExit  = 15500.f;  // 脱出威胁距离（迟滞，防边界抖动）(m)
 
 constexpr unsigned kRngSeed     = 20260926u;
 
