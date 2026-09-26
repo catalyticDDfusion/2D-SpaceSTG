@@ -58,16 +58,13 @@ struct ShipHardware {
     bool hasEngine = false;
     int  engineModuleId = -1;
 
-    // ── 尾焰锚点（role==Nozzle）──
-    // 装配期从模块几何推导尾缘锚点（静态）; 无 Nozzle 模块 → 实体回退船中心。
+    // ── 喷管锚点（role==Nozzle，均为【安装朝向】静态值；矢量偏转由 ShipEntity 读取时叠加）──
+    //    无 Nozzle 模块 → 实体回退船中心。装配期从模块几何推导。
     int nozzleModuleId = -1;
     sf::Vector2f nozzleTailLocal{0.f, 0.f};  // 尾缘中心 (装甲局部坐标)
     sf::Vector2f nozzleTailAxis{0.f, 1.f};   // 尾缘外法向单位 (装甲局部坐标)
     float        nozzleTailHalfWidth = 0.f;  // 尾缘半宽 (几何宽度/2)
-
-    // 矢量摆动枢轴 = 顶边中点（装甲局部坐标），不是模块几何中心。
-    //   物理含义 = 喉部铰点（与引擎对接的那一面），喷管绕它摆、尾缘甩出去。
-    //   ★ 尾焰方向 nozzleTailAxis 仍为【安装朝向】，不随矢量偏转（尚未接线）。
+    // 矢量摆动枢轴 = 顶边中点（喉部铰点，非几何中心）：喷管绕它摆、尾缘甩出去。
     sf::Vector2f nozzlePivotLocal{0.f, 0.f};
     // ── 已安装能力 + 交战规则 ──
     ShipCapabilities installedCaps;
@@ -80,19 +77,14 @@ struct ShipHardware {
                       const ShipConfig& cfg, int ownerType);
 
     // ── 装甲分辨率（★ 生成时常数，不进配置文件；与 Build 里的 collisionHealth 同类）──
-    //   两种阵营都是“每片甲 100 块”：玩家细（1m 段 / 0.01m 块），敌舰粗（10m 段 / 0.1m 块）。
-    //   编辑器预览不参与模拟 → 统一用粗规格（甲片少 10 倍；rebuildPreview 每次编辑都跑）。
-    static constexpr float kPlayerSegLen_m  = 1.f;
-    static constexpr float kPlayerBlockW_m  = 0.01f;
-    static constexpr float kEnemySegLen_m   = 10.f;
-    static constexpr float kEnemyBlockW_m   = 0.1f;
-    static constexpr float kPreviewSegLen_m = kEnemySegLen_m;
-    static constexpr float kPreviewBlockW_m = kEnemyBlockW_m;
+    //   ★ 2026-09-26：不再按阵营分档 —— 玩家 / 敌舰 / 编辑器预览全部共用同一规格
+    //   （每片甲 100 块：1 m 段 / 0.01 m 块）。
+    static constexpr float kSegLen_m = 1.f;
+    static constexpr float kBlockW_m = 0.01f;
 
     // 装甲几何装配（层 + 段 + 模块）——Build 的前半段。
-    // 编辑器预览与 Build 共用（形状所见即所得；网格密度由调用方给的规格决定）。
-    static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg,
-                                   float blockWidth_m, float segLen_m);
+    // 编辑器预览与 Build 共用（形状所见即所得；分辨率固定取 kSegLen_m / kBlockW_m）。
+    static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
 
     // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);

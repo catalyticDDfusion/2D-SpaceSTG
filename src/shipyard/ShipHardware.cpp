@@ -73,10 +73,9 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
 // BuildArmorGeometry — 装甲几何装配（Build 前半段，编辑器预览共用）
 // ============================================================
 
-void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg,
-                                      float blockWidth_m, float segLen_m) {
-    armor.SetBlockWidth(blockWidth_m);
-    armor.SetSegmentLen(segLen_m);
+void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg) {
+    armor.SetBlockWidth(kBlockW_m);
+    armor.SetSegmentLen(kSegLen_m);
     // ★ 装配不变量: 装甲层 id = cfg.layers 下标 (按序 AddLayer, 无过滤/重排)。
     //   编辑器选中层高亮(m_selLayers 存 cfg 下标)与运行时装甲板 layerId 依赖此一一对应。
     for (size_t li = 0; li < cfg.layers.size(); ++li) {
@@ -111,11 +110,8 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.combat = cfg.combat;
     out.installedCaps = DeriveInstalled(cfg);
 
-    // ── 装甲几何（分辨率按阵营，与下面的碰撞韧性同源；不进配置文件）──
-    const bool isPlayer = (ownerType == 0);
-    BuildArmorGeometry(armor, cfg,
-                       isPlayer ? kPlayerBlockW_m : kEnemyBlockW_m,
-                       isPlayer ? kPlayerSegLen_m : kEnemySegLen_m);
+    // ── 装甲几何（分辨率 = 全船统一的生成时常数；不进配置文件）──
+    BuildArmorGeometry(armor, cfg);
 
     // ── 船-船碰撞韧性: 玩家薄壳(1次撞塌) / 敌舰厚壳(10次) ──
     {

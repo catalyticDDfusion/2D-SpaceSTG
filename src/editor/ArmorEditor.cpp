@@ -260,10 +260,19 @@ void ArmorEditor::layoutArmorEditor() {
     m_statusY = y;
 }
 
-void ArmorEditor::updateWeightLabels(const ShipConfigIO::ShipDocument& doc) {
+void ArmorEditor::updateWeightLabels(const ShipConfigIO::ShipDocument& doc,
+                                     const std::vector<ArmorPlate>& plates) {
     const auto& layers = doc.cfg.layers;
+    // 每层质量 = 该层船壳甲片质量之和（唯一实现见 ArmorPlateMassKg）——
+    // 模块甲片不计（运行时也不计），层 id = cfg.layers 下标（= 甲片 layerId 不变量）。
+    std::vector<float> layerMass(layers.size(), 0.f);
+    for (const auto& p : plates) {
+        if (p.moduleId >= 0) continue;
+        if (p.layerId < 0 || p.layerId >= static_cast<int>(layerMass.size())) continue;
+        layerMass[static_cast<size_t>(p.layerId)] += ArmorPlateMassKg(p);
+    }
     for (size_t i = 0; i < layers.size() && i < m_weightLabels.size(); ++i)
-        m_weightLabels[i].setText("Mass " + ValueParse::formatFloat(ArmorLayerMassKg(layers[i])) + " kg");
+        m_weightLabels[i].setText("Mass " + ValueParse::formatFloat(layerMass[i]) + " kg");
 }
 
 void ArmorEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) {

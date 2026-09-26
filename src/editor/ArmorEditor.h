@@ -49,7 +49,9 @@ public:
     void layout(sf::Vector2f winSize);              // 按窗口尺寸重排（resize 用）
     void render(sf::RenderWindow& window);
 
-    void updateWeightLabels(const ShipConfigIO::ShipDocument& doc);  // 会话重建预览后刷新
+    // 会话重建预览后刷新。每层质量 = 预览甲片按 layerId 求和（与运行时 ArmorPlateMassKg 同口径）
+    void updateWeightLabels(const ShipConfigIO::ShipDocument& doc,
+                            const std::vector<ArmorPlate>& plates);
     bool consumeNeedsPreview();                     // 会话在事件尾部轮询
     const std::vector<int>& selectedLayers() const { return m_selLayers; }  // 预览高亮
     float statusY() const { return m_statusY; }     // 状态行 y（面板内容底部，会话绘制用）

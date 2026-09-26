@@ -1,5 +1,6 @@
 #include "ShipShipCollision.h"
 #include "../core/Body.h"
+#include "../core/Constants.h"    // Const::PI（deg→rad）
 #include "../system/armor/ArmorSystem.h"
 #include "../system/armor/ArmorCollision.h"  // LineSegmentIntersect / HitResult
 #include <SFML/System/Vector2.hpp>
@@ -57,19 +58,11 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
             // AABB 粗筛
             if (!aa->GetAABB().findIntersection(ab->GetAABB()).has_value()) continue;
 
-            // 接近门 + 相对速度（A 相对 B）
-            sf::Vector2f relPos = B->getPosition() - A->getPosition();
-            sf::Vector2f relVel = A->getVelocity() - B->getVelocity();
-            if (relPos.x * relVel.x + relPos.y * relVel.y <= 0.f) continue;  // 分离/未靠近 → 跳过
-            float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
-            if (relSpeed < 1e-3f) continue;
-
             // ── 逐对甲片求交，聚合接触点（只读，不塌板）──
             sf::Vector2f contactSum(0.f, 0.f);
             int nContacts = 0;
             Manifold mf;
             mf.a = A; mf.b = B;
-            mf.vn = -relSpeed;
             auto& pPlates = aa->GetPlates();
             auto& ePlates = ab->GetPlates();
             for (int pi = 0; pi < static_cast<int>(pPlates.size()); ++pi) {
@@ -93,7 +86,23 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
             if (nContacts == 0) continue;
 
             mf.contact = contactSum / static_cast<float>(nContacts);
-            mf.normal  = -relVel / relSpeed;   // 反冲法线（推开 a 的方向）
+
+            // 接触点相对速度：v_p = v_cm + ω×(p−cm)。反作用力必须用【接触点】速度，
+            // 只取质心平动会漏掉自转贡献（自转相切/自转顶撞时力为 0 或方向错）。
+            auto vAt = [](Body* o, sf::Vector2f p) {
+                const float w = o->getAngularVelocity() * (Const::PI / 180.f);  // deg/s → rad/s
+                sf::Vector2f r = p - o->getPosition();
+                return o->getVelocity() + sf::Vector2f(-w * r.y, w * r.x);
+            };
+            sf::Vector2f relVel = vAt(A, mf.contact) - vAt(B, mf.contact);
+            // 接近门：A 相对 B 沿质心连线分离 → 跳过（否则法线反向会把两船吸到一起）
+            sf::Vector2f relPos = B->getPosition() - A->getPosition();
+            if (relPos.x * relVel.x + relPos.y * relVel.y <= 0.f) continue;
+            float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
+            if (relSpeed < 1e-3f) continue;
+
+            mf.vn     = -relSpeed;
+            mf.normal = -relVel / relSpeed;   // 反冲法线（推开 a 的方向）
             manifolds.push_back(std::move(mf));
         }
     }

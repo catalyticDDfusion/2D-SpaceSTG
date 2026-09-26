@@ -29,7 +29,9 @@ enum class ModuleType : uint8_t {
 //   （ArmorSystem::IsPlateFatalToModule；被命中路径 / CrumplePlate / FlushFrameImpulse 共用）。
 //   各类模块只是取不同的数（每类一个独立旋钮，便于单独调）：
 inline float FragileBreachThreshold()     { return 0.05f; }  // 反应堆(PowerGen)：等离子体系统, 破甲即失效
-inline float TankBreachThreshold()        { return 0.10f; }  // 储罐(PowerStorage)：破甲一成即泄漏
+inline float TankBreachThreshold()        { return 0.20f; }  // 储罐(PowerStorage)：破甲一成即泄漏
+// ★ 2026-09-26：储罐阈值 0.10 → 0.20（上面旧注释"一成"已作废，现为两成；旧注释保留不改）。
+//   喷管 NozzleBreachThreshold 仍是独立的 0.10，未受影响。
 inline float NozzleBreachThreshold()      { return 0.10f; }  // 喷管(Propulsion)：与储罐同档
 inline float SolidModuleBreachThreshold() { return 0.50f; }  // 实体结构模块：装甲被打掉一半才失效
 
@@ -142,7 +144,7 @@ struct ArmorPlate {
 struct HullSection {
     float yStart, yEnd;       // 纵向范围 (船头=负)
     float wStart, wEnd;       // 全宽范围 (BuildHull 取半宽 ±w/2 生成左右侧缘板)
-    // segments 不配置：BuildHull 按装配时注入的段长（玩家 1m / 敌人 10m）向上取整推导。
+    // segments 不配置：BuildHull 按装配时注入的段长（全船统一 1m）向上取整推导。
     //   零高段（yStart==yEnd）= 横向截面：生成一条水平甲片（跨度 ±max(wStart,wEnd)/2，
     //   按 armorSegmentLen 细分），用于表达平头/平尾/水平切面，不再是两根零长侧腿。
     //   尖头由侧腿随宽度收敛到 0 自然成形，无需零高段。尾部默认不封口（喷管/排气/尾焰需开口）。
