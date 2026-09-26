@@ -37,10 +37,9 @@ public:
     void AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
                          const Material* mat, float thickness);
     void BuildModules(const std::vector<ModuleSpec>& specs);
-    // 就地覆写某模块全部甲片的端点（顺序 = 建片顺序 = AddModulePlates 的边顺序）。
-    // ★ 仅适用于【刚体旋转】这类保长变形：length/blocks/destroyedBlocks 原地继续有效
-    //   （损伤逐块精确保留），且不增删甲片 ⇒ m_plates 布局与所有 plateIdx 不变。
-    //   顶点数 ≠ 该模块甲片数时不动几何（防顶点顺序错配）。
+    // 就地覆写某模块全部甲片的端点（顺序 = AddModulePlates 的边顺序；顶点数不符则不动几何）。
+    // ★ 仅限【保长变形】（刚体旋转）：length/blocks/destroyedBlocks 原地继续有效
+    //   （损伤逐块保留），且不增删甲片 ⇒ m_plates 布局与所有 plateIdx 不变。
     void SetModulePlatePoints(int moduleId, const std::vector<sf::Vector2f>& pts);
     void DestroyModule(int moduleId);
     bool IsModuleDestroyed(int moduleId) const;

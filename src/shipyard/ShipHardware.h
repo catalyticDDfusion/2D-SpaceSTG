@@ -58,16 +58,13 @@ struct ShipHardware {
     bool hasEngine = false;
     int  engineModuleId = -1;
 
-    // ── 尾焰锚点（role==Nozzle）──
-    // 装配期从模块几何推导尾缘锚点（静态）; 无 Nozzle 模块 → 实体回退船中心。
+    // ── 喷管锚点（role==Nozzle，均为【安装朝向】静态值；矢量偏转由 ShipEntity 读取时叠加）──
+    //    无 Nozzle 模块 → 实体回退船中心。装配期从模块几何推导。
     int nozzleModuleId = -1;
     sf::Vector2f nozzleTailLocal{0.f, 0.f};  // 尾缘中心 (装甲局部坐标)
     sf::Vector2f nozzleTailAxis{0.f, 1.f};   // 尾缘外法向单位 (装甲局部坐标)
     float        nozzleTailHalfWidth = 0.f;  // 尾缘半宽 (几何宽度/2)
-
-    // 矢量摆动枢轴 = 顶边中点（装甲局部坐标），不是模块几何中心。
-    //   物理含义 = 喉部铰点（与引擎对接的那一面），喷管绕它摆、尾缘甩出去。
-    //   ★ 尾焰方向 nozzleTailAxis 仍为【安装朝向】，不随矢量偏转（尚未接线）。
+    // 矢量摆动枢轴 = 顶边中点（喉部铰点，非几何中心）：喷管绕它摆、尾缘甩出去。
     sf::Vector2f nozzlePivotLocal{0.f, 0.f};
     // ── 已安装能力 + 交战规则 ──
     ShipCapabilities installedCaps;
