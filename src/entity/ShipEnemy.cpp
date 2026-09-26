@@ -53,7 +53,8 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     assembleFluidTanks();
 
     // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型）──
-    initMassModel(cfg, /*wheelDefaultNm=*/5e6f);
+    // wheelDefaultNm=0 → 自动推导轮扭矩 = 角加速度 × I（敌舰此前 5e6 太弱，几乎转不动）
+    initMassModel(cfg, /*wheelDefaultNm=*/0.f);
 
     // ★ 装甲世界位姿由构造期直接推导（不依赖“推进过一次”）——出生帧就会被渲染，
     //   而渲染读的就是这个位姿。活船下一次 updateKinematics 会照常覆盖它。

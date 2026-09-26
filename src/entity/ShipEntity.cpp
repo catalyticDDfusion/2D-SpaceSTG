@@ -43,10 +43,18 @@ void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
     m_maxAngAccel = cfg.angularAccel_dps2;
     dryMass = m_mass.build(armor.GetPlates(), cfg.structureMass_kg);   // 甲片表 = 质量真源
     recomputeMassFromFuel();       // 初始满罐 → 推满载质心/惯量
-    // 配置显式给出 reactionWheelTorque_Nm 则以其为准，否则用阵营默认（玩家 1e8 / 敌 5e6）
-    m_wheelTorque = (cfg.reactionWheelTorque_Nm > 0.f)
-        ? cfg.reactionWheelTorque_Nm
-        : wheelDefaultNm;
+    // 轮扭矩来源优先级：
+    //   ① 配置显式 reactionWheelTorque_Nm > 0 → 用它；
+    //   ② wheelDefaultNm > 0 → 阵营默认（玩家 1e8 / 敌以前 5e6）；
+    //   ③ wheelDefaultNm <= 0 → 【自动推导】：使满载舰恰好达到配置角加速度
+    //      α = τ/I ⇒ τ = α_rad · I_full。（配置注释早就承诺的语义，此前未实现。）
+    if (cfg.reactionWheelTorque_Nm > 0.f) {
+        m_wheelTorque = cfg.reactionWheelTorque_Nm;
+    } else if (wheelDefaultNm > 0.f) {
+        m_wheelTorque = wheelDefaultNm;
+    } else {
+        m_wheelTorque = m_maxAngAccel * (Const::PI / 180.f) * getMomentOfInertia();
+    }
 }
 
 // ============================================================
