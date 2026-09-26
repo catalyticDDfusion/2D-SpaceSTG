@@ -118,7 +118,7 @@ const std::vector<LevelDef> &allLevels() {
             {
                 // 旗舰队（Flag → 同航战）
                 {"enemy_gunship", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_gunship", sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
                 // 支援队（Support → 飞掠）
                 {"enemy_remake", sf::Vector2f(21000.f, 700.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
                 {"enemy_remake", sf::Vector2f(21000.f, 100.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
