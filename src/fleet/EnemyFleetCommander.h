@@ -39,11 +39,10 @@ private:
         float orbitDir    = 1.f;      // +1 / -1
         float theta       = 0.f;      // 当前环绕角
 
-        // Flythrough
-        bool  ftPastDanger = false;   // 是否已进入过危险区（区分接近/脱离）
-
-        // MissileRun
-        bool  mslPast = false;        // 是否已越过玩家（区分突击/脱离）
+        // Flythrough（飞掠 / 导弹突击；带弹船顺带丢弹）
+        sf::Vector2f ftRunDir{1.f, 0.f};  // ★ 突击航向：进入突击时【锁定】，之后直线飞过
+        bool         ftRunInit = false;   // 本波是否已锁定航向
+        bool         ftPast    = false;   // 是否已越过玩家（转脱离减速）
 
         // Parallel
         sf::Vector2f parallelOffset{0.f, 0.f};  // 相对玩家的舷侧站位（世界系固定偏移）

@@ -13,18 +13,10 @@ constexpr float kOrbitRadiusMax = 1800.f;   // 环绕半径上限 (m)
 constexpr float kOrbitOmegaMin  = 0.08f;    // 环绕角速度下限 (rad/s)
 constexpr float kOrbitOmegaMax  = 0.25f;    // 环绕角速度上限 (rad/s)
 
-// ── Flythrough（飞掠）──
-constexpr float kFlyDangerRange = 3000.f;   // 危险距离：主武器射程（占位）(m)
+// ── Flythrough（飞掠 / 导弹突击）──
 constexpr float kFlyCruiseSpeed = 400.f;    // 朝玩家的巡航接近速度 (m/s)
+constexpr float kFlyPassOffset  = 2000.f;   // 偏移飞掠的横向 miss 距离 (m)
 constexpr float kFlyResetSpeed  = 30.f;     // 脱离减速到此相对速度以下 → 重置再冲 (m/s)
-
-// ── MissileRun（导弹突击飞掠）──
-// 朝目标(带提前量)加速 → 到射程内丢弹 → 偏移一点飞过 → 脱离减速。
-constexpr float kMslLeadTime    = 15.f;     // 瞄准点提前时间 (s)：leadPoint = player + playerVel·t
-constexpr float kMslPassOffset  = 3000.f;   // 偏移飞掠的横向miss距离 (m)
-constexpr float kMslSpeed       = 400.f;    // 相对玩家的突击速度 (m/s)
-constexpr float kMslLaunchRange = 15000.f;  // 进入此距离开始丢弹 (m)
-constexpr float kMslResetSpeed  = 30.f;     // 脱离减速到此相对速度以下 → 重置 (m/s)
 
 // ── Parallel（同航战）──
 // 站位在玩家舷侧并保持；相对速度带"接近+横向"，用前向锥约束禁反向/横船。
@@ -46,7 +38,7 @@ FleetIntent intentForRole(FleetRole role) {
     case FleetRole::Flag:    return FleetIntent::Parallel;
     case FleetRole::Core:    return FleetIntent::Parallel;
     case FleetRole::Screen:  return FleetIntent::Orbit;
-    case FleetRole::Support: return FleetIntent::MissileRun;
+    case FleetRole::Support: return FleetIntent::Flythrough;
     }
     return FleetIntent::Orbit;
 }
@@ -65,7 +57,8 @@ void EnemyFleetCommander::randomize(Plan& p) {
     p.orbitDir    = (uni(m_rng) < 0.5f) ? 1.f : -1.f;
     p.theta       = uni(m_rng) * Const::TWO_PI;
 
-    p.ftPastDanger = false;
+    p.ftRunInit = false;
+    p.ftPast    = false;
 
     p.parallelCrossSign = (uni(m_rng) < 0.5f) ? 1.f : -1.f;
     const float a = uni(m_rng) * Const::TWO_PI;
@@ -107,33 +100,9 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.standoff  = p.orbitRadius;
 
         } else if (p.intent == FleetIntent::Flythrough) {
-            // 速度指令式飞掠：朝玩家方向飞（不抢跑），滑行迎弹，脱离后反向加速。
-            o.anchor = states[i].centroid;   // 位置锚点=舰队自身（无位置拉扯，避免落后于锚点）
-            o.facing = dir;
-            o.anchorAccel = sf::Vector2f(0.f, 0.f);
-
-            if (dist <= kFlyDangerRange) {
-                // 危险区：滑行迎弹（不推进）
-                p.ftPastDanger = true;
-                o.anchorVel = states[i].meanVelocity;
-                o.coast     = true;
-            } else if (!p.ftPastDanger) {
-                // 接近：以相对玩家的巡航速度朝玩家飞
-                o.anchorVel = world.playerVel + dir * kFlyCruiseSpeed;
-                o.coast     = false;
-            } else {
-                // 脱离：目标速度=玩家速度（反向加速减速）
-                o.anchorVel = world.playerVel;
-                o.coast     = false;
-                const sf::Vector2f relV = states[i].meanVelocity - world.playerVel;
-                if (std::sqrt(relV.x * relV.x + relV.y * relV.y) < kFlyResetSpeed)
-                    p.ftPastDanger = false;   // 已减速 → 准备下一波
-            }
-            o.standoff = kFlyDangerRange;
-
-        } else if (p.intent == FleetIntent::MissileRun) {
-            // 导弹突击飞掠：朝目标(带提前量)加速 → 射程内丢弹 → 偏移飞过 → 脱离减速。
-            // 导弹继承母舰速度 ⇒ 母舰朝目标方向的速度越大，导弹初始几何/射程越好。
+            // 飞掠 / 导弹突击（同一回事：带弹船飞掠的目的之一就是丢弹）。
+            // ★ 进入突击时【锁定航向】后直线飞过——不每帧重算"朝向玩家"，
+            //   否则越过玩家瞬间方向翻转 → 疯狂前后转身加减速。
             const sf::Vector2f relV = states[i].meanVelocity - world.playerVel;
             const bool separating = (toPlayer.x * (world.playerVel.x - states[i].meanVelocity.x)
                                    + toPlayer.y * (world.playerVel.y - states[i].meanVelocity.y)) < 0.f;
@@ -141,30 +110,33 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.anchor      = states[i].centroid;
             o.anchorAccel = sf::Vector2f(0.f, 0.f);
 
-            if (p.mslPast) {
-                // 已越过 → 脱离减速；停稳后重置准备下一波
+            if (p.ftPast) {
+                // 脱离：目标速度=玩家速度（反向加速减速）；停稳后重置下一波
                 o.anchorVel   = world.playerVel;
-                o.facing      = dir;
+                o.facing      = p.ftRunDir;
                 o.coast       = false;
                 o.forwardCone = false;
                 o.weaponsFree = false;
-                if (std::sqrt(relV.x * relV.x + relV.y * relV.y) < kMslResetSpeed)
-                    p.mslPast = false;
+                if (std::sqrt(relV.x * relV.x + relV.y * relV.y) < kFlyResetSpeed) {
+                    p.ftPast    = false;
+                    p.ftRunInit = false;   // 重新锁定下一波航向
+                }
             } else {
-                // 突击：瞄准"玩家+提前量"，再横向偏移一个 miss 距离 → 从旁边飞过
-                const sf::Vector2f leadPoint = world.playerPos + world.playerVel * kMslLeadTime;
-                const sf::Vector2f perp(-dir.y, dir.x);
-                const sf::Vector2f aimPoint = leadPoint + perp * (kMslPassOffset * p.parallelCrossSign);
-                const sf::Vector2f runDir = norm(aimPoint - states[i].centroid);
-
-                o.anchorVel   = world.playerVel + runDir * kMslSpeed;
-                o.facing      = runDir;
+                // 突击：进入时锁定航向 = 瞄准玩家 + 横向偏移一个 miss 距离
+                if (!p.ftRunInit) {
+                    const sf::Vector2f perp(-dir.y, dir.x);
+                    const sf::Vector2f aimPoint = world.playerPos + perp * (kFlyPassOffset * p.parallelCrossSign);
+                    p.ftRunDir  = norm(aimPoint - states[i].centroid);
+                    p.ftRunInit = true;
+                }
+                o.anchorVel   = world.playerVel + p.ftRunDir * kFlyCruiseSpeed;
+                o.facing      = p.ftRunDir;
                 o.coast       = false;
                 o.forwardCone = false;
-                o.weaponsFree = (dist <= kMslLaunchRange);   // 到射程内才丢弹
-                if (separating) p.mslPast = true;            // 越过 → 转脱离
+                o.weaponsFree = true;              // 突击段可丢弹（其余门控照旧）
+                if (separating) p.ftPast = true;   // 越过 → 转脱离
             }
-            o.standoff = kMslPassOffset;
+            o.standoff = kFlyPassOffset;
 
         } else {
             // Parallel（同航战）：站位在玩家舷侧；相对速度 = 接近 + 横向（不严格为 0）。
