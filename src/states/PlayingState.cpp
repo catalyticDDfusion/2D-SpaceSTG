@@ -2,6 +2,7 @@
 #include "../world/music.h"
 #include "Utility.h"
 #include "GameSettings.h"
+#include "TimeScale.h"
 #include "../world/effects.h"
 #include "../world/EntityCleanup.h"
 #include "../world/FireControl.h"
@@ -51,6 +52,7 @@ PlayingState::PlayingState() {
 // ============================================================
 
 void PlayingState::onEnter() {
+    TimeScale::getInstance().reset();   // 每局从 1x 开始
     initWorld();
 }
 
@@ -241,6 +243,11 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_playerInvincible = !m_playerInvincible;
             std::cout << "[Cheat] player invincible = "
                       << (m_playerInvincible ? "ON" : "OFF") << "\n";
+        }
+        // T：时间加速 1→2→4→8→1（快进；物理按整数子步，稳定）
+        if (key->code == sf::Keyboard::Key::T) {
+            TimeScale::getInstance().cycle();
+            std::cout << "[TimeScale] x" << TimeScale::getInstance().steps() << "\n";
         }
         if (key->code == sf::Keyboard::Key::Escape && m_onPause) {
             MusicPlayer::getInstance().pause();
