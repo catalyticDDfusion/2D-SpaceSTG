@@ -18,6 +18,7 @@
 #include "../world/effects.h"
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
+#include "../fleet/FleetForce.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../levels/LevelDef.h"
 #include "../levels/LevelSession.h"
@@ -87,6 +88,11 @@ private:
     // ── Cmd 层 ──
     PlayerCmd m_playerCmd;
     EnemyCmd  m_enemyCmd;
+
+    // ── 舰队层（敌方）──
+    // 平铺舰队集合 + 抽象决策者。成员由关卡编组装配（spawnEnemies）；
+    // 决策者当前为空 → update() 只走 seam，不改变任何行为。
+    FleetForce m_enemyFleets;
 
     // ── 世界表现系统 ──
     BloomRenderer         m_bloom;

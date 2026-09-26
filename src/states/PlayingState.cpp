@@ -134,6 +134,13 @@ void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
     m_world.enemies.clear();
     m_world.enemyCfgDocs.clear();
     m_world.enemyCfgDocs.resize(level.enemies.size());
+
+    // ── 舰队编组：关卡定义各舰队（id + 职能初值），成员由 spawn.fleetId 归属 ──
+    // 开局后成员固定；职能运行期可变（变更规则留接口）。
+    m_enemyFleets.clear();
+    for (const Levels::LevelFleet& lf : level.fleets)
+        m_enemyFleets.addFleet(lf.id, lf.role);
+
     for (std::size_t i = 0; i < level.enemies.size(); ++i) {
         const Levels::LevelSpawn& spawn = level.enemies[i];
         ShipConfigIO::ShipDocument& doc = m_world.enemyCfgDocs[i];
@@ -145,6 +152,16 @@ void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
         // 敌舰火控锁定玩家 —— ASM 投送的目标来源（triggerASM 要求 m_lockedShip）。
         // 玩家死亡只变残骸不 erase，指针长期有效；玩家死后 triggerASM 由 isDead 自行拦下。
         m_world.enemies.back().fireControl().lockShip(m_world.player.get());
+
+        // 入编：本舰下标（enemies 列表只追加不删除，故整局稳定）
+        if (spawn.fleetId >= 0) {
+            const int enemyIndex = static_cast<int>(m_world.enemies.size()) - 1;
+            if (Fleet* fleet = m_enemyFleets.findFleet(spawn.fleetId))
+                fleet->addMember(enemyIndex);
+            else
+                std::cerr << "[Fleet] unknown fleetId " << spawn.fleetId
+                          << " on enemy " << i << "\n";
+        }
     }
 
     // 先绑首舰，保证首帧 update 的按舰重绑之前已有有效能力集。
@@ -164,6 +181,8 @@ void PlayingState::destroyWorld() {
     m_world.fragments.clear();
     m_world.missiles.clear();
     m_world.bulletId = 0;
+
+    m_enemyFleets.clear();   // 舰队编组随世界重建清空（决策者保留）
 
     SoundEffectPlayer::getInstance().stopAllEffect();
 }
@@ -321,6 +340,10 @@ void PlayingState::update(float deltaTime) {
             playerCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
         results.insert(results.end(), fireRes.begin(), fireRes.end());
     }
+
+    // 舰队层：① 职能变更（预留 seam）② 决策者统一下令。
+    // 当前无决策者 → 空转，不改变任何行为；下一轮接入决策律后在此产出 FleetOrder。
+    m_enemyFleets.update(deltaTime);
 
     // 4. 敌人: EnemyCmd → 意图 → 物理阶段准备 → 开火。
     //    残骸不执行（位姿漂移同样由帧末 updateKinematics 统一推进）。

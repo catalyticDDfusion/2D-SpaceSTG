@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include <vector>
+#include "../fleet/FleetTypes.h"   // FleetRole（关卡编组用）
 
 // ============================================================
 // LevelDef — 关卡定义（硬编码数据表）
@@ -35,6 +36,7 @@ struct LevelSpawn {
     sf::Vector2f pos;        // 世界坐标（Body 构造位置）
     sf::Vector2f vel;        // 初速 (m/s) —— Body 构造函数参数
     float        angleDeg;   // 初始朝向(度): 0 = 船头朝 +x(屏幕右), 正值 = 屏幕顺时针(y 向下)
+    int          fleetId = -1;   // ★ 追加字段：所属舰队 id；-1 = 不入编（散兵）
 };
 
 // ── 条件类型 ──
@@ -78,6 +80,13 @@ struct LevelInit {
     bool reactorHotStart = false;
 };
 
+// ── 关卡舰队条目（编组定义）──
+// 成员来源：enemies[i].fleetId == 本 id 的生成项。职能由关卡指定初值。
+struct LevelFleet {
+    int       id;              // 舰队 id（enemies[i].fleetId 引用它）
+    FleetRole role = FleetRole::Core;
+};
+
 // ── 关卡 ──
 // ★ 本表按【位置聚合初始化】书写：新增字段一律追加在末尾，
 //   既有关卡条目省略即取默认值（在中间插入会静默错位）。
@@ -90,6 +99,9 @@ struct LevelDef {
     std::vector<Condition>  steps;     // track 1：有序教学步骤，可空
     std::vector<Condition>  endConds;  // track 2：结束判定，空 = 无独立结束判定
     LevelInit    init;                 // ★ 初始化选项（末尾追加，可省略）
+    // ★ 舰队编组（末尾追加）。每支舰队的 id + 职能；成员由 enemies[i].fleetId 指定。
+    //   开发者手工编组，开局后成员固定；职能运行期可变（规则留接口）。
+    std::vector<LevelFleet> fleets;
 };
 
 // 全部关卡表。函数内静态：首次调用时构造，规避静态初始化顺序问题；
