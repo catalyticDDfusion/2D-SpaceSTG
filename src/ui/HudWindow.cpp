@@ -68,6 +68,12 @@ void HudWindow::update(float dt) {
         m_foldT = std::max(target, m_foldT - step);
 }
 
+// 当前【动画中】的整框高度 = boxRect().size.y（折叠插值已含在内）。
+// 外层按它推进纵向堆叠的 y，于是折叠/展开时后面的条目会平滑跟随。
+float HudWindow::frameHeight() const {
+    return boxRect().size.y;
+}
+
 // 拖动松手：框边距窗口边缘 < HUD_SNAP_DISTANCE 时吸附到该边（中间不吸附）
 void HudWindow::snapToEdges(const sf::RenderWindow& window) {
     const sf::FloatRect box = boxRect();
@@ -91,7 +97,16 @@ void HudWindow::snapToEdges(const sf::RenderWindow& window) {
 // ── 事件 ──
 
 void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
-    const sf::Vector2i mp = sf::Mouse::getPosition(window);
+    (void)window;
+    // ★ 鼠标坐标一律取【事件自带】的 position，而不是 sf::Mouse::getPosition()：
+    //   事件坐标说的是"这一次点击落在哪"，与"处理时 OS 指针在哪"未必相同
+    //   （合成事件；或事件排队期间指针已经移开）。WeaponSelectBox 与车钟都是按事件
+    //   坐标命中的，这里统一成同一口径 —— 顺带让命令行合成点击（--click）能驱动本窗口。
+    sf::Vector2i mp;
+    if (const auto* e1 = event.getIf<sf::Event::MouseButtonPressed>())       mp = e1->position;
+    else if (const auto* e2 = event.getIf<sf::Event::MouseButtonReleased>()) mp = e2->position;
+    else if (const auto* e3 = event.getIf<sf::Event::MouseMoved>())          mp = e3->position;
+    else return;   // 非鼠标事件与本窗口无关
     const sf::Vector2f mouse(static_cast<float>(mp.x), static_cast<float>(mp.y));
 
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
@@ -104,6 +119,14 @@ void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
             // 锁按钮 → 切换锁定/解锁
             if (lockRect().contains(mouse)) {
                 m_locked = !m_locked;
+                return;
+            }
+            // 标题栏整条 → 折叠/展开。
+            // ★ 原来只有右侧 12px 的小三角可点；需求②要的是"点一下才展开"，
+            //   整条可点比那个小三角好按得多。放在锁按钮【之后】，
+            //   因此点锁仍然是切锁、不会误触折叠。
+            if (titleBarRect().contains(mouse)) {
+                m_collapsed = !m_collapsed;
                 return;
             }
             // 未锁定时，框内其余处 → 拖动整块

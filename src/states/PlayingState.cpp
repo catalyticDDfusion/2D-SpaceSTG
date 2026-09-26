@@ -10,6 +10,7 @@
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
 #include "../levels/LevelDef.h"
+#include "../cmd/ClickScript.h"   // 命令行合成点击（--click）
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -118,7 +119,9 @@ void PlayingState::spawnPlayer(const Levels::LevelDef& level) {
     // ★ 反应堆热启必须放在 ShipPlayer 构造【之后】：构造链里的
     //   m_propulsion.init() 会把引擎置回 SHUTDOWN，先设会被它盖掉。
     //   开启后跳过 STARTUP 冷堆爬升，首帧就是 FLANK 档满功率推力与尾焰。
-    if (level.init.reactorHotStart)
+    //   m_forceHotStart 来自命令行 --hotstart：关卡表是 static const 不可回写，
+    //   故用"取或"在本状态内覆盖（见 setForceHotStart）。
+    if (level.init.reactorHotStart || m_forceHotStart)
         m_world.player->m_propulsion.cmdHotFlank();
 
     m_playerCmd.bindCapabilities(m_world.player->getCapabilities());
@@ -236,11 +239,30 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_camera.zoomBy((mw->delta > 0) ? 0.9f : 1.1f);   // 限幅在 Camera 内
     }
 
-    // ★ 右键锁定/解锁敌舰；左键是开火（PlayerCmd::buildGunCmd 读 mouseLeft），
-    //   两者不再抢同一个键。命中缓存由渲染器在绘制时建立，故问它。
+    // ★ 左键单击 = 选定导弹目标（按指示）；按住左键仍是开火（PlayerCmd::buildGunCmd 读 mouseLeft）。
+    //   命中缓存由渲染器在绘制时建立，故问它。
+    //   ★ 这条链路其余部分本来就是通的：FireControl::triggerASM 只认 m_lockedShip，
+    //     ShipEntity 把 lc.target = orders.asmTarget 交给弹，EntityCleanup 在目标死亡时自动解锁。
+    //     所以这里改一个按钮，就等于"点选敌方目标作为导弹目标"整条功能。
+    //   ★ 与帮助文本一致：帮助里写的就是"鼠标左键 按住开火；单击可锁定光标下的敌舰"，
+    //     此前代码却在右键 —— 改到左键后，代码与文档终于对上了。
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-        if (mb->button == sf::Mouse::Button::Right && m_world.player && !m_world.player->isDead()) {
-            Body* clicked = m_renderer.hitTest(sf::Vector2i(mb->position.x, mb->position.y));
+        if (mb->button == sf::Mouse::Button::Left && m_world.player && !m_world.player->isDead()) {
+            const sf::Vector2i px(mb->position.x, mb->position.y);
+            Body* clicked = nullptr;
+
+            // ★ 先问【小地图】：点在小地图上的敌舰标记上就选它（按指示：只支持敌方舰船）。
+            //   小地图返回的是 enemies 序号（渲染器拿的是 const world，用序号绕开 const_cast），
+            //   这里在非 const world 上按序号取船。
+            const int idx = m_renderer.minimapHitTest(px);
+            if (idx >= 0) {
+                auto it = m_world.enemies.begin();
+                for (int k = 0; k < idx && it != m_world.enemies.end(); ++k) ++it;
+                if (it != m_world.enemies.end()) clicked = &(*it);
+            }
+            // 小地图没命中 → 退回世界视图的命中（原有行为：点屏幕上的敌舰也可选）
+            if (!clicked) clicked = m_renderer.hitTest(px);
+
             if (clicked && !clicked->isDead()) {
                 m_world.player->fireControl().lockShip(clicked);
             }
@@ -260,6 +282,23 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 // 更新
 // ============================================================
 
+// ============================================================
+// 命令行合成点击（--click）—— 把到点的脚本点击注入 handleEvent
+// ============================================================
+// ★ 走的是与真实鼠标点击【完全相同】的路径：handleEvent 里该做的世界右键命中、
+//   UI 转发、视图切换都照旧执行，只是事件来源不是窗口 pollEvent 而是这里合成。
+//   按下与抬起在同一帧成对发出：UI 命中多数发生在按下（WeaponSelectBox / 车钟），
+//   而 Button 类需要成对的按下+抬起才会触发 onClick。
+
+void PlayingState::injectScriptedClicks(float deltaTime) {
+    if (!m_window) return;
+    const std::vector<sf::Vector2i> due = ClickScript::getInstance().takeDue(deltaTime);
+    for (const sf::Vector2i& p : due) {
+        handleEvent(sf::Event(sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, p}), *m_window);
+        handleEvent(sf::Event(sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, p}), *m_window);
+    }
+}
+
 void PlayingState::update(float deltaTime) {
     if (!m_world.player) return;
 
@@ -274,6 +313,11 @@ void PlayingState::update(float deltaTime) {
         m_endPanel.update(deltaTime);   // 世界停摆，但仍推进面板飞入动画
         return;
     }
+
+    // ── 命令行合成点击（--click）──
+    //   在采集输入【之前】注入：本帧 handleEvent 推入的 UICommand 会被下面那次 drain
+    //   一并消费，与"真实事件先于 update"的时序一致。
+    injectScriptedClicks(deltaTime);
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
@@ -305,6 +349,13 @@ void PlayingState::update(float deltaTime) {
     playerCmd.gun.fireControl = true;
     playerCmd.gun.mode        = 0;
     playerCmd.gun.aimPos      = m_mouseWorld;
+
+    // ★ 点击 HUD 交互控件 / 小地图时不开火：左键开火是【轮询】的（PlayerCmd::buildGunCmd 读 mouseLeft），
+    //   而 UI 的按钮/列表点击不消费输入 —— 于是"点武器框选弹种"会顺手打出一发。
+    //   故鼠标压在交互控件【或小地图圆内】时，本帧显式撤掉扳机（推/转/油门等其余输入不受影响）。
+    //   ★ 小地图那一条曾是漏的：点小地图会开炮（而小地图又要用来点选目标）——两边必须都拦。
+    if (m_ui.capturesMouse(input.mousePixel) || m_renderer.capturesMinimap(input.mousePixel))
+        playerCmd.gun.fire = false;
 
     // 3. 玩家: 存活 → 意图 → 物理阶段准备 → 开火; 死亡 → 残骸(停指令/开火)。
     //    残骸的位姿惯性漂移由帧末 updateKinematics 照常推进。

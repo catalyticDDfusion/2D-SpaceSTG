@@ -18,11 +18,11 @@ BriefingPage::BriefingPage()
     m_title.setColor(LevelSelectLayout::BRIEF_TITLE);
 
     // 两个按钮：点击 → 走与键盘同一条回调路径（requestContinue / requestBack）
-    m_continueButton.setText("Continue");
+    m_continueButton.setText("继续");
     m_continueButton.setSize(sf::Vector2f(BTN_W, BTN_H));
     m_continueButton.setCallback([this]() { requestContinue(); });
 
-    m_backButton.setText("Back");
+    m_backButton.setText("返回");
     m_backButton.setSize(sf::Vector2f(BTN_W, BTN_H));
     m_backButton.setCallback([this]() { requestBack(); });
 }
