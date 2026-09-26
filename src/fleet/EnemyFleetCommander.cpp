@@ -135,6 +135,8 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.anchorAccel = sf::Vector2f(0.f, 0.f);
             o.facing      = -p.ftDir;       // 前进方向
             o.standoff    = 0.f;
+            // 危险区：滑行迎弹（不推进），脱离后 coast=false → 反向加速
+            o.coast = (p.ftS <= kFlyDangerRange && p.ftS >= -kFlyDangerRange);
         } else {
             // Parallel（同航战）：按"威胁距离"分两段，避免在边界附近像苍蝇一样反复修正。
             //   外段：同步相对速度 + 占据舷侧站位（主动接近/匹配）。
@@ -157,6 +159,7 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                 o.anchorVel   = states[i].meanVelocity;
                 o.anchorAccel = sf::Vector2f(0.f, 0.f);
                 o.facing      = norm(toPlayer);
+                o.coast       = true;   // ★ 单舰不推进（否则各舰相对均值修正 → 屁股对敌加速）
             }
             o.standoff = kParallelDist;
         }

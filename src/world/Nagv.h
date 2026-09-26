@@ -21,6 +21,7 @@ struct Station {
     sf::Vector2f pos{0.f, 0.f};
     sf::Vector2f vel{0.f, 0.f};
     sf::Vector2f accel{0.f, 0.f};
+    bool coast = false;   // 滑行/迎弹段：不推进（忽略 guidance），仅保持船头对敌
 };
 
 // ── 制导/姿态调参（常数集中处）──

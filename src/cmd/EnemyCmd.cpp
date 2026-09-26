@@ -48,12 +48,19 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                                 const Station& station, sf::Vector2f playerPos,
                                 float dt, ShipAiState& aiState) {
     // ── 1. 期望加速度：PD 追阵位（按本舰满油门加速度限幅）──
-    sf::Vector2f aDes = guidanceAccel(self.position, self.velocity, station,
-                                      self.maxAccel_mps2, m_tuning);
+    // ★ station.coast（滑行/迎弹段）：不推进——aDes 归零，仅保持船头对敌。
+    //   用于同航战"威胁距离内"与飞掠"危险区"：彻底停止速度修正，
+    //   杜绝"屁股对敌还在加速"（那是各舰相对舰队均值做修正造成的）。
+    sf::Vector2f aDes = station.coast
+        ? sf::Vector2f(0.f, 0.f)
+        : guidanceAccel(self.position, self.velocity, station,
+                        self.maxAccel_mps2, m_tuning);
 
     // ── 1b. 机动迟滞：防止 aDes 在死区边界反复横跳导致船头来回摆（"苍蝇"）──
     // 进入：> aDead；退出：< 0.4·aDead（滞回）。
-    {
+    if (station.coast) {
+        aiState.maneuvering = false;
+    } else {
         const float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
         if (!aiState.maneuvering) { if (aLen > m_tuning.aDead) aiState.maneuvering = true; }
         else                       { if (aLen < m_tuning.aDead * 0.4f) aiState.maneuvering = false; }
