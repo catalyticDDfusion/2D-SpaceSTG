@@ -104,8 +104,9 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             // ★ 进入突击时【锁定航向】后直线飞过——不每帧重算"朝向玩家"，
             //   否则越过玩家瞬间方向翻转 → 疯狂前后转身加减速。
             const sf::Vector2f relV = states[i].meanVelocity - world.playerVel;
+            // 正在远离 = d|玩家−质心|/dt > 0 = dot(r, 玩家速度 − 均速) > 0
             const bool separating = (toPlayer.x * (world.playerVel.x - states[i].meanVelocity.x)
-                                   + toPlayer.y * (world.playerVel.y - states[i].meanVelocity.y)) < 0.f;
+                                   + toPlayer.y * (world.playerVel.y - states[i].meanVelocity.y)) > 0.f;
 
             o.anchor      = states[i].centroid;
             o.anchorAccel = sf::Vector2f(0.f, 0.f);
