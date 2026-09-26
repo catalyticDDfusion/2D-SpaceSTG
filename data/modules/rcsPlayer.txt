@@ -14,7 +14,7 @@ color = 200,200,200
 type = Propulsion
 canCookoff = false
 [module.rcs]
-thrustPerNozzle = 1e+05
+thrustPerNozzle = 3e+05
 exhaustVelocity = 6000
 fluid = H2O
 nozzleCount = 3

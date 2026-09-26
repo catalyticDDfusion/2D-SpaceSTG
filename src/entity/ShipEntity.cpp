@@ -22,6 +22,7 @@ ShipEntity::ShipEntity(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
 // ── 装配器：装甲几何 + 子系统模块 + 能力 + 交战规则（ownerType 决定装甲形态/侧向）──
 void ShipEntity::buildHardware(const ShipConfig& cfg, int ownerType) {
     ShipHardware::Build(m_hardware, armor, cfg, ownerType);
+    m_rcs.init(&m_hardware.rcsNozzles, &m_fluid, &armor);
     initNozzleGimbal();   // 几何已就绪 → 采集喷管甲片顶点（相对枢轴）
 }
 
@@ -310,85 +311,30 @@ void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const
 }
 
 // ============================================================
-// 姿控力矩（★ RCS 取代动量轮）
+// 姿控力矩（玩家/敌舰共用；RCS 算法在 RcsSystem，未装 RCS 退回动量轮）
 // ============================================================
-namespace {
-
-// 力臂下限 (m)：低于它视为"力线穿过质心" —— 力矩 ≈ 0，但照样烧工质、还添净力，故不点火。
-constexpr float kRcsArmMin_m = 1.f;
-
-// RCS 死区 (deg/s)：本帧要求的【角速度修正量】α·dt 低于它就不点火。
-//   近零时若还强行满喷，会一直来回点（废工质 + 看着抖）；留一点残余角速度无所谓。
-constexpr float kRcsAngVelDeadband_dps = 0.1f;
-
-// RCS 尾焰起点半宽 = 模块半宽 × 1/2（RCS 焰本来就小，不做任何目视放大）。
-//   主发喷管不同 —— 整个出口就是喷流起点，故那边直接取模块半宽。
-constexpr float kRcsPlumeNearFrac = 0.5f;
-
-// 喷口力矩系数：本口满推力产生的绕 z 力矩 = coeff × F。
-//   τ = cross(r, F)，F = −dir·F ⇒ coeff = −cross(r, dir)；coeff > 0 ⇒ 产生 +τ（角度增大方向）。
-//   dir 是【喷流(排气)方向】（与 nozzleTailAxis 同口径），所以那个负号不能丢。
-float rcsArmCoeff(const ShipHardware::RcsNozzle& n, sf::Vector2f com) {
-    const sf::Vector2f r = n.localPos - com;
-    return -(r.x * n.localDir.y - r.y * n.localDir.x);
-}
-
-}  // namespace
 
 float ShipEntity::attitudeTorqueMax(float sign) const {
     if (!m_hardware.hasRcs) return m_wheelTorque;   // 未装 RCS → 旧固定扭矩源
-    float sum = 0.f;
-    for (const auto& n : m_hardware.rcsNozzles) {
-        if (n.moduleId < 0 || armor.IsModuleDestroyed(n.moduleId)) continue;
-        const float c = rcsArmCoeff(n, getComLocal());
-        if (c * sign > 0.f && std::abs(c) >= kRcsArmMin_m) sum += c * sign * n.thrust_N;
-    }
-    return sum;
+    return m_rcs.torqueMax(sign, getComLocal());
 }
 
 void ShipEntity::applyAttitudeTorque(float alphaDeg, float dt) {
     const float tauReq = alphaDeg * (Const::PI / 180.f) * getMomentOfInertia();
 
     if (!m_hardware.hasRcs) {
-        // 未装 RCS：固定扭矩源 + 上限 clamp（旧行为，逐位不变）
+        // 未装 RCS：固定扭矩源 + 上限 clamp
         applyTorque(std::clamp(tauReq, -m_wheelTorque, m_wheelTorque));
         return;
     }
-    if (tauReq == 0.f || dt <= 0.f) return;
-    // 死区：修正量太小 → 不修正。★ 按【修正量 α·dt】判而非 |ω|，否则从静止起步会被挡掉。
-    if (std::abs(alphaDeg) * dt < kRcsAngVelDeadband_dps) return;
-
-    const float sign   = (tauReq > 0.f) ? 1.f : -1.f;
-    const float tauMax = attitudeTorqueMax(sign);
-    if (tauMax <= 0.f) return;                                  // 该方向无可用喷口（全毁/力臂不达标）
-    const float k = std::min(1.f, std::abs(tauReq) / tauMax);   // 连续节流：远离目标 → 1
-
-    for (const auto& n : m_hardware.rcsNozzles) {
-        if (n.moduleId < 0 || armor.IsModuleDestroyed(n.moduleId)) continue;
-        if (n.thrust_N <= 0.f || n.ve_mps <= 0.f) continue;
-        const float c = rcsArmCoeff(n, getComLocal());
-        if (c * sign <= 0.f) continue;                          // 这口产生的力矩方向不对
-        if (std::abs(c) < kRcsArmMin_m) continue;               // 力臂太短
-
-        // 抽多少算多少（与主发 applyThrustFromFluid 同构）：耗尽 → 平滑衰减，不是二元开关
-        const float drawn = m_fluid.draw(n.fluid, n.thrust_N * k / n.ve_mps * dt);
-        if (drawn <= 0.f) continue;
-        const float thrust = (drawn / dt) * n.ve_mps;
-
-        // 施力：锚点/方向 装甲本地 → 世界；喷流方向取反 = 推力方向
-        const sf::Vector2f posW = armor.LocalToWorld(n.localPos);
-        sf::Vector2f dirW = armor.LocalToWorld(n.localPos + n.localDir) - posW;
-        const float len = std::hypot(dirW.x, dirW.y);
-        if (len < 1e-4f) continue;
-        dirW /= len;
-        applyForceAt(-dirW * thrust, posW);
-
-        // 尾焰：与主发同一条形状规格（梯形 + 批量模糊 + 加性合成）
-        //   起点半宽 = 模块半宽 × 1/2（见上面的常量）
-        if (m_exhaustFx && n.exitHalfWidth > 0.f)
-            m_exhaustFx->submit(MakeTrapezoidPlume(
-                posW, dirW, n.exitHalfWidth * kRcsPlumeNearFrac));
-    }
+    // 推进：RcsSystem 选组点火并抽工质；刚体效应由本层施加，尾焰由本层提交（执行层不碰渲染）。
+    // ★ 实体只转交指令，不自判 —— 关阀判定在 RcsSystem（见其 apply）。
+    const RcsSystem::Result r = m_rcs.apply(tauReq, dt, getComLocal());
+    applyForce(r.netForce);
+    applyTorque(r.torque_Nm);
+    if (m_exhaustFx)
+        for (const auto& p : m_rcs.plumes())
+            m_exhaustFx->submit(MakeTrapezoidPlume(p.pos, p.dir, p.halfWidth));
 }
 
 // ============================================================

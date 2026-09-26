@@ -27,7 +27,7 @@ enum class ModuleRole {
     Tank,        // 流体储罐   → 生成 Tank 入 FluidSystem
     Engine,      // 引擎/反应堆 → PropulsionSystem 绑定（可摧毁）
     Nozzle,      // 尾焰锚点   → 记录身份，推进系统定位排焰
-    Rcs,         // 姿控喷口   → 抽储罐工质（见 RcsDef）；调度/推力机制尚未接
+    Rcs,         // 姿控喷口   → 抽储罐工质（见 RcsDef）
 };
 
 // ════════════════════════════════════════════════════════════
@@ -109,7 +109,7 @@ inline float ReactorVolumeM3(float halfWidth) {
 }
 
 // ── 姿控喷口 RCS（★ 工质取自储罐，与引擎同源，不在这里声明推进剂）──
-//   模块只回答"喷口怎么摆 + 单口多大力"；点火调度与施力由实体负责（尚未实现）。
+//   模块只回答"喷口怎么摆 + 单口多大力"；点火调度与施力由实体负责。
 struct RcsDef {
     float thrustPerNozzle_N   = 0.f;   // 单喷口最大推力 (N)
     float exhaustVelocity_mps = 0.f;   // 排气速度 (m/s) → 质量流率 = F/Ve
@@ -121,9 +121,7 @@ struct RcsDef {
 //   1 → {0}            单口（轴向）
 //   2 → {-90, +90}     一对反向侧喷
 //   3 → {-90, 0, +90}  侧喷一对 + 轴向一口
-// ★ 朝向基准是 【−y】（与 Nozzle 的 +y 相反，见 ShipHardware 装配处）：角度 0 = 喷流朝模块 −y，
-//   施力方向 = 取反。rotation 取 ±90 时段轴向喷口朝船体【外侧】。
-// ★ 只有"力线不穿过质心"的喷口才有力矩：中轴线上的轴向喷口力臂 ≈ 0，调度期会被门控筛掉。
+// ★ 基准 = 【−y】（与 Nozzle 的 +y 相反），施力取反。轴向喷口力线过质心 ⇒ 力臂≈0，调度期被门控筛掉。
 inline int RcsNozzleAngles_deg(int count, float out[3]) {
     if (count <= 1) { out[0] = 0.f; return 1; }
     out[0] = -90.f; out[1] = 90.f;
