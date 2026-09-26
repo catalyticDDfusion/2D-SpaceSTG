@@ -43,7 +43,6 @@ private:
         // Flythrough
         sf::Vector2f ftDir{1.f, 0.f}; // 穿越方向（从舰队指向玩家；舰沿 -ftDir 前进）
         float ftS     = 0.f;          // 相对玩家的有向坐标（+ = 尚未到达，− = 已越过）(m)
-        float ftSpeed = 0.f;          // 沿 -ftDir 的当前速率 (m/s)
 
         // Parallel（同航战）
         sf::Vector2f parallelOffset{0.f, 0.f};  // 相对玩家的舷侧站位（世界系固定偏移）

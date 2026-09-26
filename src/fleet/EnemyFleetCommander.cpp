@@ -70,7 +70,6 @@ void EnemyFleetCommander::randomize(Plan& p, sf::Vector2f fleetCentroid, sf::Vec
     sf::Vector2f toPlayer = playerPos - fleetCentroid;
     p.ftDir = norm(toPlayer);
     p.ftS   = std::max(std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y), kFlySafeRange);
-    p.ftSpeed = 0.f;
 
     // 同航：相对玩家的固定舷侧偏移（随机方位、固定距离）
     std::uniform_real_distribution<float> ang(0.f, Const::TWO_PI);
@@ -86,7 +85,6 @@ void EnemyFleetCommander::newFlythroughRun(Plan& p, sf::Vector2f playerPos, sf::
     sf::Vector2f base = norm(playerPos - fleetCentroid);
     p.ftDir = rotateDeg(base, ang(m_rng));
     p.ftS   = kFlySafeRange;
-    p.ftSpeed = 0.f;
 }
 
 void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
@@ -121,15 +119,16 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.facing    = norm(world.playerPos - o.anchor);
             o.standoff  = p.orbitRadius;
         } else if (p.intent == FleetIntent::Flythrough) {
-            // 速度预算：危险区外（s > -danger）巡航；脱离后目标速度 0（反向加速）
-            p.ftSpeed = (p.ftS > -kFlyDangerRange) ? kFlyCruiseSpeed : 0.f;
-            p.ftS    -= p.ftSpeed * dt;
+            // 目标速度分阶段：危险区外巡航，脱离后 0（反向加速）
+            const float vTarget = (p.ftS > -kFlyDangerRange) ? kFlyCruiseSpeed : 0.f;
+            // 锚点恒速前进：保证 s 走完航程 → 触发下一波（否则设 0 会冻住 s）
+            p.ftS -= kFlyCruiseSpeed * dt;
 
             if (p.ftS < -kFlyResetRange)
                 newFlythroughRun(p, world.playerPos, states[i].centroid);
 
             o.anchor      = world.playerPos + p.ftDir * p.ftS;
-            o.anchorVel   = world.playerVel - p.ftDir * p.ftSpeed;
+            o.anchorVel   = world.playerVel - p.ftDir * vTarget;
             o.anchorAccel = sf::Vector2f(0.f, 0.f);
             o.facing      = -p.ftDir;       // 前进方向
             o.standoff    = 0.f;
