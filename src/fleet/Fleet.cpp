@@ -2,15 +2,12 @@
 #include <cmath>
 
 // ============================================================
-// 编队预设（常数集中处，便于调；待决策律细化后可移入配置）
+// 编队：单纵队（常数集中处，便于调）
 // ============================================================
-// 偏移沿舰队朝向 facing 排布：Screen 凸前、Core 稍后、Support 更后、Flag 居中；
-// 同角色成员再沿垂直方向按成员序横向展开，避免重叠。
+// 成员沿舰队朝向排成一列：i=0 领队（位于锚点），依次向后。
+// 间距须 > 船体长度（~100m），防重叠碰撞。
 namespace {
-constexpr float kCoreBack    = 120.f;   // Core 相对锚点后退 (m)
-constexpr float kScreenFwd   = 200.f;   // Screen 相对锚点前出 (m)
-constexpr float kSupportBack = 300.f;   // Support 相对锚点后退 (m)
-constexpr float kSpacing     = 80.f;    // 同角色成员横向间距 (m)
+constexpr float kColumnSpacing = 250.f;   // 纵队前后间距 (m)
 }
 
 Fleet::Fleet(int id, FleetRole role)
@@ -39,22 +36,12 @@ void Fleet::updateStations() {
     sf::Vector2f f = m_order.facing;
     float fl = std::sqrt(f.x * f.x + f.y * f.y);
     f = (fl > 1e-6f) ? sf::Vector2f(f / fl) : sf::Vector2f(1.f, 0.f);
-    const sf::Vector2f perp(-f.y, f.x);
 
-    // 角色轴向偏移
-    float off = 0.f;
-    switch (m_role) {
-    case FleetRole::Flag:    off = 0.f;           break;
-    case FleetRole::Core:    off = -kCoreBack;    break;
-    case FleetRole::Screen:  off = kScreenFwd;    break;
-    case FleetRole::Support: off = -kSupportBack; break;
-    }
-
-    const float n = static_cast<float>(m_members.size());
+    // 单纵队：i=0 领队（在锚点），依次沿 -facing 向后排一列
     for (std::size_t i = 0; i < m_members.size(); ++i) {
-        const float lateral = (static_cast<float>(i) - (n - 1.f) * 0.5f) * kSpacing;
+        const float back = static_cast<float>(i) * kColumnSpacing;
         Station s;
-        s.pos   = m_order.anchor + f * off + perp * lateral;
+        s.pos   = m_order.anchor - f * back;
         s.vel   = m_order.anchorVel;
         s.accel = m_order.anchorAccel;   // 前导加速度（环绕=向心，由引擎提供）
         s.coast = m_order.coast;          // 滑行/迎弹段：单舰不推进（EnemyCmd 忽略 guidance）

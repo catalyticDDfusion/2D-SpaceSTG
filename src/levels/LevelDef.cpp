@@ -81,7 +81,8 @@ const std::vector<LevelDef> &allLevels() {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
             // 编组示例：一艘舰队(Flag)，两名成员
-            {}, {{1, FleetRole::Flag}},
+            {},
+            {{1, FleetRole::Flag}},
         },
         // 超级高难关卡
         {
@@ -112,15 +113,15 @@ const std::vector<LevelDef> &allLevels() {
         {
             5,
             "Level 05",
-            "敌方编队\n旗舰主力同航铰住，支援舰飞掠突袭。\n消灭所有敌舰。",
+            "我们发现了一支敌方编队\n消灭所有敌舰。",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                // 旗舰队（Flag → 同航战）：主力
+                // 旗舰队（Flag → 同航战）
                 {"enemy_gunship", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake",  sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                // 支援队（Support → 飞掠）：打了就跑
-                {"enemy_remake",  sf::Vector2f(21000.f, 700.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
-                {"enemy_remake",  sf::Vector2f(21000.f, 100.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_remake", sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                // 支援队（Support → 飞掠）
+                {"enemy_remake", sf::Vector2f(21000.f, 700.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_remake", sf::Vector2f(21000.f, 100.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
             },
             {
                 {CondType::FireGun, "左键开火", {}, {}},
@@ -129,7 +130,7 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
-            {},  // 初始化选项：默认
+            {}, // 初始化选项：默认
             {
                 {1, FleetRole::Flag},
                 {2, FleetRole::Support},
