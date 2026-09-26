@@ -5,16 +5,15 @@
 // ============================================================
 // ShipMassModel — 舰船质量模型（结构部分）
 // ============================================================
-// 只收权威量（质量 kg / 位置 m），不收充满率等无因次比值；燃料由调用方按存活罐
-// 现算后整包传入（FluidSystem::getMassAggregate）—— 罐被毁则质量与位置同步消失。
 // 结构质量不存档于此：build() 返回 → 调用方存 Body::dryMass → evaluate() 传回。
+// 燃料由调用方按存活罐现算后整包传入（FluidSystem::getMassAggregate）。
 //
 // 刚体叠加（结构 s + 燃料 f）：
 //   M = M_s + M_f ；C = (M_s·C_s + M_f·C_f) / M
 //   I = I_s + I_f + M_s·|C_s−C|² + M_f·|C_f−C|²   （平行轴）
 //
-// 模块（非储罐）目前只有位置没有质量（未来加模块质量时在此扩展）。
-// "干质量"(ShipDryMassKg) 概念已退役，结构质量由本模型推导。
+// ★ 结构质量的唯一真源 = 船壳甲片表（不是声明段）：每片 = 片中点处点质量，I = Σ m·|c|²。
+//   模块甲片不计（模块壳只有位置）。"干质量"概念已退役。
 // ============================================================
 struct ShipMassModel {
     // ── 结构质量属性（build 一次成型；不随损伤/燃料变化）──
@@ -27,38 +26,36 @@ struct ShipMassModel {
         float        inertia = 0.f;
     };
 
-    // 从 ShipConfig 构建（只算结构）→ 返回结构质量 (kg)，由调用方存入 Body::dryMass
-    float build(const ShipConfig& cfg) {
-        float structuralMass = 0.f;
-        I_dry = 0.f;
-        comLocal = {0.f, 0.f};
+    // 从船壳甲片表构建结构质量/质心/惯量 → 返回结构质量 (kg)，由调用方存入 Body::dryMass。
+    // 每片 = 点质量（面积×厚度×密度，质心取片中点）；moduleId ≥ 0 的模块甲片跳过。
+    // residualMass_kg = 未建模结构残余，按"原点处点质量"加性计入（无自身惯量项）。
+    float build(const std::vector<ArmorPlate>& plates, float residualMass_kg) {
+        float M = 0.f, Iorigin = 0.f, cx = 0.f, cy = 0.f;
 
-        // ── 装甲段：质量 + 位置 + 自转惯量 ──
-        for (const auto& layer : cfg.layers) {
-            for (const auto& s : layer.hullSections) {
-                // 段质量（唯一实现见 ArmorSectionMassKg）
-                const float m = ArmorSectionMassKg(s, layer.material, layer.thickness_m);
-                if (m <= 0.f) continue;                        // 零高段（平头/封口）无质量
-                const float cy   = (s.yStart + s.yEnd) * 0.5f;  // 段质心 y（船轴对称 → x=0）
-                const float avgW = (s.wStart + s.wEnd) * 0.5f;  // 平均全宽
-                structuralMass += m;
-                comLocal.y += m * cy;                           // x 保持 0（对称）
-                // 自转惯量：水平杆近似 m·W²/12，再平行轴到原点 +m·cy²
-                I_dry += m * (avgW * avgW / 12.f) + m * (cy * cy);
-            }
+        for (const auto& p : plates) {
+            if (p.moduleId >= 0) continue;   // 模块甲片无质量
+            const float m = ArmorPlateMassKg(p);
+            if (m <= 0.f) continue;          // 轴心片（平均半径为 0）无质量
+            const sf::Vector2f c{(p.localA.x + p.localB.x) * 0.5f,   // 甲片质心 = 线段中点
+                                 (p.localA.y + p.localB.y) * 0.5f};
+            M       += m;
+            cx      += m * c.x;
+            cy      += m * c.y;
+            Iorigin += m * (c.x * c.x + c.y * c.y);   // 绕原点
         }
 
-        // ── 结构残余：原点点质量 ──
-        structuralMass += cfg.structureMass_kg;
+        M += residualMass_kg;
 
-        // 装甲段质心归一；I_dry 由"绕原点"平移为"绕质心"（减 M·d²）
-        if (structuralMass > 1e-9f) {
-            comLocal.y /= structuralMass;
-            const float dc = comLocal.x * comLocal.x + comLocal.y * comLocal.y;
-            I_dry -= structuralMass * dc;
+        if (M > 1e-9f) {
+            comLocal = {cx / M, cy / M};
+            // 平行轴反向：绕原点 → 绕质心（减 M·d²）
+            I_dry = Iorigin - M * (comLocal.x * comLocal.x + comLocal.y * comLocal.y);
+        } else {
+            comLocal = {0.f, 0.f};
+            I_dry = 0.f;
         }
         if (I_dry < 0.f) I_dry = 0.f;
-        return structuralMass;
+        return M;
     }
 
     // 每帧：整包传入（结构质量 + 存活燃料权威量）→ 合成质心、绕质心惯量（只做刚体叠加）

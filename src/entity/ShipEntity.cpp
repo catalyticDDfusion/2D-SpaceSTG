@@ -41,7 +41,7 @@ void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
     setAngularMode(AngularMode::Simulated);
     m_maxAngVel   = cfg.maxAngularVel_dps;
     m_maxAngAccel = cfg.angularAccel_dps2;
-    dryMass = m_mass.build(cfg);   // 结构质量只存一处（evaluate 时传回）
+    dryMass = m_mass.build(armor.GetPlates(), cfg.structureMass_kg);   // 甲片表 = 质量真源
     recomputeMassFromFuel();       // 初始满罐 → 推满载质心/惯量
     // 配置显式给出 reactionWheelTorque_Nm 则以其为准，否则用阵营默认（玩家 1e8 / 敌 5e6）
     m_wheelTorque = (cfg.reactionWheelTorque_Nm > 0.f)
@@ -276,16 +276,15 @@ float ShipEntity::getBulletSpeed() const {
     return gun ? gun->getBulletSpeed() : 1000.f;
 }
 
-// 喷管尾缘世界锚点: 原点 = 尾缘中心, 外法向 = 尾缘轴向 (装甲局部 → 世界)
-// ★ 已含矢量偏转：尾缘中点与轴向绕枢轴（顶边中点）转 m_gimbalAngleDeg。
-//   算式与 updateNozzleGimbal 写回甲片的那一套逐字一致 ⇒ 锚点 = 本帧渲染/碰撞看到的那点。
+// 喷管尾缘世界锚点：原点 = 尾缘中心，外法向 = 尾缘轴向（装甲局部 → 世界），已含矢量偏转。
+// 偏转算式与 updateNozzleGimbal 写回甲片的一致 ⇒ 锚点即本帧渲染/碰撞看到的那点。
 bool ShipEntity::computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const {
     if (m_hardware.nozzleModuleId < 0) return false;
 
     const sf::Vector2f& tl = m_hardware.nozzleTailLocal;
     const sf::Vector2f& ta = m_hardware.nozzleTailAxis;
 
-    // 局部系绕枢轴刚体旋转（偏转角 0 时恒等于 tl / ta，故无喷管时不改变任何行为）
+    // 绕枢轴刚体旋转（偏转 0 时恒等于 tl / ta）
     const float rad = m_gimbalAngleDeg * Const::PI / 180.f;
     const float c = std::cos(rad), s = std::sin(rad);
     const sf::Vector2f rel  = tl - m_nozzlePivotLocal;
@@ -295,7 +294,7 @@ bool ShipEntity::computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir)
 
     outPos = armor.LocalToWorld(tail);
     outDir = armor.LocalToWorld(tail + axis) - armor.LocalToWorld(tail);  // 平移抵消 → 纯旋转
-    float len = std::hypot(outDir.x, outDir.y);
+    const float len = std::hypot(outDir.x, outDir.y);
     if (len > 1e-4f) outDir /= len;
     return true;
 }
@@ -307,7 +306,8 @@ void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const
     outPos = hullOrigin();
     outDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
 }
-// 动量轮 = 固定扭矩源：所需扭矩 τ = α_rad·I，与轮上限同单位(N·m) clamp 后施加。
+
+// 动量轮 = 固定扭矩源：τ = α_rad·I，按轮上限 (N·m) clamp 后施加。
 void ShipEntity::applyReactionWheelTorque(float alphaDeg) {
     const float I = getMomentOfInertia();
     float torqueNm = alphaDeg * (Const::PI / 180.f) * I;
@@ -320,8 +320,7 @@ void ShipEntity::applyReactionWheelTorque(float alphaDeg) {
 // 主发矢量（喷管绕顶边中点摆动；真几何 = 就地重建甲片）
 // ============================================================
 
-// 采集喷管甲片顶点（相对枢轴）。顺序 = AddModulePlates 的边顺序（第 k 片 = (v_k, v_k+1)），
-// 与 ShipRenderer::rebuildModulePolygon 的“连续去重”依赖同一不变量。
+// 采集喷管甲片顶点（相对枢轴）。顺序 = AddModulePlates 的边顺序，ShipRenderer 重建多边形依赖此。
 void ShipEntity::initNozzleGimbal() {
     m_nozzleRelVerts.clear();
     m_gimbalAngleDeg = m_gimbalBuiltDeg = 0.f;   // 初始几何 = 安装朝向（偏转 0）
@@ -333,8 +332,8 @@ void ShipEntity::initNozzleGimbal() {
             m_nozzleRelVerts.push_back(p.localA - m_nozzlePivotLocal);
 }
 
-// 偏转：目标角 = −turnRequest × 半角上限（Q/E 转向时喷管全偏、喷射方向与转向同侧，松手回中），
-// 以发动机 gimbalRate_dps 限速步进。角度变化才重建几何（回中/限位静止时零开销）。
+// 偏转：目标角 = −turnRequest × 半角上限，按 gimbalRate_dps 限速逼近；turnRequest=0 → 回中。
+// 角度变化才重建几何（静止时零开销）。
 void ShipEntity::updateNozzleGimbal(float turnRequest, float dt) {
     if (m_nozzleRelVerts.empty()) return;
 
@@ -348,7 +347,7 @@ void ShipEntity::updateNozzleGimbal(float turnRequest, float dt) {
     if (m_gimbalAngleDeg == m_gimbalBuiltDeg) return;
     m_gimbalBuiltDeg = m_gimbalAngleDeg;
 
-    // 顶点按同一算式算一次 → 相邻甲片共享的端点逐位相同（重建多边形依赖此）
+    // 同一算式算一次 → 相邻甲片共享的端点逐位相同（重建多边形依赖此）
     const float rad = m_gimbalAngleDeg * Const::PI / 180.f;
     const float c = std::cos(rad), s = std::sin(rad);
     const size_t n = m_nozzleRelVerts.size();

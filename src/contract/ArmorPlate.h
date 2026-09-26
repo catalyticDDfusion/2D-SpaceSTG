@@ -144,7 +144,7 @@ struct ArmorPlate {
 struct HullSection {
     float yStart, yEnd;       // 纵向范围 (船头=负)
     float wStart, wEnd;       // 全宽范围 (BuildHull 取半宽 ±w/2 生成左右侧缘板)
-    // segments 不配置：BuildHull 按装配时注入的段长（玩家 1m / 敌人 10m）向上取整推导。
+    // segments 不配置：BuildHull 按装配时注入的段长（全船统一 1m）向上取整推导。
     //   零高段（yStart==yEnd）= 横向截面：生成一条水平甲片（跨度 ±max(wStart,wEnd)/2，
     //   按 armorSegmentLen 细分），用于表达平头/平尾/水平切面，不再是两根零长侧腿。
     //   尖头由侧腿随宽度收敛到 0 自然成形，无需零高段。尾部默认不封口（喷管/排气/尾焰需开口）。

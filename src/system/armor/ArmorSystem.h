@@ -70,10 +70,10 @@ public:
     void         SetCenterOfMassLocal(sf::Vector2f com) { m_comLocal = com; }
     sf::Vector2f GetCenterOfMassWorld() const { return LocalToWorld(m_comLocal); }
 
-    // ---- 甲块宽度 (阵营设定：Player 0.01m, Enemy 0.1m) ----
+    // ---- 甲块宽度 (全船统一 0.01m)：甲片按块宽切 BlockInfo ----
     void  SetBlockWidth(float w) { m_blockWidth = w; }
 
-    // ---- 船壳段长 (玩家 1m / 敌人 10m)：BuildHull 按段长把段切片成多边形边数 ----
+    // ---- 船壳段长 (全船统一 1m)：BuildHull 按段长把段切片成多边形边数 ----
     void  SetSegmentLen(float l) { m_segmentLen = l; }
 
     // ---- 范围伤害 (热辐射: 只剥蚀【受照面】那一侧甲块) ----
@@ -141,9 +141,8 @@ private:
     std::vector<ArmorPlate> m_plates;
     std::vector<ModuleDef>  m_modules;
     std::vector<LayerInfo>  m_layers;
-    // ★ 这两个只是兜底值（导弹装甲就用它们）：真实值由装配器按阵营注入 ——
-    //   ShipHardware::kPlayerBlockW_m / kPlayerSegLen_m（玩家）与 kEnemy*（敌舰），
-    //   编辑器预览用 kPreview*。不再进舰船配置文件。
+    // ★ 这两个只是兜底值（导弹装甲就用它们）：真实值由装配器统一注入 ——
+    //   ShipHardware::kBlockW_m / kSegLen_m（全船一致，含编辑器预览）。不再进舰船配置文件。
     float m_blockWidth = 0.1f;
     float m_segmentLen = 10.f;
     bool  m_reflective = false;  // 整船反射开关（热辐射 99% 减免；残余穿透率见 ArmorSystem.cpp 的 kReflectiveTransmit）

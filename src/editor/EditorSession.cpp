@@ -579,13 +579,11 @@ void EditorSession::confirmDeleteModule() {
 void EditorSession::rebuildPreview() {
     if (!m_shipLoaded || m_mode == EditorMode::Library) return;   // 模块库无舰船几何
     m_armorPreview.ClearGeometry();
-    // 预览不参与模拟 → 固定粗规格（甲片少 10 倍；rebuildPreview 每次编辑都跑）。
-    ShipHardware::BuildArmorGeometry(m_armorPreview, m_shipDoc.cfg,
-                                     ShipHardware::kPreviewBlockW_m,
-                                     ShipHardware::kPreviewSegLen_m);
+    // 预览与运行时同规格（全船统一 1m 段 / 0.01m 块）——形状/甲片数与实船逐位一致。
+    ShipHardware::BuildArmorGeometry(m_armorPreview, m_shipDoc.cfg);
 
-    // 刷新每层重量标签
-    m_armor.updateWeightLabels(m_shipDoc);
+    // 刷新每层重量标签（用预览甲片表，与运行时质量同口径）
+    m_armor.updateWeightLabels(m_shipDoc, m_armorPreview.GetPlates());
 }
 
 void EditorSession::rebuildActiveEditor() {

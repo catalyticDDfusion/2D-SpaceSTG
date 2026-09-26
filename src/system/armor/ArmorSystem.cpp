@@ -79,7 +79,7 @@ void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& section
         if (s.yEnd <= s.yStart) { addCap(s); continue; }
 
         // ★ 段数不配置：按段长向上取整推导（segments ≈ ceil(段纵向跨度 / 段长)，
-        //   玩家 1m / 敌人 10m → 每片甲板约固定长度，块数与尺寸无关）。
+        //   段长统一 1m → 每片甲板固定长度，块数与尺寸无关）。
         const int segs = std::max(1, static_cast<int>(std::ceil((s.yEnd - s.yStart) / m_segmentLen)));
         for (int i = 0; i < segs; ++i) {
             float y0 = s.yStart + (s.yEnd - s.yStart) * i / segs;
@@ -357,7 +357,7 @@ int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth
 // 目标：最远那片甲也拿到 ~8 个交点。为此：
 //   1) 参考点取【物理质心】(m_comLocal)：距离衰减的基准
 //   2) 保守半径 R = 质心到最远甲片端点的距离（≈半船长）
-//   3) 角间距 Δθ = (dx/8)/(d+R)，dx = 甲片标准长度 (敌 10m / 玩家 1m)：
+//   3) 角间距 Δθ = (dx/8)/(d+R)，dx = 甲片标准长度 (全船统一 1m)：
 //      按最远甲片距离定弧间距，保证最远处也摊到 8 条射线（近处自然更密）。
 //      甲片越平行于射线，交点自然不足 8，属预期，不补偿。
 //   4) 扇区角宽 = 2R/d（小角度一阶近似），中心线指向质心；上限 2π（内爆时整圈）
