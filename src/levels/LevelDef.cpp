@@ -107,6 +107,42 @@ const std::vector<LevelDef> &allLevels() {
             {{1, FleetRole::Flag}, {2, FleetRole::Screen}},
         },
 
+        // ── Level 5: 正规敌方编队（旗舰为核心，主力/支援/屏护分工）──
+        // 职能→模式：Flag/Core=同航(Parallel)、Support=飞掠(Flythrough)、Screen=环绕(Orbit)。
+        // 开发者在下面编组：role 定分工，fleetId 定归属。
+        {
+            5,
+            "Level 05",
+            "敌方正规编队\n旗舰为核心编队：主力同航铰住、\n支援舰飞掠突袭、屏护舰游走。\n消灭所有敌舰。",
+            {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
+            {
+                // 旗舰队（Flag → 同航战）：重炮主力
+                {"enemy_gunship", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                // 核心队（Core → 同航战）：跟随主力形成战线
+                {"enemy_remake", sf::Vector2f(20000.f, 150.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_remake", sf::Vector2f(20000.f, 650.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                // 支援队（Support → 飞掠）：打了就跑的突击队
+                {"enemy_remake", sf::Vector2f(21500.f, 900.f), sf::Vector2f(0.f, 0.f), 0.f, 3},
+                {"enemy_remake", sf::Vector2f(21500.f, -100.f), sf::Vector2f(0.f, 0.f), 0.f, 3},
+                // 屏护队（Screen → 环绕）：游走掩护
+                {"enemy_remake", sf::Vector2f(21000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 4},
+            },
+            {
+                {CondType::FireGun, "左键开火", {}, {}},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+            },
+            {
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+            },
+            {},  // 初始化选项：默认
+            {
+                {1, FleetRole::Flag},
+                {2, FleetRole::Core},
+                {3, FleetRole::Support},
+                {4, FleetRole::Screen},
+            },
+        },
+
     };
     return kLevels;
 }
