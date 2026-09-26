@@ -9,9 +9,7 @@
 namespace {
 // ── Orbit（主力战斗线：定距环绕）──
 constexpr float kOrbitRadius = 12000.f;   // 环绕半径 = 对炮距离 (m)
-// ★ 环绕是"持续向心推力"→ 直接决定油耗。按期望向心加速度定角速度 ω=√(a/R)，
-//   别用固定 ω（ω=0.03 时 a=ω²R≈10.8 m/s²，几乎顶满引擎，一圈烧干）。
-constexpr float kOrbitAccel  = 1.0f;      // 期望向心加速度 (m/s²)，占满油门 ~10% → 省油
+constexpr float kOrbitOmega  = 0.03f;     // 环绕角速度 (rad/s) → 切向速度 ≈ 360 m/s
 
 // ── Flythrough（飞掠 / 导弹突击）──
 constexpr float kFlyCruiseSpeed = 400.f;  // 朝目标的巡航接近速度 (m/s)
@@ -80,14 +78,12 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
 
         if (p.intent == FleetIntent::Orbit) {
             // 定距环绕：锚点绕玩家公转，给向心前导；推力=向心 → 船头自然对敌。
-            // 角速度由期望向心加速度反推：ω=√(a_c/R)，油耗 ∝ a_c。
-            const float omega = std::sqrt(kOrbitAccel / kOrbitRadius);
-            p.theta += omega * p.orbitDir * dt;
+            p.theta += kOrbitOmega * p.orbitDir * dt;
             const float c = std::cos(p.theta), s = std::sin(p.theta);
             o.anchor    = world.playerPos + kOrbitRadius * sf::Vector2f(c, s);
             o.anchorVel = world.playerVel
-                        + kOrbitRadius * omega * p.orbitDir * sf::Vector2f(-s, c);
-            o.anchorAccel = (world.playerPos - o.anchor) * (omega * omega);
+                        + kOrbitRadius * kOrbitOmega * p.orbitDir * sf::Vector2f(-s, c);
+            o.anchorAccel = (world.playerPos - o.anchor) * (kOrbitOmega * kOrbitOmega);
             o.facing    = norm(world.playerPos - o.anchor);
             o.standoff  = kOrbitRadius;
 
