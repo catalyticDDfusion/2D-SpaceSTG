@@ -29,7 +29,9 @@ enum class ModuleType : uint8_t {
 //   （ArmorSystem::IsPlateFatalToModule；被命中路径 / CrumplePlate / FlushFrameImpulse 共用）。
 //   各类模块只是取不同的数（每类一个独立旋钮，便于单独调）：
 inline float FragileBreachThreshold()     { return 0.05f; }  // 反应堆(PowerGen)：等离子体系统, 破甲即失效
-inline float TankBreachThreshold()        { return 0.10f; }  // 储罐(PowerStorage)：破甲一成即泄漏
+inline float TankBreachThreshold()        { return 0.20f; }  // 储罐(PowerStorage)：破甲一成即泄漏
+// ★ 2026-09-26：储罐阈值 0.10 → 0.20（上面旧注释"一成"已作废，现为两成；旧注释保留不改）。
+//   喷管 NozzleBreachThreshold 仍是独立的 0.10，未受影响。
 inline float NozzleBreachThreshold()      { return 0.10f; }  // 喷管(Propulsion)：与储罐同档
 inline float SolidModuleBreachThreshold() { return 0.50f; }  // 实体结构模块：装甲被打掉一半才失效
 
