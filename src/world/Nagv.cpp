@@ -175,11 +175,17 @@ AttitudeOutput arbitrateAttitude(sf::Vector2f aimDir, sf::Vector2f aDes,
         out.gimbal  = (gLimit > 1e-6f) ? (delta / gLimit) : 0.f;
     } else {
         // 超出窗口 → 船头让到"刚好够用"，其余仍对敌
-        float g = (delta > 0.f) ? gLimit : -gLimit;
-        out.gimbal  = (delta > 0.f) ? 1.f : -1.f;
-        float noseDeg = thrDeg - g;
-        float rad = noseDeg * PI / 180.f;
-        out.noseDir = sf::Vector2f(std::cos(rad), std::sin(rad));
+        // ★ gLimit=0（无矢量）时退化为"船头=推力方向"，且不产生任何偏转指令。
+        if (gLimit > 1e-6f) {
+            float g = (delta > 0.f) ? gLimit : -gLimit;
+            out.gimbal = (delta > 0.f) ? 1.f : -1.f;
+            float noseDeg = thrDeg - g;
+            float rad = noseDeg * PI / 180.f;
+            out.noseDir = sf::Vector2f(std::cos(rad), std::sin(rad));
+        } else {
+            out.noseDir = thrust;
+            out.gimbal  = 0.f;
+        }
     }
     return out;
 }

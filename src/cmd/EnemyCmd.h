@@ -43,6 +43,12 @@ private:
     // ── 导航调参（常数集中处）──
     NavTuning m_tuning;
 
+    // ── 敌方喷管矢量开关 ──
+    // ★ 暂关：喷管反扭矩 ≈ T·L·sinγ 远大于敌舰动量轮上限，轮压不住 → 自转失控。
+    //   在"用喷管做主转向执行器"或"提高轮扭矩"之前，先禁用（仲裁自动退化为
+    //   "机动时船头=推力方向"）。置 true 即启用。
+    bool m_gimbalEnabled = false;
+
     // ── ASM 投送节奏（冷却计时器在每舰 ShipAiState.asmBatchTimer）──
     int   m_asmBatchSize = 6;      // 单轮投送量 (发)
     float m_asmBatchCd   = 3.0f;    // 投送冷却 (s)

@@ -48,8 +48,11 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                                       self.maxAccel_mps2, m_tuning);
 
     // ── 2. 姿态仲裁：对敌（指向玩家）优先，机动用喷管解耦 ──
+    // ★ gimbal 开关关闭时传 0 → 仲裁退化为"机动时船头=推力方向、否则对敌"，
+    //   且不产生任何喷管偏转（避免反扭矩自转）。见 m_gimbalEnabled。
+    const float gimbalLimit = m_gimbalEnabled ? self.gimbalLimit_deg : 0.f;
     sf::Vector2f aimDir = playerPos - self.position;
-    AttitudeOutput att = arbitrateAttitude(aimDir, aDes, self.gimbalLimit_deg, m_tuning);
+    AttitudeOutput att = arbitrateAttitude(aimDir, aDes, gimbalLimit, m_tuning);
 
     cmd.aimDirection  = self.position + att.noseDir;   // 船头目标（世界点）
     cmd.gimbalRequest = att.gimbal;
