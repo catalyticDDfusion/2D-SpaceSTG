@@ -123,7 +123,14 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
 
     applyReactionWheelTorque(alpha);
     // 主发矢量：与转向同向偏转喷管（真几何：就地重建甲片）。松开 Q/E → 回中。
-    updateNozzleGimbal(cmd.turnRequest, dt);
+    // ★ 偏转指令 = 与动量轮【共用同一个信号】α（已 clamp 到 ±m_maxAngAccel）：
+    //   按住 Q/E 未到目标转速 → α 非零 ⇒ 喷管偏转（升速段朝转向侧）；
+    //   松开 Q/E（目标转速 0） → α 反向非零 ⇒ 喷管反偏参与刹车；
+    //   ★ 到达目标转速（含升速到 maxAngVel / 刹车到 0）→ α→0 ⇒ 喷管回正，
+    //     与动量轮同时松力 ⇒ 不再有"按住 Q/E 无限叠加转速"。
+    //   α/α_max 归一化 ∈ [-1,1]，与 updateNozzleGimbal 入参同域。
+    const float rotCmd = (m_maxAngAccel > 1e-6f) ? (alpha / m_maxAngAccel) : 0.f;
+    updateNozzleGimbal(rotCmd, dt);
     return {"ROTATION", "OK"};
 }
 
