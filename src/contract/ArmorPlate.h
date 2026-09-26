@@ -35,6 +35,15 @@ inline float TankBreachThreshold()        { return 0.20f; }  // 储罐(PowerStor
 inline float NozzleBreachThreshold()      { return 0.10f; }  // 喷管(Propulsion)：与储罐同档
 inline float SolidModuleBreachThreshold() { return 0.50f; }  // 实体结构模块：装甲被打掉一半才失效
 
+// ── 完好模块的后效吸收 (2026-09-26 用户定) ──
+//   命中一个【尚未损毁】的模块甲片时，该模块的实体把后效吃掉这个比例：
+//     ① 弹丸本体不穿透（就地定格在中弹点，不再处理本帧更靠后的甲片）
+//     ② 向内飞的后效数量 ×(1 − 本值)：崩落 spall + 穿透后的后向 ejecta
+//   不削的：前向 ejecta（反弹回射击者）、模块甲片自身的 crater/spall 侵蚀
+//   （否则模块永远打不烂）；外壳层(moduleId<0) 与导弹装甲不受影响。
+//   单卷旋钮：1 = 全吸收，0 = 与旧行为一致。
+inline float IntactModuleAbsorbFrac() { return 0.8f; }
+
 // ── 模块脆弱度: 单甲片击穿比例超过此阈值 → 摧毁所属模块 ──
 inline float ModuleBreachThreshold(ModuleType type) {
     switch (type) {

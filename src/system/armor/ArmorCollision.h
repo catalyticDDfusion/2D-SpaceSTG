@@ -197,6 +197,22 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
 
             auto fragResult = ArmorFrag::Compute(fi);
 
+            // ── 完好模块吸收 ──
+            //   ★ 判定在【施加本次伤害之前】：本发恰好把该模块打爆也照样吸收
+            //     （吸收发生在弹丸到达那一刻）。要改成"打爆它的那发不吸收"，把本行
+            //     挪到下面 DestroyModule 之后即可。
+            //   只对模块甲片生效：外壳层(−1) 与无 moduleId 的导弹装甲不受影响。
+            //   削的是【向内飞】的产量（数量向下取整）：spall 与穿透后的后向 ejecta；
+            //   前向 ejecta（反弹回射击者）不动。
+            const bool intactModule = (plate.moduleId >= 0)
+                                   && !rh.armor->IsModuleDestroyed(plate.moduleId);
+            if (intactModule) {
+                const float keep = 1.f - IntactModuleAbsorbFrac();
+                fragResult.spallCount = static_cast<int>(fragResult.spallCount * keep);
+                fragResult.ejectaCountBackward =
+                    static_cast<int>(fragResult.ejectaCountBackward * keep);
+            }
+
             // 弹丸世界来向 (归一化, 用于入口/出口面判定)
             sf::Vector2f inDir = bullet.GetVelocity();
             float inLen2 = inDir.x * inDir.x + inDir.y * inDir.y;
@@ -234,7 +250,9 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             results.push_back(info);
 
             // ── 穿透判定 ──
-            if (fragResult.exitLength_m <= 0.f) {
+            //   ★ 完好模块：【弹丸本体不穿透】—— 就地定格，不再处理更靠后的甲片
+            //     （剩下的侵彻能力连同后效一起被模块实体吃掉）。
+            if (intactModule || fragResult.exitLength_m <= 0.f) {
                 // 弹丸全消耗：当场定格在命中点
                 bullet.Kill(info.worldPoint);
                 killed = true;

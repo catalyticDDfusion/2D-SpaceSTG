@@ -24,11 +24,12 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
     // ── 引擎 ──
     if (m_hardware.hasEngine &&
         m_hardware.engine.type == EngineDef::Type::Fusion) {
-        // 储罐容量作为反应堆初始燃料量
+        // 储罐容量作为反应堆初始燃料量 —— ★ 同类型【全舰求和】（并排罐组 = 一个 mount 出 N 个罐，
+        //   取最后一个会只剩 1/N；与 getCapacity 的"设计总容量"同一口径）
         float deutCap = 0.f, h2oCap = 0.f;
         for (const auto& ts : m_hardware.tankSlots) {
-            if (ts.def.fluid == FluidType::Deut)      deutCap = ts.def.capacity_kg;
-            else if (ts.def.fluid == FluidType::H2O)  h2oCap = ts.def.capacity_kg;
+            if (ts.def.fluid == FluidType::Deut)      deutCap += ts.def.capacity_kg;
+            else if (ts.def.fluid == FluidType::H2O)  h2oCap += ts.def.capacity_kg;
         }
         // 喷口出口直径 = 2 × 尾缘半宽 (Nozzle 模块几何, ShipHardware::Build 已按形状推导)
         const float exitDiameter = 2.f * m_hardware.nozzleTailHalfWidth;

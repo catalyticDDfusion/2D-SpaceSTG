@@ -34,7 +34,7 @@ public:
 
     // ---- 查询 ----
     float getTotal(FluidType type)     const;  // 存活罐总剩余量 (含 reserve; 被毁罐不计——燃料泄空)
-    float getCapacity(FluidType type)  const;  // 存活罐总容量 (被毁罐容量消失)
+    float getCapacity(FluidType type)  const;  // 设计总容量 (含被毁罐; = 初始最大值, 不缩水)
 
     // 存活罐质量分布聚合（无存活罐 → 全零）
     MassAggregate getMassAggregate() const;

@@ -301,8 +301,11 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
 // 推导量同步（与 ShipHardware::Build 装配一致）
 // ════════════════════════════════════════════════════════════
 void syncDerivedModule(ShipModule& M) {
-    if (M.role == ModuleRole::Tank)
-        M.tank.capacity_kg = TankCapacityKg(M.geom.hw, M.geom.hh, M.tank.fluid);
+    if (M.role == ModuleRole::Tank) {
+        M.tank.voidFactor  = RackVoidFactor(M.tank.rack);   // 虚空容积系数（并排罐组补偿）
+        M.tank.capacity_kg = TankCapacityKg(M.geom.hw, M.geom.hh, M.tank.fluid)
+                           * M.tank.voidFactor;
+    }
     else if (M.role == ModuleRole::Engine) {
         M.engine.reactorVolume_m3 = ReactorVolumeM3(M.geom.hw);
         M.geom.hh = M.geom.hw;
@@ -407,6 +410,7 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::TankFluid:          return eName(M->tank.fluid, kFluids, kFluidNames);
     case ModField::TankPriority:       return std::to_string(M->tank.priority);
     case ModField::TankReserveFraction: return ValueParse::formatFloat(M->tank.reserveFraction);
+    case ModField::TankRack:           return std::to_string(M->tank.rack);
     // ── Engine ──
     case ModField::EngineType:         return eName(M->engine.type, kEngineTypes, kEngineTypeNames);
     case ModField::EngineExpansionRatio: return ValueParse::formatFloat(M->engine.expansionRatio);
@@ -503,6 +507,14 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     // ── Tank ──
     case ModField::TankPriority:       return P.i(M->tank.priority, "priority", 0);
     case ModField::TankReserveFraction: return P.f(M->tank.reserveFraction, "reserveFraction", false);
+    case ModField::TankRack: {
+        if (!P.i(M->tank.rack, "rack", 1)) return false;
+        if (M->tank.rack > kTankRackMax) {
+            err = "rack count must be 1.." + std::to_string(kTankRackMax);
+            return false;
+        }
+        return true;
+    }
     // ── Engine ──
     case ModField::EngineExpansionRatio: return P.f(M->engine.expansionRatio, "expansionRatio", true);
     case ModField::EngineMaxThrust:    return P.f(M->engine.maxThrust_N, "maxThrust", true);

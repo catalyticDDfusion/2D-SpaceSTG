@@ -253,6 +253,15 @@ bool applyMount(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "arcEnd")   { if (!setF(c, mt.arcEnd_deg, v))   return false; mt.hasArc = true; return true; }
     if (k == "hw")       { if (!setF(c, mt.hw, v)) return false; mt.hasSize = true; return true; }
     if (k == "hh")       { if (!setF(c, mt.hh, v)) return false; mt.hasSize = true; return true; }
+    // 储罐并排个数（1 = 单罐；>1 = 一整排，装配期展开成 rack 个独立罐）
+    if (k == "rack") {
+        int n;
+        if (!parseInt(v, n)) return c.fail("bad rack count: '" + v + "'");
+        if (n < 1 || n > kTankRackMax)
+            return c.fail("rack count must be 1.." + std::to_string(kTankRackMax));
+        mt.rack = n;
+        return true;
+    }
     return c.fail("unknown [mount] key: '" + k + "'");
 }
 
@@ -907,6 +916,8 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             // 储罐长宽是实例参数（容量随几何推导）
             f << "hw = " << F(g.hw) << "\n";
             f << "hh = " << F(g.hh) << "\n";
+            // 并排罐组：1 个 [mount] = 一整排（1 = 单罐，不写该键）
+            if (m.tank.rack > 1) f << "rack = " << I(m.tank.rack) << "\n";
             break;
         }
         default:

@@ -260,14 +260,22 @@ void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
         }
         addModOp("slots —", "+slot", ModOp::AddMagSlot, mi, -1);
         break;
-    case ModuleRole::Tank:
+    case ModuleRole::Tank: {
         addModInput("hw", mi, ModField::Hw, -1);
         addModInput("hh", mi, ModField::Hh, -1);
-        // 容量为推导量：只读
-        addModReadOnly("capacity",
-                       ValueParse::formatFloat(TankCapacityKg(M.geom.hw, M.geom.hh, M.tank.fluid))
-                           + " kg");
+        // 并排个数：1..4（>1 = 整排 rack 个独立罐，虚空容积系数 = RackVoidFactor(rack)）
+        addModInput("rack", mi, ModField::TankRack, -1);
+        // 容量为推导量：只读（单罐几何容量 × 虚空容积系数）
+        const int   n   = std::clamp(M.tank.rack, 1, kTankRackMax);
+        const float fac = RackVoidFactor(n);
+        std::string cap = ValueParse::formatFloat(
+                              TankCapacityKg(M.geom.hw, M.geom.hh, M.tank.fluid) * fac) + " kg";
+        if (n > 1)
+            cap += "  (rack " + std::to_string(n) + ", void x"
+                 + ValueParse::formatFloat(fac) + ")";
+        addModReadOnly("capacity", cap);
         break;
+    }
     default:   // Hull / Launcher / Engine / Nozzle：只有位置 + 朝向
         break;
     }
@@ -394,16 +402,20 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
     if (m_setStatus) m_setStatus("");
     row->box.setText(modFieldString(*m_doc, key.module, key.field, key.extra));
 
-    // 反应堆 hw → 推导 hh/容积；储罐 hw/hh → 推导容量 → 重建刷新只读行
-    // name → 标题栏显示显示名，也要重建才刷新
+    // 反应堆 hw → 推导 hh/容积；储罐 hw/hh → 推导容量；rack → 推导虚空容积系数
+    //（以上都要重建刷新只读行）；name → 标题栏显示显示名，也要重建才刷新
     const ShipModule* M = modAt(*m_doc, key.module);
+    const bool rackChanged =
+        M && M->role == ModuleRole::Tank && key.field == ModField::TankRack;
     const bool derivedChanged =
-        key.field == ModField::Name ||
+        key.field == ModField::Name || rackChanged ||
         (M && M->role == ModuleRole::Engine && key.field == ModField::Hw) ||
         (M && M->role == ModuleRole::Tank &&
          (key.field == ModField::Hw || key.field == ModField::Hh));
     if (derivedChanged) m_modRebuildPending = true;
     else                m_needsPreview = true;
+    // 罐数变了 → 预览里的整排几何也要重建（只读容量行已随重建刷新）
+    if (rackChanged)    m_needsPreview = true;
 }
 
 // ── 枚举字段下拉菜单 ──

@@ -25,6 +25,23 @@ inline float TankCapacityKg(float halfWidth, float halfHeight, FluidType fluid) 
     return CapsuleVolumeM3(halfWidth*2.f, halfHeight*2.f) * FluidDensityKgM3(fluid);
 }
 
+// 并排罐组：相邻两罐的【间隙】(m) —— 罐心间距 = 单罐宽 + 本值（两罐不贴在一起）。
+// 用户定（2026-09-26）。只影响展开时的中心偏移，不影响容量（容量口径见 RackVoidFactor）。
+inline constexpr float kTankRackGap_m = 0.05f;
+
+// 并排罐组的【虚空容积系数】：同一外廓里并排 N 个罐，罐身之间的空隙/角落容积在
+// 2D 排布（画的是一排圆罐）里算不进去，用它把损失补回来 —— 每个罐各乘一份。
+// N 越大排得越密、补偿越多；N=1（单罐）恒为 1 ⇒ 旧行为逐位不变。
+// 上限 kTankRackMax 见 ShipConfig.h（配置词汇那边管"能写几"，这里管"怎么折算"）。
+inline float RackVoidFactor(int rack) {
+    switch (rack) {
+        case 2:  return 1.5f;          // 3/2
+        case 3:  return 7.f / 3.f;
+        case 4:  return 3.5f;          // 7/2
+        default: return 1.f;           // 1（及越界兜底 → 不修正）
+    }
+}
+
 // Tank — 单个储罐的运行时状态
 struct Tank {
     FluidType type       = FluidType::Deut;
