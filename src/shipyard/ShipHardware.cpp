@@ -106,6 +106,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.interceptorQueue.clear(); out.asmQueue.clear();
     out.tankSlots.clear();
     out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
+    out.nozzlePivotLocal = {0.f, 0.f};
     out.engine = EngineDef{};
     out.combat = cfg.combat;
     out.installedCaps = DeriveInstalled(cfg);
@@ -200,6 +201,8 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             // 尾缘 = 模块局部 +y 边 (舰尾向); 中心绕模块中心旋转, 轴向 Rot(rotRad)·(0,1)
             out.nozzleTailLocal = { g.cx - g.hh * sinR, g.cy + g.hh * cosR };
             out.nozzleTailAxis  = { -sinR, cosR };
+            // 矢量摆动枢轴 = 顶边中点（模块局部 -y 边，船头向）= 中心 + Rot(rotRad)·(0,−hh)
+            out.nozzlePivotLocal = { g.cx + g.hh * sinR, g.cy - g.hh * cosR };
             // 尾缘半宽: Trap→底部 bottomHW, Rect→hw, Oct→平头端面 r·E
             float w = 0.f;
             switch (g.shape) {

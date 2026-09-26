@@ -61,10 +61,12 @@ sf::Vector2f Body::hullOrigin() const {
 // 角运动
 // ============================================================
 
+// torque = 真力矩 (N·m)。α_rad = τ/I，但 angularAcc/angularVelocity 全以【度】存 ⇒ 必须 ×180/π。
+// ★ 漏掉这个换算会让所有经 applyTorque 进来的力矩（applyForceAt 的 r×F、动量轮）小 57.3 倍。
 void Body::applyTorque(float torque) {
     float I = getMomentOfInertia();
     if (I > EPS)
-        angularAcc += torque / I;
+        angularAcc += torque / I * (180.f / Const::PI);
 }
 
 void Body::setAngularMode(AngularMode mode) {

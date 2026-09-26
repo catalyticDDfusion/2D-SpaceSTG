@@ -207,6 +207,8 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModInput("expansionRatio", mi, ModField::EngineExpansionRatio, -1);
         addModInput("maxThrust",     mi, ModField::EngineMaxThrust, -1);
         addModInput("exhaustVelocity", mi, ModField::EngineVe, -1);
+        addModInput("gimbalRate",    mi, ModField::EngineGimbalRate, -1);
+        addModInput("gimbalLimit",   mi, ModField::EngineGimbalLimit, -1);
         // 容积为推导量：只读
         addModReadOnly("reactorVol",
                        ValueParse::formatFloat(ReactorVolumeM3(M.geom.hw)) + " m3");

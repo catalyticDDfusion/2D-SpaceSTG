@@ -37,6 +37,11 @@ public:
     void AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
                          const Material* mat, float thickness);
     void BuildModules(const std::vector<ModuleSpec>& specs);
+    // 就地覆写某模块全部甲片的端点（顺序 = 建片顺序 = AddModulePlates 的边顺序）。
+    // ★ 仅适用于【刚体旋转】这类保长变形：length/blocks/destroyedBlocks 原地继续有效
+    //   （损伤逐块精确保留），且不增删甲片 ⇒ m_plates 布局与所有 plateIdx 不变。
+    //   顶点数 ≠ 该模块甲片数时不动几何（防顶点顺序错配）。
+    void SetModulePlatePoints(int moduleId, const std::vector<sf::Vector2f>& pts);
     void DestroyModule(int moduleId);
     bool IsModuleDestroyed(int moduleId) const;
     bool IsModuleDamaged(int moduleId) const;
@@ -151,7 +156,8 @@ private:
     // ── AABB 惰性缓存 ──
     // ★ GetAABB 要遍历全部甲片（O(甲片数)），而碰撞粗筛每帧按【弹数 × 甲目标数】调它
     //   （SolidImpact 一帧 7 趟）—— 位姿/几何不变时重算纯属浪费。
-    //   失效点：SetPosition / SetRotation / AddHullPlate / AddModulePlate / ClearGeometry。
+    //   失效点：SetPosition / SetRotation / AddHullPlate / AddModulePlate /
+    //            SetModulePlatePoints / ClearGeometry。
     //   （Reset 只清损伤、不动几何 ⇒ 不需置脏；localA/localB 仅在构造时写入。）
     mutable sf::FloatRect m_aabbCache;
     mutable bool          m_aabbDirty = true;

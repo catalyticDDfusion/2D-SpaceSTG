@@ -406,6 +406,8 @@ bool applyModuleEngine(ParseCtx& c, const std::string& k, const std::string& v) 
     if (k == "expansionRatio") return setF(c, e.expansionRatio, v);
     if (k == "maxThrust")      return setF(c, e.maxThrust_N, v);
     if (k == "exhaustVelocity")return setF(c, e.exhaustVelocity_mps, v);
+    if (k == "gimbalRate")    return setF(c, e.gimbalRate_dps, v);
+    if (k == "gimbalLimit")   return setF(c, e.gimbalLimit_deg, v);
     return c.fail("unknown [module.engine] key: '" + k + "'");
 }
 
@@ -772,6 +774,8 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
         f << "expansionRatio = "  << fmtF(m.engine.expansionRatio) << "\n";
         f << "maxThrust = "       << fmtF(m.engine.maxThrust_N) << "\n";
         f << "exhaustVelocity = " << fmtF(m.engine.exhaustVelocity_mps) << "\n";
+        f << "gimbalRate = "      << fmtF(m.engine.gimbalRate_dps) << "\n";
+        f << "gimbalLimit = "     << fmtF(m.engine.gimbalLimit_deg) << "\n";
         break;
     }
     default:

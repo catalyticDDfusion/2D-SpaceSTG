@@ -400,6 +400,8 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::EngineExpansionRatio: return ValueParse::formatFloat(M->engine.expansionRatio);
     case ModField::EngineMaxThrust:    return ValueParse::formatFloat(M->engine.maxThrust_N);
     case ModField::EngineVe:           return ValueParse::formatFloat(M->engine.exhaustVelocity_mps);
+    case ModField::EngineGimbalRate:   return ValueParse::formatFloat(M->engine.gimbalRate_dps);
+    case ModField::EngineGimbalLimit:  return ValueParse::formatFloat(M->engine.gimbalLimit_deg);
     }
     return "";
 }
@@ -488,6 +490,8 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::EngineExpansionRatio: return P.f(M->engine.expansionRatio, "expansionRatio", true);
     case ModField::EngineMaxThrust:    return P.f(M->engine.maxThrust_N, "maxThrust", true);
     case ModField::EngineVe:           return P.f(M->engine.exhaustVelocity_mps, "exhaustVelocity", true);
+    case ModField::EngineGimbalRate:   return P.f(M->engine.gimbalRate_dps, "gimbalRate", true);
+    case ModField::EngineGimbalLimit:  return P.f(M->engine.gimbalLimit_deg, "gimbalLimit", true);
     // 枚举/材料/布尔：由 cycle/toggle 按钮处理
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:

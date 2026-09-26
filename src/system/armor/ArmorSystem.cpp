@@ -196,6 +196,27 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
     }
 }
 
+// 就地覆写某模块甲片端点（顶点顺序 = 建片顺序：第 k 片 = (pts[k], pts[(k+1)%n])）。
+void ArmorSystem::SetModulePlatePoints(int moduleId,
+                                       const std::vector<sf::Vector2f>& pts) {
+    const size_t n = pts.size();
+    if (n == 0) return;
+
+    size_t count = 0;
+    for (const auto& p : m_plates)
+        if (p.moduleId == moduleId) ++count;
+    if (count != n) return;   // 顶点数必须与该模块甲片数一一对应，否则不动几何
+
+    size_t k = 0;
+    for (auto& p : m_plates) {
+        if (p.moduleId != moduleId) continue;
+        p.localA = pts[k];
+        p.localB = pts[(k + 1) % n];
+        ++k;
+    }
+    m_aabbDirty = true;
+}
+
 // 模块摧毁统一入口: 置 DESTROYED + 触发 onModuleDisabled 回调。
 // 动能命中 (ArmorCollision) 与热剥蚀 (FlushFrameImpulse) 两条路径都走这里。
 void ArmorSystem::DestroyModule(int moduleId) {
