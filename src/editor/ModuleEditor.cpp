@@ -213,6 +213,12 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModReadOnly("reactorVol",
                        ValueParse::formatFloat(ReactorVolumeM3(M.geom.hw)) + " m3");
         break;
+    case ModuleRole::Rcs:
+        addModInput("thrustPerNozzle", mi, ModField::RcsThrust, -1);
+        addModInput("exhaustVelocity", mi, ModField::RcsVe, -1);
+        addModEnum ("fluid",           mi, ModField::RcsFluid, -1);
+        addModEnum ("nozzleCount",     mi, ModField::RcsNozzleCount, -1);
+        break;
     default:   // Hull / Nozzle：仅通用字段
         break;
     }

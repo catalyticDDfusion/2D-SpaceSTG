@@ -1,5 +1,5 @@
 # Space STG ship config (written by ShipConfigIO::save)
-version = 7
+version = 8
 prefabId = "player_standard"
 name = "Standard Cruiser"
 baseClass = Body
@@ -105,6 +105,8 @@ arcStart = -120
 arcEnd = 120
 [mount.slot]
 ammo = -1
+[mount.slot]
+ammo = -1
 [mount]
 module = "newmodule_3"
 cx = -7
@@ -176,6 +178,26 @@ module = "launcher_pPR"
 cx = -4.9
 cy = 8
 rotation = 0
+[mount]
+module = "newmodule_6"
+cx = 4.1
+cy = -23
+rotation = 85
+[mount]
+module = "newmodule_6"
+cx = -4.1
+cy = -23
+rotation = -85
+[mount]
+module = "newmodule_6"
+cx = 5.3
+cy = 32
+rotation = 110
+[mount]
+module = "newmodule_6"
+cx = -5.3
+cy = 32
+rotation = -110
 [combat]
 phi = 0.2
 ciwsMaxTime = 4

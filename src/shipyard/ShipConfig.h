@@ -27,6 +27,7 @@ enum class ModuleRole {
     Tank,        // 流体储罐   → 生成 Tank 入 FluidSystem
     Engine,      // 引擎/反应堆 → PropulsionSystem 绑定（可摧毁）
     Nozzle,      // 尾焰锚点   → 记录身份，推进系统定位排焰
+    Rcs,         // 姿控喷口   → 抽储罐工质（见 RcsDef）
 };
 
 // ════════════════════════════════════════════════════════════
@@ -107,6 +108,27 @@ inline float ReactorVolumeM3(float halfWidth) {
     return (4.f/3.f)*Const::PI*r*r*r;
 }
 
+// ── 姿控喷口 RCS（★ 工质取自储罐，与引擎同源，不在这里声明推进剂）──
+//   模块只回答"喷口怎么摆 + 单口多大力"；点火调度与施力由实体负责。
+struct RcsDef {
+    float thrustPerNozzle_N   = 0.f;   // 单喷口最大推力 (N)
+    float exhaustVelocity_mps = 0.f;   // 排气速度 (m/s) → 质量流率 = F/Ve
+    FluidType fluid = FluidType::H2O;  // 抽哪种工质（走 FluidSystem::draw）
+    int   nozzleCount = 2;             // 喷口数量：1 / 2 / 3（方向见 RcsNozzleAngles_deg）
+};
+
+// 喷口数量 → 相对【模块局部 −y】的喷流(排气)方向角(度)，最多 3 个，返回个数。
+//   1 → {0}            单口（轴向）
+//   2 → {-90, +90}     一对反向侧喷
+//   3 → {-90, 0, +90}  侧喷一对 + 轴向一口
+// ★ 基准 = 【−y】（与 Nozzle 的 +y 相反），施力取反。轴向喷口力线过质心 ⇒ 力臂≈0，调度期被门控筛掉。
+inline int RcsNozzleAngles_deg(int count, float out[3]) {
+    if (count <= 1) { out[0] = 0.f; return 1; }
+    out[0] = -90.f; out[1] = 90.f;
+    if (count == 2) return 2;
+    out[2] = 0.f; return 3;
+}
+
 // ── 弹药架（多槽混装：每槽 = 弹种引用 + 数量）──
 // 弹种定义独立在 data/missiles/*.txt（全局 id），弹架只"选哪种弹 + 装几枚"。
 // ★ 弹架不声明任务：任务归属是弹种的使用建议（MissileAmmoType::roles）；
@@ -166,6 +188,7 @@ struct ShipModule {
     CiwsDef      ciws;      // role==Ciws
     TankDef      tank;      // role==Tank
     EngineDef    engine;    // role==Engine
+    RcsDef       rcs;       // role==Rcs
 };
 
 // ════════════════════════════════════════════════════════════

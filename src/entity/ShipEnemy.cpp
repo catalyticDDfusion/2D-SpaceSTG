@@ -23,15 +23,6 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     return c;
 }
 
-// ── 尾焰美术规格（敌人尾焰: 等腰梯形 + 顶点色线性填充 + 白色）──
-// 短边 = 喷管宽度(尾缘出口全宽 S)；长边 = 10×短边；斜边与喷流轴向夹角 30°。
-// 自洽：轴向长 L = ((10S − S)/2) / tan30° = 7.794·S，
-//       渲染器按 nearHalf + L·tan(半角) 反推远端半宽 = 5S (长边 10S)。
-// 四顶点 alpha: 短边(近端)两点 = 64, 长边(远端)两点 = 0（写死, 不随油门）。
-constexpr float kFlameSlantDeg  = 30.f;    // 斜边与喷流轴向夹角
-constexpr float kFlameLongRatio = 10.f;    // 长边 / 短边
-constexpr float kFlameAlpha     = 64.f;    // 近端 alpha (0~255)
-
 }  // namespace
 
 // ============================================================
@@ -53,8 +44,8 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     assembleFluidTanks();
 
     // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型）──
-    // wheelDefaultNm=0 → 自动推导轮扭矩 = 角加速度 × I（敌舰此前 5e6 太弱，几乎转不动）
-    initMassModel(cfg, /*wheelDefaultNm=*/0.f);
+    // ★ 装了 RCS 的敌舰动量轮归零（姿控交给喷口）；没装的保留轮子，否则无推力时转不动。
+    initMassModel(cfg, m_hardware.hasRcs ? 0.f : 5e6f);
 
     // ★ 装甲世界位姿由构造期直接推导（不依赖“推进过一次”）——出生帧就会被渲染，
     //   而渲染读的就是这个位姿。活船下一次 updateKinematics 会照常覆盖它。
@@ -96,16 +87,15 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
             const bool  hasVec   = thrustN > 0.f && m_hardware.nozzleModuleId >= 0
                                 && L > 1e-4f && limitRad > 1e-4f;
             const float tauGMax  = hasVec ? thrustN * L * std::sin(limitRad) : 0.f;
-            // 本帧真能拿到的 α 上限；配置里的 angularAccel_dps2 只是名义值（实际受 τ/I 限制）
-            const float alphaCap = std::max(1e-6f, std::min(m_maxAngAccel,
-                (tauGMax + m_wheelTorque) / I * (180.f / Const::PI)));
 
             // 刹车距离 (deg)：换向段数值积分（力矩 ∝ −sinθ：先帮倒忙 → 过零 → 才真刹车），
             //   摆到位后力矩恒定 ⇒ ω²/(2α) 解析收尾。无地平线截断（截断会误判成"刹不住"）。
+            //   ★ 姿控侧（RCS/轮）按【刹车方向】取可用上限：RCS 可摧毁 ⇒ 两方向权限可能不等。
             auto brakeDistDeg = [&](float w) -> float {
                 if (std::abs(w) < 1e-3f) return 0.f;
                 const float brk   = (w > 0.f) ? -1.f : 1.f;   // 刹车所需力矩符号
-                const float aFull = (tauGMax + m_wheelTorque) / I * (180.f / Const::PI);
+                const float tauA  = attitudeTorqueMax(brk);
+                const float aFull = (tauGMax + tauA) / I * (180.f / Const::PI);
                 if (!hasVec) return (w * w) / (2.f * aFull);  // 纯轮：恒 α，直接解析
                 // 要 brk 方向的力矩 ⇒ 喷管目标角 = −brk·limit
                 const float thetaT = -brk * m_hardware.engine.gimbalLimit_deg;
@@ -118,7 +108,7 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
                     const float step = rate * h;
                     const float d    = thetaT - theta;
                     theta += (std::abs(d) <= step) ? d : (d > 0.f ? step : -step);
-                    wp   += (thrustN * L * std::sin(theta * Const::PI / 180.f) + brk * m_wheelTorque)
+                    wp   += (thrustN * L * std::sin(theta * Const::PI / 180.f) + brk * tauA)
                             / I * (180.f / Const::PI) * h;
                     dist += wp * h;
                     if (wp * w <= 0.f) return std::abs(dist);  // 换向途中 ω 已过零 → 停住
@@ -131,19 +121,24 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
             while (error > 180.f)  error -= 360.f;
             while (error < -180.f) error += 360.f;
 
+            // 本帧真能拿到的 α 上限 = (喷管满偏 + 该方向姿控)/I；配置里只是名义值（实际受 τ/I 限制）
+            const float sgn = (error > 0.f) ? 1.f : -1.f;
+            const float alphaCap = std::max(1e-6f, std::min(m_maxAngAccel,
+                (tauGMax + attitudeTorqueMax(sgn)) / I * (180.f / Const::PI)));
+
             const float stopDist = brakeDistDeg(angularVelocity);
 
             // 到达死区 → 停；否则：正往反方向转 / 尚未到刹车点 → 顺目标方向加力，到了 → 反号减速
+            //   ★ 死区宽度 = kRotValveDeadband_dps（与玩家同口径的姿控"阀门"）
             float alpha = 0.f;
-            if (!(std::abs(error) < 0.5f && std::abs(angularVelocity) < 1.f)) {
-                const float sgn  = (error > 0.f) ? 1.f : -1.f;
-                const bool  push = (sgn * angularVelocity < -1.f)
+            if (!(std::abs(error) < 0.5f && std::abs(angularVelocity) < kRotValveDeadband_dps)) {
+                const bool push = (sgn * angularVelocity < -1.f)
                                 || (std::abs(error) > stopDist);
                 alpha = (push ? sgn : -sgn) * alphaCap;
             }
 
             // ── 主发矢量：把需求力矩反解成喷管角（τ_g = T·L·sinθ 单调可逆）──
-            //    喷管权限 ≫ 动量轮 ⇒ 优先用喷管，轮只吃差值；T=0 → 喷管零权限，回退纯轮。
+            //    喷管优先（用本来就要喷的推力，边际工质为 0），姿控只吃差值；T=0 → 回退纯姿控。
             const float tauReq = alpha * (Const::PI / 180.f) * I;
             float tauG = 0.f;
             if (hasVec) {
@@ -153,8 +148,8 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
             } else {
                 updateNozzleGimbal(0.f, dt);   // 无推力 / 无喷管 → 回中
             }
-            // 动量轮吃喷管覆盖不到的差值（无推力时即全量）
-            applyReactionWheelTorque((tauReq - tauG) / (Const::PI / 180.f) / I);
+            // 姿控吃喷管覆盖不到的差值（无推力时即全量）：装了 RCS → 点火调度；没装 → 动量轮
+            applyAttitudeTorque((tauReq - tauG) / (Const::PI / 180.f) / I, dt);
         } else {
             updateNozzleGimbal(0.f, dt);   // 目标与自身重合 → 无转向需求 → 回中
         }
@@ -203,35 +198,16 @@ float ShipEnemy::applyThrustFromFluid(float dt, float throttle) {
 // ============================================================
 // 尾焰提交（物理阶段；锚点与本帧渲染的船体同基准）
 // ============================================================
-// 形状：等腰梯形。短边 = 喷管宽度(尾缘出口全宽)，长边 = 10×短边，
-//       斜边与喷流轴向夹角 30° → 轴向长度 = ((10S−S)/2)/tan30° = 7.794·S。
-// 填充：四顶点线性插值 —— 短边两点 alpha=64（初始值），长边两点 alpha=0；白色。
-//       经 SimpleExhaustRenderer 批量模糊 + 加性合成（与导弹尾焰同一条管线）。
+// 形状规格见 SimpleExhaustRenderer.h 的 MakeTrapezoidPlume（与 RCS 共用同一条）。
 void ShipEnemy::submitExhaust() {
-    if (!m_exhaust || !m_thrustActive || isWreck()) return;
+    if (!m_exhaustFx || !m_thrustActive || isWreck()) return;
 
     // 锚点：喷管尾缘世界坐标 + 外法向（无 Nozzle 模块 → 回退船中心 + 船尾向）
     sf::Vector2f nPos, nDir;
     exhaustAnchor(nPos, nDir);
+    if (m_hardware.nozzleTailHalfWidth <= 0.f) return;   // 短边为 0 → 画不出来
 
-    // 短边 = 喷管宽度（尾缘出口全宽，Build 期已按模块形状推导并存入硬件表）
-    const float shortSide = 2.f * m_hardware.nozzleTailHalfWidth;
-    if (shortSide <= 0.f) return;
-
-    constexpr float kDeg2Rad = Const::PI / 180.f;
-    const float slantTan = std::tan(kFlameSlantDeg * kDeg2Rad);
-    const float length   = (kFlameLongRatio * shortSide - shortSide) * 0.5f / slantTan;
-
-    SimpleExhaustState es;
-    es.nozzlePos    = nPos;
-    es.direction    = nDir;
-    es.length       = length;
-    es.halfAngleDeg = kFlameSlantDeg;
-    es.nearHalf     = shortSide * 0.5f;
-    es.opacity      = kFlameAlpha / 255.f;   // 写死 alpha=64, 不随油门
-    es.color        = sf::Color::White;
-    es.active       = true;
-    m_exhaust->submit(es);
+    m_exhaustFx->submit(MakeTrapezoidPlume(nPos, nDir, m_hardware.nozzleTailHalfWidth));
 }
 
 // ============================================================

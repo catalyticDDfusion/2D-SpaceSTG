@@ -97,6 +97,18 @@ void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg)
 // Build — 配置 → 运行时硬件（装甲 + 子系统模块）
 // ============================================================
 
+// 模块半宽：Trap 的 hw 在 −y 端、bottomHW 在 +y 端（见 ArmorSystem::BuildModules 的顶点式）。
+//   Rect / Oct 两端相同。喷焰取【喷流方向那一端】的半宽。
+float ShipHardware::ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY) {
+    switch (g.shape) {
+        case ModuleShape::Rect: return g.hw;
+        case ModuleShape::Trap: return atNegY ? g.hw
+                                              : ((g.bottomHW > 0.f) ? g.bottomHW : g.hw);
+        case ModuleShape::Oct:  return std::min(g.hw, g.hh) * 0.41421356f;
+    }
+    return 0.f;
+}
+
 void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
                          const ShipConfig& cfg, int ownerType) {
     // ── 重置输出（就地清空，不做任何移动）──
@@ -104,6 +116,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.launchers.clear(); out.magazines.clear();
     out.interceptorQueue.clear(); out.asmQueue.clear();
     out.tankSlots.clear();
+    out.rcsNozzles.clear(); out.hasRcs = false;
     out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
     out.nozzlePivotLocal = {0.f, 0.f};
     out.engine = EngineDef{};
@@ -199,14 +212,36 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             out.nozzleTailAxis  = { -sinR, cosR };
             // 矢量摆动枢轴 = 顶边中点（模块局部 -y 边，船头向）= 中心 + Rot(rotRad)·(0,−hh)
             out.nozzlePivotLocal = { g.cx + g.hh * sinR, g.cy - g.hh * cosR };
-            // 尾缘半宽: Trap→底部 bottomHW, Rect→hw, Oct→平头端面 r·E
-            float w = 0.f;
-            switch (g.shape) {
-                case ModuleShape::Rect: w = g.hw; break;
-                case ModuleShape::Trap: w = (g.bottomHW > 0.f) ? g.bottomHW : g.hw; break;
-                case ModuleShape::Oct:  w = std::min(g.hw, g.hh) * 0.41421356f; break;  // 平头端面
+            // 尾缘半宽 = +y 端半宽（主发喷流朝 +y）
+            out.nozzleTailHalfWidth = ModuleHalfWidthAt(g, /*atNegY=*/false);
+            break;
+        }
+        case ModuleRole::Rcs: {
+            // 按 nozzleCount 展开成 1/2/3 个喷口。
+            // ★ 朝向基准 = 模块局部 −y（与 Nozzle 的 +y 相反）：rotation≈±90 时轴向喷口朝外侧。
+            // ★ 喷流起点 = 对应边的中点（−y/−x/+x 边），随 rotation 绕模块中心旋转。
+            out.hasRcs = true;
+            float angles[3];
+            const int n = RcsNozzleAngles_deg(m.rcs.nozzleCount, angles);
+            const float rot = m.geom.rotation_deg * Const::PI / 180.f;
+            const float cr = std::cos(rot), sr = std::sin(rot);
+            const float sideHW = (m.geom.hw + ((m.geom.bottomHW > 0.f) ? m.geom.bottomHW
+                                                                       : m.geom.hw)) * 0.5f;
+            for (int k = 0; k < n; ++k) {
+                const float a = (m.geom.rotation_deg + angles[k]) * Const::PI / 180.f;
+                // 边中点（相对模块中心，未旋转）：0 → −y 边；−90 → −x 边；+90 → +x 边
+                const sf::Vector2f e = (angles[k] < 0.f) ? sf::Vector2f{ -sideHW, 0.f }
+                                     : (angles[k] > 0.f) ? sf::Vector2f{  sideHW, 0.f }
+                                                         : sf::Vector2f{ 0.f, -m.geom.hh };
+                const sf::Vector2f p{ m.geom.cx + e.x * cr - e.y * sr,
+                                      m.geom.cy + e.x * sr + e.y * cr };
+                out.rcsNozzles.push_back({ i, p,
+                                           { std::sin(a), -std::cos(a) },
+                                           m.rcs.thrustPerNozzle_N,
+                                           m.rcs.exhaustVelocity_mps,
+                                           ModuleHalfWidthAt(m.geom, /*atNegY=*/true),
+                                           m.rcs.fluid });
             }
-            out.nozzleTailHalfWidth = w;
             break;
         }
         default:   // Hull / 未知角色：仅装甲几何，无子系统

@@ -1,6 +1,7 @@
 #include "ShipEntity.h"
 #include "core/Constants.h"   // Const::PI
 #include "../world/ShipRenderer.h"
+#include "../world/SimpleExhaustRenderer.h"   // RCS 尾焰（与主发共用形状工厂）
 #include "../world/music.h"    // SoundEffectPlayer (开火音, 仅玩家播)
 #include "../world/Nagv.h"     // predictiveInterceptVector (mode1 逐炮现算提前量)
 #include <cmath>
@@ -21,6 +22,7 @@ ShipEntity::ShipEntity(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
 // ── 装配器：装甲几何 + 子系统模块 + 能力 + 交战规则（ownerType 决定装甲形态/侧向）──
 void ShipEntity::buildHardware(const ShipConfig& cfg, int ownerType) {
     ShipHardware::Build(m_hardware, armor, cfg, ownerType);
+    m_rcs.init(&m_hardware.rcsNozzles, &m_fluid, &armor);
     initNozzleGimbal();   // 几何已就绪 → 采集喷管甲片顶点（相对枢轴）
 }
 
@@ -43,18 +45,11 @@ void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
     m_maxAngAccel = cfg.angularAccel_dps2;
     dryMass = m_mass.build(armor.GetPlates(), cfg.structureMass_kg);   // 甲片表 = 质量真源
     recomputeMassFromFuel();       // 初始满罐 → 推满载质心/惯量
-    // 轮扭矩来源优先级：
-    //   ① 配置显式 reactionWheelTorque_Nm > 0 → 用它；
-    //   ② wheelDefaultNm > 0 → 阵营默认（玩家 1e8 / 敌以前 5e6）；
-    //   ③ wheelDefaultNm <= 0 → 【自动推导】：使满载舰恰好达到配置角加速度
-    //      α = τ/I ⇒ τ = α_rad · I_full。（配置注释早就承诺的语义，此前未实现。）
-    if (cfg.reactionWheelTorque_Nm > 0.f) {
-        m_wheelTorque = cfg.reactionWheelTorque_Nm;
-    } else if (wheelDefaultNm > 0.f) {
-        m_wheelTorque = wheelDefaultNm;
-    } else {
-        m_wheelTorque = m_maxAngAccel * (Const::PI / 180.f) * getMomentOfInertia();
-    }
+    // 配置显式给出 reactionWheelTorque_Nm 则以其为准，否则用调用方给的阵营默认。
+    // ★ 装了 RCS 的船（hasRcs）全程不读 m_wheelTorque —— 玩家默认已置 0（见 ShipPlayer ctor）。
+    m_wheelTorque = (cfg.reactionWheelTorque_Nm > 0.f)
+        ? cfg.reactionWheelTorque_Nm
+        : wheelDefaultNm;
 }
 
 // ============================================================
@@ -315,13 +310,31 @@ void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const
     outDir = sf::Vector2f(-std::cos(rad), -std::sin(rad));
 }
 
-// 动量轮 = 固定扭矩源：τ = α_rad·I，按轮上限 (N·m) clamp 后施加。
-void ShipEntity::applyReactionWheelTorque(float alphaDeg) {
-    const float I = getMomentOfInertia();
-    float torqueNm = alphaDeg * (Const::PI / 180.f) * I;
-    if (torqueNm >  m_wheelTorque) torqueNm =  m_wheelTorque;
-    if (torqueNm < -m_wheelTorque) torqueNm = -m_wheelTorque;
-    applyTorque(torqueNm);
+// ============================================================
+// 姿控力矩（玩家/敌舰共用；RCS 算法在 RcsSystem，未装 RCS 退回动量轮）
+// ============================================================
+
+float ShipEntity::attitudeTorqueMax(float sign) const {
+    if (!m_hardware.hasRcs) return m_wheelTorque;   // 未装 RCS → 旧固定扭矩源
+    return m_rcs.torqueMax(sign, getComLocal());
+}
+
+void ShipEntity::applyAttitudeTorque(float alphaDeg, float dt) {
+    const float tauReq = alphaDeg * (Const::PI / 180.f) * getMomentOfInertia();
+
+    if (!m_hardware.hasRcs) {
+        // 未装 RCS：固定扭矩源 + 上限 clamp
+        applyTorque(std::clamp(tauReq, -m_wheelTorque, m_wheelTorque));
+        return;
+    }
+    // 推进：RcsSystem 选组点火并抽工质；刚体效应由本层施加，尾焰由本层提交（执行层不碰渲染）。
+    // ★ 实体只转交指令，不自判 —— 关阀判定在 RcsSystem（见其 apply）。
+    const RcsSystem::Result r = m_rcs.apply(tauReq, dt, getComLocal());
+    applyForce(r.netForce);
+    applyTorque(r.torque_Nm);
+    if (m_exhaustFx)
+        for (const auto& p : m_rcs.plumes())
+            m_exhaustFx->submit(MakeTrapezoidPlume(p.pos, p.dir, p.halfWidth));
 }
 
 // ============================================================

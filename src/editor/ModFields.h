@@ -47,6 +47,8 @@ enum class ModField : uint8_t {
     // Engine
     EngineType, EngineExpansionRatio, EngineMaxThrust, EngineVe,
     EngineGimbalRate, EngineGimbalLimit,
+    // Rcs（姿控喷口）：单口推力 / 排气速度 / 工质 / 喷口数量
+    RcsThrust, RcsVe, RcsFluid, RcsNozzleCount,
 };
 struct ModFieldKey {
     int      module = -1;

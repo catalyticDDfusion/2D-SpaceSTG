@@ -1,5 +1,5 @@
 # Space STG ship config (written by ShipConfigIO::save)
-version = 7
+version = 8
 prefabId = "enemy_standard"
 name = "Enemy Fighter"
 baseClass = Rocket
@@ -102,6 +102,36 @@ arcStart = -90
 arcEnd = 90
 [mount.slot]
 ammo = -1
+[mount]
+module = "newmodule_7"
+cx = 10.5
+cy = 45
+rotation = 90
+[mount]
+module = "newmodule_7"
+cx = -10.5
+cy = 45
+rotation = -90
+[mount]
+module = "newmodule_7"
+cx = 10.5
+cy = -45
+rotation = 90
+[mount]
+module = "newmodule_7"
+cx = -10.5
+cy = -45
+rotation = -90
+[mount]
+module = "newmodule_7"
+cx = -9
+cy = -50.5
+rotation = 0
+[mount]
+module = "newmodule_7"
+cx = 9
+cy = -50.5
+rotation = 0
 [combat]
 phi = 0.2
 ciwsMaxTime = 4

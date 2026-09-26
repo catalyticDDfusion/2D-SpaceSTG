@@ -5,6 +5,7 @@
 #include "../system/weapon/Ciws.h"
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
+#include "../system/propulsion/RcsSystem.h"   // RcsSystem::Nozzle (姿控喷口实例)
 #include "../cmd/ShipCapabilities.h"
 #include "../world/ShipRenderer.h"   // BarrelRenderInfo (炮管视觉描述)
 #include <vector>
@@ -53,6 +54,12 @@ struct ShipHardware {
     struct TankSlot { TankDef def; int moduleId = -1; sf::Vector2f localPos{0.f, 0.f}; };
     std::vector<TankSlot> tankSlots;
 
+    // ── 姿控喷口 RCS（role==Rcs）──
+    //   装配期把每个 Rcs 模块按 nozzleCount 展开成喷口项；实体转交 RcsSystem 调度点火。
+    //   ★ hasRcs：装了 ⇒ 姿控由 RCS 担当；没装 ⇒ 退回动量轮（见 ShipEntity::attitudeTorqueMax）。
+    std::vector<RcsSystem::Nozzle> rcsNozzles;
+    bool hasRcs = false;
+
     // ── 引擎（role==Engine，≤1）──
     EngineDef engine;
     bool hasEngine = false;
@@ -85,6 +92,10 @@ struct ShipHardware {
     // 装甲几何装配（层 + 段 + 模块）——Build 的前半段。
     // 编辑器预览与 Build 共用（形状所见即所得；分辨率固定取 kSegLen_m / kBlockW_m）。
     static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
+
+    // 模块半宽：atNegY=true 取 −y 端（Trap=hw），false 取 +y 端（Trap=bottomHW）；Rect/Oct 两端相同。
+    // ★ 喷焰近端半宽 = 【喷流方向那一端】的半宽：主发喷流朝 +y（取 false）、RCS 朝 −y（取 true）。
+    static float ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY);
 
     // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);

@@ -4,8 +4,6 @@
 #include <SFML/Graphics.hpp>
 #include <vector>
 
-class SimpleExhaustRenderer;
-
 // ============================================================
 // ShipEnemy — 敌舰 (执行层)
 // ============================================================
@@ -39,9 +37,6 @@ public:
     // getCollisionType 在 ShipEntity(返回 m_ownerType: 0玩家/1敌/-1残骸)
     bool  isDead() const override;
 
-    // ── 粒子 / 尾焰 ──
-    void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }
-
     // ── AI 导航持久状态 (供 EnemyCmd 使用；跨帧节流/计时) ──
     ShipAiState shipAiState;
 
@@ -60,9 +55,6 @@ private:
 
     // ── 尾焰（物理阶段末提交；锚点与本帧渲染的船体同基准 —— 位姿在 tick 末才推进）──
     void submitExhaust();
-
-    // ── 外观 ──
-    SimpleExhaustRenderer* m_exhaust = nullptr;
 
     // ── 尾焰状态（每帧由 executeCommand / applyThrustFromFluid 刷新）──
     bool  m_thrustActive = false;  // 本帧真的抽到工质并施力 (储罐抽空 → 熄火；透明度写死不受油门影响)

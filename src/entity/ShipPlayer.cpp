@@ -41,7 +41,8 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
     }
 
     // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型）──
-    initMassModel(cfg, /*wheelDefaultNm=*/1e8f);
+    // ★ 动量轮默认值 0：玩家船装了 RCS ⇒ 姿控完全由喷口负责（无魔法轮兜底）。
+    initMassModel(cfg, /*wheelDefaultNm=*/0.f);
 
     // ── 乘员（cfg.crewHP 现在真正被使用）──
     m_maxCrewHP = cfg.crewHP;
@@ -121,8 +122,12 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     if (alpha >  m_maxAngAccel) alpha =  m_maxAngAccel;
     if (alpha < -m_maxAngAccel) alpha = -m_maxAngAccel;
 
-    applyReactionWheelTorque(alpha);
-    // 主发矢量：与动量轮共用同一信号 α —— 升速/刹车段非零 ⇒ 喷管偏转，到目标转速 α→0 ⇒ 回中。
+    // ★ 精度门：无转向需求且转速低于 kRotValveDeadband_dps → 不再发指令，
+    //   否则会逐帧追落地残差（喷口量化/矢量耦合）⇒ RCS 常亮微喷。
+    if (cmd.turnRequest == 0.f && std::abs(angularVelocity) < kRotValveDeadband_dps) alpha = 0.f;
+
+    applyAttitudeTorque(alpha, dt);
+    // 主发矢量：与姿控共用同一信号 α —— 升速/刹车段非零 ⇒ 喷管偏转，到目标转速 α→0 ⇒ 回中。
     const float rotCmd = (m_maxAngAccel > 1e-6f) ? (alpha / m_maxAngAccel) : 0.f;
     updateNozzleGimbal(rotCmd, dt);
     return {"ROTATION", "OK"};

@@ -1,0 +1,20 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 8
+[module]
+id = "newmodule_6"
+name = "rcsPlayer"
+role = Rcs
+shape = Trap
+hw = 0.3
+hh = 0.4
+bottomHW = 0.4
+material = Steel
+thickness = 0.05
+color = 200,200,200
+type = Propulsion
+canCookoff = false
+[module.rcs]
+thrustPerNozzle = 3e+05
+exhaustVelocity = 6000
+fluid = H2O
+nozzleCount = 3
