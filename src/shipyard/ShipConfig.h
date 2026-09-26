@@ -193,9 +193,8 @@ struct ShipConfig {
     // 本字段只存"未建模的结构残余"(手填, 当前 0)，作为质量模型的加性旋钮。
     float structureMass_kg   = 0.f;
     float maxAngularVel_dps  = 240.f;
-    float angularAccel_dps2  = 360.f;
-    // 魔法动量轮扭矩上限 (N·m)。0 → 由 angularAccel_dps2 × I_full 自动推导，
-    // 使满载舰恰好达到 maxAngAccel（保持手感）；I 越大 → 实际角加速度越小 → 真变慢。
+    float angularAccel_dps2  = 360.f;   // 名义角加速度上限(仅作 clamp)；真能拿到的是 可用力矩/I
+    // 动量轮扭矩上限 (N·m)。0 → 用调用方给的阵营默认（ShipPlayer 1e8 / ShipEnemy 5e6）。
     float reactionWheelTorque_Nm = 0.f;
 
     // ── 反射层开关（整船：REF_on/REF_off；对所有船壳层生效 → 装甲热辐射 99% 减免）──
@@ -232,21 +231,18 @@ struct ShipConfig {
 };
 
 // ════════════════════════════════════════════════════════════
-// 装甲质量（几何）：单段质量 = 梯形面积 × 厚度 × 层材料密度
+// 装甲质量（几何）：单片甲片质量
 // ════════════════════════════════════════════════════════════
-// ★ 唯一实现：ShipMassModel::build 与 ArmorLayerMassKg（编辑器按层显示）共用。
+// ★ 全项目唯一实现：运行时结构质量/惯量（ShipMassModel::build）与编辑器每层重量标签
+//   （ArmorEditor::updateWeightLabels 按 layerId 求和）共用同一口径。
 // ════════════════════════════════════════════════════════════
-// 单个装甲段的质量 (kg)；material 为空/密度非正 → 回退钢 (7800 kg/m³)
-inline float ArmorSectionMassKg(const HullSection& s, const Material* mat, float thickness_m) {
-    const float rho  = (mat && mat->density > 0.f) ? mat->density : 7800.f;
-    const float area = (s.wStart + s.wEnd) * 0.5f * (s.yEnd - s.yStart);  // 梯形面面积 (w=全宽)
-    return area * thickness_m * rho;
-}
-
-// 单层装甲质量 (kg) = Σ 段质量 —— 仅供编辑器按层显示
-inline float ArmorLayerMassKg(const HullLayerDef& l) {
-    float m = 0.f;
-    for (const auto& s : l.hullSections)
-        m += ArmorSectionMassKg(s, l.material, l.thickness_m);
-    return m;
+// 单片甲片质量 (kg) = (平均圆半径 × 片长) × 厚度 × 密度。
+//   船体沿纵轴对称 ⇒ 甲片的"第三维"取两端 |x| 的平均（= 该片到船轴的平均半径）；
+//   左右镜像两片之和 = 全宽 × 片长（等宽段上恰等于 w×L）。
+//   片长用 ArmorPlate::length（InitPlate 已算），与端点顺序无关。
+//   material 为空/密度非正 → 回退钢 (7800 kg/m³)。
+inline float ArmorPlateMassKg(const ArmorPlate& p) {
+    const float rho   = (p.material && p.material->density > 0.f) ? p.material->density : 7800.f;
+    const float meanR = (std::abs(p.localA.x) + std::abs(p.localB.x)) * 0.5f;
+    return meanR * p.length * p.originalThickness_m * rho;
 }

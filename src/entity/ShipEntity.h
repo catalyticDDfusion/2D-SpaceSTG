@@ -31,8 +31,8 @@ class ParticleSystem;
 //   fireWeapons 两舰【完全一致】→ 基类共享实现(见其声明注释)。
 //   draw / updateKinematics（运动学推进）/ prepareStep 共性 / 喷口锚点 逐字共享 → 落到本基类实现。
 //
-// 构造差异唯一驱动源: ownerType (玩家 0 / 敌 1)。ShipHardware::Build 据此
-// 决定装甲 block 宽/分段长与侧向归属；FireControl 亦按 ownerType 建阵营。
+// 构造差异唯一驱动源: ownerType (玩家 0 / 敌 1)。ShipHardware::Build 据此决定碰撞韧性；
+// FireControl 亦按 ownerType 建阵营。（装甲 block 宽 / 分段长已全船统一，不再按阵营分档）
 // 本基类不硬编码阵营判断。
 // ============================================================
 class ShipEntity : public Body {
@@ -101,24 +101,18 @@ protected:
     void initMassModel(const ShipConfig& cfg, float wheelDefaultNm); // 刚体: 质心/惯量/动量轮
 
     // ── 喷管尾缘世界锚点（原点+外法向, 装甲局部→世界）；无 Nozzle 模块 → false ──
-    //    ★ 全项目唯一的喷管锚点，已含矢量偏转：尾焰渲染 / 尾焰伤害锥 / 遮挡阴影 / 推力
-    //      四者全走它 → 自动一致。不要绕开它另算锚点。
-    //    ★ 保持"无喷管 = false"契约：上述消费方靠它区分"有没有喷管"，不得改成恒真。
+    //    ★ 全项目唯一锚点，已含矢量偏转：尾焰/伤害锥/遮挡/推力全走它，勿另算。不可改成恒真。
     bool computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
 
     // ── 尾焰/施力点锚点：无 Nozzle 模块时回退到船体原点 + 船尾向（恒给出有效锚点）──
     //    渲染喂料与"在喷口施力"共用；与 computeNozzleAnchor 的差别只在回退。
     void exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
-    // ── 动量轮：按目标角加速度 (deg/s²) 算所需扭矩 τ = α_rad·I，按轮上限 clamp 后施加 ──
-    //    玩家/敌舰共用同一公式（差异只在 m_wheelTorque）。
+    // ── 动量轮：τ = α_rad·I，按轮上限 clamp 后施加；玩家/敌舰共用（差异只在 m_wheelTorque）。
     void applyReactionWheelTorque(float alphaDeg);
 
     // ── 主发矢量（喷管绕顶边中点摆动；真几何：就地重建甲片）──
-    // initNozzleGimbal：采集喷管甲片顶点（相对枢轴），在 buildHardware 末尾自动调用。
-    void initNozzleGimbal();
-    // updateNozzleGimbal：按发动机 gimbalRate/gimbalLimit 向 (−turnRequest)×半角 积分，
-    //   角度变化时把顶点旋转后写回甲片。turnRequest=0 → 回中。
-    void updateNozzleGimbal(float turnRequest, float dt);
+    void initNozzleGimbal();                                // 采集甲片顶点（相对枢轴）；buildHardware 末尾调用
+    void updateNozzleGimbal(float turnRequest, float dt);   // 向 (−turnRequest)×半角 限速逼近；0 → 回中
 
     // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
     ShipHardware m_hardware;

@@ -6,6 +6,7 @@
 #include "../world/Nagv.h"
 #include "../world/effects.h"
 #include "../world/SimpleExhaustRenderer.h"
+#include <algorithm>   // std::clamp (喷管反解)
 #include <cmath>
 #include <cstdlib>
 
@@ -80,16 +81,13 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
     // ── 尾焰状态：本帧先清，推进分支里据实置位（物理阶段末由 submitExhaust 提交）──
     m_thrustActive = false;
 
-    // ── 推进：主引擎沿船头指向喷射，推力方向 = 船体朝向；反应质量从储罐抽取 ──
+    // ── 推进：反应质量从储罐抽取，沿喷管轴喷射（含矢量偏转；无喷管 → 回退船头向）──
+    float thrustN = 0.f;   // 本帧实际推力 (N)：旋转分支的喷管反解要用
     if (cmd.thrustRequest > 0.f) {   // 开关 (thrustRequest=0/1)；节流量在 throttleTarget
         // ★ 引擎模块被摧毁 → 停止推进
         bool engineAlive = !m_hardware.hasEngine
                          || !armor.IsModuleDestroyed(m_hardware.engineModuleId);
-        if (engineAlive) {
-            float rad = angle * Const::PI / 180.f;
-            sf::Vector2f facingDir(std::cos(rad), std::sin(rad));
-            applyThrustFromFluid(dt, cmd.throttleTarget, facingDir);
-        }
+        if (engineAlive) thrustN = applyThrustFromFluid(dt, cmd.throttleTarget);
     }
 
     // ── 旋转：bang-bang 控制器，每帧根据 (误差, 当前角速度) 决定加速/减速 ──
@@ -97,39 +95,77 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
         sf::Vector2f toTarget = cmd.aimDirection - position;
         float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
         if (len2 > 0.0001f) {
+            // 喷管几何（τ = −T·L·sinθ）：L = 枢轴到质心纵向距离 ⇒ 满偏力矩 tauGMax
+            const float I        = getMomentOfInertia();
+            const float L        = std::abs(m_hardware.nozzlePivotLocal.y - getComLocal().y);
+            const float limitRad = m_hardware.engine.gimbalLimit_deg * Const::PI / 180.f;
+            const bool  hasVec   = thrustN > 0.f && m_hardware.nozzleModuleId >= 0
+                                && L > 1e-4f && limitRad > 1e-4f;
+            const float tauGMax  = hasVec ? thrustN * L * std::sin(limitRad) : 0.f;
+            // 本帧真能拿到的 α 上限；配置里的 angularAccel_dps2 只是名义值（实际受 τ/I 限制）
+            const float alphaCap = std::max(1e-6f, std::min(m_maxAngAccel,
+                (tauGMax + m_wheelTorque) / I * (180.f / Const::PI)));
+
+            // 刹车距离 (deg)：换向段数值积分（力矩 ∝ −sinθ：先帮倒忙 → 过零 → 才真刹车），
+            //   摆到位后力矩恒定 ⇒ ω²/(2α) 解析收尾。无地平线截断（截断会误判成"刹不住"）。
+            auto brakeDistDeg = [&](float w) -> float {
+                if (std::abs(w) < 1e-3f) return 0.f;
+                const float brk   = (w > 0.f) ? -1.f : 1.f;   // 刹车所需力矩符号
+                const float aFull = (tauGMax + m_wheelTorque) / I * (180.f / Const::PI);
+                if (!hasVec) return (w * w) / (2.f * aFull);  // 纯轮：恒 α，直接解析
+                // 要 brk 方向的力矩 ⇒ 喷管目标角 = −brk·limit
+                const float thetaT = -brk * m_hardware.engine.gimbalLimit_deg;
+                const float rate   = m_hardware.engine.gimbalRate_dps;
+                constexpr float h  = 1.f / 60.f;              // 换向积分步长 (s)
+                const int steps    = (rate > 1e-4f)
+                    ? (int)std::ceil(std::abs(thetaT - m_gimbalAngleDeg) / (rate * h)) : 0;
+                float theta = m_gimbalAngleDeg, wp = w, dist = 0.f;
+                for (int i = 0; i < steps; ++i) {
+                    const float step = rate * h;
+                    const float d    = thetaT - theta;
+                    theta += (std::abs(d) <= step) ? d : (d > 0.f ? step : -step);
+                    wp   += (thrustN * L * std::sin(theta * Const::PI / 180.f) + brk * m_wheelTorque)
+                            / I * (180.f / Const::PI) * h;
+                    dist += wp * h;
+                    if (wp * w <= 0.f) return std::abs(dist);  // 换向途中 ω 已过零 → 停住
+                }
+                return std::abs(dist) + (wp * wp) / (2.f * aFull);   // 到位后恒 α 收尾
+            };
+
             float desiredAngle = std::atan2(toTarget.y, toTarget.x) * 180.f / Const::PI;
             float error = desiredAngle - angle;
             while (error > 180.f)  error -= 360.f;
             while (error < -180.f) error += 360.f;
 
-            // 以当前角速度刹车所需距离 (deg)
-            float stopDist = (angularVelocity * angularVelocity) / (2.f * m_maxAngAccel);
+            const float stopDist = brakeDistDeg(angularVelocity);
 
-            float alpha;
-            if (std::abs(error) < 0.5f && std::abs(angularVelocity) < 1.f) {
-                alpha = 0.f;  // 到达目标，停住
-            } else if (error > 0.f) {
-                // 目标在逆时针方向
-                if (angularVelocity < -1.f) {
-                    alpha =  m_maxAngAccel;   // 正往反方向转 → 刹车（逆时针加力）
-                } else if (error <= stopDist) {
-                    alpha = -m_maxAngAccel;   // 快到了 → 减速
-                } else {
-                    alpha =  m_maxAngAccel;   // 加速接近
-                }
-            } else {
-                // 目标在顺时针方向
-                if (angularVelocity > 1.f) {
-                    alpha = -m_maxAngAccel;   // 正往反方向转 → 刹车
-                } else if (-error <= stopDist) {
-                    alpha =  m_maxAngAccel;   // 快到了 → 减速
-                } else {
-                    alpha = -m_maxAngAccel;   // 加速接近
-                }
+            // 到达死区 → 停；否则：正往反方向转 / 尚未到刹车点 → 顺目标方向加力，到了 → 反号减速
+            float alpha = 0.f;
+            if (!(std::abs(error) < 0.5f && std::abs(angularVelocity) < 1.f)) {
+                const float sgn  = (error > 0.f) ? 1.f : -1.f;
+                const bool  push = (sgn * angularVelocity < -1.f)
+                                || (std::abs(error) > stopDist);
+                alpha = (push ? sgn : -sgn) * alphaCap;
             }
 
-            applyReactionWheelTorque(alpha);
+            // ── 主发矢量：把需求力矩反解成喷管角（τ_g = T·L·sinθ 单调可逆）──
+            //    喷管权限 ≫ 动量轮 ⇒ 优先用喷管，轮只吃差值；T=0 → 喷管零权限，回退纯轮。
+            const float tauReq = alpha * (Const::PI / 180.f) * I;
+            float tauG = 0.f;
+            if (hasVec) {
+                tauG = std::clamp(tauReq, -tauGMax, tauGMax);
+                // c = asin(τ_g/(T·L))/limit；updateNozzleGimbal 内部再把 c 映射成 −c·limit
+                updateNozzleGimbal(std::asin(tauG / (thrustN * L)) / limitRad, dt);
+            } else {
+                updateNozzleGimbal(0.f, dt);   // 无推力 / 无喷管 → 回中
+            }
+            // 动量轮吃喷管覆盖不到的差值（无推力时即全量）
+            applyReactionWheelTorque((tauReq - tauG) / (Const::PI / 180.f) / I);
+        } else {
+            updateNozzleGimbal(0.f, dt);   // 目标与自身重合 → 无转向需求 → 回中
         }
+    } else {
+        updateNozzleGimbal(0.f, dt);       // 无转向指令 → 回中
     }
 
     return {};
@@ -150,24 +186,24 @@ void ShipEnemy::prepareStep(float dt) {
 // ============================================================
 // 质量流率 mdot = 油门 × maxThrust / Ve（火箭方程 F = mdot·Ve）。
 // 实际能抽到多少抽多少（储罐耗尽 → 抽 0 → 无推力），推力按实际流率反推。
-void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir) {
-    float len2 = dir.x * dir.x + dir.y * dir.y;
-    if (len2 < 1e-12f || m_maxThrust_N <= 0.f || m_exhaustVelocity_mps <= 0.f)
-        return;
-    sf::Vector2f d = (std::abs(len2 - 1.f) < 1e-6f) ? dir : dir / std::sqrt(len2);
+float ShipEnemy::applyThrustFromFluid(float dt, float throttle) {
+    if (m_maxThrust_N <= 0.f || m_exhaustVelocity_mps <= 0.f) return 0.f;
 
     // 目标质量流率 → 本帧需求
     float mdot  = throttle * m_maxThrust_N / m_exhaustVelocity_mps;
     float drawn = m_fluid.draw(FluidType::H2O, mdot * dt);   // 实际抽到的反应质量
-    if (drawn <= 0.f) return;
+    if (drawn <= 0.f) return 0.f;
 
-    // 按实际流率反推推力并施加；在喷管尾缘施力（力臂 → 力矩），无 Nozzle 模块 → 回退船中心
+    // 按实际流率反推推力并施加：锚点与方向都取自 exhaustAnchor（已含矢量偏转）
+    // ⇒ 偏轴施力自然产生转向力矩 τ = T·L·sinθ，与旋转分支的反解同源。
+    // 无 Nozzle 模块 → 回退船中心 + 船尾向。
     float thrustN = (drawn / dt) * m_exhaustVelocity_mps;
     sf::Vector2f nPos, nDir;
-    exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点（与旧三元式等价）
-    applyForceAt(d * thrustN, nPos);
+    exhaustAnchor(nPos, nDir);
+    applyForceAt(-nDir * thrustN, nPos);   // nDir = 排焰方向 → 推力取反
     m_thrustActive = true;   // 真的有工质流出 → 本帧点亮尾焰
     // fuelMass 不在此手写 —— 帧末 updateKinematics → recomputeMassFromFuel 统一推质心/惯量。
+    return thrustN;
 }
 
 // ============================================================

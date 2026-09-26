@@ -1,5 +1,5 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 8
+version = 6
 [module]
 id = "engine_fusion_pPR"
 name = "engine_fusion_pPR"

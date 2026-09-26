@@ -77,19 +77,14 @@ struct ShipHardware {
                       const ShipConfig& cfg, int ownerType);
 
     // ── 装甲分辨率（★ 生成时常数，不进配置文件；与 Build 里的 collisionHealth 同类）──
-    //   两种阵营都是“每片甲 100 块”：玩家细（1m 段 / 0.01m 块），敌舰粗（10m 段 / 0.1m 块）。
-    //   编辑器预览不参与模拟 → 统一用粗规格（甲片少 10 倍；rebuildPreview 每次编辑都跑）。
-    static constexpr float kPlayerSegLen_m  = 1.f;
-    static constexpr float kPlayerBlockW_m  = 0.01f;
-    static constexpr float kEnemySegLen_m   = 10.f;
-    static constexpr float kEnemyBlockW_m   = 0.1f;
-    static constexpr float kPreviewSegLen_m = kEnemySegLen_m;
-    static constexpr float kPreviewBlockW_m = kEnemyBlockW_m;
+    //   ★ 2026-09-26：不再按阵营分档 —— 玩家 / 敌舰 / 编辑器预览全部共用同一规格
+    //   （每片甲 100 块：1 m 段 / 0.01 m 块）。
+    static constexpr float kSegLen_m = 1.f;
+    static constexpr float kBlockW_m = 0.01f;
 
     // 装甲几何装配（层 + 段 + 模块）——Build 的前半段。
-    // 编辑器预览与 Build 共用（形状所见即所得；网格密度由调用方给的规格决定）。
-    static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg,
-                                   float blockWidth_m, float segLen_m);
+    // 编辑器预览与 Build 共用（形状所见即所得；分辨率固定取 kSegLen_m / kBlockW_m）。
+    static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
 
     // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);
