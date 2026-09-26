@@ -70,8 +70,8 @@ const std::vector<LevelDef> &allLevels() {
             "交战",     // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(20000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
 
             },
             {
@@ -90,10 +90,10 @@ const std::vector<LevelDef> &allLevels() {
             "高难度交战", // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_remake", sf::Vector2f(6000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(6000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(6000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
-                {"enemy_gunship", sf::Vector2f(6000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_remake", sf::Vector2f(20000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_gunship", sf::Vector2f(20000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
             },
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},

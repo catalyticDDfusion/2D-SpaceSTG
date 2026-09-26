@@ -16,7 +16,7 @@ canCookoff = false
 [module.engine]
 type = Chemical
 expansionRatio = 0
-maxThrust = 32000000
+maxThrust = 160000000
 exhaustVelocity = 3000
 gimbalRate = 60
 gimbalLimit = 30
