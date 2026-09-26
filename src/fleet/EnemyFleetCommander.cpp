@@ -14,6 +14,7 @@ constexpr float kOrbitOmega  = 0.03f;     // 环绕角速度 (rad/s) → 切向�
 // ── Flythrough（飞掠 / 导弹突击）──
 constexpr float kFlyCruiseSpeed = 400.f;  // 朝目标的巡航接近速度 (m/s)
 constexpr float kFlyPassOffset  = 2000.f; // 偏移飞掠的横向 miss 距离 (m)
+constexpr float kFlyLeadTime    = 10.f;   // ★ 预瞄提前时间 (s)：瞄准点 = 玩家 + 玩家速度×t（带提前量）
 constexpr float kFlyResetSpeed  = 30.f;   // 脱离减速到此相对速度以下 → 重置再冲 (m/s)
 
 constexpr unsigned kRngSeed = 20260926u;
@@ -108,10 +109,11 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                     p.ftRunInit = false;
                 }
             } else {
-                // 突击：进入时锁定航向 = 瞄准玩家 + 横向偏移一个 miss 距离
+                // 突击：进入时锁定航向 = 瞄准"玩家+提前量" + 横向偏移一个 miss 距离
                 if (!p.ftRunInit) {
                     const sf::Vector2f perp(-dir.y, dir.x);
-                    const sf::Vector2f aimPoint = world.playerPos + perp * (kFlyPassOffset * p.passSide);
+                    const sf::Vector2f leadPoint = world.playerPos + world.playerVel * kFlyLeadTime;
+                    const sf::Vector2f aimPoint  = leadPoint + perp * (kFlyPassOffset * p.passSide);
                     p.ftRunDir  = norm(aimPoint - states[i].centroid);
                     p.ftRunInit = true;
                 }

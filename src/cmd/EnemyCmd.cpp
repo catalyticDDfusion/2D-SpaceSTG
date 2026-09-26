@@ -151,10 +151,14 @@ void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vecto
     if (!m_defaultCaps.canLaunchMissile) return;
     if (!weaponsFree) return;   // 意图阶段未到（如突击前段/脱离段）→ 不发射
 
-    // ── 发射门控：用导弹自身 Δv 估"追不追得上"（替代硬编码距离）──
-    // 导弹继承母舰速度，其相对母舰的速度上限 ≈ Δv。以 Δv 解拦截：
-    //   · 无解（目标太快/在逃）→ 不打；
-    //   · 拦截耗时 > 动力段×系数（够不着/制导过久）→ 不打。
+    // ── 发射门控（两层）──
+    // ① 战术距离：贴到 m_launchRange_m 内才释放（距离外不计时并清零）
+    const sf::Vector2f d = playerPos - selfPos;
+    if (d.x * d.x + d.y * d.y > m_launchRange_m * m_launchRange_m) {
+        aiState.asmBatchTimer = 0.f;
+        return;
+    }
+    // ② Δv 极限锁：以导弹自身 Δv 估"追不追得上"；追不上则无论多近都不打。
     const float dv = m_defaultCaps.missileDeltaV_mps;
     const float tb = m_defaultCaps.missileBurnTime_s;
     if (dv <= 0.f) { aiState.asmBatchTimer = 0.f; return; }
@@ -162,8 +166,7 @@ void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vecto
     const sf::Vector2f hit = predictiveInterceptVector(selfPos, selfVel, playerPos, playerVel, dv);
     if (hit.x == 0.f && hit.y == 0.f) { aiState.asmBatchTimer = 0.f; return; }
     const float hitLen = std::sqrt(hit.x * hit.x + hit.y * hit.y);
-    const float flightT = hitLen / dv;   // 以 Δv 相对速度直飞所需时间
-    if (tb > 0.f && flightT > tb * m_asmFlightTimeFactor) { aiState.asmBatchTimer = 0.f; return; }
+    if (tb > 0.f && hitLen / dv > tb * m_asmFlightTimeFactor) { aiState.asmBatchTimer = 0.f; return; }
 
     aiState.asmBatchTimer += dt;
     if (aiState.asmBatchTimer < m_asmBatchCd) return;
