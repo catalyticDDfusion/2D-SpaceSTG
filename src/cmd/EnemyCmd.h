@@ -36,7 +36,8 @@ private:
                           float dt, ShipAiState& aiState);
     void buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                      sf::Vector2f playerPos, sf::Vector2f playerVel);
-    void buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f playerPos,
+    void buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f selfVel,
+                         sf::Vector2f playerPos, sf::Vector2f playerVel,
                          float dt, ShipAiState& aiState, bool weaponsFree);
 
     ShipCapabilities m_defaultCaps;
@@ -53,8 +54,8 @@ private:
     // ── ASM 投送节奏（冷却计时器在每舰 ShipAiState.asmBatchTimer）──
     int   m_asmBatchSize = 6;      // 单轮投送量 (发)
     float m_asmBatchCd   = 3.0f;    // 投送冷却 (s)
-    // 发射距离门控：与目标距离 > 此值不释放（贴到该距离内才开始齐射）
-    float m_launchRange_m = 10000.f;
+    // 发射门控：拦截解算的飞行时间 > 动力段 × 此系数 → 认为"追不上/够不着"，不打。
+    float m_asmFlightTimeFactor = 1.5f;
 
     // ── 节流速率限幅 ──
     float m_throttleRate  = 0.5f;    // 节流速率 (1/s)

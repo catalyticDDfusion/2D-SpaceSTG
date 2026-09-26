@@ -23,6 +23,10 @@ struct ShipCapabilities {
     int  missileSlots     = 0;
     bool canCIWS          = false;
 
+    // ── 反舰导弹能力（从弹架弹种推导；供发射决策估"追不追得上"）──
+    float missileDeltaV_mps = 0.f;   // 可用 Δv = Ve·ln(m0/mf)（相对母舰）
+    float missileBurnTime_s = 0.f;   // 动力段时长 = 推进剂 / (推力/Ve)
+
     // ── 传感器 ──
     bool  canRadar       = false;
     bool  canTrackTarget = false;

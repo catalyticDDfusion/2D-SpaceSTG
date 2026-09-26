@@ -35,7 +35,8 @@ ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
 
     buildMovementCmd(cmd, self, station, playerPos, dt, aiState);
     buildGunCmd(cmd, self, playerPos, playerVel);
-    buildMissileCmd(cmd, self.position, playerPos, dt, aiState, station.weaponsFree);
+    buildMissileCmd(cmd, self.position, self.velocity, playerPos, playerVel,
+                    dt, aiState, station.weaponsFree);
 
     return cmd;
 }
@@ -144,18 +145,25 @@ void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 // 对舰导弹投送
 // ============================================================
 
-void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f playerPos,
+void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f selfVel,
+                               sf::Vector2f playerPos, sf::Vector2f playerVel,
                                float dt, ShipAiState& aiState, bool weaponsFree) {
     if (!m_defaultCaps.canLaunchMissile) return;
     if (!weaponsFree) return;   // 意图阶段未到（如突击前段/脱离段）→ 不发射
 
-    // ── 发射距离门控：贴到 m_launchRange_m 内才开始释放 ──
-    // 距离外不计时（并清零），一进入距离立即起第一轮齐射。
-    const sf::Vector2f d = playerPos - selfPos;
-    if (d.x * d.x + d.y * d.y > m_launchRange_m * m_launchRange_m) {
-        aiState.asmBatchTimer = 0.f;
-        return;
-    }
+    // ── 发射门控：用导弹自身 Δv 估"追不追得上"（替代硬编码距离）──
+    // 导弹继承母舰速度，其相对母舰的速度上限 ≈ Δv。以 Δv 解拦截：
+    //   · 无解（目标太快/在逃）→ 不打；
+    //   · 拦截耗时 > 动力段×系数（够不着/制导过久）→ 不打。
+    const float dv = m_defaultCaps.missileDeltaV_mps;
+    const float tb = m_defaultCaps.missileBurnTime_s;
+    if (dv <= 0.f) { aiState.asmBatchTimer = 0.f; return; }
+
+    const sf::Vector2f hit = predictiveInterceptVector(selfPos, selfVel, playerPos, playerVel, dv);
+    if (hit.x == 0.f && hit.y == 0.f) { aiState.asmBatchTimer = 0.f; return; }
+    const float hitLen = std::sqrt(hit.x * hit.x + hit.y * hit.y);
+    const float flightT = hitLen / dv;   // 以 Δv 相对速度直飞所需时间
+    if (tb > 0.f && flightT > tb * m_asmFlightTimeFactor) { aiState.asmBatchTimer = 0.f; return; }
 
     aiState.asmBatchTimer += dt;
     if (aiState.asmBatchTimer < m_asmBatchCd) return;
