@@ -19,7 +19,7 @@ LevelSelectPage::LevelSelectPage()
             if (onSelectLevel) onSelectLevel(levelId);
         });
     }
-    m_radial.addItem("Return", [this]() {
+    m_radial.addItem("返回", [this]() {
         if (onBack) onBack();
     });
 

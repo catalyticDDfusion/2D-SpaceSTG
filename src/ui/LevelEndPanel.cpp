@@ -12,14 +12,15 @@ using namespace LevelEndLayout;
 
 namespace {
 // 一方统计数据块（4 行）
+// ★ 标签用中文；每行"2 个汉字 + 4 空格"起头，等宽，两栏数据自然对齐。
 std::string sideBody(const Levels::SideStats &s) {
     std::string out;
-    out += "PLATES    " + std::to_string(s.plates.alive) + " / " + std::to_string(s.plates.total) +
+    out += "甲片    " + std::to_string(s.plates.alive) + " / " + std::to_string(s.plates.total) +
            "\n";
-    out += "MODULES   " + std::to_string(s.modules.aliveAll()) + " / " +
+    out += "模块    " + std::to_string(s.modules.aliveAll()) + " / " +
            std::to_string(s.modules.totalAll()) + "\n";
-    out += "ROUNDS    " + std::to_string(s.roundsFired) + "\n";
-    out += "MISSILES  " + std::to_string(s.missilesLaunched);
+    out += "炮弹    " + std::to_string(s.roundsFired) + "\n";
+    out += "导弹    " + std::to_string(s.missilesLaunched);
     return out;
 }
 } // namespace
@@ -28,7 +29,7 @@ LevelEndPanel::LevelEndPanel()
 {
     m_overlay.setFillColor(PauseLayout::OVERLAY);
     m_returnText.setCharacterSize(RETURN_SIZE);
-    m_returnText.setText("Return to Menu");
+    m_returnText.setText("返回主菜单");
     m_returnText.setColor(RETURN_TEXT);
 
     m_wedgeOuter.setPointCount(4);
@@ -122,7 +123,7 @@ void LevelEndPanel::show(const Levels::LevelResult &result, bool playerLost) {
     m_introT = 0.f;
     m_introTInner = 0.f;
 
-    m_title.setText(playerLost ? "MISSION FAILED" : "LEVEL COMPLETE");
+    m_title.setText(playerLost ? "任务失败" : "关卡完成");
     m_title.setColor(playerLost ? TITLE_LOSE : TITLE_WIN);
 
     // 用时 mm:ss.d
@@ -132,9 +133,9 @@ void LevelEndPanel::show(const Levels::LevelResult &result, bool playerLost) {
                   tenths % 10);
     m_time.setText(buf);
 
-    m_playerTitle.setText("PLAYER");
+    m_playerTitle.setText("我方");
     m_playerBody.setText(sideBody(result.player));
-    m_enemyTitle.setText("ENEMY");
+    m_enemyTitle.setText("敌方");
     m_enemyBody.setText(sideBody(result.enemy));
 }
 

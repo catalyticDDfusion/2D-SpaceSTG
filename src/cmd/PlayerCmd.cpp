@@ -54,6 +54,8 @@ void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canThrust) return;
 
     // 油门目标 (Z/X 递增/递减) — 区间来自 ShipConfig::control
+    // ★ 已按指示【还原为原版】（P19 曾改成 Shift/Ctrl，随之把加力挪到 Z/X，
+    //   结果撞上 shiftHeld 这个隐藏含义，见下方注释）。
     if (in.z) {
         m_throttleTarget += 1.f * in.dt;
         if (m_throttleTarget > m_control.throttleMax) m_throttleTarget = m_control.throttleMax;
@@ -85,6 +87,10 @@ void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
     // ★ 传递油门/加力目标给执行层
     cmd.throttleTarget    = m_throttleTarget;
     cmd.afterburnerTarget = m_afterburnerTarget;
+    // ★ 撑杆键（字段名 shiftHeld）【必须与加力键同键】：FusionEngine 第 7 步在
+    //   加速度 >10g 时——按住撑杆键则扛住（乘员掉血），松开则自动泄掉加力。
+    //   两者原先都在 Shift 上，是天然同键；只搬其中一个会踩出
+    //   "加力推上去了、却一过 10g 就被泄掉 → 按 W 不动"的回归（曾真实发生）。
     cmd.shiftHeld         = in.lShift;
 }
 
@@ -187,6 +193,14 @@ void PlayerCmd::consumeUICommands(ShipCommand& cmd,
             break;
         case UICommandType::MissileAmmoNext:
             cmd.missile.cycleAmmo = true;
+            break;
+        case UICommandType::GunAmmoSelect:
+            // 直接选中槽位下标（右下武器框点击某一行）
+            cmd.gun.selectSlot = uc.intParam;
+            break;
+        case UICommandType::MissileAmmoSelect:
+            // 直接选中弹种 id（右下武器框点击某一行）；由执行层在自己的候选序里解析
+            cmd.missile.selectId = uc.strParam;
             break;
         default:
             break;

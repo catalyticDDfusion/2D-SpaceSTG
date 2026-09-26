@@ -10,17 +10,20 @@ using namespace TelegraphLayout;
 
 namespace {
 
-// 档位表：顺序 = 从正下(90°)到正左(180°)，与 TelegraphLayout 注释一致
+// 档位表：顺序 = 从正下(90°)到正左(180°)，与 TelegraphLayout 注释一致。
+//   key     —— 【英文】与遥测 reactorMode 做 strcmp 的匹配键（sim 层不本地化）
+//   labelZh —— 【中文】仅用于显示当前档位
 struct SlotDef {
-    const char*   label;
+    const char*   key;
+    const char*   labelZh;
     UICommandType cmd;
 };
 const SlotDef kSlots[SLOT_COUNT] = {
-    {"DEPRESS",  UICommandType::ReactorDepress},
-    {"FLANK",    UICommandType::ReactorCombat},    // 原 "COMBAT"：油门 Z/X 可调的全功率档
-    {"IDLE",     UICommandType::ReactorStandby},   // 原 "STANDBY"：固定 10 MPa 低功率稳态
-    {"STARTUP",  UICommandType::ReactorStartup},
-    {"SHUTDOWN", UICommandType::ReactorShutdown},
+    {"DEPRESS",  "泄压", UICommandType::ReactorDepress},
+    {"FLANK",    "加力", UICommandType::ReactorCombat},    // 油门 Z/X 可调的全功率档
+    {"IDLE",     "怠速", UICommandType::ReactorStandby},   // 固定 10 MPa 低功率稳态
+    {"STARTUP",  "启动", UICommandType::ReactorStartup},
+    {"SHUTDOWN", "停堆", UICommandType::ReactorShutdown},
 };
 
 // 档位 i 的中心角
@@ -28,35 +31,32 @@ float slotCenterDeg(int i) {
     return ANGLE_START + (static_cast<float>(i) + 0.5f) * SLOT_DEG;
 }
 
+// ── Ctrl+数字 的快捷键 → kSlots 下标 ──
+// ★ 只挑最常用的三档：Ctrl+1 停堆 / Ctrl+2 怠速 / Ctrl+3 加力。
+//   车钟共 5 档，键盘不铺 5 个键；启动与泄压仍走"点击扇弧"。
+//   （要改映射或扩到 Ctrl+1..5，只动这一张表。）
+constexpr int kHotkeyToSlot[3] = {4 /*SHUTDOWN 停堆*/, 2 /*IDLE 怠速*/, 1 /*FLANK 加力*/};
+
 } // namespace
 
 ReactorTelegraphControl::ReactorTelegraphControl()
 {
-    m_text.setCharacterSize(ITEM_FONT);
-    m_text.setColor(TEXT_IDLE);
-    m_cursorDeg = slotCenterDeg(m_targetSlot);
+    m_text.setCharacterSize(STATUS_FONT);
+    m_text.setColor(STATUS_TEXT);
 }
 
 // ============================================================
-// 数据绑定 / 动画
+// 数据绑定
 // ============================================================
 
 void ReactorTelegraphControl::bind(const TelemetrySnapshot& snap) {
     if (!snap.reactorMode) return;
     for (int i = 0; i < SLOT_COUNT; ++i) {
-        if (std::strcmp(snap.reactorMode, kSlots[i].label) == 0) {
-            m_targetSlot = i;
+        if (std::strcmp(snap.reactorMode, kSlots[i].key) == 0) {
+            m_slot = i;
             return;
         }
     }
-}
-
-void ReactorTelegraphControl::update(float dt) {
-    // 阻尼弹簧吸附到目标档位中心角（车钟手感）
-    const float target = slotCenterDeg(m_targetSlot);
-    const float acc = SPRING_K * (target - m_cursorDeg) - DAMP_C * m_cursorVel;
-    m_cursorVel += acc * dt;
-    m_cursorDeg += m_cursorVel * dt;
 }
 
 // ============================================================
@@ -77,10 +77,32 @@ int ReactorTelegraphControl::slotAtPixel(const sf::Vector2f& pixel) const {
     return slot;
 }
 
+bool ReactorTelegraphControl::capturesPixel(const sf::Vector2i& pixel) const {
+    // 直接复用点击用的那套命中（扇弧内外缘 + 张角），保证"拦的位置"与"能点的位置"永远一致
+    return slotAtPixel(sf::Vector2f(static_cast<float>(pixel.x),
+                                    static_cast<float>(pixel.y))) >= 0;
+}
+
 void ReactorTelegraphControl::handleEvent(const sf::Event& event,
                                           const sf::RenderWindow& window,
                                           CommandQueue& cmdQueue) {
     (void)window;
+
+    // ── Ctrl+1/2/3 → 常用三档（停堆 / 怠速 / 加力）──
+    // ★ 与"点击扇弧"走完全相同的路径（push kSlots[slot].cmd），
+    //   故档位合法性、执行层语义都不用另写一套，也就不会两处走偏。
+    if (const auto* kp = event.getIf<sf::Event::KeyPressed>()) {
+        if (!kp->control) return;
+        using K = sf::Keyboard::Key;
+        int idx = -1;
+        if      (kp->code == K::Num1) idx = 0;
+        else if (kp->code == K::Num2) idx = 1;
+        else if (kp->code == K::Num3) idx = 2;
+        if (idx < 0) return;
+        cmdQueue.push(kSlots[kHotkeyToSlot[idx]].cmd);
+        return;
+    }
+
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button != sf::Mouse::Button::Left) return;
         const sf::Vector2f p(static_cast<float>(mb->position.x),
@@ -116,41 +138,37 @@ void ReactorTelegraphControl::drawArc(sf::RenderWindow& window, int slot,
     window.draw(band);
 }
 
-void ReactorTelegraphControl::render(sf::RenderWindow& window) {
-    // 当前档位 = 离游标最近的槽位（动画期间也能正确高亮）
-    const float rel = (m_cursorDeg - ANGLE_START) / SLOT_DEG;
-    const int activeSlot = std::clamp(static_cast<int>(rel), 0, SLOT_COUNT - 1);
-
-    // ── 5 段扇弧 ──
-    for (int i = 0; i < SLOT_COUNT; ++i)
-        drawArc(window, i, i == activeSlot);
-
-    // ── 档位名（径向排布）──
-    for (int i = 0; i < SLOT_COUNT; ++i) {
-        const float deg = slotCenterDeg(i);
-        const sf::Vector2f pos = m_pivot + ui::dirDeg(deg) * RADIUS_MID;
-
-        m_text.setText(kSlots[i].label);   // const char* 重载：内部按 UTF-8 解释
-        m_text.setColor(i == activeSlot ? TEXT_ACTIVE : TEXT_IDLE);
-        m_text.setCentered(pos);
-        // 径向：文字沿半径方向；角度落在左半侧时翻转 180° 保持正立可读
-        float rot = deg;
-        if (rot > 90.f && rot < 270.f) rot -= 180.f;
-        m_text.setRotation(rot);
-        m_text.draw(window);
-    }
-
-    // ── 游标：最外缘、朝内的细等腰三角 ──
-    const sf::Vector2f d = ui::dirDeg(m_cursorDeg);
+// 档位箭头：细等腰三角，尖端在内侧（靠圆心）、底边在外侧 —— 取代原档位文字。
+// 沿半径方向求尖端与两个底角，切向 = 半径方向转 90°。
+void ReactorTelegraphControl::drawArrow(sf::RenderWindow& window, int slot,
+                                        bool active) const {
+    const sf::Vector2f d = ui::dirDeg(slotCenterDeg(slot));
     const sf::Vector2f tangent(-d.y, d.x);
-    const sf::Vector2f tip  = m_pivot + d * (RADIUS_OUT - CURSOR_LEN);
-    const sf::Vector2f base1 = m_pivot + d * RADIUS_OUT + tangent * CURSOR_HALF_W;
-    const sf::Vector2f base2 = m_pivot + d * RADIUS_OUT - tangent * CURSOR_HALF_W;
+    const sf::Vector2f tip   = m_pivot + d * (RADIUS_MID - ARROW_LEN * 0.5f);
+    const sf::Vector2f base1 = m_pivot + d * (RADIUS_MID + ARROW_LEN * 0.5f) + tangent * ARROW_HALF_W;
+    const sf::Vector2f base2 = m_pivot + d * (RADIUS_MID + ARROW_LEN * 0.5f) - tangent * ARROW_HALF_W;
 
     sf::ConvexShape tri(3);
     tri.setPoint(0, tip);
     tri.setPoint(1, base1);
     tri.setPoint(2, base2);
-    tri.setFillColor(CURSOR);
+    tri.setFillColor(active ? ARROW_ACTIVE : ARROW_IDLE);
     window.draw(tri);
+}
+
+void ReactorTelegraphControl::render(sf::RenderWindow& window) {
+    // ── 5 段扇弧（当前档位高亮）──
+    for (int i = 0; i < SLOT_COUNT; ++i)
+        drawArc(window, i, i == m_slot);
+
+    // ── 5 枚档位箭头（取代原档位文字）──
+    for (int i = 0; i < SLOT_COUNT; ++i)
+        drawArrow(window, i, i == m_slot);
+
+    // ── 当前档位中文读数：弧带内侧固定位置，正立不旋转 ──
+    m_text.setText(kSlots[m_slot].labelZh);   // const char* 重载：内部按 UTF-8 解释
+    m_text.setColor(STATUS_TEXT);
+    m_text.setCentered(m_pivot + ui::dirDeg(STATUS_ANGLE) * STATUS_RADIUS);
+    m_text.setRotation(0.f);
+    m_text.draw(window);
 }

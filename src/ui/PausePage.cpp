@@ -17,11 +17,11 @@ constexpr float kIntroSecondsInner = 0.4f; // 内层 + 选项飞入时长
 
 PausePage::PausePage() {
     m_text.setCharacterSize(PL::ITEM_SIZE);
-    m_items.push_back({"Resume", [this]() {
+    m_items.push_back({"继续", [this]() {
                            if (onResume)
                                onResume();
                        }});
-    m_items.push_back({"Return to Menu", [this]() {
+    m_items.push_back({"返回主菜单", [this]() {
                            if (onReturnToMenu)
                                onReturnToMenu();
                        }});

@@ -28,12 +28,12 @@
 MainMenuPage::MainMenuPage()
     : m_previewHardware(std::make_unique<ShipHardware>())
 {
-    m_radial.addItem("Start Game", [this]() { if (onStartGame) onStartGame(); });
+    m_radial.addItem("开始游戏", [this]() { if (onStartGame) onStartGame(); });
 #if ENABLE_SHIP_EDITOR_UI
-    m_radial.addItem("Editor",     [this]() { if (onEditor)    onEditor(); });
+    m_radial.addItem("编辑器",     [this]() { if (onEditor)    onEditor(); });
 #endif
-    m_radial.addItem("Settings",   [this]() { if (onSettings)  onSettings(); });
-    m_radial.addItem("Exit",       [this]() { if (onExitGame)  onExitGame(); });
+    m_radial.addItem("设置",       [this]() { if (onSettings)  onSettings(); });
+    m_radial.addItem("退出",       [this]() { if (onExitGame)  onExitGame(); });
 
     // 半透明黑色背景（保证转盘可读）
     backgroundDim.setFillColor(CommonLayout::DIM);
