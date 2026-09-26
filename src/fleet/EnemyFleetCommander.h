@@ -6,18 +6,14 @@
 // ============================================================
 // EnemyFleetCommander — 敌方决策者（统一下令）
 // ============================================================
-// 模式由职能固定决定（见 intentForRole），逐帧把锚点/速度写进 FleetOrder：
+// 太空里"同航"= 速度匹配，需要持续推力修正 → 会横船/倒推/鬼畜（物理本质，非调参）。
+// 因此战斗线用【定距环绕】代替同航：保持射程 + 切向横向速度 + 向心推力（船头自然对敌）。
 //
-//   Orbit（环绕）：锚点绕玩家圆周运动；给向心加速度 ω²R 当前导。
+// 模式（按职能固定）：
+//   Orbit      = 主力战斗线：定距环绕（半径=对炮距离），向心前导。
+//   Flythrough = 支援/导弹突击：锁定航向直线飞过，突击段丢弹，越过反向减速，循环。
 //
-//   Flythrough（飞掠）：以【巡航速度朝玩家方向】飞（速度指令，不抢跑），
-//     危险区内 coast（滑行迎弹），脱离后目标速度=玩家速度（反向加速减速），
-//     减速到相对静止后重置 → 再冲一波。⇒ 会真正贴近玩家飞过。
-//
-//   Parallel（同航战）：站位在玩家舷侧，相对速度 = 接近 + 横向（不严格为 0），
-//     威胁距离内 coast（滑行迎弹）。
-//
-// ★ 决策律是占位；后续替换为"指挥官评估"。
+// ★ 统一模型：anchorVel = 玩家速度 + 期望相对速度。各模式只是不同的"相对速度策略"。
 // ============================================================
 
 class EnemyFleetCommander : public FleetCommander {
@@ -34,19 +30,14 @@ private:
         FleetIntent  intent = FleetIntent::Orbit;
 
         // Orbit
-        float orbitRadius = 1200.f;   // 环绕半径 (m)
-        float orbitOmega  = 0.15f;    // 环绕角速度 (rad/s)
-        float orbitDir    = 1.f;      // +1 / -1
-        float theta       = 0.f;      // 当前环绕角
+        float orbitDir = 1.f;      // 环绕方向 +1 / -1
+        float theta    = 0.f;      // 当前环绕角
 
-        // Flythrough（飞掠 / 导弹突击；带弹船顺带丢弹）
-        sf::Vector2f ftRunDir{1.f, 0.f};  // ★ 突击航向：进入突击时【锁定】，之后直线飞过
+        // Flythrough
+        sf::Vector2f ftRunDir{1.f, 0.f};  // 突击航向（进入突击时锁定）
         bool         ftRunInit = false;   // 本波是否已锁定航向
         bool         ftPast    = false;   // 是否已越过玩家（转脱离减速）
-
-        // Parallel
-        sf::Vector2f parallelOffset{0.f, 0.f};  // 相对玩家的舷侧站位（世界系固定偏移）
-        float        parallelCrossSign = 1.f;   // 横向漂移方向 ±1
+        float        passSide  = 1.f;     // 偏移飞掠方向 ±1
 
         bool init = false;
     };
