@@ -188,8 +188,12 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
         }
         break;
     }
+    case ModuleRole::Tank:
+        // 并排个数（实例参数）—— 展开成 rack 个独立罐见 ShipHardware::ExpandRackModules
+        m.tank.rack = mt.rack;
+        break;
     default:
-        break;   // Hull / Launcher / Tank / Engine / Nozzle：只有位置/朝向（+长宽）
+        break;   // Hull / Launcher / Engine / Nozzle：只有位置/朝向（+长宽）
     }
 
     out = std::move(m);

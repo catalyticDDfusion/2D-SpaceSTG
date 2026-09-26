@@ -73,13 +73,25 @@ struct CiwsDef {
 };
 
 // ── 流体储罐 ──
+// 并排罐组上限：一个 [mount] 最多并排 4 个罐（0 个/5 个以上直接报错）
+inline constexpr int kTankRackMax = 4;
+
 struct TankDef {
     FluidType fluid          = FluidType::Deut;
-    // ★ 派生量：capacity = TankCapacityKg(hw, hh, fluid)，由 ShipHardware::Build / 编辑器回写。
+    // ★ 派生量：capacity = TankCapacityKg(hw, hh, fluid) × voidFactor，由 ShipHardware::Build / 编辑器回写。
     //   不参与文件读写（txt 里的 capacity 键已废弃）—— 避免"能填但不生效"。
     float     capacity_kg    = 0.f;
     int       priority       = 0;       // 0=优先消耗, 1=常规, 2=应急
     float     reserveFraction = 0.1f;   // 应急保留 = capacity × reserveFraction
+
+    // ── 并排罐组（一个 [mount] = 一排 rack 个【独立】罐）──
+    //   rack  = 并排个数（实例参数：写在舰船 txt 的 [mount] 里，1 = 现在的单罐）
+    //   装配期由 ShipHardware::ExpandRackModules 展开成 rack 个独立罐模块
+    //   （各自 moduleId/甲片/Tank → 独立存液、独立被打爆）；整排中心 = 该 mount 的 cx,cy。
+    int   rack       = 1;
+    // ★ 派生量：虚空容积系数 = RackVoidFactor(rack)，不落盘（同 capacity_kg 口径）。
+    //   同一个外廓里塞 N 个罐，罐间/角落的"虚空"在 2D 排布里算不进去，用它补偿。
+    float voidFactor = 1.f;
 };
 
 // ── 引擎 / 反应堆（★ 可摧毁：绑定该模块健康）──

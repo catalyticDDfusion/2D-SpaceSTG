@@ -89,13 +89,13 @@ thickness = 0.05
 [layer.section]
 yStart = -12
 yEnd = -10
-wStart = 4
-wEnd = 7
+wStart = 6
+wEnd = 7.2
 [layer.section]
 yStart = -10
 yEnd = 20
-wStart = 7
-wEnd = 7
+wStart = 7.2
+wEnd = 7.2
 [mount]
 module = "gun_main_nuke_pPR"
 cx = 0
@@ -135,15 +135,17 @@ module = "tank_deut_pPR"
 cx = 0
 cy = 16
 rotation = 0
-hw = 2
-hh = 2
+hw = 1
+hh = 3
+rack = 2
 [mount]
 module = "tank_h2o_pPR"
 cx = 0
-cy = -4
+cy = -3
 rotation = 0
-hw = 3
-hh = 7
+hw = 1.1
+hh = 8
+rack = 3
 [mount]
 module = "engine_fusion_pPR"
 cx = 0

@@ -76,9 +76,12 @@ float FluidSystem::getTotal(FluidType type) const {
 }
 
 float FluidSystem::getCapacity(FluidType type) const {
+    // ★ 全舰【设计总容量】= 初始最大值：不因罐被毁而缩水。
+    //   配合 getTotal（只算存活罐）⇒ 分母固定、分子少一份，比例条显示的是"永久损失"，
+    //   不会出现"罐死了分母跟着变小、比例反而回满"。
     float sum = 0.f;
     for (const auto& t : m_tanks)
-        if (t.type == type && t.active()) sum += t.capacity;  // 只算存活罐：被毁罐容量一并消失
+        if (t.type == type) sum += t.capacity;
     return sum;
 }
 

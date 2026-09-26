@@ -93,6 +93,11 @@ struct ShipHardware {
     // 编辑器预览与 Build 共用（形状所见即所得；分辨率固定取 kSegLen_m / kBlockW_m）。
     static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
 
+    // 储罐组展开后的下标映射：cfg 下标 mi → 展开区间 [start, start+count)（= 装甲模块 id 区间）。
+    // ★ 与 BuildArmorGeometry / Build 的展开同序（规则唯一实现在 ShipHardware.cpp）；
+    //   mi 越界 ⇒ start=0, count=1。编辑器按它高亮"一整排罐"。
+    static void ExpandedModuleRange(const ShipConfig& cfg, int mi, int& start, int& count);
+
     // 模块半宽：atNegY=true 取 −y 端（Trap=hw），false 取 +y 端（Trap=bottomHW）；Rect/Oct 两端相同。
     // ★ 喷焰近端半宽 = 【喷流方向那一端】的半宽：主发喷流朝 +y（取 false）、RCS 朝 −y（取 true）。
     static float ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY);

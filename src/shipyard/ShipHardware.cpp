@@ -69,6 +69,46 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     return PullResult::Served;
 }
 
+// ── 储罐组展开：rack=N 的罐模块 → N 个沿模块本地 +x 并排的【独立】模块 ──
+// 单个模块展开几个（非储罐角色恒 1）—— 展开条数与下标映射的唯一判定式
+static int RackExpandedCount(const ShipModule& m) {
+    return (m.role == ModuleRole::Tank) ? std::clamp(m.tank.rack, 1, kTankRackMax) : 1;
+}
+
+// ★ 装甲几何与硬件装配必须用同一份展开表：两侧的下标都是装甲模块 id。
+//   整排中心 = mount 的 (cx,cy)；第 i 个罐中心偏移 (i−(N−1)/2)·罐心间距（跟着 rotation 转），
+//   罐心间距 = 单罐宽 + kTankRackGap_m（相邻两罐留 5 cm 间隙）。
+//   无罐组时就是 cfg.modules 的拷贝 —— 下游不需要分支。
+static void ExpandRackModules(const std::vector<ShipModule>& in,
+                              std::vector<ShipModule>& out) {
+    out.clear();
+    for (const auto& m : in) {
+        const int n = RackExpandedCount(m);
+        if (n <= 1) { out.push_back(m); continue; }
+
+        const float fac   = RackVoidFactor(n);
+        const float pitch = m.geom.hw * 2.f + kTankRackGap_m;   // 罐心间距
+        const float rot = m.geom.rotation_deg * Const::PI / 180.f;
+        const float cr  = std::cos(rot), sr = std::sin(rot);
+        for (int i = 0; i < n; ++i) {
+            ShipModule t = m;
+            const float d = (static_cast<float>(i) - (n - 1) * 0.5f) * pitch;
+            t.geom.cx = m.geom.cx + d * cr;
+            t.geom.cy = m.geom.cy + d * sr;
+            t.tank.voidFactor = fac;      // 虚空容积系数：排内每个罐各一份
+            out.push_back(std::move(t));
+        }
+    }
+}
+
+void ShipHardware::ExpandedModuleRange(const ShipConfig& cfg, int mi, int& start, int& count) {
+    start = 0;
+    count = 1;
+    if (mi < 0 || mi >= static_cast<int>(cfg.modules.size())) return;
+    for (int i = 0; i < mi; ++i) start += RackExpandedCount(cfg.modules[i]);
+    count = RackExpandedCount(cfg.modules[mi]);
+}
+
 // ============================================================
 // BuildArmorGeometry — 装甲几何装配（Build 前半段，编辑器预览共用）
 // ============================================================
@@ -86,10 +126,12 @@ void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg)
     }
     // 整船反射开关（船级，非逐层）：对所有装甲统一热辐射 99% 减免
     armor.SetReflective(cfg.isReflective);
-    // 模块几何：顺序 = cfg.modules 顺序 → 装甲模块索引与配置下标对齐
+    // 模块几何：顺序 = 展开后顺序 → 装甲模块索引与装配 moduleId 对齐
+    std::vector<ShipModule> mods;
+    ExpandRackModules(cfg.modules, mods);
     std::vector<ModuleSpec> specs;
-    specs.reserve(cfg.modules.size());
-    for (const auto& m : cfg.modules) specs.push_back(m.geom);
+    specs.reserve(mods.size());
+    for (const auto& m : mods) specs.push_back(m.geom);
     if (!specs.empty()) armor.BuildModules(specs);
 }
 
@@ -133,8 +175,12 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     }
 
     // ── 子系统装配 ──
-    for (int i = 0; i < static_cast<int>(cfg.modules.size()); ++i) {
-        const auto& m = cfg.modules[i];
+    // ★ 遍历展开表（储罐组 → N 个独立罐）：下标 i = 装甲模块 id，
+    //   必须与 BuildArmorGeometry 同序 —— 两处都走 ExpandRackModules。
+    std::vector<ShipModule> mods;
+    ExpandRackModules(cfg.modules, mods);
+    for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
+        const auto& m = mods[i];
 
         switch (m.role) {
         case ModuleRole::Gun: {
@@ -191,7 +237,9 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         }
         case ModuleRole::Tank: {
             TankSlot slot{ m.tank, i, sf::Vector2f{ m.geom.cx, m.geom.cy } };
-            slot.def.capacity_kg = TankCapacityKg(m.geom.hw, m.geom.hh, slot.def.fluid);
+            // 容量 = 单罐几何容量 × 虚空容积系数（并排罐组的容积补偿）
+            slot.def.capacity_kg = TankCapacityKg(m.geom.hw, m.geom.hh, slot.def.fluid)
+                                 * slot.def.voidFactor;
             out.tankSlots.push_back(slot);
             break;
         }

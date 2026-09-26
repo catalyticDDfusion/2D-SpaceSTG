@@ -32,9 +32,11 @@ struct ModuleMount {
     bool  hasArc = false;
     float arcStart_deg = 0.f, arcEnd_deg = 0.f;
 
-    // 储罐专属：实例长宽（容量由 TankCapacityKg 推导）
+    // 储罐专属：实例长宽（容量由 TankCapacityKg 推导）+ 并排个数
+    //   长宽是【单个罐】的；rack>1 ⇒ 这一个 [mount] 展开成 rack 个独立罐（整排中心 = cx,cy）
     bool  hasSize = false;
     float hw = 0.f, hh = 0.f;
+    int   rack = 1;
 
     // Gun / Ciws：逐槽初始备弹（-1 = 满弹，取定义 capacity）
     std::vector<int> ammo;

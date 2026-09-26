@@ -43,7 +43,7 @@ enum class ModField : uint8_t {
     CiwsColor, CiwsPerShot, CiwsTracerWidth,
     CiwsRotSpeed, CiwsBarrelLength, CiwsBarrelRadius, CiwsFiringArcStart, CiwsFiringArcEnd,
     // Tank
-    TankFluid, TankPriority, TankReserveFraction,
+    TankFluid, TankPriority, TankReserveFraction, TankRack,
     // Engine
     EngineType, EngineExpansionRatio, EngineMaxThrust, EngineVe,
     EngineGimbalRate, EngineGimbalLimit,

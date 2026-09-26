@@ -652,9 +652,14 @@ void EditorSession::render(sf::RenderWindow& window) {
         window.setView(pv);
         // 模块模式: 预览只高亮当前编辑模块(黄绿提亮,复用模块填充/甲带换色)。
         // 装甲模式: 预览高亮多选层。两种模式互斥,模块板不走层高亮(layerId 不可靠)。
+        // ★ 储罐组占展开后的一整段 moduleId ⇒ 按展开区间整排一起亮（非罐组恒 1 个）。
         std::vector<int> selMods, emptyLayers;
-        if (m_mode == EditorMode::Mount && m_module.selectedModule() >= 0)
-            selMods.push_back(m_module.selectedModule());
+        if (m_mode == EditorMode::Mount && m_module.selectedModule() >= 0) {
+            int start = 0, count = 1;
+            ShipHardware::ExpandedModuleRange(m_shipDoc.cfg, m_module.selectedModule(),
+                                              start, count);
+            for (int k = 0; k < count; ++k) selMods.push_back(start + k);
+        }
         const std::vector<int>& selLayers =
             (m_mode == EditorMode::Armor) ? m_armor.selectedLayers() : emptyLayers;
         ShipRenderer::draw(window, m_armorPreview, selLayers, selMods);
