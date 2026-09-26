@@ -28,6 +28,7 @@ struct NavTuning {
     float Kd        = 2.0f;    // 速度→加速度 增益 (1/s)；临界阻尼取 2·√Kp
     float aDead     = 0.05f;   // 死区加速度 (m/s²)
     float noseTolDeg= 20.f;    // 船头对准容差 (deg)：对准了才推进
+    float vMax      = 0.f;     // 额外速度上限 (m/s)；0 = 不限，仅用制动距离限速
 };
 
 // ── 姿态/推力仲裁输出 ──

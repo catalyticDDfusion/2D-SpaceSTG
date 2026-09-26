@@ -131,13 +131,29 @@ float wrapPiDeg(float deg) {
     return deg;
 }
 
-// 期望加速度：PD(位置/速度) + 前导，按 aMax 限幅。
-// 临界阻尼取 Kd = 2·√Kp → 无超调，天然"先加速后减速"，不需要单独制动曲线。
+// 期望加速度：速度指令 + PD + 制动距离限速。
+// ① 位置误差 → 期望相对速度（比例）；② 用制动距离上限 vCap=√(2·aMax·|e_p|) 限速
+//   —— 保证任何距离都刹得住（否则饱和下会冲过头/绕圈/甩飞，且狂烧燃料）；
+// ③ 速度误差 → 期望加速度，按 aMax 限幅。
+// 无 vCap 时线性临界阻尼（Kd=2√Kp）无超调；但执行器饱和会破坏该假设，故必须限速。
 sf::Vector2f guidanceAccel(sf::Vector2f p, sf::Vector2f v, const Station& g,
                            float aMax, const NavTuning& tune) {
     sf::Vector2f e_p = g.pos - p;
-    sf::Vector2f e_v = g.vel - v;
-    sf::Vector2f a = g.accel + tune.Kp * e_p + tune.Kd * e_v;
+    float d = std::sqrt(e_p.x * e_p.x + e_p.y * e_p.y);
+
+    // 位置 → 期望【相对】速度
+    sf::Vector2f vRel = tune.Kp * e_p;
+
+    // 制动距离限速（相对速度上限）
+    float aEff = (aMax > 1e-3f) ? aMax : 1e-3f;
+    float vCap = std::sqrt(2.f * aEff * d);
+    if (tune.vMax > 0.f && tune.vMax < vCap) vCap = tune.vMax;
+    float vr = std::sqrt(vRel.x * vRel.x + vRel.y * vRel.y);
+    if (vr > vCap && vr > 1e-6f) vRel *= (vCap / vr);
+
+    // 速度指令 → 期望加速度（对站速度做前导）
+    sf::Vector2f v_des = g.vel + vRel;
+    sf::Vector2f a = g.accel + tune.Kd * (v_des - v);
 
     if (aMax > 0.f) {
         float len = std::sqrt(a.x * a.x + a.y * a.y);
