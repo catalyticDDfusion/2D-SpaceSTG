@@ -53,6 +53,25 @@ struct ShipHardware {
     struct TankSlot { TankDef def; int moduleId = -1; sf::Vector2f localPos{0.f, 0.f}; };
     std::vector<TankSlot> tankSlots;
 
+    // ── 姿控喷口 RCS（role==Rcs）──
+    //   装配期把每个 Rcs 模块按 nozzleCount 展开成喷口项；实体按力矩需求调度点火。
+    //   ★ localDir = 【喷流(排气)方向】单位向量（基准是模块局部 −y，与 Nozzle 的 +y 相反）
+    //     ⇒ 施力 = 取反。
+    //   ★ localPos = 喷流起点 = 对应【边的中点】（0°→−y 边 / −90°→−x 边 / +90°→+x 边），
+    //     已随模块 rotation 绕模块中心旋转 —— 不是模块中心点。
+    struct RcsNozzle {
+        int          moduleId = -1;          // 所属装甲模块（可摧毁）
+        sf::Vector2f localPos{0.f, 0.f};     // 喷流起点（装甲局部系）
+        sf::Vector2f localDir{0.f, 1.f};     // 喷流方向（装甲局部系，单位）
+        float        thrust_N = 0.f;         // 单口最大推力 (N)
+        float        ve_mps   = 0.f;         // 排气速度 (m/s) → mdot = F/Ve
+        float        exitHalfWidth = 0.f;    // 喷流那一端的半宽 (m)：尾焰近端宽度用
+        FluidType    fluid    = FluidType::H2O;
+    };
+    std::vector<RcsNozzle> rcsNozzles;
+    // ★ 本船是否装了 RCS：装了 ⇒ 姿控由 RCS 担当（动量轮退役）；没装 ⇒ 退回旧固定扭矩源。
+    bool hasRcs = false;
+
     // ── 引擎（role==Engine，≤1）──
     EngineDef engine;
     bool hasEngine = false;
@@ -85,6 +104,10 @@ struct ShipHardware {
     // 装甲几何装配（层 + 段 + 模块）——Build 的前半段。
     // 编辑器预览与 Build 共用（形状所见即所得；分辨率固定取 kSegLen_m / kBlockW_m）。
     static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
+
+    // 模块半宽：atNegY=true 取 −y 端（Trap=hw），false 取 +y 端（Trap=bottomHW）；Rect/Oct 两端相同。
+    // ★ 喷焰近端半宽 = 【喷流方向那一端】的半宽：主发喷流朝 +y（取 false）、RCS 朝 −y（取 true）。
+    static float ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY);
 
     // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);

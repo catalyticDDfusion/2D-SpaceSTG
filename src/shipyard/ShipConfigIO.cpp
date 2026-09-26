@@ -46,7 +46,7 @@ constexpr int kFormatVersion = 8;
 //   [module] / [module.gun] / [module.gun.slot]
 //   [module.launcher]
 //   [module.magazine] / [module.magazine.slot]
-//   [module.ciws] / [module.tank] / [module.engine]
+//   [module.ciws] / [module.tank] / [module.engine] / [module.rcs]
 //   [combat] / [control]
 // 顶层标量直接写在文件根部（无名节）。
 // ★ [module] 系列 = 模块定义（data/modules/*.txt 用，固有属性）；
@@ -67,7 +67,8 @@ const EnumEntry kModuleType[]  = { {"Structure",0}, {"Attack",1}, {"PowerGen",2}
                                    {"PowerStorage",3}, {"Crew",4}, {"Propulsion",5},
                                    {"Ammo",6} };
 const EnumEntry kRole[]        = { {"Hull",0}, {"Gun",1}, {"Launcher",2}, {"Magazine",3},
-                                   {"Ciws",4}, {"Tank",5}, {"Engine",6}, {"Nozzle",7} };
+                                   {"Ciws",4}, {"Tank",5}, {"Engine",6}, {"Nozzle",7},
+                                   {"Rcs",8} };
 const EnumEntry kEngineType[]  = { {"None",0}, {"Fusion",1}, {"Chemical",2} };
 const EnumEntry kFluid[]       = { {"Deut",0}, {"H2O",1} };
 
@@ -98,7 +99,7 @@ struct ParseCtx {
         Module, ModuleGun, ModuleGunSlot,
         ModuleLauncher,
         ModuleMagazine, ModuleMagazineSlot,
-        ModuleCiws, ModuleTank, ModuleEngine,
+        ModuleCiws, ModuleTank, ModuleEngine, ModuleRcs,
         Combat, Control
     };
 
@@ -411,6 +412,20 @@ bool applyModuleEngine(ParseCtx& c, const std::string& k, const std::string& v) 
     return c.fail("unknown [module.engine] key: '" + k + "'");
 }
 
+// [module.rcs] — 姿控喷口：几何/旋转 + 单口推力/排气速度/工质/喷口数量
+bool applyModuleRcs(ParseCtx& c, const std::string& k, const std::string& v) {
+    RcsDef& r = c.mod->rcs;
+    if (k == "thrustPerNozzle") return setF(c, r.thrustPerNozzle_N, v);
+    if (k == "exhaustVelocity") return setF(c, r.exhaustVelocity_mps, v);
+    if (k == "fluid")           { int e; if (!setE(c, e, kFluid, v)) return false; r.fluid = (FluidType)e; return true; }
+    if (k == "nozzleCount") {
+        if (!setI(c, r.nozzleCount, v)) return false;
+        r.nozzleCount = std::clamp(r.nozzleCount, 1, 3);   // 只有 1/2/3 三种摆法
+        return true;
+    }
+    return c.fail("unknown [module.rcs] key: '" + k + "'");
+}
+
 bool applyCombat(ParseCtx& c, const std::string& k, const std::string& v) {
     CombatDef& cd = c.doc->cfg.combat;
     if (k == "phi")                return setF(c, cd.phi, v);
@@ -476,6 +491,7 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     if (name == "module.ciws")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleCiws; return true; }
     if (name == "module.tank")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleTank; return true; }
     if (name == "module.engine")                  { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleEngine; return true; }
+    if (name == "module.rcs")                     { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleRcs; return true; }
     if (name == "combat")                         { c.sub = ParseCtx::Sub::Combat; return true; }
     if (name == "control")                        { c.sub = ParseCtx::Sub::Control; return true; }
     return c.fail("unknown section: [" + name + "]");
@@ -497,6 +513,7 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
     case ParseCtx::Sub::ModuleCiws:              return applyModuleCiws(c, k, v);
     case ParseCtx::Sub::ModuleTank:              return applyModuleTank(c, k, v);
     case ParseCtx::Sub::ModuleEngine:            return applyModuleEngine(c, k, v);
+    case ParseCtx::Sub::ModuleRcs:               return applyModuleRcs(c, k, v);
     case ParseCtx::Sub::Combat:                  return applyCombat(c, k, v);
     case ParseCtx::Sub::Control:                 return applyControl(c, k, v);
     }
@@ -520,6 +537,7 @@ enum PayloadSeen : unsigned {
     PAY_CIWS     = 1u << 8,
     PAY_TANK     = 1u << 9,
     PAY_ENGINE   = 1u << 10,
+    PAY_RCS      = 1u << 11,
 };
 
 bool checkPayloadRoles(const ShipConfig& cfg,
@@ -540,6 +558,7 @@ bool checkPayloadRoles(const ShipConfig& cfg,
         case ModuleRole::Ciws:     allowed = PAY_CIWS; break;
         case ModuleRole::Tank:     allowed = PAY_TANK; break;
         case ModuleRole::Engine:   allowed = PAY_ENGINE; break;
+        case ModuleRole::Rcs:      allowed = PAY_RCS; break;
         default: break;   // Hull / Nozzle 无载荷
         }
         if (s & ~allowed) {
@@ -590,6 +609,7 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
                 else if (name == "module.ciws")                    bit = PAY_CIWS;
                 else if (name == "module.tank")                    bit = PAY_TANK;
                 else if (name == "module.engine")                  bit = PAY_ENGINE;
+                else if (name == "module.rcs")                     bit = PAY_RCS;
                 payloadSeen[static_cast<size_t>(curModule)] |= bit;
             }
             if (!handleSection(ctx, name)) break;
@@ -776,6 +796,14 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
         f << "exhaustVelocity = " << fmtF(m.engine.exhaustVelocity_mps) << "\n";
         f << "gimbalRate = "      << fmtF(m.engine.gimbalRate_dps) << "\n";
         f << "gimbalLimit = "     << fmtF(m.engine.gimbalLimit_deg) << "\n";
+        break;
+    }
+    case ModuleRole::Rcs: {
+        f << "[module.rcs]\n";
+        f << "thrustPerNozzle = " << fmtF(m.rcs.thrustPerNozzle_N) << "\n";
+        f << "exhaustVelocity = " << fmtF(m.rcs.exhaustVelocity_mps) << "\n";
+        f << "fluid = "           << enumStr(kFluid, static_cast<int>(m.rcs.fluid)) << "\n";
+        f << "nozzleCount = "     << fmtI(m.rcs.nozzleCount) << "\n";
         break;
     }
     default:

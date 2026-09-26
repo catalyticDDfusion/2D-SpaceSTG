@@ -14,6 +14,7 @@
 
 class Bullet;
 class Missile;
+class SimpleExhaustRenderer;
 class ParticleSystem;
 
 // ============================================================
@@ -91,6 +92,10 @@ public:
     ShipHardware&       hardware()       { return m_hardware; }
     const ShipHardware& hardware() const { return m_hardware; }
 
+    // ── 尾焰批量渲染器（SimpleExhaustRenderer）：主发 + RCS 尾焰都由实体自提交 ──
+    //   由 PlayingState 注入；nullptr = 不画。
+    void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaustFx = r; }
+
 protected:
     // ── 构造：子类传 ownerType (0 玩家 / 1 敌)。本基类完成 FireControl 阵营初始化 ──
     ShipEntity(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel, int ownerType);
@@ -107,8 +112,13 @@ protected:
     // ── 尾焰/施力点锚点：无 Nozzle 模块时回退到船体原点 + 船尾向（恒给出有效锚点）──
     //    渲染喂料与"在喷口施力"共用；与 computeNozzleAnchor 的差别只在回退。
     void exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
-    // ── 动量轮：τ = α_rad·I，按轮上限 clamp 后施加；玩家/敌舰共用（差异只在 m_wheelTorque）。
-    void applyReactionWheelTorque(float alphaDeg);
+    // ── 姿控力矩（★ RCS 取代动量轮；玩家/敌舰共用）──
+    //   给 α_deg，内部换算成 N·m 再分配：装了 RCS → 按力矩符号选组点火；没装 → 退回 m_wheelTorque。
+    //   dt 只用于工质抽取量（mdot·dt）。
+    void applyAttitudeTorque(float alphaDeg, float dt);
+    // 该方向的可用姿控力矩上限 (N·m)：sign>0 = 正 z（角度增大）方向。无 RCS 船 = m_wheelTorque。
+    // ★ 只统计【存活 + 力臂达标】的喷口 —— 控制器的刹车规划用它，故必须与点火口径一致。
+    float attitudeTorqueMax(float sign) const;
 
     // ── 主发矢量（喷管绕顶边中点摆动；真几何：就地重建甲片）──
     void initNozzleGimbal();                                // 采集甲片顶点（相对枢轴）；buildHardware 末尾调用
@@ -117,12 +127,17 @@ protected:
     // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
     ShipHardware m_hardware;
 
+    // ── 尾焰批量渲染器（PlayingState 注入）──
+    SimpleExhaustRenderer* m_exhaustFx = nullptr;
+
     // ── 火控（ownerType 决定阵营；供子类开火逻辑直接使用）──
     FireControl m_fireControl;
 
     // ── 角运动参数（从 ShipConfig 读取）──
     float m_maxAngVel   = 180.f;
     float m_maxAngAccel = 240.f;
+    // ── 姿控上限 (N·m) ──
+    // ★ 仅【未装 RCS】的船使用（旧固定扭矩源）；装了 RCS 的船由喷口表 + 存活状态决定上限。
     float m_wheelTorque = 0.f;
 
     // ── 主发矢量状态 ──

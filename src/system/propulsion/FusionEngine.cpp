@@ -12,6 +12,11 @@ static constexpr double T_PREHEAT = 8.0;
 static constexpr double A0        = 1e-4;
 static constexpr double EXPANSION = 50.0;
 
+// 尾焰显示半径 = 喷口半径 × 此系数（★ 只影响渲染：R_exit 的唯一消费者是 JetExhaust）。
+//   喷口的物理出口面积（exit_area_ → Kn/流态 → 排气速度）不受影响；
+//   要改物理口径得动 ShipPlayer 传给 init() 的 exitDiameter。
+static constexpr float kPlumeRadiusScale = 2.f;
+
 // ============================================================
 // 构造 & 析构
 // ============================================================
@@ -313,7 +318,7 @@ void FusionEngine::fillExhaustState(ExhaustState& s) const {
     // 独立质量流率: 氘 & 水, 不互相绑定
     s.plasmaFlow = static_cast<float>(nozzle->getMassFlowPlasma());
     s.waterFlow  = static_cast<float>(nozzle->getMassFlowWater());
-    s.R_exit     = static_cast<float>(nozzle->getExitRadius());
+    s.R_exit     = static_cast<float>(nozzle->getExitRadius()) * kPlumeRadiusScale;
     s.T_mix_K    = static_cast<float>(nozzle->getMixtureTemperature());
 
     s.active = (cachedThrust > 0.01f);
