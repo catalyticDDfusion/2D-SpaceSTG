@@ -30,6 +30,20 @@ sf::Vector2f norm(sf::Vector2f v) {
     return (l > 1e-6f) ? sf::Vector2f(v / l) : sf::Vector2f(1.f, 0.f);
 }
 
+// ── 职能 → 攻击模式（关卡固定分工；开发者在 LevelDef 里指定 FleetRole）──
+//   Flag/Core = 主力线  → Parallel（同航铰住）
+//   Screen    = 屏护    → Orbit（游走）
+//   Support   = 支援/导弹船 → Flythrough（打了就跑）
+FleetIntent intentForRole(FleetRole role) {
+    switch (role) {
+    case FleetRole::Flag:    return FleetIntent::Parallel;
+    case FleetRole::Core:    return FleetIntent::Parallel;
+    case FleetRole::Screen:  return FleetIntent::Orbit;
+    case FleetRole::Support: return FleetIntent::Flythrough;
+    }
+    return FleetIntent::Orbit;
+}
+
 // 把 dir 绕原点旋转 deg（度）
 sf::Vector2f rotateDeg(sf::Vector2f dir, float deg) {
     float r = deg * Const::PI / 180.f;
@@ -45,13 +59,8 @@ EnemyFleetCommander::EnemyFleetCommander()
 
 void EnemyFleetCommander::randomize(Plan& p, sf::Vector2f fleetCentroid, sf::Vector2f playerPos) {
     std::uniform_real_distribution<float> uni(0.f, 1.f);
-    std::uniform_int_distribution<int> pick(0, 2);
 
-    int mode = pick(m_rng);
-    p.intent = (mode == 0) ? FleetIntent::Orbit
-             : (mode == 1) ? FleetIntent::Flythrough
-                           : FleetIntent::Parallel;
-
+    // intent 由职能决定（见 issueOrders 的 intentForRole），此处只随机参数
     p.orbitRadius = kOrbitRadiusMin + uni(m_rng) * (kOrbitRadiusMax - kOrbitRadiusMin);
     p.orbitOmega  = kOrbitOmegaMin  + uni(m_rng) * (kOrbitOmegaMax  - kOrbitOmegaMin);
     p.orbitDir    = (uni(m_rng) < 0.5f) ? 1.f : -1.f;
@@ -92,6 +101,9 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
 
     for (std::size_t i = 0; i < states.size(); ++i) {
         Plan& p = m_plans[i];
+        // 模式由职能固定决定（关卡编组时设定 role）；参数仍随机（可选固定，见 randomize）
+        p.intent = intentForRole(states[i].role);
+
         FleetOrder o;
         o.intent      = p.intent;
         o.targetId    = 0;              // 玩家（当前未使用）
