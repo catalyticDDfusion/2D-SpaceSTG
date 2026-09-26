@@ -51,6 +51,8 @@ struct FleetOrder {
     sf::Vector2f anchorAccel{0.f, 0.f};         // 锚点期望加速度（前导量；环绕=向心）
     sf::Vector2f facing{1.f, 0.f};              // 舰队朝向轴（单位向量；编队偏移沿它排布）
     bool         coast        = false;          // 滑行/迎弹段：全舰队不推进、仅对敌
+    bool         forwardCone  = false;          // 前向锥约束（平行战）：禁反向/横船
+    sf::Vector2f coneDir{1.f, 0.f};             // 前向锥中心方向（通常=指向目标）
     float        standoff    = 0.f;             // 交战/环绕半径（m）
     float        orbitDir    = 1.f;             // 环绕方向 +1 / -1
     int          formation   = 0;               // 编队型（取值待定）

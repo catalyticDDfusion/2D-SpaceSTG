@@ -56,6 +56,23 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
         : guidanceAccel(self.position, self.velocity, station,
                         self.maxAccel_mps2, m_tuning);
 
+    // ── 1a. 前向锥约束（平行战）：把 aDes 夹到 coneDir 周围 ±cone 半角内。
+    //   反向（along<=0）→ 归零（不反向推）；横向超限 → 按锥边界缩回（不横船）。
+    if (station.forwardCone && !station.coast) {
+        const float along = aDes.x * station.coneDir.x + aDes.y * station.coneDir.y;
+        if (along <= 0.f) {
+            aDes = sf::Vector2f(0.f, 0.f);
+        } else {
+            const sf::Vector2f perp = aDes - station.coneDir * along;
+            const float perpLen = std::sqrt(perp.x * perp.x + perp.y * perp.y);
+            const float cosH = std::clamp(m_tuning.coneCos, 1e-3f, 1.f);
+            const float sinH = std::sqrt(std::max(0.f, 1.f - cosH * cosH));
+            const float maxPerp = along * (sinH / cosH);
+            if (perpLen > maxPerp && perpLen > 1e-6f)
+                aDes = station.coneDir * along + perp * (maxPerp / perpLen);
+        }
+    }
+
     // ── 1b. 机动迟滞：防止 aDes 在死区边界反复横跳导致船头来回摆（"苍蝇"）──
     // 进入：> aDead；退出：< 0.4·aDead（滞回）。
     if (station.coast) {

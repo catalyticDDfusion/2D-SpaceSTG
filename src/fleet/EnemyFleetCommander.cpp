@@ -19,12 +19,10 @@ constexpr float kFlyCruiseSpeed = 400.f;    // 朝玩家的巡航接近速度 (m
 constexpr float kFlyResetSpeed  = 30.f;     // 脱离减速到此相对速度以下 → 重置再冲 (m/s)
 
 // ── Parallel（同航战）──
-constexpr float kParallelDist        = 12000.f;  // 舷侧站位/对炮距离 (m)
-// 威胁距离必须【小于】站位距离：先接近到站位，只有真被贴脸(内圈)才滑行迎弹。
-constexpr float kParallelThreatRange = 9000.f;   // 进入威胁距离：此后滑行迎弹 (m)
-constexpr float kParallelThreatExit  = 10500.f;  // 脱出威胁距离（迟滞）(m)
-constexpr float kParallelClose       = 30.f;     // 相对玩家的接近速度分量 (m/s)
-constexpr float kParallelLateral     = 80.f;     // 相对玩家的横向速度分量 (m/s)
+// 站位在玩家舷侧并保持；相对速度带"接近+横向"，用前向锥约束禁反向/横船。
+constexpr float kParallelDist    = 12000.f;  // 舷侧站位/对炮距离 (m)
+constexpr float kParallelClose   = 120.f;    // 相对玩家的接近速度分量 (m/s)
+constexpr float kParallelLateral = 40.f;     // 相对玩家的横向速度分量 (m/s，偏一点即可)
 
 constexpr unsigned kRngSeed = 20260926u;
 
@@ -127,25 +125,19 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
 
         } else {
             // Parallel（同航战）：站位在玩家舷侧；相对速度 = 接近 + 横向（不严格为 0）。
-            if (!p.parallelInThreat && dist <= kParallelThreatRange) p.parallelInThreat = true;
-            else if (p.parallelInThreat && dist >= kParallelThreatExit) p.parallelInThreat = false;
-
-            o.facing = dir;
+            //   前向锥约束由 Station 承载（EnemyCmd 施加）：禁反向/明显横船。
+            //   越过玩家后 coneDir 反向 → 其"前向"即背对原运动方向 → 自然反向减速。
+            const sf::Vector2f perp(-dir.y, dir.x);
+            o.anchor      = world.playerPos + p.parallelOffset;
+            o.anchorVel   = world.playerVel
+                          + dir * kParallelClose
+                          + perp * (kParallelLateral * p.parallelCrossSign);
             o.anchorAccel = sf::Vector2f(0.f, 0.f);
-            if (!p.parallelInThreat) {
-                const sf::Vector2f perp(-dir.y, dir.x);
-                o.anchor    = world.playerPos + p.parallelOffset;
-                o.anchorVel = world.playerVel
-                            + dir * kParallelClose
-                            + perp * (kParallelLateral * p.parallelCrossSign);
-                o.coast     = false;
-            } else {
-                // 威胁距离内：滑行迎弹（保留此前建立的相对速度，含横向）
-                o.anchor      = states[i].centroid;
-                o.anchorVel   = states[i].meanVelocity;
-                o.coast       = true;
-            }
-            o.standoff = kParallelDist;
+            o.facing      = dir;
+            o.coast       = false;
+            o.forwardCone = true;
+            o.coneDir     = dir;
+            o.standoff    = kParallelDist;
         }
 
         out[i] = o;

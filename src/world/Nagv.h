@@ -26,6 +26,11 @@ struct Station {
     sf::Vector2f vel{0.f, 0.f};
     sf::Vector2f accel{0.f, 0.f};
     bool coast = false;   // 滑行/迎弹段：不推进（忽略 guidance），仅保持船头对敌
+
+    // 前向锥约束（平行战用）：把期望加速度夹到 coneDir 周围 ±acos(coneCos) 内，
+    // 禁止反向/明显横船。coneDir 通常 = 指向玩家。
+    bool         forwardCone = false;
+    sf::Vector2f coneDir{1.f, 0.f};
 };
 
 // ── 制导/姿态调参（常数集中处）──
@@ -35,6 +40,7 @@ struct NavTuning {
     float aDead     = 0.05f;   // 死区加速度 (m/s²)
     float noseTolDeg= 20.f;    // 船头对准容差 (deg)：对准了才推进
     float vMax      = 0.f;     // 额外速度上限 (m/s)；0 = 不限，仅用制动距离限速
+    float coneCos   = 0.5f;    // 前向锥半角余弦（0.5 = 60°），见 Station::forwardCone
 };
 
 // ── 姿态/推力仲裁输出 ──

@@ -45,7 +45,6 @@ private:
         // Parallel
         sf::Vector2f parallelOffset{0.f, 0.f};  // 相对玩家的舷侧站位（世界系固定偏移）
         float        parallelCrossSign = 1.f;   // 横向漂移方向 ±1
-        bool         parallelInThreat  = false; // 是否在威胁距离内（迟滞用）
 
         bool init = false;
     };

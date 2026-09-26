@@ -45,6 +45,8 @@ void Fleet::updateStations() {
         s.vel   = m_order.anchorVel;
         s.accel = m_order.anchorAccel;   // 前导加速度（环绕=向心，由引擎提供）
         s.coast = m_order.coast;          // 滑行/迎弹段：单舰不推进（EnemyCmd 忽略 guidance）
+        s.forwardCone = m_order.forwardCone;
+        s.coneDir     = m_order.coneDir;
         m_stations[i] = s;
     }
 }
