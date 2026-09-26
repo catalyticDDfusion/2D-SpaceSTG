@@ -20,6 +20,9 @@ constexpr float kFlySafeRange   = 15000.f;  // 重置后起点距离（安全距
 constexpr float kFlyResetRange  = 20000.f;  // 越过玩家多远后重置、准备下一波 (m)
 constexpr float kFlyCruiseSpeed = 400.f;    // 危险区巡航速度 (m/s)
 
+// ── Parallel（同航战）──
+constexpr float kParallelDist   = 1500.f;   // 舷侧站位距离 (m)
+
 constexpr unsigned kRngSeed     = 20260926u;
 
 sf::Vector2f norm(sf::Vector2f v) {
@@ -42,8 +45,12 @@ EnemyFleetCommander::EnemyFleetCommander()
 
 void EnemyFleetCommander::randomize(Plan& p, sf::Vector2f fleetCentroid, sf::Vector2f playerPos) {
     std::uniform_real_distribution<float> uni(0.f, 1.f);
+    std::uniform_int_distribution<int> pick(0, 2);
 
-    p.intent = (uni(m_rng) < 0.5f) ? FleetIntent::Orbit : FleetIntent::Flythrough;
+    int mode = pick(m_rng);
+    p.intent = (mode == 0) ? FleetIntent::Orbit
+             : (mode == 1) ? FleetIntent::Flythrough
+                           : FleetIntent::Parallel;
 
     p.orbitRadius = kOrbitRadiusMin + uni(m_rng) * (kOrbitRadiusMax - kOrbitRadiusMin);
     p.orbitOmega  = kOrbitOmegaMin  + uni(m_rng) * (kOrbitOmegaMax  - kOrbitOmegaMin);
@@ -55,6 +62,11 @@ void EnemyFleetCommander::randomize(Plan& p, sf::Vector2f fleetCentroid, sf::Vec
     p.ftDir = norm(toPlayer);
     p.ftS   = std::max(std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y), kFlySafeRange);
     p.ftSpeed = 0.f;
+
+    // 同航：相对玩家的固定舷侧偏移（随机方位、固定距离）
+    std::uniform_real_distribution<float> ang(0.f, Const::TWO_PI);
+    float a = ang(m_rng);
+    p.parallelOffset = sf::Vector2f(std::cos(a), std::sin(a)) * kParallelDist;
 
     p.init = true;
 }
@@ -96,7 +108,7 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.anchorAccel = (world.playerPos - o.anchor) * (p.orbitOmega * p.orbitOmega);
             o.facing    = norm(world.playerPos - o.anchor);
             o.standoff  = p.orbitRadius;
-        } else {
+        } else if (p.intent == FleetIntent::Flythrough) {
             // 速度预算：危险区外（s > -danger）巡航；脱离后目标速度 0（反向加速）
             p.ftSpeed = (p.ftS > -kFlyDangerRange) ? kFlyCruiseSpeed : 0.f;
             p.ftS    -= p.ftSpeed * dt;
@@ -109,6 +121,14 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.anchorAccel = sf::Vector2f(0.f, 0.f);
             o.facing      = -p.ftDir;       // 前进方向
             o.standoff    = 0.f;
+        } else {
+            // Parallel（同航战）：保持相对玩家的舷侧站位 + 速度匹配。
+            // 速度匹配后 PD 误差≈0 → 不推进，只剩动量轮控姿（迎弹）。
+            o.anchor      = world.playerPos + p.parallelOffset;
+            o.anchorVel   = world.playerVel;
+            o.anchorAccel = sf::Vector2f(0.f, 0.f);
+            o.facing      = norm(world.playerPos - o.anchor);
+            o.standoff    = kParallelDist;
         }
 
         out[i] = o;

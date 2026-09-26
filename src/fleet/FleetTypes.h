@@ -34,9 +34,10 @@ enum class FleetIntent : std::uint8_t {
     Hold = 0,       // 保持
     Approach,       // 接近
     Orbit,          // 环绕
-    Flythrough,     // 飞掠
+    Flythrough,     // 飞掠（一次攻击波）
     Screen,         // 屏护
     Withdraw,       // 脱离
+    Parallel,       // 同航战：速度匹配目标 + 保持舷侧站位，动量轮控迎弹
 };
 
 // ── 舰队命令（决策者 → 舰队，单向纯数据）──
