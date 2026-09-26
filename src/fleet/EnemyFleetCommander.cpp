@@ -101,6 +101,8 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                 o.anchorVel   = world.playerVel;
                 o.facing      = p.ftRunDir;
                 o.weaponsFree = false;
+                o.forwardCone = true;    // 船头偏朝玩家（此时玩家在身后 → 即反向减速）
+                o.coneDir     = dir;
                 if (std::sqrt(relV.x * relV.x + relV.y * relV.y) < kFlyResetSpeed) {
                     p.ftPast    = false;
                     p.ftRunInit = false;
@@ -116,6 +118,8 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                 o.anchorVel   = world.playerVel + p.ftRunDir * kFlyCruiseSpeed;
                 o.facing      = p.ftRunDir;
                 o.weaponsFree = true;              // 突击段可丢弹（其余门控照旧）
+                o.forwardCone = true;              // 船头偏朝玩家（禁反向/明显横船）
+                o.coneDir     = dir;
                 if (separating) p.ftPast = true;   // 越过 → 转脱离
             }
             o.standoff = kFlyPassOffset;
