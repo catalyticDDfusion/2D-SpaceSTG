@@ -53,18 +53,18 @@ public:
     // 屏幕空间命中检测：遍历帧内缓存的全部目标，距离 < 30px 即命中
     Body* hitTest(sf::Vector2i screenPos) const;
 
-    virtual void draw(sf::RenderWindow& window, float zoom,
+    virtual void draw(sf::RenderTarget& target, float zoom,
                        const ShipEntity& ship,
                        sf::Vector2f mouseWorldPos = {}) = 0;
 };
 
 class enemyAimBox : public AimBox {
 public:
-    void draw(sf::RenderWindow& window, float zoom,
+    void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 
     // 锁定标记（在 draw 后调用，若此敌舰是锁定目标则绘制）
-    void drawLockMarker(sf::RenderWindow& window, float zoom) const;
+    void drawLockMarker(sf::RenderTarget& target, float zoom) const;
 };
 
 class enemyMissileAimBox : public AimBox {
@@ -72,29 +72,34 @@ public:
     // ★ 临时任务：每帧设目标前先喂处置状态（渲染侧查表得到），仅供配色。
     void setThreatMark(ThreatMark m) { m_threatMark = m; }
 
-    void draw(sf::RenderWindow& window, float zoom,
+    // 不叠色开关：置 true → 本框用「max 混合」绘制。配合离屏 RT（黄/青两组各走一次，
+    //   见 PlayingRenderer），使同色框重叠时不叠 alpha。
+    void setNoStackBlend(bool on) { m_noStack = on; }
+
+    void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 
 private:
     ThreatMark m_threatMark = ThreatMark::None;
+    bool       m_noStack    = false;
 };
 
 class playerMissileBox : public AimBox {
 public:
-    void draw(sf::RenderWindow& window, float zoom,
+    void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 };
 
 // 残骸（中立目标, ownerType −1, 敌舰死亡后永久保留）：空心白色正方形
 class debrisBox : public AimBox {
 public:
-    void draw(sf::RenderWindow& window, float zoom,
+    void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 };
 
 class playerBox : public AimBox {
 public:
-    void draw(sf::RenderWindow& window, float zoom,
+    void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f mouseWorldPos = {}) override;
 };
 
@@ -117,7 +122,7 @@ public:
     void setRegion(sf::Vector2f center, sf::Vector2f size);
 
     // 目标空域整体在屏外时退回 AimBox 家族通用的边缘标记（否则玩家完全看不到目标）。
-    void draw(sf::RenderWindow& window, float zoom,
+    void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 
 private:

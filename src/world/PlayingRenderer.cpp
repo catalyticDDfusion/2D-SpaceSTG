@@ -95,9 +95,40 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     }
     // ★ 临时任务：敌方来袭弹的处置配色，数据源 = 玩家火控（只读查询）
     const FireControl& fc = world.player->fireControl();
+
+    // ★ 不叠色：黄(None)/青(Intercepted)两组敌弹框先各自画进离屏 RT（max 混合 →
+    //   同色重叠不叠 alpha），再整体贴回；其余档位与玩家导弹照旧直接画。
+    const sf::View worldView   = camera.worldView();
+    const sf::Vector2u winSize = window.getSize();
+    if (m_aimTex.getSize() != winSize) (void)m_aimTex.resize(winSize);
+
+    auto drawGroupNoStack = [&](ThreatMark want) {
+        m_aimTex.clear(sf::Color::Transparent);
+        m_aimTex.setView(worldView);
+        m_enemyMissileAimBox.setNoStackBlend(true);
+        for (const auto& m : world.missiles) {
+            if (m.ownerType != 1) continue;
+            if (enemyMissileMark(fc, m) != want) continue;
+            m_enemyMissileAimBox.setThreatMark(want);
+            m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
+            m_enemyMissileAimBox.draw(m_aimTex, camera.zoom(), *world.player, fx.mouseWorld);
+        }
+        m_enemyMissileAimBox.setNoStackBlend(false);
+        m_aimTex.display();
+        // 贴回：RT 与窗口同尺寸，用 1:1 像素视图铺满，贴完还原世界视图
+        window.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(winSize))));
+        window.draw(sf::Sprite(m_aimTex.getTexture()));
+        window.setView(worldView);
+    };
+    drawGroupNoStack(ThreatMark::None);
+    drawGroupNoStack(ThreatMark::Intercepted);
+
     for (const auto& m : world.missiles) {
         if (m.ownerType == 1) {
-            m_enemyMissileAimBox.setThreatMark(enemyMissileMark(fc, m));   // ★ 临时任务
+            const ThreatMark mk = enemyMissileMark(fc, m);   // ★ 临时任务
+            if (mk == ThreatMark::None || mk == ThreatMark::Intercepted)
+                continue;                                    // 已在上方离屏 RT 画过
+            m_enemyMissileAimBox.setThreatMark(mk);
             m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
             m_enemyMissileAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         } else {

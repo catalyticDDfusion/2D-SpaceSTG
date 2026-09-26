@@ -84,10 +84,24 @@ constexpr float kArrowGapPx        = 16.f;   // ↓ 箭头尖端与矩形上边�
 constexpr float kArrowHalfWPx      = 9.f;    // ↓ 箭头半宽
 constexpr float kArrowHeightPx     = 14.f;   // ↓ 箭头高
 
-// 乘透明度
+// 乘透明度：alpha 在【原色自带 alpha】基础上再乘 t（不是覆盖）——
+// 否则 threatMarkColor 里设的 alpha 会被这里抹掉。
 sf::Color fade(const sf::Color& c, float t) {
-    return sf::Color(c.r, c.g, c.b, static_cast<uint8_t>(255 * t));
+    return sf::Color(c.r, c.g, c.b, static_cast<uint8_t>(c.a * t));
 }
+
+// ── 相对速度箭头 ──
+// 箭头长度 = kRelVelArrowTime × |Vrel|（【固定屏幕像素】，不随缩放变化）。
+// ★ 长度只影响箭头视觉，不影响预瞄框位置——框取的是直线交点。调箭头长短只改这个数。
+constexpr float kRelVelArrowTime = 0.2f;
+
+// ── 同色不叠色混合（黄/青两组各用一次，配合离屏 RT）──
+// 用 max 方程：dst = max(src, dst)。写进【清成全透明的离屏 RT】时，同色重叠像素的
+//   color/alpha 都取 max → 不再累加；透明填充(max(dst,0)=dst)也不会擦掉已有内容。
+//   单张效果与普通 alpha 混合等价（RT 记为 (C, a)，贴回时按 a 只混一次）。
+const sf::BlendMode kNoStackBlend(
+    sf::BlendMode::Factor::One, sf::BlendMode::Factor::One, sf::BlendMode::Equation::Max,
+    sf::BlendMode::Factor::One, sf::BlendMode::Factor::One, sf::BlendMode::Equation::Max);
 
 // ★ 临时任务：敌方来袭弹的处置配色（按 ThreatMark 选基础色，再走 fade 统一淡化）。
 //   黄(现状)=没人管 / 橙=已被判为威胁 / 紫=进了近防炮射程 /
@@ -95,16 +109,17 @@ sf::Color fade(const sf::Color& c, float t) {
 //   未来重写时连 ThreatMark 一起删。
 sf::Color threatMarkColor(ThreatMark m) {
     switch (m) {
-        case ThreatMark::Tracked:       return sf::Color(255, 140,   0);  // 橙
-        case ThreatMark::CiwsCandidate: return sf::Color(200, 120, 255);  // 紫
-        case ThreatMark::Intercepted:   return sf::Color(  0, 220, 200);  // 青
-        case ThreatMark::CiwsTarget:    return sf::Color(255,  60, 170);  // 品红
-        case ThreatMark::None: default: return sf::Color(255, 255,   0);  // 黄(现状)
+        case ThreatMark::Tracked:       return sf::Color(255, 140,   0 , 196);  // 橙
+        case ThreatMark::CiwsCandidate: return sf::Color(200, 120, 255 , 196);  // 紫
+        case ThreatMark::Intercepted:   return sf::Color(  0, 220, 200 , 196);  // 青
+        case ThreatMark::CiwsTarget:    return sf::Color(255,  60, 170 , 255);  // 品红
+        case ThreatMark::None: default: return sf::Color(255, 255,   0 , 128);  // 黄(现状)
     }
 }
 
 // ── 命中提前量 ──
-// 玩家子弹与目标(敌舰/敌导弹)的预测交会点。
+// 预瞄框位置 = 瞄准射线(玩家位置 + aimDir) ∩ 相对速度直线(目标位置 + Vrel)。
+//   Vrel = 目标速度 − 玩家速度；只要落在【直线】上即可，不要求碰到箭头线段。
 struct Lead { sf::Vector2f pos; float angleDeg = 0.f; bool valid = false; };
 
 Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel) {
@@ -112,35 +127,26 @@ Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel)
     sf::Vector2f aimDir = perpPropUnitVector(
         player.getPosition(), player.getVelocity(), tPos, tVel, player.getBulletSpeed());
     if (aimDir.x == 0.f && aimDir.y == 0.f) return L;
-    float aimAngle = std::atan2(aimDir.y, aimDir.x);
+    L.angleDeg = std::atan2(aimDir.y, aimDir.x) * 180.f / Const::PI;
 
-    // --- 基于相对速度调整提前量远近 [0.5×, 2×] ---
-    sf::Vector2f dPos = tPos - player.getPosition();
-    float dist = std::sqrt(dPos.x * dPos.x + dPos.y * dPos.y);
-    sf::Vector2f relVelV = tVel - player.getVelocity();
-    float closingSpeed = (dist > 1e-6f)
-        ? -(dPos.x * relVelV.x + dPos.y * relVelV.y) / dist : 0.f;
-    // 无量纲归一化：0=静止→1×, +∞=逼近→0.5×, -∞=远离→2×
-    const float tRef = 1.0f;
-    float normClose = closingSpeed * tRef / std::max(dist, 1e-6f);
-    float displayDist;
-    if (normClose > 0.001f) {
-        displayDist = dist * (1.0f - 0.5f * normClose / (1.0f + std::abs(normClose)));
-    } else if (normClose < -0.001f) {
-        displayDist = dist * (1.0f + std::abs(normClose) / (1.0f + std::abs(normClose)));
-    } else {
-        displayDist = dist;
-    }
-    L.pos = displayDist * aimDir + player.getPosition();
-    L.angleDeg = aimAngle * 180.f / Const::PI;
+    sf::Vector2f p = player.getPosition();
+    sf::Vector2f relVel = tVel - player.getVelocity();
+    // 解 p + s·aimDir = tPos + u·relVel，取 cross 消去 u。
+    float denom = aimDir.x * relVel.y - aimDir.y * relVel.x;   // cross(aimDir, relVel)
+    if (std::abs(denom) < 1e-6f) return L;                     // 平行/相对静止 → 无交点
+    sf::Vector2f dp = tPos - p;
+    float s = (dp.x * relVel.y - dp.y * relVel.x) / denom;     // 交点沿 aimDir 的参数
+    if (s <= 0.f) return L;                                    // 交点在玩家身后 → 不画
+    L.pos = p + aimDir * s;
     L.valid = true;
     return L;
 }
 
 // ── 空心正多边形连续描边（sides=4 菱形 ◆, sides=3 等边三角）──
 // rotDeg 控制首顶点朝向（-90=顶点朝上）。radius=质心到顶点(屏内、缩放开前单位)。
-void drawHollowPoly(sf::RenderWindow& w, sf::Vector2f center, int sides,
-                    float radius, float rotDeg, sf::Color color, float zoom, float thickness) {
+void drawHollowPoly(sf::RenderTarget& w, sf::Vector2f center, int sides,
+                    float radius, float rotDeg, sf::Color color, float zoom, float thickness,
+                    const sf::RenderStates& rs = {}) {
     sf::ConvexShape p;
     p.setPointCount(sides);
     for (int i = 0; i < sides; ++i) {
@@ -151,11 +157,11 @@ void drawHollowPoly(sf::RenderWindow& w, sf::Vector2f center, int sides,
     p.setFillColor(sf::Color::Transparent);
     p.setOutlineColor(color);
     p.setOutlineThickness(thickness * zoom);
-    w.draw(p);
+    w.draw(p, rs);
 }
 
 // ── 空心 120° Y（三撇 90/210/330）：玩家导弹 ──
-void drawHollowY(sf::RenderWindow& w, sf::Vector2f center, sf::Color color, float zoom,
+void drawHollowY(sf::RenderTarget& w, sf::Vector2f center, sf::Color color, float zoom,
                  float thickness, float length, float innerGap) {
     float angles[3] = {90.f, 210.f, 330.f};
     for (int i = 0; i < 3; ++i) {
@@ -170,26 +176,19 @@ void drawHollowY(sf::RenderWindow& w, sf::Vector2f center, sf::Color color, floa
 }
 
 // ── 屏外边缘标记（小矩形箭头，指向屏外目标方向）──
-void drawEdgeMarker(sf::RenderWindow& w, sf::Vector2f edgePos, sf::Vector2f dir,
-                    sf::Color color, float zoom) {
+void drawEdgeMarker(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
+                    sf::Color color, float zoom, const sf::RenderStates& rs = {}) {
     sf::RectangleShape r(sf::Vector2f(18.f * zoom, 9.f * zoom));
     r.setOrigin(sf::Vector2f(9.f * zoom, 4.5f * zoom));
     r.setPosition(edgePos);
     r.setFillColor(color);
     r.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / Const::PI));
-    w.draw(r);
+    w.draw(r, rs);
 }
 
 // ── ∟ 角标矩形（四角各两条互相垂直的短线，由角点【朝内】延伸）──
-// 只画角、不画完整边：边界是"暗示"出来的，不遮挡框内画面。
-// halfW/halfH 是【世界尺寸】（矩形真实半长宽），len/thickness 是【屏幕尺寸】
-// （调用方已乘过 zoom）—— 于是矩形随缩放变化，而角标笔画始终等长等粗。
-//
-// ★ 一个角拆成【两块互不重叠】的矩形：横臂（含角上的 thickness² 方块）+ 竖臂余段。
-//   直接画两个交叉矩形的话，重叠那块会被半透明混合两次 → 角上浮出一个深色方块，
-//   外加一条 AA 发丝缝。让竖臂从 thickness 处才开始，重叠面积归零，两者一起消失。
-//   （再拆成"正方形 + 两块余段"三块也对，但多一次 draw、多一条接缝，没有收益。）
-void drawRegionCorners(sf::RenderWindow& w, sf::Vector2f center,
+// 只画角、不画完整边
+void drawRegionCorners(sf::RenderTarget& w, sf::Vector2f center,
                        float halfW, float halfH, float len, float thickness,
                        sf::Color color) {
     // ★ 竖臂余段长度 = armLen - thickness，必须非负：缩得很小时臂长会被压到笔画粗
@@ -230,24 +229,67 @@ void drawRegionCorners(sf::RenderWindow& w, sf::Vector2f center,
     }
 }
 
-// 屏内态统一编排：主框(空心多边形) + 命中提前量(宿主同形，略小)
-void drawHostAndLead(sf::RenderWindow& w, float zoom, const ShipEntity& player,
+// ── 相对速度箭头：自 origin 沿 dir(单位向量) 画箭头 ──
+// lenPx 是【固定屏幕像素】长度（不随缩放变化）；内部 ×zoom 折算成世界尺寸。
+void drawRelVelArrow(sf::RenderTarget& w, sf::Vector2f origin, sf::Vector2f dir,
+                     float lenPx, sf::Color color, float zoom, const sf::RenderStates& rs = {}) {
+    if (lenPx <= 1e-3f) return;
+    const float headLenPx  = 8.f;   // 箭头高
+    const float headHalfPx = 4.f;    // 箭头半宽
+    const float thickPx    = 1.f;    // 杆粗
+
+    const float worldLen = lenPx * zoom;          // 屏幕像素 → 世界长度
+    const float headLenW = headLenPx * zoom;
+    const float thickW   = thickPx * zoom;
+    const float shaftW   = std::max(worldLen - headLenW, 0.f);
+    const float angleDeg = std::atan2(dir.y, dir.x) * 180.f / Const::PI;
+
+    sf::RectangleShape shaft(sf::Vector2f(shaftW, thickW));
+    shaft.setOrigin(sf::Vector2f(0.f, thickW / 2.f));
+    shaft.setPosition(origin);
+    shaft.setRotation(sf::degrees(angleDeg));
+    shaft.setFillColor(color);
+    w.draw(shaft, rs);
+
+    sf::ConvexShape head;
+    head.setPointCount(3);
+    head.setPoint(0, sf::Vector2f(0.f, 0.f));                              // 尖端
+    head.setPoint(1, sf::Vector2f(-headLenW, -headHalfPx * zoom));
+    head.setPoint(2, sf::Vector2f(-headLenW,  headHalfPx * zoom));
+    head.setPosition(origin + dir * worldLen);
+    head.setRotation(sf::degrees(angleDeg));
+    head.setFillColor(color);
+    w.draw(head, rs);
+}
+
+// 屏内态统一编排：主框(空心多边形) + 相对速度箭头 + 命中提前量(宿主同形，略小)
+void drawHostAndLead(sf::RenderTarget& w, float zoom, const ShipEntity& player,
                      sf::Vector2f targetPos, sf::Vector2f targetVel,
                      sf::Color col,
                      int hostSides, float hostRadius, float hostRot, float hostThick,
-                     int leadSides, float leadRadius, float leadThick) {
-    drawHollowPoly(w, targetPos, hostSides, hostRadius, hostRot, col, zoom, hostThick);
+                     int leadSides, float leadRadius, float leadThick,
+                     const sf::RenderStates& rs = {}) {
+    drawHollowPoly(w, targetPos, hostSides, hostRadius, hostRot, col, zoom, hostThick, rs);
+
+    // 相对速度箭头：自目标位置指向 Vrel(=目标−玩家)，长度 k·|Vrel|（固定屏幕像素）
+    sf::Vector2f relVel = targetVel - player.getVelocity();
+    float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
+    if (relSpeed > 1e-4f) {
+        drawRelVelArrow(w, targetPos, relVel / relSpeed,
+                        kRelVelArrowTime * relSpeed, col, zoom, rs);
+    }
+
     Lead L = computeLead(player, targetPos, targetVel);
     if (L.valid) {
         // 三角提前量指向逼近方向；菱形(旋转对称)不转，纯标点
         drawHollowPoly(w, L.pos, leadSides, leadRadius,
-                       (leadSides == 3) ? L.angleDeg : 0.f, col, zoom, leadThick);
+                       (leadSides == 3) ? L.angleDeg : 0.f, col, zoom, leadThick, rs);
     }
 }
 
 // 四撇准星（以 center 为中心，四条由 innerGap 起沿 baseAngle+i·90° 方向延伸的短线）。
 // playerBox(45°) 与 MouseCrosshair(0°) 同骨架，统一到此。baseAngle 用度。
-void drawFourStrokes(sf::RenderWindow& w, sf::Vector2f center,
+void drawFourStrokes(sf::RenderTarget& w, sf::Vector2f center,
                      float thickness, float length, float innerGap,
                      float baseAngleDeg, sf::Color color) {
     for (int i = 0; i < 4; ++i) {
@@ -270,7 +312,7 @@ void drawFourStrokes(sf::RenderWindow& w, sf::Vector2f center,
 // enemyAimBox — 敌舰：空心菱形(红) + 提前量(小菱形)
 // ============================================================
 
-void enemyAimBox::draw(sf::RenderWindow& window, float zoom,
+void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
                         const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
     const sf::Color col = fade(sf::Color(255, 0, 0), transparency);
@@ -289,19 +331,24 @@ void enemyAimBox::draw(sf::RenderWindow& window, float zoom,
 // enemyMissileAimBox — 敌导弹：空心等边三角(黄) + 提前量(小三角, 指向逼近)
 // ============================================================
 
-void enemyMissileAimBox::draw(sf::RenderWindow& window, float zoom,
+void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
                           const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
     // ★ 临时任务：颜色随处置状态变（见 threatMarkColor / ThreatMark）
     const sf::Color col = fade(threatMarkColor(m_threatMark), transparency);
 
+    // 组渲染（离屏 RT）：用 max 混合，使同色重叠不叠 alpha
+    sf::RenderStates rs;
+    if (m_noStack) rs.blendMode = kNoStackBlend;
+
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
-        drawEdgeMarker(window, edgePos, dir, col, zoom);
+        drawEdgeMarker(window, edgePos, dir, col, zoom, rs);
     } else {
         drawHostAndLead(window, zoom, player, targetPos, targetVel,
                         col,
-                        /*host*/3, 15.f, -90.f, 5.f,   // 与玩家准心同厚; 顶点朝上
-                        /*lead*/3, 8.f,        2.f);   // 预瞄保持细
+                        /*host*/3, 10.f, -90.f, 2.f,   // 与玩家准心同厚; 顶点朝上
+                        /*lead*/3, 6.f,        1.f,    // 预瞄保持细
+                        rs);
     }
 }
 
@@ -311,7 +358,7 @@ void enemyMissileAimBox::draw(sf::RenderWindow& window, float zoom,
 //   rotDeg=0 令顶点落在 0/90/180/270° → 白色菱形(方块旋转 45°)。
 // ============================================================
 
-void debrisBox::draw(sf::RenderWindow& window, float zoom,
+void debrisBox::draw(sf::RenderTarget& window, float zoom,
                      const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
     const sf::Color col = fade(sf::Color(255, 255, 255), transparency);
@@ -329,7 +376,7 @@ void debrisBox::draw(sf::RenderWindow& window, float zoom,
 //   （友方弹无提前量）
 // ============================================================
 
-void playerMissileBox::draw(sf::RenderWindow& window, float zoom,
+void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
                             const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
     const sf::Color col = fade(sf::Color(0, 200, 0), transparency);
@@ -345,7 +392,7 @@ void playerMissileBox::draw(sf::RenderWindow& window, float zoom,
 // playerBox — 玩家本体：空心十字 + 鼠标指向线 + 船头指向线（维持现色）
 // ============================================================
 
-void playerBox::draw(sf::RenderWindow& window, float zoom,
+void playerBox::draw(sf::RenderTarget& window, float zoom,
                   const ShipEntity& player, sf::Vector2f mouseWorldPos) {
     const sf::Color col = fade(sf::Color(51, 153, 255), transparency);
     float radius = 30.f * zoom;
@@ -387,7 +434,7 @@ void playerBox::draw(sf::RenderWindow& window, float zoom,
 // drawLockMarker — 锁定目标标记（静态倒三角，无动画）
 // ============================================================
 
-void enemyAimBox::drawLockMarker(sf::RenderWindow& window, float zoom) const {
+void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
     float size      = 16.f * zoom;
     float thickness = 3.5f * zoom;
     float yBase     = targetPos.y - 38.f * zoom;
@@ -430,7 +477,7 @@ void levelTargetBox::setRegion(sf::Vector2f center, sf::Vector2f size) {
     m_halfSize = size * 0.5f;
 }
 
-void levelTargetBox::draw(sf::RenderWindow& window, float zoom,
+void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
                           const ShipEntity&, sf::Vector2f) {
     const sf::Color col = fade(sf::Color(200, 230, 255), transparency);
 
