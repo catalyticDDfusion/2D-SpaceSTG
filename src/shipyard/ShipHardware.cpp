@@ -319,6 +319,25 @@ ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
         default: break;
         }
     }
+    // ── 反舰导弹能力：取所有弹架里声明了 AntiShip 的弹种，Δv / 动力段取最大 ──
+    // Δv = Ve·ln(m0/mf)；动力段 = 推进剂 / (推力/Ve)。供发射决策估"追不追得上"。
+    for (const auto& m : cfg.modules) {
+        if (m.role != ModuleRole::Magazine) continue;
+        for (const auto& slot : m.magazine.slots) {
+            const MissileAmmoType& a = slot.ammo;
+            if (!a.hasRole(Mission::AntiShip)) continue;
+            const float dry  = a.dryMass_kg;
+            const float prop = a.propellantMass_kg;
+            if (dry > 1e-3f && prop > 0.f)
+                caps.missileDeltaV_mps = std::max(caps.missileDeltaV_mps,
+                    a.exhaustVelocity_mps * std::log((dry + prop) / dry));
+            const float mdot = (a.exhaustVelocity_mps > 1e-3f)
+                             ? (a.thrust_N / a.exhaustVelocity_mps) : 0.f;
+            if (mdot > 1e-3f)
+                caps.missileBurnTime_s = std::max(caps.missileBurnTime_s, prop / mdot);
+        }
+    }
+
     caps.hasArmor     = !cfg.layers.empty();
     caps.armorLayers  = static_cast<int>(cfg.layers.size());
     caps.maxTurnRate_dps = cfg.maxAngularVel_dps;

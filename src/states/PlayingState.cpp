@@ -2,10 +2,13 @@
 #include "../world/music.h"
 #include "Utility.h"
 #include "GameSettings.h"
+#include "TimeScale.h"
+#include "Constants.h"
 #include "../world/effects.h"
 #include "../world/EntityCleanup.h"
 #include "../world/FireControl.h"
 #include "../world/ScreenFlash.h"
+#include "../fleet/EnemyFleetCommander.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
@@ -50,6 +53,7 @@ PlayingState::PlayingState() {
 // ============================================================
 
 void PlayingState::onEnter() {
+    TimeScale::getInstance().reset();   // 每局从 1x 开始
     initWorld();
 }
 
@@ -79,6 +83,10 @@ void PlayingState::initWorld() {
 
     spawnPlayer(*level);
     spawnEnemies(*level);
+
+    // 舰队决策者：敌方统一下令（当前策略 = 开局随机模式 + 随机参数）。
+    // 每局重建以重新随机；FleetForce::clear() 不清决策者，故此处显式重设。
+    m_enemyFleets.setCommander(std::make_unique<EnemyFleetCommander>());
 
     m_camera.reset(m_world.player->getPosition());
 
@@ -136,6 +144,13 @@ void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
     m_world.enemies.clear();
     m_world.enemyCfgDocs.clear();
     m_world.enemyCfgDocs.resize(level.enemies.size());
+
+    // ── 舰队编组：关卡定义各舰队（id + 职能初值），成员由 spawn.fleetId 归属 ──
+    // 开局后成员固定；职能运行期可变（变更规则留接口）。
+    m_enemyFleets.clear();
+    for (const Levels::LevelFleet& lf : level.fleets)
+        m_enemyFleets.addFleet(lf.id, lf.role);
+
     for (std::size_t i = 0; i < level.enemies.size(); ++i) {
         const Levels::LevelSpawn& spawn = level.enemies[i];
         ShipConfigIO::ShipDocument& doc = m_world.enemyCfgDocs[i];
@@ -147,6 +162,16 @@ void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
         // 敌舰火控锁定玩家 —— ASM 投送的目标来源（triggerASM 要求 m_lockedShip）。
         // 玩家死亡只变残骸不 erase，指针长期有效；玩家死后 triggerASM 由 isDead 自行拦下。
         m_world.enemies.back().fireControl().lockShip(m_world.player.get());
+
+        // 入编：本舰下标（enemies 列表只追加不删除，故整局稳定）
+        if (spawn.fleetId >= 0) {
+            const int enemyIndex = static_cast<int>(m_world.enemies.size()) - 1;
+            if (Fleet* fleet = m_enemyFleets.findFleet(spawn.fleetId))
+                fleet->addMember(enemyIndex);
+            else
+                std::cerr << "[Fleet] unknown fleetId " << spawn.fleetId
+                          << " on enemy " << i << "\n";
+        }
     }
 
     // 先绑首舰，保证首帧 update 的按舰重绑之前已有有效能力集。
@@ -166,6 +191,8 @@ void PlayingState::destroyWorld() {
     m_world.fragments.clear();
     m_world.missiles.clear();
     m_world.bulletId = 0;
+
+    m_enemyFleets.clear();   // 舰队编组随世界重建清空（决策者保留）
 
     SoundEffectPlayer::getInstance().stopAllEffect();
 }
@@ -219,6 +246,16 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_playerInvincible = !m_playerInvincible;
             std::cout << "[Cheat] player invincible = "
                       << (m_playerInvincible ? "ON" : "OFF") << "\n";
+        }
+        // T：时间加速 1→2→4→8→1（快进；物理按整数子步，稳定）
+        if (key->code == sf::Keyboard::Key::T) {
+            TimeScale::getInstance().cycle();
+            std::cout << "[TimeScale] x" << TimeScale::getInstance().steps() << "\n";
+        }
+        // F2：敌舰导航调试打印开关
+        if (key->code == sf::Keyboard::Key::F2) {
+            m_debugNav = !m_debugNav;
+            std::cout << "[Nav] debug print " << (m_debugNav ? "ON" : "OFF") << "\n";
         }
         if (key->code == sf::Keyboard::Key::Escape && m_onPause) {
             MusicPlayer::getInstance().pause();
@@ -324,25 +361,71 @@ void PlayingState::update(float deltaTime) {
         results.insert(results.end(), fireRes.begin(), fireRes.end());
     }
 
+    // 舰队层：① 职能变更（预留 seam）② 维护(剔除死亡/detach) ③ 决策者下令 → 阵位。
+    // 成员信息按 enemies 下标喂入（依赖写在签名上，舰队层不持实体）。
+    {
+        std::vector<FleetMemberInfo> members;
+        members.reserve(m_world.enemies.size());
+        for (auto& e : m_world.enemies) {
+            FleetMemberInfo mi;
+            mi.pos         = e.getPosition();
+            mi.vel         = e.getVelocity();
+            mi.alive       = !e.isDead();
+            mi.canManeuver = e.canManeuver();
+            members.push_back(mi);
+        }
+        const FleetWorld fw{m_world.player->getPosition(), m_world.player->getVelocity()};
+        m_enemyFleets.update(members, fw, deltaTime);
+    }
+
     // 4. 敌人: EnemyCmd → 意图 → 物理阶段准备 → 开火。
     //    残骸不执行（位姿漂移同样由帧末 updateKinematics 统一推进）。
-    for (auto& enemy : m_world.enemies) {
-        if (enemy.isDead()) continue;
+    // ★ 用运行下标与舰队成员下标（= enemies 列表下标）对齐。
+    {
+        // 调试打印节流：每 0.5s 一次
+        const bool dbgPrint = m_debugNav && m_debugNavTimer <= 0.f;
+        if (m_debugNav) { m_debugNavTimer -= deltaTime; if (dbgPrint) m_debugNavTimer = 0.5f; }
 
-        enemy.setExhaustRenderer(&m_simpleExhaust);
+        int enemyIndex = 0;
+        for (auto& enemy : m_world.enemies) {
+            if (enemy.isDead()) { ++enemyIndex; continue; }
 
-        m_enemyCmd.bindCapabilities(enemy.getCapabilities());
-        TelemetrySnapshot selfSnap = enemy.snapshot();
-        ShipCommand enemyCmd = m_enemyCmd.build(
-            selfSnap,
-            m_world.player->getPosition(),
-            m_world.player->getVelocity(),
-            deltaTime,
-            enemy.enemyNavParams);
+            enemy.setExhaustRenderer(&m_simpleExhaust);
 
-        enemy.executeCommand(enemyCmd, deltaTime);
-        enemy.prepareStep(deltaTime);
-        enemy.fireWeapons(enemyCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
+            // 阵位：隶属舰队 → 用舰队解算的；否则原地保持（不推进、仅对敌）
+            const Station* st = m_enemyFleets.stationOf(enemyIndex);
+            const Station holdStation{enemy.getPosition(), enemy.getVelocity(), sf::Vector2f(0.f, 0.f)};
+            const Station& station = st ? *st : holdStation;
+
+            m_enemyCmd.bindCapabilities(enemy.getCapabilities());
+            TelemetrySnapshot selfSnap = enemy.snapshot();
+            ShipCommand enemyCmd = m_enemyCmd.build(
+                selfSnap,
+                station,
+                m_world.player->getPosition(),
+                m_world.player->getVelocity(),
+                deltaTime,
+                enemy.shipAiState);
+
+            if (dbgPrint) {
+                std::cout << "[Nav] e" << enemyIndex
+                          << " ang=" << selfSnap.angle
+                          << " w=" << selfSnap.angularVelocity
+                          << " sp=" << selfSnap.speed_mps
+                          << " thr=" << enemy.shipAiState.currentThrottle
+                          << " fuel=" << selfSnap.propellant_kg
+                          << " aMax=" << selfSnap.maxAccel_mps2
+                          << " aimDx=" << (enemyCmd.aimDirection.x - selfSnap.position.x)
+                          << " aimDy=" << (enemyCmd.aimDirection.y - selfSnap.position.y)
+                          << "\n";
+            }
+
+            enemy.executeCommand(enemyCmd, deltaTime);
+            enemy.prepareStep(deltaTime);
+            enemy.fireWeapons(enemyCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
+
+            ++enemyIndex;
+        }
     }
 
     // 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd
@@ -455,4 +538,31 @@ void PlayingState::render(sf::RenderWindow& window) {
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld};
     m_renderer.draw(window, m_camera, m_world, m_level, fx);
+
+    // ── 敌舰导航调试（F2）：画方向线 ──
+    //   黄 = 舰艏指向；红 = 对敌瞄准方向；青 = 目标速度/推力方向。
+    if (m_debugNav) {
+        window.setView(m_camera.worldView());
+        const float L   = 250.f;                       // 方向线长度（世界单位）
+        const float d2r = Const::PI / 180.f;
+        std::vector<sf::Vertex> verts;
+        verts.reserve(m_world.enemies.size() * 6);
+        for (auto& e : m_world.enemies) {
+            if (e.isDead()) continue;
+            const sf::Vector2f p = e.getPosition();
+            const float a = e.getAngle() * d2r;
+            const sf::Vector2f bow(std::cos(a), std::sin(a));
+            auto addLine = [&verts](sf::Vector2f origin, sf::Vector2f dir, sf::Color c) {
+                sf::Vertex v0; v0.position = origin;        v0.color = c;
+                sf::Vertex v1; v1.position = origin + dir;  v1.color = c;
+                verts.push_back(v0);
+                verts.push_back(v1);
+            };
+            addLine(p, bow * L, sf::Color::Yellow);                    // 舰艏指向
+            addLine(p, e.shipAiState.dbgAimDir * L, sf::Color::Red);   // 对敌瞄准
+            addLine(p, e.shipAiState.dbgThrustDir * L, sf::Color::Cyan); // 推力/目标速度
+        }
+        if (!verts.empty())
+            window.draw(verts.data(), verts.size(), sf::PrimitiveType::Lines);
+    }
 }

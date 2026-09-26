@@ -1,5 +1,8 @@
 #include "Nagv.h"
+#include "../core/Constants.h"   // Const::PI
 #include <cmath>
+#include <algorithm>
+
 //PP
 sf::Vector2f chaseUnitVector(sf::Vector2f fromP, sf::Vector2f toP) {
     sf::Vector2f dir = toP - fromP;
@@ -14,13 +17,6 @@ sf::Vector2f mouseChase(sf::Vector2f fromP, sf::Vector2f toP) {
     if (length != 0.f) return dir / length;
     return sf::Vector2f(0.f, 0.f);
 }
-//VP
-sf::Vector2f coSpeedUnitVector(sf::Vector2f fromV, sf::Vector2f toV) {
-    sf::Vector2f dir = toV - fromV;
-    float length = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-    if (length != 0.f) return dir / length;
-    return sf::Vector2f(0.f, 0.f);
-}
 //PN
 sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV) {
     sf::Vector2f dir = toP - fromP;
@@ -29,16 +25,16 @@ sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f
 
     // 视线方向的单位向量
     sf::Vector2f u = dir / dist;
-    
+
     // 相对速度
     sf::Vector2f v_rel = toV - fromV;
-    
+
     // 相对速度在视线方向上的投影
     float v_rel_dot_u = v_rel.x * u.x + v_rel.y * u.y;
-    
+
     // 相对速度在垂直于视线方向上的分量
     sf::Vector2f v_perp = v_rel - v_rel_dot_u * u;
-    
+
     // 除以距离得到角速度
     sf::Vector2f angularVelocity = v_perp / std::max(dist, 0.1f);
     // 返回
@@ -60,49 +56,6 @@ sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP,
     if (length > 0.0001f) {
         return mixed / length;
     }
-    return sf::Vector2f(0.f, 0.f);
-}
-
-// 敌舰船ai
-NagvOutput enemyAI(sf::Vector2f playerP, sf::Vector2f playerV, sf::Vector2f enemyP, sf::Vector2f enemyV, const EnemyNavParams& params) {
-    sf::Vector2f toPlayer = playerP - enemyP;
-    float distance = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
-
-    if (distance <= 0.0001f) return {sf::Vector2f(0.f, 0.f), 0.f, 0.f};
-    sf::Vector2f dirToPlayer = toPlayer / distance;
-
-    // 1. 径向场：指向主角的场
-    float radialMag = params.radialFactor * (distance - params.optimalDistance);
-    sf::Vector2f radialForce = dirToPlayer * radialMag;
-
-    // 2. 旋场：垂直于连线方向
-    // 基础正交向量 (-y, x)，乘以方向开关参数
-    sf::Vector2f tangentialDir(-dirToPlayer.y, dirToPlayer.x);
-    sf::Vector2f tangentialForce = tangentialDir * (params.tangentialFactor * params.orbitDirection);
-    sf::Vector2f mix = radialForce + tangentialForce;
-
-    // 线性阻尼
-    sf::Vector2f v_rel = enemyV - playerV;
-    sf::Vector2f dragForce = -params.linearDamping * v_rel * 60.0f;
-
-    // ── 误差（供上层 urgency 计算）──
-    float posError = std::abs(distance - params.optimalDistance);
-    float velError = std::sqrt(v_rel.x * v_rel.x + v_rel.y * v_rel.y);
-
-    // 计算意图推进方向
-    sf::Vector2f desiredThrust = 8.0f * mix + dragForce;
-    float thrustMag = std::sqrt(desiredThrust.x * desiredThrust.x + desiredThrust.y * desiredThrust.y);
-    if (thrustMag > 3.f) {
-        return {desiredThrust / thrustMag, posError, velError};
-    }
-    return {sf::Vector2f(0.f, 0.f), posError, velError};
-}
-
-// 自机狙
-sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f toP) {
-    sf::Vector2f dir = toP - fromP;
-    float length = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-    if (length != 0.f) return dir / length;
     return sf::Vector2f(0.f, 0.f);
 }
 
@@ -165,4 +118,59 @@ sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
     sf::Vector2f hitDx = predictiveInterceptVector(fromP, fromV, toP, toV, projV);
     if (hitDx.x == 0.f && hitDx.y == 0.f) return sf::Vector2f(0.f, 0.f);
     return fromP + hitDx;
+}
+
+// ============================================================
+// 新导航原语
+// ============================================================
+
+// 角度归一化到 (-180, 180]
+float wrapPiDeg(float deg) {
+    while (deg >  180.f) deg -= 360.f;
+    while (deg < -180.f) deg += 360.f;
+    return deg;
+}
+
+// 期望加速度：速度指令 + PD + 制动距离限速。
+// ① 位置误差 → 期望相对速度（比例）；② 用制动距离上限 vCap=√(2·aMax·|e_p|) 限速
+//   —— 保证任何距离都刹得住（否则饱和下会冲过头/绕圈/甩飞，且狂烧燃料）；
+// ③ 速度误差 → 期望加速度，按 aMax 限幅。
+// 无 vCap 时线性临界阻尼（Kd=2√Kp）无超调；但执行器饱和会破坏该假设，故必须限速。
+sf::Vector2f guidanceAccel(sf::Vector2f p, sf::Vector2f v, const Station& g,
+                           float aMax, const NavTuning& tune) {
+    sf::Vector2f e_p = g.pos - p;
+    float d = std::sqrt(e_p.x * e_p.x + e_p.y * e_p.y);
+
+    // 位置 → 期望【相对】速度
+    sf::Vector2f vRel = tune.Kp * e_p;
+
+    // 制动距离限速（相对速度上限）
+    float aEff = (aMax > 1e-3f) ? aMax : 1e-3f;
+    float vCap = std::sqrt(2.f * aEff * d);
+    if (tune.vMax > 0.f && tune.vMax < vCap) vCap = tune.vMax;
+    float vr = std::sqrt(vRel.x * vRel.x + vRel.y * vRel.y);
+    if (vr > vCap && vr > 1e-6f) vRel *= (vCap / vr);
+
+    // 速度指令 → 期望加速度（对站速度做前导）
+    sf::Vector2f v_des = g.vel + vRel;
+    sf::Vector2f a = g.accel + tune.Kd * (v_des - v);
+
+    if (aMax > 0.f) {
+        float len = std::sqrt(a.x * a.x + a.y * a.y);
+        if (len > aMax) a *= (aMax / len);
+    }
+    return a;
+}
+
+// 姿态仲裁：|aDes| 小于死区 → 船头对敌；否则船头朝期望加速度方向。
+sf::Vector2f arbitrateNoseDir(sf::Vector2f aimDir, sf::Vector2f aDes, const NavTuning& tune) {
+    // aimDir 归一化（零向量兜底 +x）
+    float aimLen = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
+    sf::Vector2f aim = (aimLen > 1e-6f) ? sf::Vector2f(aimDir / aimLen)
+                                        : sf::Vector2f(1.f, 0.f);
+
+    float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
+    if (aLen < tune.aDead) return aim;      // 不推进 → 纯对敌
+
+    return aDes / aLen;                     // 机动 → 船头朝推力方向
 }

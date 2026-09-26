@@ -8,6 +8,7 @@
 #include "EditorState.h"
 #include "EditorMenuState.h"
 #include "GameSettings.h"
+#include "TimeScale.h"
 #include "../world/music.h"
 #include "Utility.h"
 
@@ -152,16 +153,33 @@ void Game::run() {
         float deltaTime = m_clock.getElapsedTime().asSeconds();
         if (deltaTime > 0.1f) deltaTime = 0.1f;  // 失焦保护
         m_clock.restart();
-        m_fsm.update(deltaTime);
 
-        // ---- 渲染 ----
-        m_window.clear();
-        m_fsm.render(m_window);
-        m_window.display();
+        // ---- 时间加速：整数子步快进 ----
+        // ★ 每个子步仍用【真实帧 dt】→ 物理步长不变、稳定；只是每帧多算几步。
+        //   渲染仍每帧一次。steps==1 时走原路径，保持"update→render→updateKinematics"
+        //   的原始时序契约不变。
+        const int steps = TimeScale::getInstance().steps();
+        if (steps <= 1) {
+            m_fsm.update(deltaTime);
 
-        // ---- 运动学推进（本 tick 末尾）----
-        // ★ 顺序即契约：update 算力 + render 画完【本 tick 的状态】之后，才推进位姿。
-        //   于是本帧的物理与绘制读的是同一份状态，不存在“有的读本帧、有的读上帧”。
-        m_fsm.updateKinematics(deltaTime);
+            // ---- 渲染 ----
+            m_window.clear();
+            m_fsm.render(m_window);
+            m_window.display();
+
+            // ---- 运动学推进（本 tick 末尾）----
+            // ★ 顺序即契约：update 算力 + render 画完【本 tick 的状态】之后，才推进位姿。
+            //   于是本帧的物理与绘制读的是同一份状态，不存在“有的读本帧、有的读上帧”。
+            m_fsm.updateKinematics(deltaTime);
+        } else {
+            // 快进：连续跑 steps 个完整 tick（不逐帧渲染），最后渲染一次。
+            for (int i = 0; i < steps; ++i) {
+                m_fsm.update(deltaTime);
+                m_fsm.updateKinematics(deltaTime);
+            }
+            m_window.clear();
+            m_fsm.render(m_window);
+            m_window.display();
+        }
     }
 }

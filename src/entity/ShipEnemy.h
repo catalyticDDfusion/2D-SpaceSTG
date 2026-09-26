@@ -1,6 +1,6 @@
 #pragma once
 #include "ShipEntity.h"
-#include "../world/Nagv.h"            // EnemyNavParams
+#include "../world/Nagv.h"            // ShipAiState
 #include <SFML/Graphics.hpp>
 #include <vector>
 
@@ -10,7 +10,7 @@
 // 职责: 接收 ShipCommand → 验证 → 执行 → 产出 TelemetrySnapshot。
 // AI 决策在 EnemyCmd 完成。共享状态/渲染/运动学推进/查询在 ShipEntity；
 // 本类只留【敌舰差异核】：化学推力(储罐抽 H2O)、bang-bang 转向 + 主发矢量反解、
-// enemyNavParams、结构死亡判定。
+// shipAiState、结构死亡判定。
 // ★ 推进: 不继承 Rocket（那是"本身就是火箭"的实体用的），
 //   直接挂 Body，化学/核热推力从储罐抽取反应质量(H2O)施加，
 //   质量流率 = 油门×maxThrust/Ve，公式与 Rocket 无漂移。
@@ -37,8 +37,11 @@ public:
     // getCollisionType 在 ShipEntity(返回 m_ownerType: 0玩家/1敌/-1残骸)
     bool  isDead() const override;
 
-    // ── AI 导航参数 (供 EnemyCmd 使用) ──
-    EnemyNavParams enemyNavParams;
+    // ── AI 导航持久状态 (供 EnemyCmd 使用；跨帧节流/计时) ──
+    ShipAiState shipAiState;
+
+    // ── 是否可机动（引擎完好且有余料）；舰队层 detach 判定用 ──
+    bool canManeuver() const;
 
 private:
     // ── 控制核（敌舰专用）──

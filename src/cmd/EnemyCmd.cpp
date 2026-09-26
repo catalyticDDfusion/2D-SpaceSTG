@@ -1,5 +1,6 @@
 #include "EnemyCmd.h"
 #include "../world/Nagv.h"
+#include "../core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>
 
@@ -7,39 +8,18 @@
 // 构造
 // ============================================================
 
-EnemyCmd::EnemyCmd() = default;
+// 绝对速度上限：防止远距离接近把速度推到极高（Δv 巨大 → 烧光工质 → 回不来）。
+// 制动距离限速 √(2·a·d) 还会随推力变大而放宽，故必须有这个"硬上限"。
+EnemyCmd::EnemyCmd() {
+    m_tuning.vMax = 600.f;   // m/s；可调
+}
 
 // ============================================================
-// bindCapabilities — 从能力自动推导 AI 风格
+// bindCapabilities
 // ============================================================
 
 void EnemyCmd::bindCapabilities(const ShipCapabilities& caps) {
     m_defaultCaps = caps;
-
-    // ── 接战距离 ──
-    if (caps.canLaunchMissile && caps.radarRange_m > 5000.f) {
-        m_engageDist = caps.radarRange_m * 0.8f;   // 远程导弹船
-    } else if (caps.canLaunchMissile) {
-        m_engageDist = 3000.f;                      // 短程导弹船
-    } else if (caps.canFireGun) {
-        m_engageDist = 800.f;                       // 纯炮船
-    } else {
-        m_engageDist = 0.f;                         // 无武装 → 不接战
-    }
-
-    // ── 脱离距离 ──
-    if (!caps.hasArmor) {
-        m_disengageDist = 2000.f;                   // 无装甲 → 远离
-    } else if (caps.maxTurnRate_dps > 300.f) {
-        m_disengageDist = 500.f;                    // 高机动 → 近身缠斗
-    } else {
-        m_disengageDist = 1000.f;
-    }
-
-    // ── 风筝打法 ──
-    m_preferKiting = (caps.maxAccel_gees > 10.f)       // 高机动
-                  || (!caps.hasArmor)                  // 无装甲
-                  || (caps.canLaunchMissile && caps.missileSlots >= 2); // 多导弹
 }
 
 // ============================================================
@@ -47,57 +27,90 @@ void EnemyCmd::bindCapabilities(const ShipCapabilities& caps) {
 // ============================================================
 
 ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
-                              sf::Vector2f playerPos, sf::Vector2f playerVel,
-                              float dt,
-                              EnemyNavParams& navParams) {
+                            const Station& station,
+                            sf::Vector2f playerPos, sf::Vector2f playerVel,
+                            float dt,
+                            ShipAiState& aiState) {
     ShipCommand cmd;
 
-    buildMovementCmd(cmd, self, playerPos, playerVel, dt, navParams);
+    buildMovementCmd(cmd, self, station, playerPos, dt, aiState);
     buildGunCmd(cmd, self, playerPos, playerVel);
-    buildMissileCmd(cmd, dt, navParams);
+    buildMissileCmd(cmd, self.position, self.velocity, playerPos, playerVel,
+                    dt, aiState, station.weaponsFree);
 
     return cmd;
 }
 
 // ============================================================
-// 移动
+// 移动：跟踪阵位 + 姿态仲裁（对敌 vs 机动）
 // ============================================================
 
 void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                                 sf::Vector2f playerPos, sf::Vector2f playerVel,
-                                 float dt, EnemyNavParams& navParams) {
-    // ── 1. 方向：Nagv 矢量场 ──
-    NagvOutput nav = enemyAI(playerPos, playerVel,
-                              self.position, self.velocity, navParams);
+                                const Station& station, sf::Vector2f playerPos,
+                                float dt, ShipAiState& aiState) {
+    // ── 1. 期望加速度：PD 追阵位（按本舰满油门加速度限幅）──
+    sf::Vector2f aDes = guidanceAccel(self.position, self.velocity, station,
+                                      self.maxAccel_mps2, m_tuning);
 
-    if (nav.direction.x != 0.f || nav.direction.y != 0.f)
-        navParams.lastThrustDir = nav.direction;
+    // ── 1a. 前向锥约束（飞掠）：把 aDes 夹到 coneDir 周围 ±cone 半角内。
+    //   反向（along<=0）→ 归零（不反向推）；横向超限 → 按锥边界缩回（不横船）。
+    if (station.forwardCone) {
+        const float along = aDes.x * station.coneDir.x + aDes.y * station.coneDir.y;
+        if (along <= 0.f) {
+            aDes = sf::Vector2f(0.f, 0.f);
+        } else {
+            const sf::Vector2f perp = aDes - station.coneDir * along;
+            const float perpLen = std::sqrt(perp.x * perp.x + perp.y * perp.y);
+            const float cosH = std::clamp(m_tuning.coneCos, 1e-3f, 1.f);
+            const float sinH = std::sqrt(std::max(0.f, 1.f - cosH * cosH));
+            const float maxPerp = along * (sinH / cosH);
+            if (perpLen > maxPerp && perpLen > 1e-6f)
+                aDes = station.coneDir * along + perp * (maxPerp / perpLen);
+        }
+    }
 
-    // ── 2. 大小：urgency → 节流，线性映射到 [kThrottleMin, kThrottleMax] 窗 ──
-    // 化学敌舰默认整窗 0..1（旧 m_minThrottle=0.1 怠速是聚变"维持临界"误套，已去掉）。
-    // 未来如需非 0..1 窗（如 0.5..1.1 设巡航下限/超节流上限），改由舰船配置/编辑器提供。
-    float urgencyPos = std::clamp(nav.positionError / m_R_saturate, 0.f, 1.f);
-    float urgencyVel = std::clamp(nav.velocityError / m_V_saturate, 0.f, 1.f);
-    float urgency    = std::max({urgencyPos, urgencyVel, m_combatUrgency});
+    // ── 1b. 机动迟滞：防止 aDes 在死区边界反复横跳导致船头来回摆 ──
+    // 进入：> aDead；退出：< 0.4·aDead（滞回）。
+    {
+        const float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
+        if (!aiState.maneuvering) { if (aLen > m_tuning.aDead) aiState.maneuvering = true; }
+        else                       { if (aLen < m_tuning.aDead * 0.4f) aiState.maneuvering = false; }
+    }
+    const sf::Vector2f aForAtt = aiState.maneuvering ? aDes : sf::Vector2f(0.f, 0.f);
 
-    constexpr float kThrottleMin = 0.f;   // 节流窗下界
-    constexpr float kThrottleMax = 1.f;   // 节流窗上界
-    float rawThrottle = (kThrottleMax - kThrottleMin) * urgency + kThrottleMin;
+    // ── 2. 姿态仲裁：机动时船头朝推力方向，否则对敌（指向玩家）──
+    sf::Vector2f aimDir = playerPos - self.position;
+    sf::Vector2f noseDir = arbitrateNoseDir(aimDir, aForAtt, m_tuning);
 
-    // ── 3. 节流速率限幅（状态存于每舰 navParams，防多敌舰串扰）──
+    cmd.aimDirection = self.position + noseDir;   // 船头目标（世界点）
+
+    // 调试方向（供可视化）：对敌瞄准方向 / 目标速度(推力)方向
+    {
+        float al = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
+        aiState.dbgAimDir = (al > 1e-6f) ? sf::Vector2f(aimDir / al) : sf::Vector2f(1.f, 0.f);
+        float tl = std::sqrt(aForAtt.x * aForAtt.x + aForAtt.y * aForAtt.y);
+        aiState.dbgThrustDir = (tl > 1e-6f) ? sf::Vector2f(aForAtt / tl) : aiState.dbgAimDir;
+    }
+
+    // ── 3. 节流：对准了才推进，量 = 需求/满油门 ──
+    float rawThrottle = 0.f;
+    float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
+    if (self.maxAccel_mps2 > 1e-6f && aLen >= m_tuning.aDead) {
+        float noseDeg = std::atan2(noseDir.y, noseDir.x) * 180.f / Const::PI;
+        float err = std::fabs(wrapPiDeg(noseDeg - self.angle));
+        if (err < m_tuning.noseTolDeg)
+            rawThrottle = std::clamp(aLen / self.maxAccel_mps2, 0.f, 1.f);
+    }
+
+    // ── 4. 节流速率限幅（状态存于每舰 aiState，防多舰串扰）──
     float maxDelta = m_throttleRate * dt;
-    float delta    = rawThrottle - navParams.currentThrottle;
+    float delta    = rawThrottle - aiState.currentThrottle;
     if (delta >  maxDelta) delta =  maxDelta;
     if (delta < -maxDelta) delta = -maxDelta;
-    navParams.currentThrottle += delta;
+    aiState.currentThrottle += delta;
 
-    // clean model: 推进开关(0/1)与节流目标分字段承载；节流 0..1 走 throttleTarget，
-    // 与玩家共用结构（玩家同字段但量纲 0.25..4 功率比）。
     cmd.thrustRequest  = m_defaultCaps.canThrust ? 1.f : 0.f;
-    cmd.throttleTarget = navParams.currentThrottle;
-
-    // ── 4. 船头指向机动方向 ──
-    cmd.aimDirection = self.position + navParams.lastThrustDir;
+    cmd.throttleTarget = aiState.currentThrottle;
 }
 
 // ============================================================
@@ -105,12 +118,11 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 // ============================================================
 
 void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                            sf::Vector2f playerPos, sf::Vector2f playerVel) {
+                           sf::Vector2f playerPos, sf::Vector2f playerVel) {
     if (!m_defaultCaps.canFireGun) return;
 
     // 目标追踪模态(mode1): 把"原始目标(坐标+速度)"交给执行层, 由各炮用本炮口+本炮弹速现算提前量。
-    // 提前量随炮口偏移/弹速而异 → 多主炮各自正确, 不再在 cmd 层以船心算一次(只对中心那门对)。
-    // fire 恒 true = 进火控即打; 射程/拦截无解的门控由执行层扛(无解 → 本帧不动炮、不射)。
+    (void)self;
     cmd.gun.fireControl = true;
     cmd.gun.mode        = 1;
     cmd.gun.aimPos      = playerPos;
@@ -119,22 +131,36 @@ void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 }
 
 // ============================================================
-// 对舰导弹投送：每 m_asmBatchCd 秒下单一批 m_asmBatchSize 发
+// 对舰导弹投送
 // ============================================================
-// 计时器存于每舰 navParams.asmBatchTimer —— EnemyCmd 是单例（每帧对每条敌舰重绑），
-// 计时若存成员会被多敌串扰。
-// 本层只决定"何时"：到点即下单。"能不能发"由下游定——目标取 FireControl 的锁定
-// （PlayingState 生成敌舰时锁玩家），备弹不足走 ShipEntity 的丢弃分支，队列不残留。
-// 故计时按节奏重置，不因锁定/备弹缺失而保留：这两项在指令层不可见（见汇报）。
-// 与玩家 C 键共用同一条链路：triggerASM → 整批入 asmQueue → 发射管自取。
 
-void EnemyCmd::buildMissileCmd(ShipCommand& cmd, float dt, EnemyNavParams& navParams) {
+void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f selfVel,
+                               sf::Vector2f playerPos, sf::Vector2f playerVel,
+                               float dt, ShipAiState& aiState, bool weaponsFree) {
     if (!m_defaultCaps.canLaunchMissile) return;
+    if (!weaponsFree) return;   // 意图阶段未到（如突击前段/脱离段）→ 不发射
 
-    navParams.asmBatchTimer += dt;
-    if (navParams.asmBatchTimer < m_asmBatchCd) return;
+    // ── 发射门控（两层）──
+    // ① 战术距离：贴到 m_launchRange_m 内才释放（距离外不计时并清零）
+    const sf::Vector2f d = playerPos - selfPos;
+    if (d.x * d.x + d.y * d.y > m_launchRange_m * m_launchRange_m) {
+        aiState.asmBatchTimer = 0.f;
+        return;
+    }
+    // ② Δv 极限锁：以导弹自身 Δv 估"追不追得上"；追不上则无论多近都不打。
+    const float dv = m_defaultCaps.missileDeltaV_mps;
+    const float tb = m_defaultCaps.missileBurnTime_s;
+    if (dv <= 0.f) { aiState.asmBatchTimer = 0.f; return; }
 
-    navParams.asmBatchTimer = 0.f;
+    const sf::Vector2f hit = predictiveInterceptVector(selfPos, selfVel, playerPos, playerVel, dv);
+    if (hit.x == 0.f && hit.y == 0.f) { aiState.asmBatchTimer = 0.f; return; }
+    const float hitLen = std::sqrt(hit.x * hit.x + hit.y * hit.y);
+    if (tb > 0.f && hitLen / dv > tb * m_asmFlightTimeFactor) { aiState.asmBatchTimer = 0.f; return; }
+
+    aiState.asmBatchTimer += dt;
+    if (aiState.asmBatchTimer < m_asmBatchCd) return;
+
+    aiState.asmBatchTimer = 0.f;
     cmd.launchASM.active = true;
     cmd.launchASM.count  = m_asmBatchSize;
 }

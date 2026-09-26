@@ -18,6 +18,7 @@
 #include "../world/effects.h"
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
+#include "../fleet/FleetForce.h"
 #include "../shipyard/ShipConfigIO.h"
 #include "../levels/LevelDef.h"
 #include "../levels/LevelSession.h"
@@ -88,6 +89,11 @@ private:
     PlayerCmd m_playerCmd;
     EnemyCmd  m_enemyCmd;
 
+    // ── 舰队层（敌方）──
+    // 平铺舰队集合 + 抽象决策者。成员由关卡编组装配（spawnEnemies）；
+    // 决策者当前为空 → update() 只走 seam，不改变任何行为。
+    FleetForce m_enemyFleets;
+
     // ── 世界表现系统 ──
     BloomRenderer         m_bloom;
     ParticleSystem        m_particles;
@@ -115,6 +121,10 @@ private:
     // ── 玩家无敌（调试用，F1 即时切换；纯运行时，不存盘、不进舰船定义）──
     //   生效点全在物理阶段：见 PhysicsStep::step 的 playerInvincible 参数说明。
     bool m_playerInvincible = false;
+
+    // ── 敌舰导航调试（F2 切换；每 0.5s 打印角速度/节流/coast；纯运行时）──
+    bool  m_debugNav = false;
+    float m_debugNavTimer = 0.f;
 
     // ── 内部方法 ──
     void initWorld();
