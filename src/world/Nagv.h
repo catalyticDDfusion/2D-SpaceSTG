@@ -14,6 +14,10 @@ struct ShipAiState {
     float currentThrottle = 0.05f;   // 当前节流（速率限幅用）
     float asmBatchTimer   = 0.f;     // ASM 投送冷却计时
     bool  maneuvering     = false;   // 机动中（迟滞）：防"对准/对敌"在死区边界反复横跳
+
+    // ── 调试（只读；每帧由 EnemyCmd 写入，供可视化）──
+    sf::Vector2f dbgAimDir{1.f, 0.f};     // 对敌瞄准方向（指向目标）
+    sf::Vector2f dbgThrustDir{1.f, 0.f};  // 目标速度/推力方向（期望加速度方向）
 };
 
 // ── 阵位：本舰期望到达的运动状态（世界系）──

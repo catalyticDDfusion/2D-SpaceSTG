@@ -3,6 +3,7 @@
 #include "Utility.h"
 #include "GameSettings.h"
 #include "TimeScale.h"
+#include "Constants.h"
 #include "../world/effects.h"
 #include "../world/EntityCleanup.h"
 #include "../world/FireControl.h"
@@ -535,4 +536,31 @@ void PlayingState::render(sf::RenderWindow& window) {
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld};
     m_renderer.draw(window, m_camera, m_world, m_level, fx);
+
+    // ── 敌舰导航调试（F2）：画方向线 ──
+    //   黄 = 舰艏指向；红 = 对敌瞄准方向；青 = 目标速度/推力方向。
+    if (m_debugNav) {
+        window.setView(m_camera.worldView());
+        const float L   = 250.f;                       // 方向线长度（世界单位）
+        const float d2r = Const::PI / 180.f;
+        std::vector<sf::Vertex> verts;
+        verts.reserve(m_world.enemies.size() * 6);
+        for (auto& e : m_world.enemies) {
+            if (e.isDead()) continue;
+            const sf::Vector2f p = e.getPosition();
+            const float a = e.getAngle() * d2r;
+            const sf::Vector2f bow(std::cos(a), std::sin(a));
+            auto addLine = [&verts](sf::Vector2f origin, sf::Vector2f dir, sf::Color c) {
+                sf::Vertex v0; v0.position = origin;        v0.color = c;
+                sf::Vertex v1; v1.position = origin + dir;  v1.color = c;
+                verts.push_back(v0);
+                verts.push_back(v1);
+            };
+            addLine(p, bow * L, sf::Color::Yellow);                    // 舰艏指向
+            addLine(p, e.shipAiState.dbgAimDir * L, sf::Color::Red);   // 对敌瞄准
+            addLine(p, e.shipAiState.dbgThrustDir * L, sf::Color::Cyan); // 推力/目标速度
+        }
+        if (!verts.empty())
+            window.draw(verts.data(), verts.size(), sf::PrimitiveType::Lines);
+    }
 }

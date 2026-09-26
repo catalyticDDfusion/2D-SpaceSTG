@@ -77,6 +77,14 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
     cmd.aimDirection  = self.position + att.noseDir;   // 船头目标（世界点）
     cmd.gimbalRequest = att.gimbal;
 
+    // 调试方向（供可视化）：对敌瞄准方向 / 目标速度(推力)方向
+    {
+        float al = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
+        aiState.dbgAimDir = (al > 1e-6f) ? sf::Vector2f(aimDir / al) : sf::Vector2f(1.f, 0.f);
+        float tl = std::sqrt(aForAtt.x * aForAtt.x + aForAtt.y * aForAtt.y);
+        aiState.dbgThrustDir = (tl > 1e-6f) ? sf::Vector2f(aForAtt / tl) : aiState.dbgAimDir;
+    }
+
     // ── 3. 节流：对准了才推进，量 = 需求/满油门 ──
     float rawThrottle = 0.f;
     float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
