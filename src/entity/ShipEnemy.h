@@ -40,11 +40,7 @@ public:
     // ── AI 导航持久状态 (供 EnemyCmd 使用；跨帧节流/计时) ──
     ShipAiState shipAiState;
 
-    // ── 舰队层查询：满油门线加速度 / 是否可机动（引擎完好且有余料）──
-    float maxAccel() const {
-        const float m = getTotalMass();
-        return (m > 0.f) ? (m_maxThrust_N / m) : 0.f;
-    }
+    // ── 是否可机动（引擎完好且有余料）；舰队层 detach 判定用 ──
     bool canManeuver() const;
 
 private:

@@ -162,46 +162,15 @@ sf::Vector2f guidanceAccel(sf::Vector2f p, sf::Vector2f v, const Station& g,
     return a;
 }
 
-// 姿态仲裁：小机动 → 船头对敌、喷管吃掉偏转；大机动 → 船头只让"必要的最少角度"。
-AttitudeOutput arbitrateAttitude(sf::Vector2f aimDir, sf::Vector2f aDes,
-                                 float gimbalLimitDeg, const NavTuning& tune) {
-    AttitudeOutput out;
-
+// 姿态仲裁：|aDes| 小于死区 → 船头对敌；否则船头朝期望加速度方向。
+sf::Vector2f arbitrateNoseDir(sf::Vector2f aimDir, sf::Vector2f aDes, const NavTuning& tune) {
     // aimDir 归一化（零向量兜底 +x）
     float aimLen = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
     sf::Vector2f aim = (aimLen > 1e-6f) ? sf::Vector2f(aimDir / aimLen)
                                         : sf::Vector2f(1.f, 0.f);
-    out.noseDir = aim;
-    out.gimbal  = 0.f;
 
-    // 不推进 → 纯对敌
     float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
-    if (aLen < tune.aDead) return out;
+    if (aLen < tune.aDead) return aim;      // 不推进 → 纯对敌
 
-    sf::Vector2f thrust = aDes / aLen;
-    const float PI = Const::PI;
-    float aimDeg  = std::atan2(aim.y, aim.x) * 180.f / PI;
-    float thrDeg  = std::atan2(thrust.y, thrust.x) * 180.f / PI;
-    float delta   = wrapPiDeg(thrDeg - aimDeg);
-    float gLimit  = std::max(0.f, gimbalLimitDeg);
-
-    if (std::abs(delta) <= gLimit) {
-        // 需求在偏转窗口内 → 船头完全对敌
-        out.noseDir = aim;
-        out.gimbal  = (gLimit > 1e-6f) ? (delta / gLimit) : 0.f;
-    } else {
-        // 超出窗口 → 船头让到"刚好够用"，其余仍对敌
-        // ★ gLimit=0（无矢量）时退化为"船头=推力方向"，且不产生任何偏转指令。
-        if (gLimit > 1e-6f) {
-            float g = (delta > 0.f) ? gLimit : -gLimit;
-            out.gimbal = (delta > 0.f) ? 1.f : -1.f;
-            float noseDeg = thrDeg - g;
-            float rad = noseDeg * PI / 180.f;
-            out.noseDir = sf::Vector2f(std::cos(rad), std::sin(rad));
-        } else {
-            out.noseDir = thrust;
-            out.gimbal  = 0.f;
-        }
-    }
-    return out;
+    return aDes / aLen;                     // 机动 → 船头朝推力方向
 }

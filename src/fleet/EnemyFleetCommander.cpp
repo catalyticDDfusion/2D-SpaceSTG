@@ -1,7 +1,6 @@
 #include "EnemyFleetCommander.h"
 #include "../core/Constants.h"   // Const::PI / TWO_PI
 #include <cmath>
-#include <algorithm>
 
 // ============================================================
 // 参数（常数集中处，便于调）
@@ -51,8 +50,6 @@ void EnemyFleetCommander::randomize(Plan& p) {
     p.ftRunInit = false;
     p.ftPast    = false;
     p.passSide  = (uni(m_rng) < 0.5f) ? 1.f : -1.f;
-
-    p.init = true;
 }
 
 void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
@@ -69,12 +66,9 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
         p.intent = intentForRole(states[i].role);
 
         FleetOrder o;
-        o.targetId    = 0;              // 玩家（当前未使用）
-        o.orbitDir    = p.orbitDir;
         o.weaponsFree = true;
 
         sf::Vector2f toPlayer = world.playerPos - states[i].centroid;
-        const float  dist = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
         const sf::Vector2f dir = norm(toPlayer);
 
         if (p.intent == FleetIntent::Orbit) {
@@ -86,7 +80,6 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                         + kOrbitRadius * kOrbitOmega * p.orbitDir * sf::Vector2f(-s, c);
             o.anchorAccel = (world.playerPos - o.anchor) * (kOrbitOmega * kOrbitOmega);
             o.facing    = norm(world.playerPos - o.anchor);
-            o.standoff  = kOrbitRadius;
 
         } else {
             // Flythrough / 导弹突击：锁定航向直线飞过；突击段丢弹；越过反向减速，停稳重置。
@@ -124,7 +117,6 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                 o.coneDir     = dir;
                 if (separating) p.ftPast = true;   // 越过 → 转脱离
             }
-            o.standoff = kFlyPassOffset;
         }
 
         out[i] = o;

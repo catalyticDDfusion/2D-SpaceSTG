@@ -372,7 +372,6 @@ void PlayingState::update(float deltaTime) {
             mi.vel         = e.getVelocity();
             mi.alive       = !e.isDead();
             mi.canManeuver = e.canManeuver();
-            mi.maxAccel    = e.maxAccel();
             members.push_back(mi);
         }
         const FleetWorld fw{m_world.player->getPosition(), m_world.player->getVelocity()};
@@ -410,7 +409,6 @@ void PlayingState::update(float deltaTime) {
 
             if (dbgPrint) {
                 std::cout << "[Nav] e" << enemyIndex
-                          << " coast=" << (station.coast ? 1 : 0)
                           << " ang=" << selfSnap.angle
                           << " w=" << selfSnap.angularVelocity
                           << " sp=" << selfSnap.speed_mps

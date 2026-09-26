@@ -38,8 +38,6 @@ private:
         bool         ftRunInit = false;   // 本波是否已锁定航向
         bool         ftPast    = false;   // 是否已越过玩家（转脱离减速）
         float        passSide  = 1.f;     // 偏移飞掠方向 ±1
-
-        bool init = false;
     };
 
     void randomize(Plan& p);

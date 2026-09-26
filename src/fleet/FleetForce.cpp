@@ -51,7 +51,6 @@ void FleetForce::update(const std::vector<FleetMemberInfo>& members,
     for (std::size_t i = 0; i < m_fleets.size(); ++i) {
         const Fleet& f = m_fleets[i];
         FleetState st;
-        st.id   = f.id();
         st.role = f.role();
 
         sf::Vector2f sumPos(0.f, 0.f), sumVel(0.f, 0.f);
@@ -67,7 +66,6 @@ void FleetForce::update(const std::vector<FleetMemberInfo>& members,
             st.centroid     = sumPos / static_cast<float>(n);
             st.meanVelocity = sumVel / static_cast<float>(n);
         }
-        st.aliveCount = n;
         states[i] = st;
     }
 

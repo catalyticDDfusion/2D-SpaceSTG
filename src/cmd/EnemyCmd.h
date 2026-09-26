@@ -9,7 +9,7 @@
 // EnemyCmd — AI 指令层
 // ============================================================
 // 职责: 读战场状态 + 本舰阵位(Station) + 飞船能力, 产出 ShipCommand。
-// 单舰层导航：跟踪舰队层给的阵位（guidanceAccel + arbitrateAttitude）。
+// 单舰层导航：跟踪舰队层给的阵位（guidanceAccel + arbitrateNoseDir）。
 // 同一套代码适配所有船型 —— AI 风格由能力自动推导。
 // ============================================================
 
@@ -44,12 +44,6 @@ private:
 
     // ── 导航调参（常数集中处）──
     NavTuning m_tuning;
-
-    // ── 敌方喷管矢量开关 ──
-    // ★ 暂关：喷管反扭矩 ≈ T·L·sinγ 远大于敌舰动量轮上限，轮压不住 → 自转失控。
-    //   在"用喷管做主转向执行器"或"提高轮扭矩"之前，先禁用（仲裁自动退化为
-    //   "机动时船头=推力方向"）。置 true 即启用。
-    bool m_gimbalEnabled = false;
 
     // ── ASM 投送节奏（冷却计时器在每舰 ShipAiState.asmBatchTimer）──
     int   m_asmBatchSize = 6;      // 单轮投送量 (发)

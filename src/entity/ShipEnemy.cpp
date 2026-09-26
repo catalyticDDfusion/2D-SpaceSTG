@@ -229,7 +229,6 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     snap.angle           = angle;
     snap.angularVelocity = angularVelocity;
     snap.maxAccel_mps2   = (getTotalMass() > 0.f) ? (m_maxThrust_N / getTotalMass()) : 0.f;
-    snap.gimbalLimit_deg = m_hardware.engine.gimbalLimit_deg;
 
     int totalMissiles = 0;
     for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
