@@ -31,6 +31,9 @@ struct Station {
     // 禁止反向/明显横船。coneDir 通常 = 指向玩家。
     bool         forwardCone = false;
     sf::Vector2f coneDir{1.f, 0.f};
+
+    // 开火许可（按意图阶段下发）：MissileRun 只在突击段置 true。
+    bool weaponsFree = true;
 };
 
 // ── 制导/姿态调参（常数集中处）──

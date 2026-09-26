@@ -35,7 +35,7 @@ ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
 
     buildMovementCmd(cmd, self, station, playerPos, dt, aiState);
     buildGunCmd(cmd, self, playerPos, playerVel);
-    buildMissileCmd(cmd, dt, aiState);
+    buildMissileCmd(cmd, dt, aiState, station.weaponsFree);
 
     return cmd;
 }
@@ -144,8 +144,9 @@ void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 // 对舰导弹投送
 // ============================================================
 
-void EnemyCmd::buildMissileCmd(ShipCommand& cmd, float dt, ShipAiState& aiState) {
+void EnemyCmd::buildMissileCmd(ShipCommand& cmd, float dt, ShipAiState& aiState, bool weaponsFree) {
     if (!m_defaultCaps.canLaunchMissile) return;
+    if (!weaponsFree) return;   // 意图阶段未到（如导弹突击的接近前段/脱离段）→ 不发射
 
     aiState.asmBatchTimer += dt;
     if (aiState.asmBatchTimer < m_asmBatchCd) return;

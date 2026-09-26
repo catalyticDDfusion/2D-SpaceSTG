@@ -47,6 +47,7 @@ void Fleet::updateStations() {
         s.coast = m_order.coast;          // 滑行/迎弹段：单舰不推进（EnemyCmd 忽略 guidance）
         s.forwardCone = m_order.forwardCone;
         s.coneDir     = m_order.coneDir;
+        s.weaponsFree = m_order.weaponsFree;
         m_stations[i] = s;
     }
 }

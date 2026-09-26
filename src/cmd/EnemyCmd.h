@@ -36,7 +36,7 @@ private:
                           float dt, ShipAiState& aiState);
     void buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                      sf::Vector2f playerPos, sf::Vector2f playerVel);
-    void buildMissileCmd(ShipCommand& cmd, float dt, ShipAiState& aiState);
+    void buildMissileCmd(ShipCommand& cmd, float dt, ShipAiState& aiState, bool weaponsFree);
 
     ShipCapabilities m_defaultCaps;
 

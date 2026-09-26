@@ -38,6 +38,7 @@ enum class FleetIntent : std::uint8_t {
     Screen,         // 屏护
     Withdraw,       // 脱离
     Parallel,       // 同航战：速度匹配目标 + 保持舷侧站位，动量轮控迎弹
+    MissileRun,     // 导弹突击飞掠：朝目标(带提前量)加速、丢弹、偏移飞过
 };
 
 // ── 舰队命令（决策者 → 舰队，单向纯数据）──

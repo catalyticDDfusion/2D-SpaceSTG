@@ -42,6 +42,9 @@ private:
         // Flythrough
         bool  ftPastDanger = false;   // 是否已进入过危险区（区分接近/脱离）
 
+        // MissileRun
+        bool  mslPast = false;        // 是否已越过玩家（区分突击/脱离）
+
         // Parallel
         sf::Vector2f parallelOffset{0.f, 0.f};  // 相对玩家的舷侧站位（世界系固定偏移）
         float        parallelCrossSign = 1.f;   // 横向漂移方向 ±1
