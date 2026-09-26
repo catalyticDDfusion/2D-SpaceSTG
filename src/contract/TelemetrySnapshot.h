@@ -35,6 +35,11 @@ struct TelemetrySnapshot {
     float speed_mps  = 0.f;
     sf::Vector2f position;
     sf::Vector2f velocity;
+    // ★ 导航用姿态/能力（EnemyCmd 制导/仲裁需要；玩家可不填）
+    float angle            = 0.f;   // 船头角度 (deg, 0 = +x)
+    float angularVelocity  = 0.f;   // 角速度 (deg/s)
+    float maxAccel_mps2    = 0.f;   // 满油门线加速度 (m/s²)
+    float gimbalLimit_deg  = 0.f;   // 喷管矢量偏转半角 (deg)
 
     // ── 反应堆 ──
     const char* reactorMode     = "OFF";

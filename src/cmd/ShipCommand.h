@@ -18,6 +18,7 @@ struct ShipCommand {
     // ── 旋转 ──
     float turnRequest = 0.f;            // -1..1, 左/右转请求
     sf::Vector2f aimDirection;          // 船头指向目标 (世界坐标, 非归一化表示"指向这里")
+    float gimbalRequest = 0.f;          // -1..1, 喷管矢量偏转指令 (+ = 推力向 +角度偏); 敌舰导航用
 
     // ── 主炮：扁平瞄准意图（替代旧 aimPoint/fireGun 两堆字段）──
     // fireControl: 火控开关。关 → 执行层不 track，炮保持相对静止(待机/丢目标兜底)。

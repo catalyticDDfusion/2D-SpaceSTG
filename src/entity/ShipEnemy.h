@@ -50,8 +50,8 @@ public:
 
 private:
     // ── 控制核（敌舰专用）──
-    // 化学推进: 从储罐抽 H2O 反应质量, 按火箭方程施加推力
-    void applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir);
+    // 化学推进: 从储罐抽 H2O 反应质量, 按火箭方程施加推力（方向随喷管矢量偏转）
+    void applyThrustFromFluid(float dt, float throttle);
 
     // ── 尾焰（物理阶段末提交；锚点与本帧渲染的船体同基准 —— 位姿在 tick 末才推进）──
     void submitExhaust();

@@ -86,9 +86,7 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
         bool engineAlive = !m_hardware.hasEngine
                          || !armor.IsModuleDestroyed(m_hardware.engineModuleId);
         if (engineAlive) {
-            float rad = angle * Const::PI / 180.f;
-            sf::Vector2f facingDir(std::cos(rad), std::sin(rad));
-            applyThrustFromFluid(dt, cmd.throttleTarget, facingDir);
+            applyThrustFromFluid(dt, cmd.throttleTarget);
         }
     }
 
@@ -132,6 +130,10 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
         }
     }
 
+    // ── 主发矢量：按命令偏转喷管（真几何）；gimbalRequest=0 → 回中 ──
+    // 取负：updateNozzleGimbal 的 turnRequest 约定为"−指令×半角"，此处定义 + = 推力向 +角度偏。
+    updateNozzleGimbal(-cmd.gimbalRequest, dt);
+
     return {};
 }
 
@@ -150,22 +152,22 @@ void ShipEnemy::prepareStep(float dt) {
 // ============================================================
 // 质量流率 mdot = 油门 × maxThrust / Ve（火箭方程 F = mdot·Ve）。
 // 实际能抽到多少抽多少（储罐耗尽 → 抽 0 → 无推力），推力按实际流率反推。
-void ShipEnemy::applyThrustFromFluid(float dt, float throttle, sf::Vector2f dir) {
-    float len2 = dir.x * dir.x + dir.y * dir.y;
-    if (len2 < 1e-12f || m_maxThrust_N <= 0.f || m_exhaustVelocity_mps <= 0.f)
+// ★ 施力点与方向都随喷管矢量偏转（与玩家同口径）：nDir = 排焰方向 → 推力取反。
+//   无喷管模块时 exhaustAnchor 回退"船体原点 + 船尾向"，-nDir 即船头向，行为不变。
+void ShipEnemy::applyThrustFromFluid(float dt, float throttle) {
+    if (m_maxThrust_N <= 0.f || m_exhaustVelocity_mps <= 0.f)
         return;
-    sf::Vector2f d = (std::abs(len2 - 1.f) < 1e-6f) ? dir : dir / std::sqrt(len2);
 
     // 目标质量流率 → 本帧需求
     float mdot  = throttle * m_maxThrust_N / m_exhaustVelocity_mps;
     float drawn = m_fluid.draw(FluidType::H2O, mdot * dt);   // 实际抽到的反应质量
     if (drawn <= 0.f) return;
 
-    // 按实际流率反推推力并施加；在喷管尾缘施力（力臂 → 力矩），无 Nozzle 模块 → 回退船中心
+    // 按实际流率反推推力并施加；在喷管尾缘施力（力臂 → 力矩）
     float thrustN = (drawn / dt) * m_exhaustVelocity_mps;
     sf::Vector2f nPos, nDir;
-    exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点（与旧三元式等价）
-    applyForceAt(d * thrustN, nPos);
+    exhaustAnchor(nPos, nDir);   // 已含矢量偏转；无喷管 → 回退船体原点 + 船尾向
+    applyForceAt(-nDir * thrustN, nPos);
     m_thrustActive = true;   // 真的有工质流出 → 本帧点亮尾焰
     // fuelMass 不在此手写 —— 帧末 updateKinematics → recomputeMassFromFuel 统一推质心/惯量。
 }
@@ -218,6 +220,12 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     snap.position = position;
     snap.velocity = velocity;
     snap.speed_mps = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
+
+    // 导航用姿态/能力
+    snap.angle           = angle;
+    snap.angularVelocity = angularVelocity;
+    snap.maxAccel_mps2   = (getTotalMass() > 0.f) ? (m_maxThrust_N / getTotalMass()) : 0.f;
+    snap.gimbalLimit_deg = m_hardware.engine.gimbalLimit_deg;
 
     int totalMissiles = 0;
     for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
