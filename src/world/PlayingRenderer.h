@@ -10,6 +10,8 @@
 #include "../ui/Widget.h"            // TextRender
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/RenderWindow.hpp>
+#include <SFML/Graphics/RenderTexture.hpp>
+#include <SFML/Graphics/Sprite.hpp>
 #include <SFML/System/Vector2.hpp>
 
 class Camera;
@@ -87,4 +89,8 @@ private:
     levelTargetBox     m_levelTargetBox;     // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
     MouseCrosshair     m_mouseCrosshair;
     sf::RectangleShape m_flashRect;          // 核爆白屏：全屏白幕
+
+    // ★ 不叠色层：黄(None)/青(Intercepted)两组敌弹框各画一次到此 RT（max 混合），
+    //   再整体贴回 —— 同色重叠不叠 alpha。尺寸随窗口，见 drawWorldLayers。
+    sf::RenderTexture  m_aimTex;
 };
