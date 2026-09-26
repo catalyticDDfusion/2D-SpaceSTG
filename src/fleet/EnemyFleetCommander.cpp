@@ -20,8 +20,9 @@ constexpr float kFlyResetSpeed  = 30.f;     // 脱离减速到此相对速度以
 
 // ── Parallel（同航战）──
 constexpr float kParallelDist        = 12000.f;  // 舷侧站位/对炮距离 (m)
-constexpr float kParallelThreatRange = 14000.f;  // 进入威胁距离：此后滑行迎弹 (m)
-constexpr float kParallelThreatExit  = 15500.f;  // 脱出威胁距离（迟滞）(m)
+// 威胁距离必须【小于】站位距离：先接近到站位，只有真被贴脸(内圈)才滑行迎弹。
+constexpr float kParallelThreatRange = 9000.f;   // 进入威胁距离：此后滑行迎弹 (m)
+constexpr float kParallelThreatExit  = 10500.f;  // 脱出威胁距离（迟滞）(m)
 constexpr float kParallelClose       = 30.f;     // 相对玩家的接近速度分量 (m/s)
 constexpr float kParallelLateral     = 80.f;     // 相对玩家的横向速度分量 (m/s)
 
