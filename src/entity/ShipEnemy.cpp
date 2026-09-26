@@ -23,8 +23,6 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     return c;
 }
 
-// ── 尾焰美术规格已移到 SimpleExhaustRenderer.h 的 MakeTrapezoidPlume（与 RCS 共用）──
-
 }  // namespace
 
 // ============================================================
@@ -46,7 +44,8 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     assembleFluidTanks();
 
     // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型）──
-    initMassModel(cfg, /*wheelDefaultNm=*/5e6f);
+    // ★ 装了 RCS 的敌舰动量轮归零（姿控交给喷口）；没装的保留轮子，否则无推力时转不动。
+    initMassModel(cfg, m_hardware.hasRcs ? 0.f : 5e6f);
 
     // ── AI 导航参数 ──
     enemyNavParams.optimalDistance  = 750.f + rand() % 200;
@@ -137,8 +136,9 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
             const float stopDist = brakeDistDeg(angularVelocity);
 
             // 到达死区 → 停；否则：正往反方向转 / 尚未到刹车点 → 顺目标方向加力，到了 → 反号减速
+            //   ★ 死区宽度 = kRotValveDeadband_dps（与玩家同口径的姿控"阀门"）
             float alpha = 0.f;
-            if (!(std::abs(error) < 0.5f && std::abs(angularVelocity) < 1.f)) {
+            if (!(std::abs(error) < 0.5f && std::abs(angularVelocity) < kRotValveDeadband_dps)) {
                 const bool push = (sgn * angularVelocity < -1.f)
                                 || (std::abs(error) > stopDist);
                 alpha = (push ? sgn : -sgn) * alphaCap;

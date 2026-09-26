@@ -5,6 +5,7 @@
 #include "../system/weapon/Ciws.h"
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
+#include "../system/propulsion/RcsSystem.h"   // RcsSystem::Nozzle (姿控喷口实例)
 #include "../cmd/ShipCapabilities.h"
 #include "../world/ShipRenderer.h"   // BarrelRenderInfo (炮管视觉描述)
 #include <vector>
@@ -54,22 +55,9 @@ struct ShipHardware {
     std::vector<TankSlot> tankSlots;
 
     // ── 姿控喷口 RCS（role==Rcs）──
-    //   装配期把每个 Rcs 模块按 nozzleCount 展开成喷口项；实体按力矩需求调度点火。
-    //   ★ localDir = 【喷流(排气)方向】单位向量（基准是模块局部 −y，与 Nozzle 的 +y 相反）
-    //     ⇒ 施力 = 取反。
-    //   ★ localPos = 喷流起点 = 对应【边的中点】（0°→−y 边 / −90°→−x 边 / +90°→+x 边），
-    //     已随模块 rotation 绕模块中心旋转 —— 不是模块中心点。
-    struct RcsNozzle {
-        int          moduleId = -1;          // 所属装甲模块（可摧毁）
-        sf::Vector2f localPos{0.f, 0.f};     // 喷流起点（装甲局部系）
-        sf::Vector2f localDir{0.f, 1.f};     // 喷流方向（装甲局部系，单位）
-        float        thrust_N = 0.f;         // 单口最大推力 (N)
-        float        ve_mps   = 0.f;         // 排气速度 (m/s) → mdot = F/Ve
-        float        exitHalfWidth = 0.f;    // 喷流那一端的半宽 (m)：尾焰近端宽度用
-        FluidType    fluid    = FluidType::H2O;
-    };
-    std::vector<RcsNozzle> rcsNozzles;
-    // ★ 本船是否装了 RCS：装了 ⇒ 姿控由 RCS 担当（动量轮退役）；没装 ⇒ 退回旧固定扭矩源。
+    //   装配期把每个 Rcs 模块按 nozzleCount 展开成喷口项；实体转交 RcsSystem 调度点火。
+    //   ★ hasRcs：装了 ⇒ 姿控由 RCS 担当；没装 ⇒ 退回动量轮（见 ShipEntity::attitudeTorqueMax）。
+    std::vector<RcsSystem::Nozzle> rcsNozzles;
     bool hasRcs = false;
 
     // ── 引擎（role==Engine，≤1）──

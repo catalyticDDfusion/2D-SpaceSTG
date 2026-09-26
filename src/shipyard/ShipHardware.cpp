@@ -218,10 +218,8 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         }
         case ModuleRole::Rcs: {
             // 按 nozzleCount 展开成 1/2/3 个喷口。
-            // ★ 朝向基准取【模块局部 −y】（与 Nozzle 的 +y 相反）：rotation≈±90 时
-            //   "轴向"喷口朝船体【外侧】，符合 RCS 的摆放直觉。
-            // ★ 喷流起点 = 对应那条边的中点（不是模块中心）：
-            //   0° → −y 边中点　−90° → −x 边中点　+90° → +x 边中点；均随 rotation 绕模块中心旋转。
+            // ★ 朝向基准 = 模块局部 −y（与 Nozzle 的 +y 相反）：rotation≈±90 时轴向喷口朝外侧。
+            // ★ 喷流起点 = 对应边的中点（−y/−x/+x 边），随 rotation 绕模块中心旋转。
             out.hasRcs = true;
             float angles[3];
             const int n = RcsNozzleAngles_deg(m.rcs.nozzleCount, angles);

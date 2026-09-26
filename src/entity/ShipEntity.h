@@ -2,6 +2,7 @@
 #include "Body.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../system/fluid/FluidSystem.h"
+#include "../system/propulsion/RcsSystem.h"
 #include "../world/FireControl.h"
 #include "../cmd/ShipCommand.h"
 #include "../contract/TelemetrySnapshot.h"
@@ -112,12 +113,15 @@ protected:
     // ── 尾焰/施力点锚点：无 Nozzle 模块时回退到船体原点 + 船尾向（恒给出有效锚点）──
     //    渲染喂料与"在喷口施力"共用；与 computeNozzleAnchor 的差别只在回退。
     void exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const;
-    // ── 姿控力矩（★ RCS 取代动量轮；玩家/敌舰共用）──
-    //   给 α_deg，内部换算成 N·m 再分配：装了 RCS → 按力矩符号选组点火；没装 → 退回 m_wheelTorque。
+    // ── 姿控"阀门"精度门 (deg/s)：无转向需求且 |ω| 低于它 → 不再发指令。
+    //    ★ 只在控制器层判（执行层 applyAttitudeTorque 不自判）；玩家/敌舰共用。
+    static constexpr float kRotValveDeadband_dps = 0.1f;
+
+    // ── 姿控力矩（玩家/敌舰共用）──
+    //   给 α_deg → 换算 N·m 后转交 RcsSystem 选组点火；没装 RCS 退回 m_wheelTorque。
     //   dt 只用于工质抽取量（mdot·dt）。
     void applyAttitudeTorque(float alphaDeg, float dt);
-    // 该方向的可用姿控力矩上限 (N·m)：sign>0 = 正 z（角度增大）方向。无 RCS 船 = m_wheelTorque。
-    // ★ 只统计【存活 + 力臂达标】的喷口 —— 控制器的刹车规划用它，故必须与点火口径一致。
+    // 该方向可用姿控力矩上限 (N·m)：sign>0 = 角度增大方向。无 RCS 船 = m_wheelTorque。
     float attitudeTorqueMax(float sign) const;
 
     // ── 主发矢量（喷管绕顶边中点摆动；真几何：就地重建甲片）──
@@ -126,6 +130,9 @@ protected:
 
     // ── 硬件（装配器输出：武器/储罐/引擎/能力/交战规则）──
     ShipHardware m_hardware;
+
+    // ── 姿控喷口执行层（绑定 m_hardware.rcsNozzles / m_fluid / armor）──
+    RcsSystem m_rcs;
 
     // ── 尾焰批量渲染器（PlayingState 注入）──
     SimpleExhaustRenderer* m_exhaustFx = nullptr;
