@@ -6,19 +6,18 @@
 // ============================================================
 // EnemyFleetCommander — 敌方决策者（统一下令）
 // ============================================================
-// 开局为每支舰队随机选一种攻击模式 + 参数，逐帧把锚点轨迹写进 FleetOrder：
+// 模式由职能固定决定（见 intentForRole），逐帧把锚点/速度写进 FleetOrder：
 //
-//   Orbit（环绕）：锚点绕玩家圆周运动；给【向心加速度 ω²R】当前导，
-//                  由引擎持续提供向心力（PD 只补误差）。
+//   Orbit（环绕）：锚点绕玩家圆周运动；给向心加速度 ω²R 当前导。
 //
-//   Flythrough（飞掠 / 一次攻击波）：锚点沿"舰队→玩家"连线穿越，速度按距离分段：
-//     · 安全距离外（s > -danger）: 巡航速度 kFlyCruiseSpeed → 舰加速/保持
-//     · 危险区 |s| ≤ danger      : 仍巡航 → 舰速度与锚点一致 → PD 误差≈0
-//                                  ⇒ 自然【滑行】且船头对敌（迎弹）
-//     · 脱离危险区（s < -danger）: 目标速度 0 → 舰【反向加速】减速
-//     减速离远后重置：换方向再冲一波。
+//   Flythrough（飞掠）：以【巡航速度朝玩家方向】飞（速度指令，不抢跑），
+//     危险区内 coast（滑行迎弹），脱离后目标速度=玩家速度（反向加速减速），
+//     减速到相对静止后重置 → 再冲一波。⇒ 会真正贴近玩家飞过。
 //
-// ★ 决策律是占位；后续替换为"指挥官评估"（相对射程/加速度/强度 → 模式与 standoff）。
+//   Parallel（同航战）：站位在玩家舷侧，相对速度 = 接近 + 横向（不严格为 0），
+//     威胁距离内 coast（滑行迎弹）。
+//
+// ★ 决策律是占位；后续替换为"指挥官评估"。
 // ============================================================
 
 class EnemyFleetCommander : public FleetCommander {
@@ -41,18 +40,17 @@ private:
         float theta       = 0.f;      // 当前环绕角
 
         // Flythrough
-        sf::Vector2f ftDir{1.f, 0.f}; // 穿越方向（从舰队指向玩家；舰沿 -ftDir 前进）
-        float ftS     = 0.f;          // 相对玩家的有向坐标（+ = 尚未到达，− = 已越过）(m)
+        bool  ftPastDanger = false;   // 是否已进入过危险区（区分接近/脱离）
 
-        // Parallel（同航战）
+        // Parallel
         sf::Vector2f parallelOffset{0.f, 0.f};  // 相对玩家的舷侧站位（世界系固定偏移）
-        bool         parallelInThreat = false;  // 是否已在"威胁距离"内（迟滞用）
+        float        parallelCrossSign = 1.f;   // 横向漂移方向 ±1
+        bool         parallelInThreat  = false; // 是否在威胁距离内（迟滞用）
 
         bool init = false;
     };
 
-    void randomize(Plan& p, sf::Vector2f fleetCentroid, sf::Vector2f playerPos);
-    void newFlythroughRun(Plan& p, sf::Vector2f playerPos, sf::Vector2f fleetCentroid);
+    void randomize(Plan& p);
 
     std::vector<Plan> m_plans;
     std::mt19937      m_rng;
