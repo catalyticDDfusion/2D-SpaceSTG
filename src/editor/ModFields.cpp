@@ -17,9 +17,11 @@ namespace {
 constexpr ModuleRole kRoles[] = {
     ModuleRole::Hull, ModuleRole::Gun, ModuleRole::Launcher, ModuleRole::Magazine,
     ModuleRole::Ciws, ModuleRole::Tank, ModuleRole::Engine, ModuleRole::Nozzle,
+    ModuleRole::Rcs,
 };
 constexpr const char* kRoleNames[] = {
     "Hull", "Gun", "Launcher", "Magazine", "Ciws", "Tank", "Engine", "Nozzle",
+    "Rcs",
 };
 constexpr ModuleShape kShapes[] = { ModuleShape::Rect, ModuleShape::Trap, ModuleShape::Oct };
 constexpr const char* kShapeNames[] = { "Rect", "Trap", "Oct" };
@@ -36,6 +38,8 @@ constexpr EngineDef::Type kEngineTypes[] = {
 constexpr const char* kEngineTypeNames[] = { "None", "Fusion", "Chemical" };
 constexpr FluidType kFluids[] = { FluidType::Deut, FluidType::H2O };
 constexpr const char* kFluidNames[] = { "Deut", "H2O" };
+// RCS 喷口数量下拉：索引 0/1/2 ↔ 个数 1/2/3（摆法见 RcsNozzleAngles_deg）
+constexpr const char* kRcsNozzleCountNames[] = { "1", "2", "3" };
 constexpr const Material* kMaterials[] = {
     &Materials::STEEL, &Materials::TUNGSTEN, &Materials::ALUMINUM, &Materials::TITANIUM,
 };
@@ -164,6 +168,8 @@ int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
     case ModField::Material:       return static_cast<int>(kMatCount);
     case ModField::EngineType:     return static_cast<int>(sizeof(kEngineTypes) / sizeof(kEngineTypes[0]));
     case ModField::TankFluid:      return static_cast<int>(sizeof(kFluids) / sizeof(kFluids[0]));
+    case ModField::RcsFluid:       return static_cast<int>(sizeof(kFluids) / sizeof(kFluids[0]));
+    case ModField::RcsNozzleCount: return 3;
     case ModField::MagSlotMissile:
     case ModField::MagCandidateAdd: {
         if (const std::vector<const char*>* c = candList(magCand))
@@ -186,6 +192,8 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     case ModField::Material:   return ModEnumTables::kMaterialNames[idx];
     case ModField::EngineType: return kEngineTypeNames[idx];
     case ModField::TankFluid:  return kFluidNames[idx];
+    case ModField::RcsFluid:       return kFluidNames[idx];
+    case ModField::RcsNozzleCount: return kRcsNozzleCountNames[idx];
     case ModField::MagSlotMissile: return missileIdAt(idx, magCand);
     case ModField::MagCandidateAdd: return missileIdAt(idx, nullptr);   // 候选来源=全局注册表
     case ModField::GunSlotWarhead: {
@@ -209,6 +217,8 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
     case ModField::Material:   return idxOfMat(M.geom.material);
     case ModField::EngineType: return idxOf(M.engine.type, kEngineTypes);
     case ModField::TankFluid:  return idxOf(M.tank.fluid, kFluids);
+    case ModField::RcsFluid:       return idxOf(M.rcs.fluid, kFluids);
+    case ModField::RcsNozzleCount: return std::clamp(M.rcs.nozzleCount, 1, 3) - 1;
     case ModField::MagSlotMissile: {
         if (extra < 0 || extra >= static_cast<int>(M.magazine.slots.size())) return 0;
         return missileIndexOf(M.magazine.slots[extra].missileId, magCand);
@@ -242,6 +252,8 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
     case ModField::Material:   M.geom.material = kMaterials[idx]; return false;
     case ModField::EngineType: M.engine.type = kEngineTypes[idx]; return true;
     case ModField::TankFluid:  M.tank.fluid = kFluids[idx]; return true;
+    case ModField::RcsFluid:       M.rcs.fluid = kFluids[idx]; return false;
+    case ModField::RcsNozzleCount: M.rcs.nozzleCount = std::clamp(idx + 1, 1, 3); return false;
     case ModField::MountDef: {   // 只改挂载键；整块重新解析由 ModuleEditor 负责
         const auto& ids = ModuleRegistry::ids();
         if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
@@ -402,6 +414,11 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::EngineVe:           return ValueParse::formatFloat(M->engine.exhaustVelocity_mps);
     case ModField::EngineGimbalRate:   return ValueParse::formatFloat(M->engine.gimbalRate_dps);
     case ModField::EngineGimbalLimit:  return ValueParse::formatFloat(M->engine.gimbalLimit_deg);
+    // ── Rcs ──
+    case ModField::RcsThrust:      return ValueParse::formatFloat(M->rcs.thrustPerNozzle_N);
+    case ModField::RcsVe:          return ValueParse::formatFloat(M->rcs.exhaustVelocity_mps);
+    case ModField::RcsFluid:       return eName(M->rcs.fluid, kFluids, kFluidNames);
+    case ModField::RcsNozzleCount: return std::to_string(std::clamp(M->rcs.nozzleCount, 1, 3));
     }
     return "";
 }
@@ -492,9 +509,13 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::EngineVe:           return P.f(M->engine.exhaustVelocity_mps, "exhaustVelocity", true);
     case ModField::EngineGimbalRate:   return P.f(M->engine.gimbalRate_dps, "gimbalRate", true);
     case ModField::EngineGimbalLimit:  return P.f(M->engine.gimbalLimit_deg, "gimbalLimit", true);
+    // ── Rcs ──
+    case ModField::RcsThrust: return P.f(M->rcs.thrustPerNozzle_N, "thrustPerNozzle", true);
+    case ModField::RcsVe:     return P.f(M->rcs.exhaustVelocity_mps, "exhaustVelocity", true);
     // 枚举/材料/布尔：由 cycle/toggle 按钮处理
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:
+    case ModField::RcsFluid: case ModField::RcsNozzleCount:
     case ModField::MagSlotMissile:
     case ModField::GunSlotMaterial: case ModField::CiwsMat:
     case ModField::GunSlotWarhead:

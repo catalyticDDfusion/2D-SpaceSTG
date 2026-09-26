@@ -107,6 +107,8 @@ void PlayingState::spawnPlayer(const Levels::LevelDef& level) {
     m_world.player->setSpawnAngle(level.player.angleDeg);
 
     m_world.player->setBloom(&m_bloom);
+    // RCS 姿控尾焰走与敌舰/导弹同一条批量管线（主发尾焰仍由引擎内部的 JetExhaust 画）
+    m_world.player->setExhaustRenderer(&m_simpleExhaust);
     // 玩家尾焰(JetExhaust)的敌舰遮挡列表：地址由 PhysicsStep 每帧重建
     m_world.player->m_propulsion.setExhaustOccluders(&m_physics.exhaustOccluders());
 

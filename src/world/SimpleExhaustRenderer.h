@@ -1,5 +1,7 @@
 #pragma once
+#include "../core/Constants.h"   // Const::PI
 #include <SFML/Graphics.hpp>
+#include <cmath>
 #include <vector>
 
 // ============================================================
@@ -15,6 +17,28 @@ struct SimpleExhaustState {
     sf::Color color    = sf::Color::White;
     bool   active      = false;
 };
+
+// ── 标准尾焰形状（主发喷管 / RCS 共用同一条规格）──
+//   等腰梯形：短边 = 2·halfWidth，长边 = 10×短边，斜边与喷流轴向夹角 30°
+//   ⇒ 轴向长 = ((10S − S)/2)/tan30° = 7.794·S（S = 2·halfWidth）。
+//   白色；近端 alpha = 64、远端 0（写死，不随油门/节流）。
+inline SimpleExhaustState MakeTrapezoidPlume(sf::Vector2f pos, sf::Vector2f dir, float halfWidth) {
+    constexpr float kSlantDeg  = 30.f;   // 斜边与喷流轴向夹角
+    constexpr float kLongRatio = 10.f;   // 长边 / 短边
+    constexpr float kAlpha     = 64.f;   // 近端 alpha (0~255)
+    const float shortSide = 2.f * halfWidth;
+    SimpleExhaustState es;
+    es.nozzlePos    = pos;
+    es.direction    = dir;
+    es.nearHalf     = halfWidth;
+    es.length       = (kLongRatio * shortSide - shortSide) * 0.5f
+                    / std::tan(kSlantDeg * Const::PI / 180.f);
+    es.halfAngleDeg = kSlantDeg;
+    es.opacity      = kAlpha / 255.f;
+    es.color        = sf::Color::White;
+    es.active       = true;
+    return es;
+}
 
 // ============================================================
 // SimpleExhaustRenderer — 批量尾焰渲染器（RT + blur）
