@@ -112,3 +112,84 @@ inline const sf::Color TEXT_DANGER(255, 80, 80, 255);
 inline const sf::Color TEXT_OK(80, 255, 120, 255);
 
 } // namespace HUDLayout
+
+// ============================================================
+// MinimapLayout — 正下方（水平居中、贴下缘）的圆形小地图
+// ============================================================
+// ★ 形态：圆形、【正下方】、【我方恒在圆心】。
+//   映射 = 以玩家为原点，径向【开根】而非线性：
+//     t = |实体世界坐标 − 玩家世界坐标| / 量程   →   t' = sqrt(t)
+//     屏幕偏移 = 单位方向 × (R − EDGE_PAD) × t'
+//   量程 = 主视图【可见半对角线】× MINIMAP_RANGE_FACTOR，随滚轮缩放同步变化，
+//   故"小地图 / 视野"的比例关系恒定（不会在拉远时被视野追上）。
+//   ★ 为什么开根：线性会把近处目标全挤在圆心附近、远处堆在圆缘上，近场根本分不开；
+//     开根后 1/4 量程落在【半半径】上，近场被显著拉开（代价是远场压缩，那正是我们要的）。
+//   超出量程的实体**贴到圆缘**而不是消失 —— 保留"威胁在哪个方位"这个信息。
+//
+// ★ 符号【对齐 aimBox】：主视图与小地图用同一套符号，便于一眼对应 ——
+//     舰船 / 自己 / 残骸 = 菱形（红 / 蓝 / 白，同 enemyAimBox / playerBox / debrisBox）
+//     导弹               = 三角（敌方黄 / 我方绿，同 enemyMissileAimBox / playerMissileBox）
+//     相对速度           = 无箭头线段（**与所属标记同色**）
+//   小地图空间有限 ⇒ 一律【实心】，不画空心轮廓（那需要线宽，更吃空间）。
+// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角、比例尺。
+namespace MinimapLayout {
+
+// ────────────────────────────────────────────────────────────
+// ★★ 两个【独立】旋钮，改其一不影响另一个：
+//    ① MAP_SCALE    —— 地图大小：圆半径 R + 跟着走的布局内缩
+//    ② MARKER_SCALE —— 标记大小：菱形/三角 + 速度矢量线段的长度
+//    各值写成【基准绝对值 × 对应旋钮】，基准 = 本文件调好的那套（MAP=1.0 时 R=110）。
+//    ⇒ 旋钮一动就知道各项会变成多少，不必反算百分比。
+//    ★ 线宽【两个旋钮都不跟】—— 保住 1px/1.5px 才能在任意尺寸下清晰；
+//      按比例缩会在尺寸变小时得到亚像素的糊线。
+// ────────────────────────────────────────────────────────────
+constexpr float MAP_SCALE    = 1.5f;   // ★ 旋钮①：地图大小（1.0 = 基准 R=110）
+constexpr float MARKER_SCALE = 0.5f;   // ★ 旋钮②：标记 / 速度线段（1.0 = 基准）
+
+constexpr float R             = 110.f * MAP_SCALE;    // 圆半径（像素）
+constexpr float BOTTOM_MARGIN =  20.f * MAP_SCALE;    // 圆【下缘】距窗口下缘（水平居中于窗口）
+constexpr float EDGE_PAD      =   8.f * MAP_SCALE;    // 贴边内缩，避免标记压住圆缘
+constexpr float SHIP_DIA      =  11.f * MARKER_SCALE; // 舰船/自己/残骸 菱形对角线全长
+constexpr float MISSILE_SIZE  =   9.f * MARKER_SCALE; // 导弹 三角边长（略小于菱形 → 一眼可辨）
+
+constexpr float BORDER_THICK = 1.f;     // 圆缘线宽（两个旋钮都不跟，见上）
+
+// 量程 = 主视图可见半对角线 × 本系数。★ 这是【距离尺度】不是【尺寸】，两个旋钮都不影响它。
+// 改这一个数就能整体调远近（5 = 视野半径的 5 倍，即面积的 25 倍）。
+constexpr float MINIMAP_RANGE_FACTOR = 5.f;
+
+// ── 相对速度线段（无箭头）──
+// ★ 长度【不随缩放变】：用自己的 m/s→px 尺度，与位置映射（px/m 随 zoom）无关。
+//   否则拉远时线段一起缩短 → 快慢根本读不出来。
+// ★ 开根 + 封顶：t = min(|v_rel| / VEL_FULL_MPS, 1)，len = VEL_MAX_PX × sqrt(t)。
+//   低速仍能看出快慢差异，高速封顶不会捅出圆外。
+constexpr float VEL_FULL_MPS = 1000.f;    // 到达满长所需的相对速度 (m/s)
+constexpr float VEL_MAX_PX   = 40.f * MARKER_SCALE;   // 满长（跟标记尺寸）
+constexpr float VEL_LINE_THICK = 1.5f;    // 线宽（两个旋钮都不跟）
+// ★ 线段从标记【外缘】起画，而不是从中心起画：低速时线段本就只有几个像素，
+//   从中心起会被菱形/三角整个盖住 → 等于没有。
+//   从外缘起则几个像素也能露出来，且不必再塞一个"最小长度"的假常量。
+constexpr float VEL_START_PX = 7.f * MARKER_SCALE;    // 线段起点距标记中心的距离
+// 相对速度低于此值就不画线段。【标记本身不受影响】—— 慢速目标照样有菱形/三角，
+// 不会因为"线短到看不见"而在小地图上消失。
+constexpr float VEL_DEADZONE_MPS = 2.f;
+
+// ── 圆缘角度盘：两节指针（绿 = 当前指向，红 = 预测刹车位置）──
+// ★ 圆是【透明】的，所以"指针被小地图挡住"必须自己实现：只画【圆外】那一节，
+//   起点落在圆缘上向外伸 —— 不是画整根再从圆心穿出去。
+// ★ 角度约定与 ShipEntity::getAngle() 一致：0° = +x，顺时针（屏幕 y 向下），
+//   故角度可直接用，不必翻转 y。
+constexpr float NEEDLE_LEN   = 16.f * MARKER_SCALE;   // 露出圆外的长度
+constexpr float NEEDLE_THICK = 2.f;                   // 线宽（不跟旋钮，理由同其它线宽）
+inline const sf::Color NEEDLE_HEADING( 80, 255, 120, 235);   // 当前指向（绿）
+inline const sf::Color NEEDLE_BRAKE  (255,  80,  80, 235);   // 预测刹车位置（红）
+
+// ── 配色（一律对齐 aimBox 的基色）──
+inline const sf::Color BORDER(200, 210, 225, 90);        // 圆缘
+inline const sf::Color SELF_COLOR(51, 153, 255, 235);    // 自己（蓝，同 playerBox）
+inline const sf::Color ENEMY_COLOR(255, 0, 0, 235);      // 敌舰（红，同 enemyAimBox）
+inline const sf::Color WRECK_COLOR(255, 255, 255, 200);  // 残骸（白，同 debrisBox）
+inline const sf::Color MISSILE_ENEMY(255, 255, 0, 235);  // 敌导弹（黄，同 enemyMissileAimBox 基色）
+inline const sf::Color MISSILE_ALLY(0, 200, 0, 235);     // 我方导弹（绿，同 playerMissileBox）
+
+} // namespace MinimapLayout

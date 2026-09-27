@@ -2,7 +2,11 @@
 #include "Camera.h"
 #include "ScreenFlash.h"
 #include "FireControl.h"          // ★ 临时任务：敌方导弹瞄准框的处置配色数据源
+#include "../core/Constants.h"            // Const::PI（小地图圆缘角度盘）
 #include "../levels/LevelSession.h"
+#include "../ui/layout/DefaultLayout.h"   // MinimapLayout（小地图常量与配色）
+#include <SFML/System/Angle.hpp>          // sf::radians（小地图速度线段旋转）
+#include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
 
 namespace {
 
@@ -34,7 +38,7 @@ void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            const Levels::LevelSession& level,
                            const RenderSystems& fx) {
     drawWorldLayers(window, camera, world, level, fx);
-    drawOverlay(window, camera, level, fx);
+    drawOverlay(window, camera, world, level, fx);
 }
 
 // ============================================================
@@ -172,6 +176,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
 // ============================================================
 
 void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
+                                  BattleWorld& world,
                                   const Levels::LevelSession& level,
                                   const RenderSystems& fx) {
     // ══ RenderLayer::UI ══
@@ -180,6 +185,9 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     camera.syncUiView(window.getSize());
     window.setView(camera.uiView());
     fx.ui.render(window);
+
+    // 小地图：HUD 之上、准星之下（准星要压在一切之上）。走 uiView = 窗口像素空间。
+    drawMinimap(window, fx.snap, world, camera.zoom());
 
     drawLevelOverlay(window, level, fx);
 
@@ -199,6 +207,151 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
             sf::Color(255, 255, 255, static_cast<std::uint8_t>(flashA)));
         window.draw(m_flashRect);
     }
+}
+
+// ============================================================
+// drawMinimap — 正下方圆形小地图：我方恒在圆心，其余按相对位置/相对速度
+// ============================================================
+// ★ 取数：直接读 BattleWorld 的实体（getPosition/getVelocity），不经 TelemetrySnapshot。
+//   理由：本类本来就持有 world 的引用、且已被约定"不得写入世界"，不必为此动跨层契约。
+// ★ 频率：每帧全量重扫（enemies + missiles），无采样、无节流 —— 量程依赖 camera.zoom()，
+//   滚轮一动就得跟着变，任何节流都会让尺度滞后。
+// ★ 不遍历 bullets：炮弹数量最大且无信息量（破片更甚），是唯一有量级成本的一张表。
+
+void PlayingRenderer::drawMinimap(sf::RenderWindow& window, const TelemetrySnapshot& snap,
+                                  const BattleWorld& world, float cameraZoom) {
+    using namespace MinimapLayout;   // 函数内 using：避免文件级引入 R 这类短名
+
+    if (!world.player) return;
+
+    const sf::Vector2f winSize(static_cast<float>(window.getSize().x),
+                               static_cast<float>(window.getSize().y));
+    if (winSize.x <= 0.f || winSize.y <= 0.f) return;
+
+    // 圆心：正下方（水平居中、贴下缘）
+    const sf::Vector2f c(winSize.x * 0.5f, winSize.y - BOTTOM_MARGIN - R);
+    // 量程 = 主视图可见【半对角线】× 系数（滚轮缩放时同步）
+    const float viewHalfDiag =
+        0.5f * std::hypot(winSize.x * cameraZoom, winSize.y * cameraZoom);
+    const float rangeM = viewHalfDiag * MINIMAP_RANGE_FACTOR;   // 小地图量程（世界单位）
+
+    // ── 1) 圆缘（只描边，不填充）──
+    m_minimapCircle.setRadius(R);
+    m_minimapCircle.setOrigin({R, R});
+    m_minimapCircle.setPosition(c);
+    m_minimapCircle.setFillColor(sf::Color::Transparent);
+    m_minimapCircle.setOutlineThickness(BORDER_THICK);
+    m_minimapCircle.setOutlineColor(BORDER);
+    window.draw(m_minimapCircle);
+
+    const sf::Vector2f selfPos = world.player->getPosition();
+    const sf::Vector2f selfVel = world.player->getVelocity();
+    const float lim = R - EDGE_PAD;
+
+    // 世界 → 小地图屏幕偏移：径向【开根】，超出量程贴圆缘（保留方位）
+    //   |结果| = lim × sqrt(min(dist / rangeM, 1))
+    auto toMap = [&](const sf::Vector2f& worldPos) {
+        const sf::Vector2f rel = worldPos - selfPos;
+        const float dist = rel.length();
+        if (dist <= 0.f) return sf::Vector2f{0.f, 0.f};
+        float t = dist / rangeM;
+        if (t > 1.f) t = 1.f;                       // 超出量程 → 贴圆缘
+        return rel / dist * (lim * std::sqrt(t));
+    };
+
+    // 实心菱形（舰船 / 自己 / 残骸）
+    auto drawDiamond = [&](const sf::Vector2f& at, const sf::Color& col) {
+        const float h = SHIP_DIA * 0.5f;
+        m_minimapDiamond.setPointCount(4);
+        m_minimapDiamond.setPoint(0, {0.f, -h});
+        m_minimapDiamond.setPoint(1, {h, 0.f});
+        m_minimapDiamond.setPoint(2, {0.f, h});
+        m_minimapDiamond.setPoint(3, {-h, 0.f});
+        m_minimapDiamond.setPosition(at);
+        m_minimapDiamond.setFillColor(col);
+        window.draw(m_minimapDiamond);
+    };
+
+    // 实心三角（导弹）：顶点朝上，对齐 enemyMissileAimBox 的顶点朝上约定
+    auto drawTriangle = [&](const sf::Vector2f& at, const sf::Color& col) {
+        const float h = MISSILE_SIZE * 0.5f;
+        m_minimapTriangle.setPointCount(3);
+        m_minimapTriangle.setPoint(0, {0.f, -h * 1.15f});
+        m_minimapTriangle.setPoint(1, {h, h * 0.6f});
+        m_minimapTriangle.setPoint(2, {-h, h * 0.6f});
+        m_minimapTriangle.setPosition(at);
+        m_minimapTriangle.setFillColor(col);
+        window.draw(m_minimapTriangle);
+    };
+
+    // 相对速度线段（无箭头）：从标记中心沿 |v_rel| 方向伸出，【颜色与所属标记一致】。
+    // ★ 长度不随缩放变：用自己的 m/s→px 尺度（开根 + 封顶），与位置映射无关。
+    auto drawRelVel = [&](const sf::Vector2f& at, const sf::Vector2f& vRel,
+                          const sf::Color& col) {
+        const float relSpeed = vRel.length();
+        if (relSpeed < VEL_DEADZONE_MPS) return;   // 基本静止 → 不画线（标记照画）
+        float t = relSpeed / VEL_FULL_MPS;
+        if (t > 1.f) t = 1.f;
+        const float len = VEL_MAX_PX * std::sqrt(t);
+        if (len <= 0.f) return;
+        const sf::Vector2f u = vRel / relSpeed;      // 单位方向
+        m_minimapVelLine.setSize({len, VEL_LINE_THICK});
+        m_minimapVelLine.setOrigin({0.f, VEL_LINE_THICK * 0.5f});   // 左中：绕起点伸出
+        // ★ 从标记【外缘】起画：低速时线段只有几个像素，从中心起会被标记盖光
+        m_minimapVelLine.setPosition(at + u * VEL_START_PX);
+        m_minimapVelLine.setRotation(sf::radians(std::atan2(u.y, u.x)));
+        m_minimapVelLine.setFillColor(col);
+        window.draw(m_minimapVelLine);
+    };
+
+    // ── 2) 舰船：敌舰（红菱形）/ 残骸（白菱形）。两者都给相对速度线段 ──
+    //    ★ 残骸也标 —— 对齐主视图的 debrisBox（白菱形 = 可继续击毁的中立目标）。
+    //    线段先画、标记后画，使线从标记底下伸出。
+    for (const ShipEnemy& e : world.enemies) {
+        const sf::Vector2f d   = toMap(e.getPosition());
+        const sf::Color    col = e.isWreck() ? WRECK_COLOR : ENEMY_COLOR;
+        drawRelVel(c + d, e.getVelocity() - selfVel, col);
+        drawDiamond(c + d, col);
+    }
+
+    // ── 3) 导弹：敌方黄 / 我方绿（三角）；线段【只给玩家威胁名单里的敌弹】 ──
+    //    威胁判定走 FireControl::trackFor（稳定接口；nullptr = 不在名单），
+    //    不走临时任务那套 ThreatMark（它自己标了"未来要删"）。
+    const FireControl& fc = world.player->fireControl();
+    for (const Missile& m : world.missiles) {
+        if (m.isDead()) continue;
+        const sf::Vector2f d = toMap(m.getPosition());
+        const bool      enemy = (m.ownerType == 1);     // 约定：1 = 敌，0 = 玩家
+        const sf::Color col   = enemy ? MISSILE_ENEMY : MISSILE_ALLY;
+        if (enemy && fc.trackFor(m.getId()))            // 在威胁名单里 → 给线段
+            drawRelVel(c + d, m.getVelocity() - selfVel, col);
+        drawTriangle(c + d, col);
+    }
+
+    // ── 4) 自己：恒在圆心，最后画 → 永远压在最上层 ──
+    drawDiamond(c, SELF_COLOR);
+
+    // ── 5) 圆缘角度盘：两节指针（绿 = 当前指向，红 = 预测刹车位置）──
+    //    ★ 圆是【透明】的，所以"指针被小地图挡住"要自己实现：只画【圆外】那一节，
+    //      起点落在圆缘上向外伸 —— 不是画整根再从圆心穿出去。
+    //    角度约定与 ShipEntity::getAngle() 一致：0° = +x，顺时针（屏幕 y 向下），
+    //      故可直接用同一角度，不算 y 翻转。
+    auto drawNeedle = [&](float angDeg, const sf::Color& col) {
+        const float aRad = angDeg * (Const::PI / 180.f);
+        m_minimapNeedle.setSize({NEEDLE_LEN, NEEDLE_THICK});
+        m_minimapNeedle.setOrigin({0.f, NEEDLE_THICK * 0.5f});   // 左中：从圆缘向外伸
+        m_minimapNeedle.setPosition({c.x + std::cos(aRad) * R,
+                                     c.y + std::sin(aRad) * R});
+        m_minimapNeedle.setRotation(sf::radians(aRad));
+        m_minimapNeedle.setFillColor(col);
+        window.draw(m_minimapNeedle);
+    };
+
+    // 刹车位置 = 指向 + 沿 ω 方向再多转 brakeDist（ω ≈ 0 时二者重合）
+    const float wSign = (snap.angularVelocity > 0.f) ? 1.f
+                      : (snap.angularVelocity < 0.f) ? -1.f : 0.f;
+    drawNeedle(snap.angle + wSign * snap.brakeDist_deg, NEEDLE_BRAKE);  // 红：先画
+    drawNeedle(snap.angle, NEEDLE_HEADING);                             // 绿：指向压在上面
 }
 
 // ============================================================

@@ -5,9 +5,12 @@
 #include "ExhaustImpingement.h"
 #include "effects.h"
 #include "aimBox.h"
+#include "../contract/TelemetrySnapshot.h"   // RenderSystems::snap（小地图圆缘角度盘）
 #include "../ui/Ui.h"
 #include "../ui/LevelEndPanel.h"
 #include "../ui/Widget.h"            // TextRender
+#include <SFML/Graphics/CircleShape.hpp>
+#include <SFML/Graphics/ConvexShape.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/Graphics/RenderTexture.hpp>
@@ -34,6 +37,9 @@ struct RenderSystems {
     LevelEndPanel&         endPanel;
     TextRender&            stepText;
     const sf::Vector2f&    mouseWorld;   // 本帧鼠标世界坐标（瞄准框/准星用）
+    // 本帧遥测快照（PlayingState 每帧缓存一份）：小地图圆缘角度盘读 angle /
+    //   angularVelocity / brakeDist_deg。★ 只读 —— 本结构里的都是"借进来"的外部对象。
+    const TelemetrySnapshot& snap;
 };
 
 // ============================================================
@@ -74,8 +80,16 @@ private:
                          const Levels::LevelSession& level,
                          const RenderSystems& fx);
     void drawOverlay(sf::RenderWindow& window, Camera& camera,
+                     BattleWorld& world,
                      const Levels::LevelSession& level,
                      const RenderSystems& fx);
+    // 正下方圆形小地图：我方恒在圆心，按相对位置/相对速度标记舰船与导弹，
+    // 并在圆缘用两节指针标出【当前指向】与【预测刹车位置】。
+    // ★ world 收 const：只读实体状态（getPosition/getVelocity/isWreck），不写任何字段。
+    // ★ snap 只用于圆缘角度盘（angle / angularVelocity / brakeDist_deg），触点读数仍走 world。
+    // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
+    void drawMinimap(sf::RenderWindow& window, const TelemetrySnapshot& snap,
+                     const BattleWorld& world, float cameraZoom);
     void drawLevelOverlay(sf::RenderWindow& window,
                           const Levels::LevelSession& level,
                           const RenderSystems& fx);
@@ -89,6 +103,15 @@ private:
     levelTargetBox     m_levelTargetBox;     // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
     MouseCrosshair     m_mouseCrosshair;
     sf::RectangleShape m_flashRect;          // 核爆白屏：全屏白幕
+
+    // ── 小地图（屏幕空间常驻资源，沿准星/白幕那条"自有状态"线）──
+    //   符号对齐 aimBox：舰船/自己/残骸 = 实心菱形，导弹 = 实心三角，
+    //   相对速度 = 无箭头线段。形状每帧重设（顶点随尺寸），靠位置+颜色复用。
+    sf::CircleShape    m_minimapCircle;    // 圆缘（只描边，不填充）
+    sf::ConvexShape    m_minimapDiamond;   // 实心菱形：舰船 / 自己 / 残骸
+    sf::ConvexShape    m_minimapTriangle;  // 实心三角：导弹
+    sf::RectangleShape m_minimapVelLine;   // 相对速度线段（无箭头）
+    sf::RectangleShape m_minimapNeedle;    // 圆缘指针（只画圆外那一节）
 
     // ★ 不叠色层：黄(None)/青(Intercepted)两组敌弹框各画一次到此 RT（max 混合），
     //   再整体贴回 —— 同色重叠不叠 alpha。尺寸随窗口，见 drawWorldLayers。

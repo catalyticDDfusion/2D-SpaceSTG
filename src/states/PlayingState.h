@@ -101,6 +101,10 @@ private:
     ExhaustImpingement    m_impingement;
 
     PlayingRenderer m_renderer;
+    // 本帧遥测快照：update 里产出、render 里消费（小地图圆缘角度盘读 angle /
+    //   angularVelocity / brakeDist_deg）。update 里那份是局部量，故在此缓存一份
+    //   —— 与 GameUI 内部缓存同理，不参与任何跨帧逻辑。
+    TelemetrySnapshot m_snap;
 
     // ── 关卡文字 ──
     // ★ 这两个不归渲染器所有：m_endPanel 还要接事件（handleEvent 转发）与推进飞入

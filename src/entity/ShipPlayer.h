@@ -57,6 +57,14 @@ public:
     // ── 核弹引爆请求（空格 → PlayingState 执行引爆）──
     bool consumeDetonateNuke();         // 返回并清除请求
 
+    // ── 姿态：刹车角距（小地图圆缘"预测停止位置"的数据源）──
+    /// 以当前角速度全力反转，还会【多转】多少度才停住（恒 ≥ 0，单位 deg）。
+    /// ★ α 一律【实测】：每 kAngAccelSampleSec 记一个 |Δω|/Δt（区间头尾角速度差），
+    ///   1 s 滑窗取最大值。不去算 τ/I（那要碰 protected 的硬件数据），也不用名义上限。
+    /// ★ 窗内还没有有效样本（刚开局 / 一直没转过）→ 返回 0（不预测）。
+    /// ★ 每帧由 snapshot() 读进 TelemetrySnapshot::brakeDist_deg。
+    float brakeDistDeg() const;
+
 private:
     // ── 内部执行方法（控制核：玩家推进/反应堆专用）──
     void executeThrust();                          // 仅副作用：把已设好的油门/加力目标喂给引擎
@@ -75,4 +83,15 @@ private:
 
     // ── 核弹引爆请求（空格边沿置位，PlayingState 消费）──
     bool m_detonateNukeRequest = false;
+
+    // ── 角加速度滑动窗（刹车角距用）──
+    //   每 kAngAccelSampleSec 采一个 |Δω| / Δt（该区间头尾角速度之差）；
+    //   共 kAngAccelSamples 个 = 1 s 窗，取窗内最大值为"可用刹车角加速度"。
+    static constexpr int   kAngAccelSamples   = 10;     // 样本数（1 s / 0.1 s）
+    static constexpr float kAngAccelSampleSec = 0.1f;   // 采样间隔 (s)
+    static constexpr float kAngAccelMin_dps2  = 1.f;    // 低于此值视为无有效样本 → 不预测
+    float m_angAccel[kAngAccelSamples] = {};            // 环形：每样本一个 |α| (deg/s²)
+    int   m_angAccelIdx   = 0;                          // 下一个写入位置
+    float m_angAccelTimer = 0.f;                        // 距下个采样点的累计时间 (s)
+    float m_angVelSample  = 0.f;                        // 上次采样点时刻的 ω (deg/s)
 };

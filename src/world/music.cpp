@@ -1,5 +1,6 @@
 #include "music.h"
 #include <algorithm>
+#include <utility>   // std::move（registerBuffer）
 
 // ==================== SoundEffectPlayer ====================
 
@@ -14,6 +15,10 @@ bool SoundEffectPlayer::loadSound(const std::string& name, const std::string& fi
         return false;
     buffers_[name] = std::move(buffer);
     return true;
+}
+
+void SoundEffectPlayer::registerBuffer(const std::string& name, sf::SoundBuffer&& buffer) {
+    buffers_[name] = std::move(buffer);
 }
 
 void SoundEffectPlayer::play(const std::string& name, float volume, float pitch) {

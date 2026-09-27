@@ -467,6 +467,7 @@ void PlayingState::update(float deltaTime) {
     // （敌舰转残骸时同步解锁），故此处无需再判 isDead()。
     snap.hasLockTarget = (m_world.player->fireControl().lockedShip() != nullptr);
     m_ui.update(deltaTime, snap);
+    m_snap = snap;   // 供 render 用（小地图圆缘角度盘）
 
     // ── 关卡推进（并行双轨 + 结束判定 + 用时累计 + 余韵倒计时）──
     // 放在 snap 之后：判定器只吃这一份快照，不再额外 snapshot() 一次。
@@ -536,7 +537,7 @@ void PlayingState::updateKinematics(float deltaTime) {
 void PlayingState::render(sf::RenderWindow& window) {
     if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
-                     m_ui, m_endPanel, m_levelStepText, m_mouseWorld};
+                     m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap};
     m_renderer.draw(window, m_camera, m_world, m_level, fx);
 
     // ── 敌舰导航调试（F2）：画方向线 ──

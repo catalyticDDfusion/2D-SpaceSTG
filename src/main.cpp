@@ -1,4 +1,5 @@
 #include "Game.h"
+#include "core/RedNoise.h"   // 引擎推力音：程序生成红噪声（不走 assets/thrust.ogg）
 #include "world/music.h"
 #include <SFML/Graphics.hpp>
 #include <SFML/Window.hpp>
@@ -112,7 +113,10 @@ int main(int argc, char **argv) {
   sfx.loadSound("launch", "assets/launch.ogg");
   sfx.loadSound("ciws", "assets/ciws.ogg");
   sfx.loadSound("nuke", "assets/nuke.ogg");
-  sfx.loadSound("thrust", "assets/thrust.ogg");
+  // ★【暂时】引擎推力音改为程序生成的红噪声（1/f²），不再加载 assets/thrust.ogg。
+  //   算法与全部可调常数见 src/core/RedNoise.h。
+  //   要恢复原采样音效：把本行换回 sfx.loadSound("thrust", "assets/thrust.ogg");
+  sfx.registerBuffer("thrust", RedNoise::makeBuffer());
 
   sf::RenderWindow window(sf::VideoMode({1600, 1200}), "Space STG - Rocket Physics");
   // ★ 垂直同步: 消除撕裂。切独显后帧要跨适配器拷给核显扫描输出, present 时刻相对

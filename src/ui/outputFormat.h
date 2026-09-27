@@ -17,10 +17,15 @@ enum class Style {
 
 // 通用科学计数格式化
 //   value : 数值（double；float/int 自动提升）
-//   unit  : 单位字符串（可空），拼在结果末尾（无空格，如 "MT"）
+//   unit  : 单位字符串（可空），拼在结果末尾（无空格，如 "kg"）
 //   style : 显示格式
 //   digits: SciE/Prefix/Times10 = 有效数字位数；Fixed = 小数位数（特殊，非有效数字）。
 //           digits<0 时按模板默认：SciE/Times10=2、Prefix=4、Fixed=2。
+//
+// ★ unit 必须传【基单位符号】：本函数会自己叠 SI 前缀（u/m/K/M/G/T/P）。且提供kg和kg/s的专用阶梯。
+//   传带前缀的单位、又把值留在那个量级 ⇒ 前缀会被叠两次：
+//       numFormat(1e6, "MW") → "1MMW"   ✗
+//   应先把值换算到基单位：numFormat(1e12, "W") → "1TW"   ✓
 std::string numFormat(double value, const char* unit, Style style, int digits = -1);
 
 } // namespace outputFormat

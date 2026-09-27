@@ -84,6 +84,19 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt) {
     // ── 旋转 ──
     executeRotation(cmd, dt);
 
+    // ── 角加速度采样（刹车角距的数据源）──
+    //   每 kAngAccelSampleSec 记一个 |Δω| / Δt（区间头尾的角速度差）；
+    //   滑窗 kAngAccelSamples 个 = 1 s，取窗内最大值为"可用刹车角加速度"。
+    //   ★ 放在 executeRotation 之后：本帧的 ω 此刻才定稿。
+    m_angAccelTimer += dt;
+    if (m_angAccelTimer >= kAngAccelSampleSec) {
+        const float a = std::abs(angularVelocity - m_angVelSample) / m_angAccelTimer;
+        m_angAccel[m_angAccelIdx] = a;
+        m_angAccelIdx = (m_angAccelIdx + 1) % kAngAccelSamples;
+        m_angVelSample = angularVelocity;
+        m_angAccelTimer = 0.f;
+    }
+
     // ── 核弹引爆（空格）──
     if (cmd.detonateNuke.active) {
         m_detonateNukeRequest = true;   // 由 PlayingState 消费并执行引爆
@@ -211,6 +224,26 @@ void ShipPlayer::prepareStep(float dt) {
 // ============================================================
 // snapshot
 // ============================================================
+// brakeDistDeg — 全力反转后还会多转多少度才停住
+// ============================================================
+// ★ α 取自【实测滑动窗】（见 executeCommand 里的采样），不碰任何硬件参数。
+//   这样能自动把喷管矢量、RCS 权限、推力大小等全部算进去 —— 零重复实现。
+// ★ 刻意不取 ShipEnemy::executeRotation 那套定变分（它还要算喷管换向段），
+//   圆缘指示器要的是"大概会不会转过头"，不值得为此拖入数值积分。
+
+float ShipPlayer::brakeDistDeg() const {
+    const float w = angularVelocity;                 // deg/s
+    if (std::abs(w) < 1e-3f) return 0.f;             // 视为静止：不需要刹车
+
+    float aMax = 0.f;
+    for (const float a : m_angAccel)
+        if (a > aMax) aMax = a;
+    if (aMax < kAngAccelMin_dps2) return 0.f;        // 窗内无有效样本 → 不预测
+
+    return (w * w) / (2.f * aMax);                   // ω² / (2α)
+}
+
+// ============================================================
 
 TelemetrySnapshot ShipPlayer::snapshot() const {
     TelemetrySnapshot snap;
@@ -232,6 +265,11 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.speed_mps  = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
     snap.position   = position;
     snap.velocity   = velocity;
+
+    // 姿态 / 角度盘（小地图圆缘）：指向 + 角速度 + 预测刹车角距
+    snap.angle           = angle;
+    snap.angularVelocity = angularVelocity;
+    snap.brakeDist_deg   = brakeDistDeg();
 
     snap.reactorMode          = m_propulsion.getModeName();
     snap.reactorTemp_keV      = t.currentTemp;

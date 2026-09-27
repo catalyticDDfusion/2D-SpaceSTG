@@ -35,10 +35,14 @@ struct TelemetrySnapshot {
     float speed_mps  = 0.f;
     sf::Vector2f position;
     sf::Vector2f velocity;
-    // ★ 导航用姿态/能力（EnemyCmd 制导/仲裁需要；玩家可不填）
-    float angle            = 0.f;   // 船头角度 (deg, 0 = +x)
+    // ★ 导航用姿态/能力（EnemyCmd 制导/仲裁需要）+ 小地图圆缘角度盘
+    float angle            = 0.f;   // 船头角度 (deg, 0 = +x，顺时针)
     float angularVelocity  = 0.f;   // 角速度 (deg/s)
     float maxAccel_mps2    = 0.f;   // 满油门线加速度 (m/s²)
+    // 以当前角速度全力反转，还会【多转】多少度才停住（恒 ≥ 0，deg）。
+    // ★ 小地图圆缘用它标出"预测刹车位置" = angle + sign(angularVelocity) × 本值。
+    //   实现见 ShipPlayer::brakeDistDeg()（α 取 1 s 滑动窗实测最大值）。
+    float brakeDist_deg    = 0.f;
 
     // ── 反应堆 ──
     const char* reactorMode     = "OFF";
