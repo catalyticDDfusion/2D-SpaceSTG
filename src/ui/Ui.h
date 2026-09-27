@@ -1,5 +1,7 @@
 #pragma once
 #include "HudWindow.h"
+#include "LineChart.h"
+#include "PieShareChart.h"
 #include "ReactorTelegraph.h"
 #include "Widget.h"
 #include "../contract/CommandQueue.h"
@@ -127,6 +129,10 @@ private:
   std::unique_ptr<HudWindow> m_reactorWin; // 左上：反应堆/消耗品
   std::unique_ptr<HudWindow> m_controlWin; // 左下：运动学滑条
   std::unique_ptr<HudWindow> m_weaponsWin; // 右上：弹药 + 反应堆按钮
+  // 左侧第二块：反应堆压强折线图（新组件的验收挂载点）
+  std::unique_ptr<HudWindow> m_chartWin;
+  // 左侧第三块：聚变份额图（DD / DT / D3He 三反应功率占比）
+  std::unique_ptr<HudWindow> m_shareWin;
 
   // 主炮弹种切换按钮（点一下 → UICommandType::GunAmmoNext → 切到下一个有弹的槽）。
   // ★ 屏幕锚定、不进信息框（与车钟同款）：框内点击会与拖拽抢事件（HudWindow 不收 CommandQueue）。
@@ -146,4 +152,6 @@ private:
   std::unique_ptr<ReactorTelegraphControl>
       m_reactorTelegraph;         // 右上：反应堆车钟
   AmmoPanel *m_ammoObs = nullptr; // 观察指针：对象 move 进 Panel 后仍可查行数
+  LineChart *m_pressureObs = nullptr; // 同上：move 后仍可查 contentHeight()
+  PieShareChart *m_shareObs = nullptr; // 同上：份额图重算基区高度
 };

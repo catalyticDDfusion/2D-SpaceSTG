@@ -9,6 +9,7 @@
 #include "../shipyard/ShipConfig.h"
 #include "../shipyard/ShipHardware.h"
 #include "../shipyard/ShipMassModel.h"
+#include "../world/ShipRenderer.h"   // ShipRenderStyle（渲染意图）
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <list>
@@ -61,7 +62,10 @@ public:
     void updateKinematics(float dt);
 
     // ── 渲染（逐字共享：炮管几何 + 船体）──
-    void draw(sf::RenderWindow& window);
+    // style：渲染意图。Realistic = 主视图；DamageSchematic = 右下角损伤示意图
+    //   （全套换色 绿-黄-红 / 不压暗，见 ShipRenderStyle）。
+    void draw(sf::RenderWindow& window,
+              ShipRenderStyle style = ShipRenderStyle::Realistic);
 
     // ── 查询（共享）──
     sf::FloatRect getBounds() const override { return armor.GetAABB(); }

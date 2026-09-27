@@ -275,6 +275,9 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.reactorTemp_keV      = t.currentTemp;
     snap.reactorPressure_MPa  = t.currentPressure * 1e-6f;
     snap.fusionPower_MW       = t.fusionPower * 1e-6f;
+    snap.fusionPowerDD_W      = t.fusionPowerDD;
+    snap.fusionPowerDT_W      = t.fusionPowerDT;
+    snap.fusionPowerDHe3_W    = t.fusionPowerDHe3;
     snap.waterFlow_kgs        = t.waterFlow;
     snap.deutFlow_kgs         = t.fusionFuelFlow;
     snap.overloading          = t.overloading;

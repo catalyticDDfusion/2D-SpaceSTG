@@ -29,4 +29,20 @@ namespace ShipPalette {
     // ── 损伤 ──
     inline constexpr sf::Color burn(255, 80, 40);              // 烧灼红橙（shadeDamage 顶值）
 
+    // ── 损伤示意图（ShipRenderStyle::DamageSchematic）专用：绿-黄-红 ──
+    // ★ 只给示意图用：全套换色（甲带/煰管/模块填充）且【不压暗、不混烧灼】——
+    //   示意图要的是"一眼看出哪破了"，不是质感。
+    //   ★ 背景（体积填充 hullFill）不受影响，仍走上一条配色。
+    struct SchematicPalette {
+        sf::Color plateOk, plateMid, plateDead;   // 甲片三档（按剩余厚度【连续】插值）
+        sf::Color moduleOk, moduleDead;           // 模块填充 / 煰管
+    };
+    inline constexpr SchematicPalette damageSchematic{
+        sf::Color( 90, 220, 120),   // plateOk    鲜绿
+        sf::Color(245, 235,  60),   // plateMid   正黄（不是金黄）
+        sf::Color(235,  70,  60),   // plateDead   红
+        sf::Color( 60, 150,  90),   // moduleOk   绿 —— 比甲片暗一档，留明度台阶
+        sf::Color(200,  55,  50),   // moduleDead 红 —— 同上下调一档
+    };
+
 }  // namespace ShipPalette

@@ -90,6 +90,10 @@ private:
     // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
     void drawMinimap(sf::RenderWindow& window, const TelemetrySnapshot& snap,
                      const BattleWorld& world, float cameraZoom);
+    // 右下角护甲/模块损伤示意图：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
+    // ★ world 收 const：只读装甲状态（GetPlates / LocalToWorld），不写任何字段。
+    // ★ 无背板/边框，直接叠在场景上。画完会留下【预览视图】——调用方随后自行还原 uiView。
+    void drawDamagePreview(sf::RenderWindow& window, const BattleWorld& world);
     void drawLevelOverlay(sf::RenderWindow& window,
                           const Levels::LevelSession& level,
                           const RenderSystems& fx);
@@ -112,6 +116,10 @@ private:
     sf::ConvexShape    m_minimapTriangle;  // 实心三角：导弹
     sf::RectangleShape m_minimapVelLine;   // 相对速度线段（无箭头）
     sf::RectangleShape m_minimapNeedle;    // 圆缘指针（只画圆外那一节）
+
+    // ── 右下角损伤列表（每行两个对齐端，位置随行数变 ⇒ 不能用局部对象）──
+    TextRender m_dmgName;    // 模块名（左对齐）
+    TextRender m_dmgState;   // 状态词（右对齐）
 
     // ★ 不叠色层：黄(None)/青(Intercepted)两组敌弹框各画一次到此 RT（max 混合），
     //   再整体贴回 —— 同色重叠不叠 alpha。尺寸随窗口，见 drawWorldLayers。

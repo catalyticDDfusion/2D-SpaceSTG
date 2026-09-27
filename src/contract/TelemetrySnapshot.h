@@ -49,6 +49,10 @@ struct TelemetrySnapshot {
     float reactorTemp_keV       = 0.f;
     float reactorPressure_MPa   = 0.f;
     float fusionPower_MW        = 0.f;
+    // 分反应聚变功率 (W) —— 存基单位 W，直接喂 numFormat(v, "W", Prefix)；DD 两分支已合并
+    float fusionPowerDD_W       = 0.f;
+    float fusionPowerDT_W       = 0.f;
+    float fusionPowerDHe3_W     = 0.f;
     float waterFlow_kgs         = 0.f;   // 水 / 加力工质流率
     float deutFlow_kgs          = 0.f;   // 氘流率
     bool  overloading           = false;

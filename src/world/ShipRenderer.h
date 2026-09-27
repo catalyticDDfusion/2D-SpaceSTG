@@ -22,6 +22,16 @@
 class ArmorSystem;
 namespace sf { class RenderTarget; }
 
+// 渲染意图 —— 决定用哪套配色、要不要压暗。调用方只声明"这是给谁看的"，
+// 具体色值与压暗策略由渲染器内部决定（色值单一真源 = ShipPalette.h）。
+//   Realistic       : 主视图 / 编辑器 / 主菜单预览。材质本色 + 损伤红橙 + 残骸/健康度压暗。
+//   DamageSchematic : 损伤示意图。全套换色（甲带 绿-黄-红 / 模块与煰管 绿-红），
+//                     不压暗、不混烧灼、不受残骸豁免；★ 背景（体积填充）配色照旧。
+enum class ShipRenderStyle {
+    Realistic,
+    DamageSchematic,
+};
+
 // 炮管渲染描述 (POD; 世界坐标; 根部枢转, 非几何中心)。
 // 矩形: 根部 root 沿 dir 伸出 length_m, 半宽 halfWidth_m。纯视觉, 无碰撞。
 // 由实体层从 Gun/Ciws 运行时状态组装 (mountPoint/barrelWorldDir/barrel()/模块健康)。
@@ -50,11 +60,14 @@ namespace ShipRenderer {
     //   甲片损伤色表达，模块再变红只会糊成一片。
     //   ★ 两条"真实损伤"通道不受影响：甲块剩余厚度(rem)驱动的受击红橙渐变、
     //     以及外壳甲片(moduleId<0)的全部配色 —— 残骸照样按实际破损程度泛红。
+    //   ★ style：渲染意图（见 ShipRenderStyle）。Realistic = 主视图/编辑器；
+    //     DamageSchematic = 损伤示意图（全套换色、不压暗）。
     void draw(sf::RenderTarget& target, const ArmorSystem& armor,
               const std::vector<int>& highlightLayers = {},
               const std::vector<int>& highlightModules = {},
               const std::vector<BarrelRenderInfo>& barrels = {},
-              bool wreck = false);
+              bool wreck = false,
+              ShipRenderStyle style = ShipRenderStyle::Realistic);
 
     // 选中层高亮黄绿基色。唯一的颜色真源：甲带提亮(highlightTint)与编辑器行底色
     // 都从它派生，调色只改这一处。

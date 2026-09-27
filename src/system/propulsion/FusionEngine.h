@@ -16,6 +16,10 @@ struct EngineTelemetry {
     float massFlowRate    = 0.f;
     float acceleration    = 0.f;
     float fusionPower     = 0.f;
+    // 分反应功率 (W)：DD 两分支已合并（E_DD1≠E_DD2，故是 P_DD1+P_DD2 而非某一个×2）
+    float fusionPowerDD   = 0.f;
+    float fusionPowerDT   = 0.f;
+    float fusionPowerDHe3 = 0.f;
     float fusionFuelFlow  = 0.f;
     float goalPressure    = 0.f;
     float currentTemp     = 0.f;

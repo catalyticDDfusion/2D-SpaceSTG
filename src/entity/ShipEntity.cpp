@@ -258,7 +258,7 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
 // 渲染：炮管 (纯视觉, 无碰撞) + 船体（两舰逐字共享）
 // ============================================================
 
-void ShipEntity::draw(sf::RenderWindow& window) {
+void ShipEntity::draw(sf::RenderWindow& window, ShipRenderStyle style) {
     if (ShipRenderer::isWireframe()) { armor.Draw(window); return; }
 
     // ── 炮管: 主炮 + CIWS ──
@@ -267,7 +267,7 @@ void ShipEntity::draw(sf::RenderWindow& window) {
     std::vector<BarrelRenderInfo> barrels;
     m_hardware.collectBarrels(barrels, hullOrigin(), angle);
 
-    ShipRenderer::draw(window, armor, {}, {}, barrels, isWreck());
+    ShipRenderer::draw(window, armor, {}, {}, barrels, isWreck(), style);
 }
 
 // ============================================================

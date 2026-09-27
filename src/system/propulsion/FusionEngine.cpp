@@ -204,6 +204,9 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     telemetry.massFlowRate    = static_cast<float>(nozzle->getMassFlowTotal());
     telemetry.acceleration    = rawAccel;
     telemetry.fusionPower     = static_cast<float>(reactor->P_fus);
+    telemetry.fusionPowerDD   = static_cast<float>(reactor->P_DD1 + reactor->P_DD2);
+    telemetry.fusionPowerDT   = static_cast<float>(reactor->P_DT);
+    telemetry.fusionPowerDHe3 = static_cast<float>(reactor->P_DHe3);
     telemetry.fusionFuelFlow  = static_cast<float>(reactor->mass_flow_inj);
     telemetry.goalPressure    = static_cast<float>(goalP);
     telemetry.currentTemp     = static_cast<float>(reactor->T_keV);

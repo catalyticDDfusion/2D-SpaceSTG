@@ -4,9 +4,11 @@
 #include "FireControl.h"          // ★ 临时任务：敌方导弹瞄准框的处置配色数据源
 #include "../core/Constants.h"            // Const::PI（小地图圆缘角度盘）
 #include "../levels/LevelSession.h"
-#include "../ui/layout/DefaultLayout.h"   // MinimapLayout（小地图常量与配色）
+#include "../ui/layout/DefaultLayout.h"   // MinimapLayout / DamagePreviewLayout（HUD 常量与配色）
+#include "../system/armor/ArmorSystem.h"   // 损伤示意图：读甲片本地几何
 #include <SFML/System/Angle.hpp>          // sf::radians（小地图速度线段旋转）
 #include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
+#include <algorithm>                      // std::min / std::max（损伤示意图包围盒）
 
 namespace {
 
@@ -191,6 +193,10 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
 
     drawLevelOverlay(window, level, fx);
 
+    // 右下角损伤示意图：与主视图同渲染器、不同意图（全套换色、不压暗）。
+    // ★ 画完留在【预览视图】上，紧接着的 setView(uiView) 负责还原（准星要 uiView）。
+    drawDamagePreview(window, world);
+
     // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
     // ★ 必须在 UI/结算面板之后画，指针是交互主体、不能被面板盖住。走 uiView
     //   （窗口像素空间）→ 准星恒为屏幕固定尺寸，且必然盖在同为屏幕坐标的面板之上。
@@ -352,6 +358,90 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window, const TelemetrySnaps
                       : (snap.angularVelocity < 0.f) ? -1.f : 0.f;
     drawNeedle(snap.angle + wSign * snap.brakeDist_deg, NEEDLE_BRAKE);  // 红：先画
     drawNeedle(snap.angle, NEEDLE_HEADING);                             // 绿：指向压在上面
+}
+
+// ============================================================
+// drawDamagePreview — 右下角护甲/模块损伤示意图
+// ============================================================
+// ★ 与主视图【同一个渲染器】，只是换意图：ShipRenderStyle::DamageSchematic
+//   （甲带 绿-黄-红 / 模块与炮管 绿-红；不压暗、不混烧灼；背景体积填充照旧）。
+//   为什么不再自己写一套配色：换色点散在四层里，维护两份必然走偏。
+// ★ 视图【只平移、不旋转】：船保持自身朝向 → 看到的就是船真实的样子。
+//   视图绕中心转会画出圆弧 —— 枢轴不是几何中心，转起来就是"晃"。
+// ★ 跨度取【本地包围盒对角线】× LOCAL_FIT：本地量旋转无关 ⇒ 转起来不"呼吸"；
+//   且任意朝向都塞得下。方形面板 + 方形视图 ⇒ 不拉伸。
+// ★ 无背板、无边框：直接叠在场景上。画完【留在预览视图上】，由调用方还原 uiView。
+// ★ 取数直接读 world 的装甲（同小地图），不经 TelemetrySnapshot —— ArmorSystem 不在契约里。
+
+void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
+                                        const BattleWorld& world) {
+    using namespace DamagePreviewLayout;
+    if (!world.player) return;
+
+    const ArmorSystem& armor = *world.player->getArmorSystem();
+    const auto& plates = armor.GetPlates();
+    if (plates.empty()) return;
+
+    // ── 本地包围盒（旋转无关）──
+    sf::Vector2f lo(1e30f, 1e30f), hi(-1e30f, -1e30f);
+    auto grow = [&](const sf::Vector2f& v) {
+        lo.x = std::min(lo.x, v.x); lo.y = std::min(lo.y, v.y);
+        hi.x = std::max(hi.x, v.x); hi.y = std::max(hi.y, v.y);
+    };
+    for (const auto& p : plates) { grow(p.localA); grow(p.localB); }
+
+    const float diag = std::hypot(hi.x - lo.x, hi.y - lo.y);
+    if (!(diag > 0.f)) return;
+
+    // ── 面板矩形（窗口像素）──
+    const sf::Vector2u ws = window.getSize();
+    const float left = static_cast<float>(ws.x) - RIGHT_MARGIN - PANEL;
+    const float top  = static_cast<float>(ws.y) - BOTTOM_MARGIN - PANEL;
+    if (left < 0.f || top < 0.f) return;   // 窗口太小 → 干脆不画，免得糊到别的面板上
+
+    // ── 损坏模块列表：底缘贴预览上缘，逐行【向上】生长 ──
+    //   格式：模块名【左对齐】、状态词【右对齐】，两端分贴面板的左右缘。
+    //   ★ 只列已【摧毁】的 —— ModuleHealth::DAMAGED 全工程从未被写入，没有"受伤"这一档。
+    //   ★ 摧毁 = 功能失能，不等于"甲打烂了"：阈值按模块类型分档（反应堆仅 5%），
+    //     所以这里会列出外观仍完好的模块 —— 列表说"功能没了"，预览说"甲还有多厚"。
+    for (int i = 0, row = 0; i < armor.GetModuleCount(); ++i) {
+        if (!armor.IsModuleDestroyed(i)) continue;   // 只关心坏掉的
+        const ModuleDef* def = armor.GetModuleDef(i);
+        if (!def) continue;                          // 越界返回 nullptr（API 契约）
+
+        const float cy = top - LIST_GAP - ROW_H * (static_cast<float>(row) + 0.5f);
+        if (cy < 0.f) break;                         // 顶出窗口就停，不画半行
+
+        // 两端同色（警示红）：这一行整个都在报"这个模块没了"，名称不必再分主次
+        m_dmgName.setCharacterSize(FONT);
+        m_dmgName.setColor(HUDLayout::TEXT_DANGER);
+        m_dmgName.setText(def->name);
+        m_dmgName.setLeftCentered({left, cy});       // 左缘贴面板左缘
+        m_dmgName.draw(window);
+
+        m_dmgState.setCharacterSize(FONT);
+        m_dmgState.setColor(HUDLayout::TEXT_DANGER);
+        m_dmgState.setText("损坏");
+        // 右对齐 = 左端起在 (右缘 − 实测字宽)；宽度不给猜的列宽，字形一变就错
+        m_dmgState.setLeftCentered(
+            {left + PANEL - m_dmgState.getLocalBounds().size.x, cy});
+        m_dmgState.draw(window);
+
+        ++row;
+    }
+
+    // ── 舰船：自建方形视图 + viewport 钉在面板矩形上 ──
+    //   中心取本地包围盒中心的【世界坐标】⇒ 该点恒落面板中心；不设旋转 ⇒ 船原样。
+    //   pxPerMeter 由 ShipRenderer 从视图推算 = PANEL / 跨度 ⇒ 甲带宽度自动跟着放大。
+    sf::View pv;
+    pv.setSize({diag * LOCAL_FIT, diag * LOCAL_FIT});
+    pv.setCenter(armor.LocalToWorld((lo + hi) * 0.5f));
+    pv.setViewport(sf::FloatRect({left / static_cast<float>(ws.x),
+                                  top  / static_cast<float>(ws.y)},
+                                 {PANEL / static_cast<float>(ws.x),
+                                  PANEL / static_cast<float>(ws.y)}));
+    window.setView(pv);
+    world.player->draw(window, ShipRenderStyle::DamageSchematic);
 }
 
 // ============================================================

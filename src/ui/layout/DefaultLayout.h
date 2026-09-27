@@ -105,6 +105,16 @@ constexpr float SLIDER_BOTTOM_MARGIN =
     40.f; // 左下角滑条组距下缘（使框底紧贴窗口下缘 = H）
 constexpr float FPS_BOTTOM_MARGIN = 50.f; // FPS 距下缘（底部居中）
 
+// ── 左侧第二块：反应堆压强折线图 ──
+//   ★ 图表【自身】的几何（图框/图例/刻度）在 layout/ChartLayout.h；
+//     这里只放"这块 HUD 摆哪、留多宽"这类窗口级数字。
+//   位置夹在反应堆面板（上）与左下滑条组（下）之间的空档。
+constexpr float CHART_WIN_Y = 640.f;   // 内容基区顶部 y
+constexpr float CHART_WIN_W = 460.f;   // 基区宽：图框 + 右侧刻度数字 + 余量
+
+// ── 左侧第三块：聚变份额图（紧接着折线图下方）──
+constexpr float SHARE_WIN_Y = 780.f;   // 内容基区顶部 y
+
 // ── 颜色 ──
 inline const sf::Color TEXT_NORMAL(255, 255, 255, 255);
 inline const sf::Color TEXT_WARN(255, 200, 50, 255);
@@ -193,3 +203,29 @@ inline const sf::Color MISSILE_ENEMY(255, 255, 0, 235);  // 敌导弹（黄，�
 inline const sf::Color MISSILE_ALLY(0, 200, 0, 235);     // 我方导弹（绿，同 playerMissileBox）
 
 } // namespace MinimapLayout
+
+// ============================================================
+// DamagePreviewLayout — 右下角护甲/模块损伤示意图
+// ============================================================
+// ★ 与主视图【同一个渲染器】，只是换了意图（ShipRenderStyle::DamageSchematic）：
+//   全套换色（甲带 绿-黄-红 / 模块与煰管 绿-红），不压暗、不混烧灼；
+//   背景（体积填充）配色照旧。
+// ★ 视图【只平移、不旋转】：船保持自身朝向，枢轴框在面板中心 → 原模原样。
+//   （视图绕中心转会画出圆弧 —— 枢轴不是几何中心，转起来就晃。）
+// ★ 显示范围 = 甲方【本地包围盒对角线】× LOCAL_FIT：本地量旋转无关 ⇒ 转起来不"呼吸"，
+//   且任意朝向都塞得下。方形面板 + 方形视图 ⇒ 不拉伸。
+// ★ 无背板、无边框：直接叠在场景上（只有船体本身）。
+namespace DamagePreviewLayout {
+
+constexpr float PANEL         = 340.f;   // 面板边长（正方形）
+constexpr float RIGHT_MARGIN  =  24.f;   // 面板右缘距窗口右缘
+constexpr float BOTTOM_MARGIN =  24.f;   // 面板下缘距窗口下缘
+constexpr float LOCAL_FIT     = 1.05f;   // 视图跨度 = 本地包围盒对角线 × 本裕量
+
+// ── 损坏模块列表（底部对齐、向上生长，贴在预览面板上方）──
+// ★ ROW_H 与 FONT 必须同步：行高小于字形高度就会叠行。
+constexpr float    ROW_H    = 27.f;   // 行高（= FONT × 1.3）
+constexpr float    LIST_GAP =  6.f;   // 列表底缘与预览面板上缘的间距
+constexpr unsigned FONT     = 21;     // 字号（TextRender 默认 24）
+
+} // namespace DamagePreviewLayout

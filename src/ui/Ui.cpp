@@ -213,11 +213,15 @@ GameUI::GameUI() {
     m_reactorWin = std::make_unique<HudWindow>(sf::FloatRect());
     m_controlWin = std::make_unique<HudWindow>(sf::FloatRect());
     m_weaponsWin = std::make_unique<HudWindow>(sf::FloatRect());
+    m_chartWin = std::make_unique<HudWindow>(sf::FloatRect());
+    m_shareWin = std::make_unique<HudWindow>(sf::FloatRect());
 
     // 标题栏文字（信息组名，折叠后仍可见）
     m_reactorWin->setTitle("Reactor");
     m_controlWin->setTitle("Kinematics");
     m_weaponsWin->setTitle("Weapons");   // 默认展开（不调用 setCollapsed）
+    m_chartWin->setTitle("Reactor Pressure");
+    m_shareWin->setTitle("Fusion Share");
 
     // 左上：反应堆/消耗品
     m_reactorParams = std::make_unique<ReactorParamsInstrument>(LEFT_READOUT_X, LEFT_READOUT_Y0);
@@ -231,6 +235,28 @@ GameUI::GameUI() {
     m_ammoPanel = std::make_unique<AmmoPanel>(AMMO_TOP_Y, 1);
     m_ammoObs   = m_ammoPanel.get();   // 观察指针：对象随后归 Panel 所有
     m_weaponsWin->panel().instruments().push_back(std::move(m_ammoPanel));
+
+    // 左侧第二块：反应堆压强折线图（新组件验收）
+    // ★ 只放【一类数值】：同图共用一套量程 → 不同量纲必须各开一张图。
+    // ★ 值/单位都传【基单位】：numFormat 自带 SI 前缀，传 "MPa" 会叠成 "2.1MMPa"。
+    auto chart = std::make_unique<LineChart>(LEFT_READOUT_X, CHART_WIN_Y);
+    chart->addSeries([](const TelemetrySnapshot& s) { return s.reactorPressure_MPa * 1e6f; },
+                     sf::Color(120, 200, 255), "PRES", "Pa");
+    m_pressureObs = chart.get();
+    m_chartWin->panel().instruments().push_back(std::move(chart));
+
+    // 左侧第三块：聚变份额图。★ 传进去的是【原始功率 W】，归一化由图表自己做
+    //   （见 PieShareChart::normalizeValues）⇒ 单位写 "%"，图例/刻度才印成百分比。
+    //   ★ 堆叠面积 ⇒ 三色必须不透明，半透明会互相透出。
+    auto share = std::make_unique<PieShareChart>(LEFT_READOUT_X, SHARE_WIN_Y);
+    share->addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDD_W; },
+                     sf::Color(255, 170,  60), "DD",   "%");
+    share->addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDT_W; },
+                     sf::Color( 90, 220, 140), "DT",   "%");
+    share->addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDHe3_W; },
+                     sf::Color(200, 140, 255), "D3He", "%");
+    m_shareObs = share.get();
+    m_shareWin->panel().instruments().push_back(std::move(share));
 
     // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
     m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
@@ -253,10 +279,14 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     m_reactorWin->update(deltaTime);
     m_controlWin->update(deltaTime);
     m_weaponsWin->update(deltaTime);
+    m_chartWin->update(deltaTime);
+    m_shareWin->update(deltaTime);
 
     m_reactorWin->panel().bind(snap);
     m_controlWin->panel().bind(snap);
     m_weaponsWin->panel().bind(snap);
+    m_chartWin->panel().bind(snap);
+    m_shareWin->panel().bind(snap);
     refreshWindowBases();   // 弹药行数可能变 → 窗口基区跟随
 
     // 车钟：读当前档位 + 推进游标动画（与矩形信息框互不干扰）
@@ -296,6 +326,8 @@ void GameUI::render(sf::RenderWindow& window) {
     m_reactorWin->render(window);
     m_controlWin->render(window);
     m_weaponsWin->render(window);
+    m_chartWin->render(window);
+    m_shareWin->render(window);
     m_reactorTelegraph->render(window);
     m_gunAmmoBtn.render(window);
     m_missileAmmoBtn.render(window);
@@ -307,6 +339,8 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_reactorWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
     m_controlWin->panel().layoutForWindow(window);
     m_weaponsWin->panel().layoutForWindow(window);
+    m_chartWin->panel().layoutForWindow(window);
+    m_shareWin->panel().layoutForWindow(window);
     m_reactorTelegraph->layoutForWindow(window);
     refreshWindowBases();
     // FPS 底部居中
@@ -342,6 +376,16 @@ void GameUI::refreshWindowBases() {
     const float btnY = bot + AMMO_BTN_GAP;
     m_gunAmmoBtn.setPosition(sf::Vector2f(btnX, btnY));
     m_missileAmmoBtn.setPosition(sf::Vector2f(btnX, btnY + AMMO_BTN_H + AMMO_BTN_GAP));
+
+    // 左侧第二块：压强折线图（高度按内容算：图框 + 图例）
+    const float chartH = m_pressureObs ? m_pressureObs->contentHeight() : 0.f;
+    m_chartWin->setBase(sf::FloatRect(
+        {HUD_WINDOW_PAD, CHART_WIN_Y}, {CHART_WIN_W, chartH + 40.f}));
+
+    // 左侧第三块：份额图（高度同样按内容算：图框 + 3 行图例）
+    const float shareH = m_shareObs ? m_shareObs->contentHeight() : 0.f;
+    m_shareWin->setBase(sf::FloatRect(
+        {HUD_WINDOW_PAD, SHARE_WIN_Y}, {CHART_WIN_W, shareH + 40.f}));
 }
 
 void GameUI::setFPS(float fps) {
@@ -357,4 +401,6 @@ void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     m_reactorWin->handleEvent(event, window);
     m_controlWin->handleEvent(event, window);
     m_weaponsWin->handleEvent(event, window);
+    m_chartWin->handleEvent(event, window);
+    m_shareWin->handleEvent(event, window);
 }
