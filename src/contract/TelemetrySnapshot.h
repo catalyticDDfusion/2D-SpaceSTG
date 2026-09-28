@@ -33,6 +33,7 @@ struct TelemetrySnapshot {
     // ── 运动 ──
     float accel_gees = 0.f;
     float speed_mps  = 0.f;
+    float totalMass_kg = 0.f;      // 船总质量 = 结构 + 全部存活罐（Δv 计算用）
     sf::Vector2f position;
     sf::Vector2f velocity;
     // ★ 导航用姿态/能力（EnemyCmd 制导/仲裁需要）+ 小地图圆缘角度盘

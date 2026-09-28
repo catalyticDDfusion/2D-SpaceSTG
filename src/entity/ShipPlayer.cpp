@@ -261,10 +261,11 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.exhaustVel_mps = t.exhaustVelocity;
     snap.massFlow_kgs   = t.massFlowRate;
 
-    snap.accel_gees = t.acceleration / 9.8f;
-    snap.speed_mps  = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
-    snap.position   = position;
-    snap.velocity   = velocity;
+    snap.accel_gees   = t.acceleration / 9.8f;
+    snap.speed_mps    = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
+    snap.totalMass_kg = getTotalMass();   // Δv 读数用（结构 + 存活罐）
+    snap.position     = position;
+    snap.velocity     = velocity;
 
     // 姿态 / 角度盘（小地图圆缘）：指向 + 角速度 + 预测刹车角距
     snap.angle           = angle;

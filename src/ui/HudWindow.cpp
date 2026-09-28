@@ -94,6 +94,11 @@ void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
     const sf::Vector2i mp = sf::Mouse::getPosition(window);
     const sf::Vector2f mouse(static_cast<float>(mp.x), static_cast<float>(mp.y));
 
+    // 内容区事件优先（仅展开态）：内容坐标系 = 屏幕坐标 − 拖动位移（与 render 的 view 一致）。
+    // 栏位点击被消费后就不该再触发拖拽；折叠中不转发（内容已被裁掉）。
+    if (m_contentSink && m_foldT < 0.5f && m_contentSink(event, mouse - m_offset))
+        return;
+
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left) {
             // 三角按钮 → 切换折叠（优先于拖动）

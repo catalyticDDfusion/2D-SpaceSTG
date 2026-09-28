@@ -22,7 +22,8 @@ enum class Style {
 //   digits: SciE/Prefix/Times10 = 有效数字位数；Fixed = 小数位数（特殊，非有效数字）。
 //           digits<0 时按模板默认：SciE/Times10=2、Prefix=4、Fixed=2。
 //
-// ★ unit 必须传【基单位符号】：本函数会自己叠 SI 前缀（u/m/K/M/G/T/P）。且提供kg和kg/s的专用阶梯。
+// ★ unit 必须传【基单位符号】：本函数会自己叠 SI 前缀（u/m/K/M/G/T/P）。且提供 kg/kg/s/s 的专用阶梯
+//   （s = 时间：us/ms/s/min/h/d/y，★非 1000 进制：60/60/24/365）。
 //   传带前缀的单位、又把值留在那个量级 ⇒ 前缀会被叠两次：
 //       numFormat(1e6, "MW") → "1MMW"   ✗
 //   应先把值换算到基单位：numFormat(1e12, "W") → "1TW"   ✓

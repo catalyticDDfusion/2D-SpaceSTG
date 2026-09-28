@@ -2,76 +2,218 @@
 #include "layout/DefaultLayout.h"
 #include "Utility.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <limits>
 
 using namespace HUDLayout;
 
 // ============================================================
-// ReactorParamsInstrument（左上角：消耗品 + 反应堆参数）
+// ReactorKinematicsPanel（左上角：反应堆 / 运动学 两栏位）
 // ============================================================
 
-ReactorParamsInstrument::ReactorParamsInstrument(float x, float y)
-    : m_h2oSlider(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "H2O", "100%", "0%", 0,
-                  false, SLIDER_BAR, SLIDER_BACKING)
-    , m_deutSlider(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%", 0,
-                   false, SLIDER_BAR, SLIDER_BACKING)
+ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
+    : m_share(0.f, 0.f)
+    , m_pressure(0.f, 0.f)
+    , m_deutFlow(-3, 0, SLIDER_BAR_W, LOGBAR_H, "fDEUT", false, SLIDER_BAR, SLIDER_BACKING)
+    , m_temp(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0", 0,
+             false, SLIDER_BAR, SLIDER_BACKING)
+    , m_h2o(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "H2O", "100%", "0%", 0,
+            false, SLIDER_BAR, SLIDER_BACKING)
+    , m_deut(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%", 0,
+             false, SLIDER_BAR, SLIDER_BACKING)
+    , m_veBar(3, 7, SLIDER_BAR_W, LOGBAR_H, "Ve", false, SLIDER_BAR, SLIDER_BACKING)
     , m_waterFlow(-1, 3, SLIDER_BAR_W, LOGBAR_H, "fH2O", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_deutFlow(-3, 0, SLIDER_BAR_W, LOGBAR_H, "fDEUT",  false, SLIDER_BAR, SLIDER_BACKING)
-    , m_massFlow(-3, 3, SLIDER_BAR_W, LOGBAR_H, "flow",  false, SLIDER_BAR, SLIDER_BACKING)
-    , m_power(6, 14, SLIDER_BAR_W, LOGBAR_H, "PWR",    false, SLIDER_BAR, SLIDER_BACKING)
-    , m_pressure(5, 9, SLIDER_BAR_W, LOGBAR_H, "PRES", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_kevSlider(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0", 0,
-                  false, SLIDER_BAR, SLIDER_BACKING)
-    , m_exhaustVel_mps(3, 7, SLIDER_BAR_W, LOGBAR_H, "Ve", false, SLIDER_BAR, SLIDER_BACKING)
-
+    , m_flow(-3, 3, SLIDER_BAR_W, LOGBAR_H, "flow", false, SLIDER_BAR, SLIDER_BACKING)
+    , m_tabX(tabX), m_topY(topY)
 {
-    // 左上角：自上而下位移排布（固定布局，不做动态适配）
-    float yy = y;
-    const float dx = x;
-    m_h2oSlider.setPosition(sf::Vector2f(dx, yy));              yy += LEFT_READOUT_DY;
-    m_deutSlider.setPosition(sf::Vector2f(dx, yy));             yy += LEFT_READOUT_DY;
-    m_waterFlow.setPosition(sf::Vector2f(dx, yy));              yy += LEFT_READOUT_DY;
-    m_deutFlow.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
-    m_massFlow.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
-    m_power.setPosition(sf::Vector2f(dx, yy));                  yy += LEFT_READOUT_DY;
-    m_pressure.setPosition(sf::Vector2f(dx, yy));               yy += LEFT_READOUT_DY;
-    m_kevSlider.setPosition(sf::Vector2f(dx, yy));              yy += LEFT_READOUT_DY;
-    m_exhaustVel_mps.setPosition(sf::Vector2f(dx, yy));
+    // 核反应贡献比例：传【原始功率 W】，归一化由图表自己做 ⇒ 单位写 "%"
+    // ★堆叠面积 ⇒ 三色不透明（半透明会互相透出）
+    m_share.addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDD_W; },
+                      sf::Color(255, 170, 60), "DD", "%");
+    m_share.addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDT_W; },
+                      sf::Color(90, 220, 140), "DT", "%");
+    m_share.addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDHe3_W; },
+                      sf::Color(200, 140, 255), "D3He", "%");
+
+    // 压强：值/单位都传【基单位】（numFormat 自带 SI 前缀）
+    m_pressure.addSeries(
+        [](const TelemetrySnapshot& s) { return s.reactorPressure_MPa * 1e6f; },
+        sf::Color(120, 200, 255), "PRES", "Pa");
+
+    m_tabText.setCharacterSize(SliderText::LABEL_SIZE);   // 与滑动条标签同字号
+    m_numLabel.setCharacterSize(18);
+    m_numValue.setCharacterSize(18);
 }
 
-void ReactorParamsInstrument::bind(const TelemetrySnapshot& snap) {
-    // 储量（线性 0..100%）
-    m_h2oVal   = (snap.maxPropellant_kg > 0.001f)
-               ? (snap.propellant_kg / snap.maxPropellant_kg * 100.f) : 0.f;
-    m_deutVal  = (snap.maxFusionFuel_kg > 0.001f)
-               ? (snap.fusionFuel_kg / snap.maxFusionFuel_kg * 100.f) : 0.f;
-    m_h2oRaw_kg  = snap.propellant_kg;
-    m_deutRaw_kg = snap.fusionFuel_kg;
+void ReactorKinematicsPanel::bind(const TelemetrySnapshot& snap) {
+    // 图表每帧 bind（采样节拍在基类）—— 不因未显示而漏采历史
+    m_share.bind(snap);
+    m_pressure.bind(snap);
 
-    // 对数流率/功率/压强（LogBar 内部取 log10，传原始值）
-    // 功率/压强转基本单位(W/Pa)：Prefix 自动加 k/M/G 前缀，避免 MW 上再叠前缀
+    m_h2oVal  = (snap.maxPropellant_kg > 0.001f)
+              ? (snap.propellant_kg / snap.maxPropellant_kg * 100.f) : 0.f;
+    m_deutVal = (snap.maxFusionFuel_kg > 0.001f)
+              ? (snap.fusionFuel_kg / snap.maxFusionFuel_kg * 100.f) : 0.f;
+    m_h2oKg   = snap.propellant_kg;
+    m_deutKg  = snap.fusionFuel_kg;
+
     m_waterFlow_kgs = snap.waterFlow_kgs;
     m_deutFlow_kgs  = snap.deutFlow_kgs;
-    m_massFlow_kgs  = snap.massFlow_kgs;
-    m_power_W       = snap.fusionPower_MW   * 1e6f;
-    m_pressure_Pa   = snap.reactorPressure_MPa * 1e6f;
+    m_flow_kgs      = snap.massFlow_kgs;
+    m_ve            = snap.exhaustVel_mps;
     m_tempKeV       = snap.reactorTemp_keV;
-    m_exhaustVel = snap.exhaustVel_mps;
+
+    // 剩余燃烧时间 = min(水/水流率, 氘/氘流率)；某路流率为 0 ⇒ 该项视为∞（不构成限制）
+    const float tWater = (snap.waterFlow_kgs > 1e-6f)
+                       ? (snap.propellant_kg / snap.waterFlow_kgs)
+                       : std::numeric_limits<float>::infinity();
+    const float tDeut  = (snap.deutFlow_kgs > 1e-6f)
+                       ? (snap.fusionFuel_kg / snap.deutFlow_kgs)
+                       : std::numeric_limits<float>::infinity();
+    m_burnTime_s = std::min(tWater, tDeut);
+    m_burnValid  = std::isfinite(m_burnTime_s);
+
+    // Δv = Ve·ln(m0/mf)：以【先耗尽的工质】为界 —— 按当前两路流率烧到该时刻，
+    //   两种工质都已消耗（先耗尽的那路恰好见底，另一路按自身流率消耗一部分）
+    const float m0 = snap.totalMass_kg;
+    const float consumed = std::isfinite(m_burnTime_s)
+                         ? (snap.waterFlow_kgs + snap.deutFlow_kgs) * m_burnTime_s : 0.f;
+    m_deltaVValid  = m_burnValid && (m0 > 0.f) && (m0 - consumed > 0.f);
+    m_deltaV_mps   = m_deltaVValid
+                   ? (snap.exhaustVel_mps * std::log(m0 / (m0 - consumed))) : 0.f;
 }
 
-void ReactorParamsInstrument::render(sf::RenderWindow& window) {
-    m_h2oSlider.render(window, m_h2oVal, 0.f, m_h2oRaw_kg, "kg");
-    m_deutSlider.render(window, m_deutVal, 0.f, m_deutRaw_kg, "kg");
-    m_waterFlow.render(window, m_waterFlow_kgs, "kg/s");
-    if(m_deutFlow_kgs < 1.0e-6)
-        m_deutFlow.render(window, 0.f, "kg/s");
-    else
-    m_deutFlow.render(window, m_deutFlow_kgs, "kg/s");
-    m_massFlow.render(window, m_massFlow_kgs, "kg/s");
-    m_power.render(window, m_power_W, "W", outputFormat::Style::Prefix);
-    m_pressure.render(window, m_pressure_Pa, "Pa", outputFormat::Style::Prefix);
-    m_kevSlider.render(window, m_tempKeV, 0.f, m_tempKeV, "keV");
-    m_exhaustVel_mps.render(window, m_exhaustVel, "m/s", outputFormat::Style::Prefix);
+ReactorKinematicsPanel::Tab ReactorKinematicsPanel::tabAt(const sf::Vector2f& mouse) const {
+    if (sf::FloatRect({m_tabX, m_topY}, {RKP_TAB_W, RKP_TAB_H}).contains(mouse))
+        return Tab::Reactor;
+    if (sf::FloatRect({m_tabX, m_topY + RKP_TAB_DY}, {RKP_TAB_W, RKP_TAB_H}).contains(mouse))
+        return Tab::Kinematics;
+    return Tab::None;
+}
+
+bool ReactorKinematicsPanel::handleContentEvent(const sf::Event& event, sf::Vector2f mouse) {
+    const Tab hit = tabAt(mouse);
+
+    if (event.is<sf::Event::MouseMoved>()) {
+        m_hover = hit;                       // 悬停时实时更新（移开 → None）
+        return false;
+    }
+    if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
+        if (mb->button == sf::Mouse::Button::Left && hit != Tab::None) {
+            m_expanded = (m_expanded == hit) ? Tab::None : hit;  // 再点同一栏位 = 收起
+            m_hover    = hit;                                    // 鼠标仍在其上
+            return true;
+        }
+    }
+    return false;
+}
+
+void ReactorKinematicsPanel::drawTab(sf::RenderWindow& window, Tab tab, float y) {
+    // 无底色：栏位项就是一行文字，状态用文字颜色表达（常态暗 / 悬浮亮 / 展开高亮）
+    sf::Color c = RKP_TAB_IDLE_TEXT;
+    if (m_expanded == tab)   c = RKP_TAB_ACTIVE_TEXT;
+    else if (m_hover == tab) c = RKP_TAB_HOVER_TEXT;
+
+    m_tabText.setText(tab == Tab::Reactor ? "反应堆" : "运动学");
+    m_tabText.setColor(c);
+    m_tabText.setCentered({m_tabX + RKP_TAB_W * 0.5f, y + RKP_TAB_H * 0.5f});
+    m_tabText.draw(window);
+}
+
+void ReactorKinematicsPanel::drawNumber(sf::RenderWindow& window, float y,
+                                        const char* label, const std::string& value) {
+    const float cy = y + RKP_NUM_ROW_H * 0.5f;
+    m_numLabel.setText(label);
+    m_numLabel.setColor(TEXT_NORMAL);
+    m_numLabel.setLeftCentered({RKP_CONTENT_X, cy});
+    m_numLabel.draw(window);
+
+    m_numValue.setText(value);
+    m_numValue.setColor(TEXT_NORMAL);
+    m_numValue.setLeftCentered({RKP_CONTENT_X + RKP_NUM_LABEL_W, cy});
+    m_numValue.draw(window);
+}
+
+float ReactorKinematicsPanel::contentHeight() const {
+    const float tabsH = RKP_TAB_DY * 2.f;
+    const Tab full    = m_expanded;
+    const Tab preview = (m_expanded == Tab::None) ? m_hover : Tab::None;
+
+    float h = tabsH;
+    if (full == Tab::Reactor || preview == Tab::Reactor) {
+        float c = m_share.contentHeight() + RKP_CHART_GAP + m_pressure.contentHeight()
+                + ((full == Tab::Reactor) ? RKP_CHART_ROW_GAP : RKP_CHART_GAP);
+        if (full == Tab::Reactor) c += 2.f * LEFT_READOUT_DY;   // + 氘流率 + 温度
+        h = std::max(h, c);
+    } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
+        float c = (full == Tab::Kinematics)
+                ? (6.f * LEFT_READOUT_DY + 2.f * RKP_NUM_ROW_H) // 6 条 + 时间/Δv 两行
+                : LEFT_READOUT_DY;                              // 预览：仅剩余水
+        h = std::max(h, c);
+    }
+    return h;
+}
+
+void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
+    // 栏位项（左列）—— 先画，内容随后叠在右侧
+    drawTab(window, Tab::Reactor, m_topY);
+    drawTab(window, Tab::Kinematics, m_topY + RKP_TAB_DY);
+
+    const Tab full    = m_expanded;
+    const Tab preview = (m_expanded == Tab::None) ? m_hover : Tab::None;
+    const float cx = RKP_CONTENT_X;
+    float y = m_topY;
+
+    if (full == Tab::Reactor || preview == Tab::Reactor) {
+        // 悬浮预览 = 两张图（上下）；展开 = 再追氘流率 + 温度
+        m_share.setPosition(cx, y);
+        m_share.render(window);
+        y += m_share.contentHeight() + RKP_CHART_GAP;   // 图 → 图：小间隙
+        m_pressure.setPosition(cx, y);
+        m_pressure.render(window);
+        // 图 → 滑条行：滑条标签浮在条上方，必须另留间隔（否则标签压图的图例）
+        y += m_pressure.contentHeight()
+           + ((full == Tab::Reactor) ? RKP_CHART_ROW_GAP : RKP_CHART_GAP);
+        if (full == Tab::Reactor) {
+            m_deutFlow.setPosition(sf::Vector2f(cx, y));
+            m_deutFlow.render(window, m_deutFlow_kgs, "kg/s");
+            y += LEFT_READOUT_DY;
+            m_temp.setPosition(sf::Vector2f(cx, y));
+            m_temp.render(window, m_tempKeV, 0.f, m_tempKeV, "keV");
+        }
+    } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
+        // 悬浮预览 = 仅剩余水；展开 = 全部参数 + 时间/Δv 两行纯数字
+        m_h2o.setPosition(sf::Vector2f(cx, y));
+        m_h2o.render(window, m_h2oVal, 0.f, m_h2oKg, "kg");
+        y += LEFT_READOUT_DY;
+        if (full == Tab::Kinematics) {
+            m_deut.setPosition(sf::Vector2f(cx, y));
+            m_deut.render(window, m_deutVal, 0.f, m_deutKg, "kg");
+            y += LEFT_READOUT_DY;
+            m_veBar.setPosition(sf::Vector2f(cx, y));
+            m_veBar.render(window, m_ve, "m/s", outputFormat::Style::Prefix);
+            y += LEFT_READOUT_DY;
+            m_waterFlow.setPosition(sf::Vector2f(cx, y));
+            m_waterFlow.render(window, m_waterFlow_kgs, "kg/s");
+            y += LEFT_READOUT_DY;
+            m_deutFlow.setPosition(sf::Vector2f(cx, y));
+            m_deutFlow.render(window, m_deutFlow_kgs, "kg/s");
+            y += LEFT_READOUT_DY;
+            m_flow.setPosition(sf::Vector2f(cx, y));
+            m_flow.render(window, m_flow_kgs, "kg/s");
+            y += LEFT_READOUT_DY;
+            drawNumber(window, y, "TIME",
+                       m_burnValid
+                           ? outputFormat::numFormat(m_burnTime_s, "s", outputFormat::Style::Prefix)
+                           : std::string("--"));
+            y += RKP_NUM_ROW_H;
+            drawNumber(window, y, "dV",
+                       m_deltaVValid
+                           ? outputFormat::numFormat(m_deltaV_mps, "m/s", outputFormat::Style::Prefix)
+                           : std::string("--"));
+        }
+    }
 }
 
 // ============================================================
@@ -210,22 +352,24 @@ void SliderBankInstrument::layoutForWindow(const sf::RenderWindow& window) {
 
 GameUI::GameUI() {
     // 三个可拖拽的半透明灰色信息框（只装只读信息）
-    m_reactorWin = std::make_unique<HudWindow>(sf::FloatRect());
-    m_controlWin = std::make_unique<HudWindow>(sf::FloatRect());
-    m_weaponsWin = std::make_unique<HudWindow>(sf::FloatRect());
-    m_chartWin = std::make_unique<HudWindow>(sf::FloatRect());
-    m_shareWin = std::make_unique<HudWindow>(sf::FloatRect());
+    m_reactorKinWin = std::make_unique<HudWindow>(sf::FloatRect());
+    m_controlWin    = std::make_unique<HudWindow>(sf::FloatRect());
+    m_weaponsWin    = std::make_unique<HudWindow>(sf::FloatRect());
 
     // 标题栏文字（信息组名，折叠后仍可见）
-    m_reactorWin->setTitle("Reactor");
+    m_reactorKinWin->setTitle("Reactor / Kinematics");
     m_controlWin->setTitle("Kinematics");
     m_weaponsWin->setTitle("Weapons");   // 默认展开（不调用 setCollapsed）
-    m_chartWin->setTitle("Reactor Pressure");
-    m_shareWin->setTitle("Fusion Share");
 
-    // 左上：反应堆/消耗品
-    m_reactorParams = std::make_unique<ReactorParamsInstrument>(LEFT_READOUT_X, LEFT_READOUT_Y0);
-    m_reactorWin->panel().instruments().push_back(std::move(m_reactorParams));
+    // 左上：反应堆 / 运动学 合并栏位面板
+    auto tabPanel = std::make_unique<ReactorKinematicsPanel>(RKP_TAB_X, RKP_TOP_Y);
+    m_tabPanelObs = tabPanel.get();   // 观察指针：对象随后归 Panel 所有
+    m_reactorKinWin->panel().instruments().push_back(std::move(tabPanel));
+    // 栏位悬浮/点击靠窗口内容事件转发（HudWindow 不收 CommandQueue；栏位是纯内部状态）
+    m_reactorKinWin->setContentEventSink(
+        [this](const sf::Event& e, sf::Vector2f p) {
+            return m_tabPanelObs && m_tabPanelObs->handleContentEvent(e, p);
+        });
 
     // 左下：运动学滑条
     m_sliderBank = std::make_unique<SliderBankInstrument>();
@@ -235,28 +379,6 @@ GameUI::GameUI() {
     m_ammoPanel = std::make_unique<AmmoPanel>(AMMO_TOP_Y, 1);
     m_ammoObs   = m_ammoPanel.get();   // 观察指针：对象随后归 Panel 所有
     m_weaponsWin->panel().instruments().push_back(std::move(m_ammoPanel));
-
-    // 左侧第二块：反应堆压强折线图（新组件验收）
-    // ★ 只放【一类数值】：同图共用一套量程 → 不同量纲必须各开一张图。
-    // ★ 值/单位都传【基单位】：numFormat 自带 SI 前缀，传 "MPa" 会叠成 "2.1MMPa"。
-    auto chart = std::make_unique<LineChart>(LEFT_READOUT_X, CHART_WIN_Y);
-    chart->addSeries([](const TelemetrySnapshot& s) { return s.reactorPressure_MPa * 1e6f; },
-                     sf::Color(120, 200, 255), "PRES", "Pa");
-    m_pressureObs = chart.get();
-    m_chartWin->panel().instruments().push_back(std::move(chart));
-
-    // 左侧第三块：聚变份额图。★ 传进去的是【原始功率 W】，归一化由图表自己做
-    //   （见 PieShareChart::normalizeValues）⇒ 单位写 "%"，图例/刻度才印成百分比。
-    //   ★ 堆叠面积 ⇒ 三色必须不透明，半透明会互相透出。
-    auto share = std::make_unique<PieShareChart>(LEFT_READOUT_X, SHARE_WIN_Y);
-    share->addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDD_W; },
-                     sf::Color(255, 170,  60), "DD",   "%");
-    share->addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDT_W; },
-                     sf::Color( 90, 220, 140), "DT",   "%");
-    share->addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDHe3_W; },
-                     sf::Color(200, 140, 255), "D3He", "%");
-    m_shareObs = share.get();
-    m_shareWin->panel().instruments().push_back(std::move(share));
 
     // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
     m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
@@ -276,18 +398,14 @@ GameUI::GameUI() {
 
 void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     // 先推进折叠动画，再绑定数据（折叠态不影响数据采集）
-    m_reactorWin->update(deltaTime);
+    m_reactorKinWin->update(deltaTime);
     m_controlWin->update(deltaTime);
     m_weaponsWin->update(deltaTime);
-    m_chartWin->update(deltaTime);
-    m_shareWin->update(deltaTime);
 
-    m_reactorWin->panel().bind(snap);
+    m_reactorKinWin->panel().bind(snap);
     m_controlWin->panel().bind(snap);
     m_weaponsWin->panel().bind(snap);
-    m_chartWin->panel().bind(snap);
-    m_shareWin->panel().bind(snap);
-    refreshWindowBases();   // 弹药行数可能变 → 窗口基区跟随
+    refreshWindowBases();   // 弹药行数/栏位状态可能变 → 窗口基区跟随
 
     // 车钟：读当前档位 + 推进游标动画（与矩形信息框互不干扰）
     m_reactorTelegraph->bind(snap);
@@ -323,11 +441,9 @@ void GameUI::refreshMissileAmmoBtn(const TelemetrySnapshot& snap) {
 }
 
 void GameUI::render(sf::RenderWindow& window) {
-    m_reactorWin->render(window);
+    m_reactorKinWin->render(window);
     m_controlWin->render(window);
     m_weaponsWin->render(window);
-    m_chartWin->render(window);
-    m_shareWin->render(window);
     m_reactorTelegraph->render(window);
     m_gunAmmoBtn.render(window);
     m_missileAmmoBtn.render(window);
@@ -336,11 +452,9 @@ void GameUI::render(sf::RenderWindow& window) {
 
 void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_winSize = window.getSize();
-    m_reactorWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
+    m_reactorKinWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
     m_controlWin->panel().layoutForWindow(window);
     m_weaponsWin->panel().layoutForWindow(window);
-    m_chartWin->panel().layoutForWindow(window);
-    m_shareWin->panel().layoutForWindow(window);
     m_reactorTelegraph->layoutForWindow(window);
     refreshWindowBases();
     // FPS 底部居中
@@ -353,10 +467,10 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
 void GameUI::refreshWindowBases() {
     const float h = static_cast<float>(m_winSize.y);
 
-    // 左上：反应堆面板（8 行堆叠）。base 左取 HUD_WINDOW_PAD → 框左紧贴窗口左缘(0)
-    m_reactorWin->setBase(sf::FloatRect(
-        {HUD_WINDOW_PAD, LEFT_READOUT_Y0 - 40.f},
-        {SLIDER_BAR_W + 130.f, 7.f * LEFT_READOUT_DY + 70.f}));
+    // 左上：合并栏位面板（高度随栏位状态变化：悬浮预览 < 展开）
+    const float rkpH = m_tabPanelObs ? m_tabPanelObs->contentHeight() : 0.f;
+    m_reactorKinWin->setBase(sf::FloatRect(
+        {HUD_WINDOW_PAD, RKP_TOP_Y - 40.f}, {RKP_WIN_W, rkpH + 40.f}));
 
     // 左下：滑条组（3 行，底锚定）。base 左同取 HUD_WINDOW_PAD → 框左贴 0
     const float bottom = h - SLIDER_BOTTOM_MARGIN;
@@ -376,16 +490,6 @@ void GameUI::refreshWindowBases() {
     const float btnY = bot + AMMO_BTN_GAP;
     m_gunAmmoBtn.setPosition(sf::Vector2f(btnX, btnY));
     m_missileAmmoBtn.setPosition(sf::Vector2f(btnX, btnY + AMMO_BTN_H + AMMO_BTN_GAP));
-
-    // 左侧第二块：压强折线图（高度按内容算：图框 + 图例）
-    const float chartH = m_pressureObs ? m_pressureObs->contentHeight() : 0.f;
-    m_chartWin->setBase(sf::FloatRect(
-        {HUD_WINDOW_PAD, CHART_WIN_Y}, {CHART_WIN_W, chartH + 40.f}));
-
-    // 左侧第三块：份额图（高度同样按内容算：图框 + 3 行图例）
-    const float shareH = m_shareObs ? m_shareObs->contentHeight() : 0.f;
-    m_shareWin->setBase(sf::FloatRect(
-        {HUD_WINDOW_PAD, SHARE_WIN_Y}, {CHART_WIN_W, shareH + 40.f}));
 }
 
 void GameUI::setFPS(float fps) {
@@ -398,9 +502,7 @@ void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     m_reactorTelegraph->handleEvent(event, window, m_cmdQueue);
     m_gunAmmoBtn.handleEvent(event, window);   // 点击 → 回调自身推 GunAmmoNext
     m_missileAmmoBtn.handleEvent(event, window);
-    m_reactorWin->handleEvent(event, window);
+    m_reactorKinWin->handleEvent(event, window);
     m_controlWin->handleEvent(event, window);
     m_weaponsWin->handleEvent(event, window);
-    m_chartWin->handleEvent(event, window);
-    m_shareWin->handleEvent(event, window);
 }

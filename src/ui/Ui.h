@@ -19,34 +19,60 @@
 // ============================================================
 
 // ============================================================
-// 左上角：运动学消耗品 + 反应堆参数 Instrument
+// 左上角：合并栏位面板（反应堆 / 运动学）
 // ============================================================
-// 内容：水/氘储量（滑条）、对数 水/氘质量流率、对数 合质量流率、
-//       对数 反应堆实际功率、对数 反应堆压强、反应堆温度。
-// 左半侧为固定布局（不做动态适配），自上而下堆叠。
+// 左侧一列为两个栏位项，右侧一列为当前栏位内容（纵向堆叠）。
+// 状态机（优先级从高到低）：
+//   ① 某栏位已展开 → 只显示该栏位的【全部】参数（其余栏位的悬浮预览被压制）
+//   ② 无展开、鼠标悬停某栏位 → 显示该栏的【部分】参数（预览）
+//   ③ 其余 → 不显示
+// 点击栏位：未展开 → 展开；已展开 → 收起（鼠标仍在其上，自然落回规则②）。
+// 内容事件由 HudWindow 转发（见 HudWindow::setContentEventSink），坐标为内容坐标。
 // ============================================================
 
-class ReactorParamsInstrument : public Instrument {
+class ReactorKinematicsPanel : public Instrument {
 public:
-  ReactorParamsInstrument(float x, float y);
+  ReactorKinematicsPanel(float tabX, float topY);
   void bind(const TelemetrySnapshot &snap) override;
   void render(sf::RenderWindow &window) override;
+  /// HudWindow 内容事件转发入口：mouse = 内容坐标。返回 true = 已消费。
+  bool handleContentEvent(const sf::Event &event, sf::Vector2f mouse);
+  /// 当前状态下内容区所需高度（供窗口内容基区尺寸）
+  float contentHeight() const;
 
 private:
-  // 储量（线性滑条，0..100%）
-  slider m_h2oSlider, m_deutSlider;
-  float m_h2oVal = 0.f, m_deutVal = 0.f;
-  float m_h2oRaw_kg = 0.f, m_deutRaw_kg = 0.f;
-  // 对数条：水/氘/合流率、功率、压强、排气速度
-  LogBar m_waterFlow, m_deutFlow, m_massFlow;
-  LogBar m_power, m_pressure, m_exhaustVel_mps;
-  // 反应堆温度：线性条 (0..40 keV)，无数值读数，过载变红
-  slider m_kevSlider;
-  float m_tempKeV = 0.f;
-  // LogBar 输入缓存（bind 写入，render 读取）——功率/压强转基本单位(W/Pa)，Prefix 自动换档
-  float m_waterFlow_kgs = 0.f, m_deutFlow_kgs = 0.f, m_massFlow_kgs = 0.f;
-  float m_power_W = 0.f, m_pressure_Pa = 0.f;
-  float m_exhaustVel = 0.f;
+  enum class Tab { None, Reactor, Kinematics };
+  Tab tabAt(const sf::Vector2f &mouse) const;
+  void drawTab(sf::RenderWindow &window, Tab tab, float y);
+  void drawNumber(sf::RenderWindow &window, float y, const char *label,
+                  const std::string &value);
+
+  // ── 反应堆栏位 ──
+  PieShareChart m_share;      // 核反应贡献比例（DD / DT / D3He）
+  LineChart m_pressure;       // 压强折线
+  LogBar m_deutFlow;          // 氘流率（两栏共用一份实例：同一帧只显示一个栏位）
+  slider m_temp;              // 温度
+  // ── 运动学栏位 ──
+  slider m_h2o, m_deut;       // 剩余水 / 氘余量
+  LogBar m_veBar;             // 排气速度
+  LogBar m_waterFlow, m_flow; // 水流率 / 合质量流率
+  // ── 纯数字行（非滑动条）──
+  TextRender m_numLabel, m_numValue;
+  // ── 栏位项（无底色，纯文字）──
+  TextRender m_tabText;
+
+  // 状态
+  Tab m_hover = Tab::None;
+  Tab m_expanded = Tab::None;
+
+  // 本帧缓存（bind 写、render 读）
+  float m_h2oVal = 0.f, m_deutVal = 0.f, m_h2oKg = 0.f, m_deutKg = 0.f;
+  float m_waterFlow_kgs = 0.f, m_deutFlow_kgs = 0.f, m_flow_kgs = 0.f;
+  float m_ve = 0.f, m_tempKeV = 0.f;
+  float m_burnTime_s = 0.f;  bool m_burnValid = false;
+  float m_deltaV_mps = 0.f;  bool m_deltaVValid = false;
+
+  float m_tabX, m_topY;
 };
 
 // ============================================================
@@ -126,13 +152,9 @@ private:
   CommandQueue m_cmdQueue;
 
   // 每个信息分组一个可拖拽窗口
-  std::unique_ptr<HudWindow> m_reactorWin; // 左上：反应堆/消耗品
-  std::unique_ptr<HudWindow> m_controlWin; // 左下：运动学滑条
-  std::unique_ptr<HudWindow> m_weaponsWin; // 右上：弹药 + 反应堆按钮
-  // 左侧第二块：反应堆压强折线图（新组件的验收挂载点）
-  std::unique_ptr<HudWindow> m_chartWin;
-  // 左侧第三块：聚变份额图（DD / DT / D3He 三反应功率占比）
-  std::unique_ptr<HudWindow> m_shareWin;
+  std::unique_ptr<HudWindow> m_reactorKinWin; // 左上：反应堆/运动学（合并栏位面板）
+  std::unique_ptr<HudWindow> m_controlWin;    // 左下：运动学滑条
+  std::unique_ptr<HudWindow> m_weaponsWin;    // 右上：弹药 + 反应堆按钮
 
   // 主炮弹种切换按钮（点一下 → UICommandType::GunAmmoNext → 切到下一个有弹的槽）。
   // ★ 屏幕锚定、不进信息框（与车钟同款）：框内点击会与拖拽抢事件（HudWindow 不收 CommandQueue）。
@@ -146,12 +168,10 @@ private:
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};
 
-  std::unique_ptr<ReactorParamsInstrument> m_reactorParams;
   std::unique_ptr<SliderBankInstrument> m_sliderBank;
   std::unique_ptr<AmmoPanel> m_ammoPanel;
   std::unique_ptr<ReactorTelegraphControl>
       m_reactorTelegraph;         // 右上：反应堆车钟
   AmmoPanel *m_ammoObs = nullptr; // 观察指针：对象 move 进 Panel 后仍可查行数
-  LineChart *m_pressureObs = nullptr; // 同上：move 后仍可查 contentHeight()
-  PieShareChart *m_shareObs = nullptr; // 同上：份额图重算基区高度
+  ReactorKinematicsPanel *m_tabPanelObs = nullptr; // 同上：转发内容事件 / 查 contentHeight()
 };

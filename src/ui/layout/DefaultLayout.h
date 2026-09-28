@@ -16,11 +16,28 @@ namespace HUDLayout {
 // 车钟扇弧透明度已拆开独立控制，见 TelegraphLayout::TELEGRAPH_ARC_ALPHA。
 constexpr std::uint8_t HUD_WINDOW_ALPHA = 0;
 
-// ── 左上角：状态读数 ──
-constexpr float LEFT_READOUT_X = 40.f;
-constexpr float LEFT_READOUT_Y0 = 74.f; // 内容首行 y（使框顶紧贴窗口上缘 = 0）
+// ── 左上角：合并栏位面板（反应堆 / 运动学）──
+//   ★ 左侧一列为栏位项，右侧一列为当前栏位内容（纵向堆叠）。
+//   ★ 坐标 = 内容坐标（= 屏幕坐标 − 窗口拖动位移），与 HudWindow 内容渲染一致。
 constexpr float LEFT_READOUT_DY = 75.f; // 行高（滑条+标签整体堆叠间距）
 constexpr float LOGBAR_H = 16.f;        // 对数条高度（流率/功率/压强）
+constexpr float RKP_TAB_X = 40.f;       // 栏位项左缘
+constexpr float RKP_TAB_W = 104.f;      // 栏位项命中区宽（无底色，仅决定点击范围/文字居中）
+constexpr float RKP_TAB_H = 32.f;       // 栏位项命中区高
+constexpr float RKP_TAB_DY = 46.f;      // 栏位项纵向间距
+constexpr float RKP_CONTENT_X = 150.f;  // 内容列左缘
+constexpr float RKP_TOP_Y = 74.f;       // 内容首行 y（使框顶紧贴窗口上缘 = 0）
+constexpr float RKP_CHART_GAP = 10.f;   // 图与图之间的间隙
+// 图之后接【滑条/对数条行】的间隙：滑条标签浮在条上方（SliderGeom::T0_LABEL_DY = -32），
+// 沿用图-图的小间隙会让标签压到图的图例上 ⇒ 必须另留这段。
+constexpr float RKP_CHART_ROW_GAP = 40.f;   // ≈ 32(标签偏移) + 8(呼吸)
+constexpr float RKP_NUM_ROW_H = 26.f;   // 纯数字行高
+constexpr float RKP_NUM_LABEL_W = 84.f; // 数字行标签列宽（值自标签右缘起）
+constexpr float RKP_WIN_W = 620.f;      // 窗口内容基区宽（图表 + 右侧刻度数字 + 余量）
+// 栏位项（无底色）三态文字色：常态暗、悬浮亮、展开高亮
+inline const sf::Color RKP_TAB_IDLE_TEXT(150, 160, 180, 220);
+inline const sf::Color RKP_TAB_HOVER_TEXT(255, 255, 255, 255);
+inline const sf::Color RKP_TAB_ACTIVE_TEXT(120, 200, 255, 255);
 
 // ── 左下角：滑条组（横向半透明血条，手动排布可微调）──
 constexpr float SLIDER_X0 = 40.f;      // 血条左上角 x
@@ -104,16 +121,6 @@ constexpr unsigned int FONT_SIZE_TITLE = 64;
 constexpr float SLIDER_BOTTOM_MARGIN =
     40.f; // 左下角滑条组距下缘（使框底紧贴窗口下缘 = H）
 constexpr float FPS_BOTTOM_MARGIN = 50.f; // FPS 距下缘（底部居中）
-
-// ── 左侧第二块：反应堆压强折线图 ──
-//   ★ 图表【自身】的几何（图框/图例/刻度）在 layout/ChartLayout.h；
-//     这里只放"这块 HUD 摆哪、留多宽"这类窗口级数字。
-//   位置夹在反应堆面板（上）与左下滑条组（下）之间的空档。
-constexpr float CHART_WIN_Y = 640.f;   // 内容基区顶部 y
-constexpr float CHART_WIN_W = 460.f;   // 基区宽：图框 + 右侧刻度数字 + 余量
-
-// ── 左侧第三块：聚变份额图（紧接着折线图下方）──
-constexpr float SHARE_WIN_Y = 780.f;   // 内容基区顶部 y
 
 // ── 颜色 ──
 inline const sf::Color TEXT_NORMAL(255, 255, 255, 255);

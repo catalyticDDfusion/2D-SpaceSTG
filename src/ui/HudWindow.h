@@ -1,5 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
+#include <functional>
 #include <string>
 #include "core/Panel.h"
 #include "Widget.h"   // TextRender（标题文字）
@@ -23,6 +24,12 @@ public:
     void setCollapsed(bool collapsed);
     /// 预设锁定态（默认构造即锁定）
     void setLocked(bool locked) { m_locked = locked; }
+
+    /// 内容区事件转发：展开态下，把鼠标事件换算到【内容坐标】（= 屏幕 − 拖动位移）后交给它。
+    /// 返回 true = 已消费（跳过折叠/锁/拖拽等自身处理）。放在窗口内的交互控件靠它拿到事件
+    /// （HudWindow 本身不收 CommandQueue，纯内部状态控件用它即可）。
+    using ContentEventSink = std::function<bool(const sf::Event&, sf::Vector2f)>;
+    void setContentEventSink(ContentEventSink sink) { m_contentSink = std::move(sink); }
 
     void handleEvent(const sf::Event& event, const sf::RenderWindow& window);
     void update(float dt);   // 推进折叠动画
@@ -50,4 +57,6 @@ private:
 
     bool m_dragging = false;
     sf::Vector2f m_dragMouse{0.f, 0.f};
+
+    ContentEventSink m_contentSink;    // 内容区事件转发（可空）
 };

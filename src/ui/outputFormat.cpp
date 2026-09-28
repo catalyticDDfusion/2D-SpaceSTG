@@ -8,13 +8,15 @@ namespace outputFormat {
 std::string numFormat(double value, const char* unit, Style style, int digits) {
     const bool isMass     = unit && std::strcmp(unit, "kg") == 0;    // kg → 质量专用阶梯
     const bool isMassFlow = unit && std::strcmp(unit, "kg/s") == 0;  // kg/s → 质量流率专用阶梯
-    const bool specialUnit = isMass || isMassFlow;   // 单位已内嵌进阶梯标签，不额外拼单位
+    const bool isTime     = unit && std::strcmp(unit, "s") == 0;     // s → 时间专用阶梯（★非 1000 进制）
+    const bool specialUnit = isMass || isMassFlow || isTime;   // 单位已内嵌进阶梯标签，不额外拼单位
 
     if (std::isnan(value)) return "nan";
     if (std::isinf(value)) {
-        // 质量(kg)沿用历史：inf 不拼单位；质量流率(kg/s)保留单位，避免失去语义
+        // 质量(kg)沿用历史：inf 不拼单位；质量流率(kg/s)/时间(s)保留单位，避免失去语义
         std::string s = (value > 0) ? "inf" : "-inf";
         if (isMassFlow) s += " kg/s";
+        else if (isTime) s += " s";
         else if (unit && unit[0] && !isMass) s += unit;
         return s;
     }
@@ -25,14 +27,16 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
     if (value == 0.0) {
         std::string s = specialUnit ? "0" : "0";
         if (!specialUnit && unit && unit[0]) s += unit;
-        if (isMass)     s += " kg";
+        if (isMass)          s += " kg";
         else if (isMassFlow) s += " kg/s";
+        else if (isTime)     s += " s";
         return s;
     }
-    // ≥ 1e18 计为 inf（质量 kg 沿用历史不拼单位；质量流率 kg/s 保留单位）
+    // ≥ 1e18 计为 inf（质量 kg 沿用历史不拼单位；质量流率 kg/s / 时间 s 保留单位）
     if (av >= 1e18) {
         std::string s = "inf";
         if (isMassFlow) s += " kg/s";
+        else if (isTime) s += " s";
         else if (unit && unit[0] && !isMass) s += unit;
         return s;
     }
@@ -42,8 +46,9 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
         if (unit && unit[0]) s += unit;
         return s;
     }
-    // ── 专用单位：低于最小档(ug=1e-9 / ug/s=1e-9) → 归零，防浮点残差(e-14)以科学计数外泄 ──
-    if (specialUnit && av < 1e-9) {
+    // ── 专用单位：低于最小档(ug=1e-9 / ug/s=1e-9 / us=1e-6) → 归零，防浮点残差(e-14)以科学计数外泄 ──
+    if (specialUnit && av < (isTime ? 1e-6 : 1e-9)) {
+        if (isTime) return "0 s";
         return isMass ? "0 kg" : "0 kg/s";
     }
 
@@ -82,6 +87,22 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
             snprintf(buf, sizeof(buf), "%.*g", sig, m);
             return std::string(buf) + label;
         };
+        if (isTime) {
+            // 时间专用阶梯 ★进制不规则：s→min 60、min→h 60、h→d 24、d→y 365
+            // （y = 365 d；未计闰年/儒略年 —— 要换口径直接改此表）
+            struct { double s; const char* l; } tbl[] = {
+                {1e-6,       "us"},   // 微秒
+                {1e-3,       "ms"},   // 毫秒
+                {1.0,        "s"},    // 秒
+                {60.0,       "min"},  // 分
+                {3600.0,     "h"},    // 时（60 min）
+                {86400.0,    "d"},    // 天（24 h）
+                {31536000.0, "y"},    // 年（365 d）
+            };
+            for (int i = (int)(sizeof(tbl)/sizeof(tbl[0])) - 1; i >= 0; --i)
+                if (av >= tbl[i].s) return ladder(tbl[i].s, tbl[i].l);
+            return ladder(1.0, "s");   // 兜底（实际到不了：上面已按 us 下限归零）
+        }
         if (isMass) {
             struct { double s; const char* l; } tbl[] = {
                 {1e-9,"ug"}, {1e-3,"g"}, {1e0,"kg"}, {1e3,"t"}, {1e6,"Kt"}, {1e9,"Mt"}, {1e15,"Tt"},
