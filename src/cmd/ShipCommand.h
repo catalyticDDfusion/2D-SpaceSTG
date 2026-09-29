@@ -31,17 +31,16 @@ struct ShipCommand {
         sf::Vector2f aimPos;
         sf::Vector2f targetVel;
         bool fire        = false;
-        // 弹种切换意图（HUD 按钮 → UICommand → 这里）：执行层按 Gun 现状切到下一个有弹的槽。
-        // ★ 只表达"切下一个"，不携带槽号 —— cmd 不知道 Gun 当前在哪个槽（状态在执行层）。
-        bool cycleAmmo   = false;
+        // 备弹点名（AmmoSelectWidget → UICommand → 这里）：切到指定槽；<0 = 不切。
+        // ★ 只带槽号：与 HUD 显示同源（面板以首门主炮槽表为准），执行层按槽号直选。
+        int  selectSlot  = -1;
     } gun;
 
-    // ── 导弹选型（HUD 按钮 → UICommand → 这里）──
-    // ★ 只表达"换下一枚"，不携带弹种/槽号 —— 当前选中的是哪枚是执行层状态（ShipHardware）。
-    //   与 GunCmd::cycleAmmo 同一约定。
-    //   导引率/引信/近炸距离不在 cmd 层：它们是弹的自我描述（MissileAmmoType）。
+    // ── 导弹选型（AmmoSelectWidget → UICommand → 这里）──
+    // 点名要选的弹种 id（nullptr = 不切）。指向注册表驻留字符串，进程级存活。
+    // 导引率/引信/近炸距离不在 cmd 层：它们是弹的自我描述（MissileAmmoType）。
     struct MissileCmd {
-        bool cycleAmmo = false;
+        const char* selectAmmoId = nullptr;
     } missile;
 
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──

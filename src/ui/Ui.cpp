@@ -7,6 +7,7 @@
 #include <limits>
 
 using namespace HUDLayout;
+using namespace AmmoSelectLayout;   // 右下弹种面板常量
 
 // ============================================================
 // ReactorKinematicsPanel（左上角：反应堆 / 运动学 两栏位）
@@ -217,93 +218,6 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
 }
 
 // ============================================================
-// AmmoPanel
-// ============================================================
-
-// 单帧行的原始数据（生成时一次性采集，结构稳定后不再重建）
-struct AmmoRowData {
-    std::string label;   // 标题："MG1" / "CIWS2" / 弹型名
-    float ammo = 0.f;    // 当前余量
-    float cap  = 0.f;    // 容量（上限）
-    bool  alive = true;  // 存活标记（预留：未来变色接口，暂不使用）
-};
-
-AmmoPanel::AmmoPanel(float y, int type) : m_y(y), m_type(type) {}
-
-void AmmoPanel::addRow(const char* label, float ammo, float cap, bool alive) {
-    auto row = std::make_unique<Row>();
-    // 标题按原文字逻辑传入内置 label；上限=容量，下限=0
-    std::string capStr = outputFormat::numFormat(cap, "", outputFormat::Style::Prefix);
-    (void)alive;   // 预留：存活变色机制，未来在此按 alive 切 setBarColor(TEXT_DANGER)
-    row->bar = std::make_unique<slider>(0.f, cap, 0.f, AMMO_BAR_W, AMMO_BAR_H,
-                                        label, capStr, "0", m_type,
-                                        false, SLIDER_BAR, SLIDER_BACKING);
-    row->ammoVal = ammo;
-    m_rows.push_back(std::move(row));
-}
-
-void AmmoPanel::bind(const TelemetrySnapshot& snap) {
-    // 采集本帧全部行数据（数量 + 标签 + 余量 + 容量）
-    std::vector<AmmoRowData> rows;
-    rows.reserve(64);
-
-    int mgIdx = 0, ciIdx = 0;
-    for (const auto& g : snap.mainGuns) {
-        char lab[16];
-        if (g.slots.empty()) { rows.push_back({"MG", 0.f, 0.f, g.alive}); continue; }
-        for (int i = 0; i < (int)g.slots.size(); ++i) {
-            snprintf(lab, sizeof(lab), "MG%d", mgIdx + 1);
-            const auto& s = g.slots[i];
-            rows.push_back({lab, s.ammo, s.capacity, g.alive});
-            mgIdx++;
-        }
-    }
-    for (const auto& c : snap.ciwsGuns) {
-        char lab[16];
-        if (c.slots.empty()) { rows.push_back({"CIWS", 0.f, 0.f, c.alive}); continue; }
-        for (int i = 0; i < (int)c.slots.size(); ++i) {
-            snprintf(lab, sizeof(lab), "CIWS%d", ciIdx + 1);
-            const auto& s = c.slots[i];
-            rows.push_back({lab, s.ammo, s.capacity, c.alive});
-            ciIdx++;
-        }
-    }
-    for (const auto& m : snap.missiles) {
-        rows.push_back({m.name && m.name[0] ? m.name : "MISSILE",
-                        (float)m.count, (float)m.capacity, true});
-    }
-
-    // 结构（行数）变化才重建 slider —— 只有生成时动态；否则每帧仅刷新余量数值
-    if (rows.size() != m_rows.size()) {
-        m_rows.clear();
-        for (const auto& rd : rows)
-            addRow(rd.label.c_str(), rd.ammo, rd.cap, rd.alive);
-    } else {
-        for (size_t i = 0; i < m_rows.size(); ++i)
-            m_rows[i]->ammoVal = rows[i].ammo;
-    }
-
-    // 位移排布：每行自顶向下（位置固定，重建时不需重算）
-    float y = m_y;
-    for (auto& r : m_rows) {
-        r->bar->setPosition(sf::Vector2f(m_x, y));
-        y += AMMO_ROW_GAP;
-    }
-}
-
-void AmmoPanel::render(sf::RenderWindow& window) {
-    for (const auto& r : m_rows)
-        r->bar->render(window, r->ammoVal, 0.f, r->ammoVal, "");
-}
-
-void AmmoPanel::layoutForWindow(const sf::RenderWindow& window) {
-    // 左侧锚定：m_x 贴左（距左缘 AMMO_LEFT_X），m_y 顶部固定。
-    // 行位置由 bind() 每帧用 m_x 重排，此处仅更新 m_x 即可。
-    (void)window;
-    m_x = AMMO_LEFT_X;
-}
-
-// ============================================================
 // SliderBankInstrument
 // ============================================================
 
@@ -351,15 +265,13 @@ void SliderBankInstrument::layoutForWindow(const sf::RenderWindow& window) {
 // ============================================================
 
 GameUI::GameUI() {
-    // 三个可拖拽的半透明灰色信息框（只装只读信息）
+    // 两个可拖拽的半透明灰色信息框（只装只读信息）
     m_reactorKinWin = std::make_unique<HudWindow>(sf::FloatRect());
     m_controlWin    = std::make_unique<HudWindow>(sf::FloatRect());
-    m_weaponsWin    = std::make_unique<HudWindow>(sf::FloatRect());
 
     // 标题栏文字（信息组名，折叠后仍可见）
     m_reactorKinWin->setTitle("Reactor / Kinematics");
     m_controlWin->setTitle("Kinematics");
-    m_weaponsWin->setTitle("Weapons");   // 默认展开（不调用 setCollapsed）
 
     // 左上：反应堆 / 运动学 合并栏位面板
     auto tabPanel = std::make_unique<ReactorKinematicsPanel>(RKP_TAB_X, RKP_TOP_Y);
@@ -375,23 +287,8 @@ GameUI::GameUI() {
     m_sliderBank = std::make_unique<SliderBankInstrument>();
     m_controlWin->panel().instruments().push_back(std::move(m_sliderBank));
 
-    // 右上：弹药
-    m_ammoPanel = std::make_unique<AmmoPanel>(AMMO_TOP_Y, 1);
-    m_ammoObs   = m_ammoPanel.get();   // 观察指针：对象随后归 Panel 所有
-    m_weaponsWin->panel().instruments().push_back(std::move(m_ammoPanel));
-
     // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
     m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
-
-    // 主炮弹种切换按钮（交互控件，同样不进框）：点一下切到下一个有弹的槽
-    m_gunAmmoBtn.setSize(sf::Vector2f(AMMO_BTN_W, AMMO_BTN_H));
-    m_gunAmmoBtn.setText("MG AMMO: --");
-    m_gunAmmoBtn.setCallback([this] { m_cmdQueue.push(UICommandType::GunAmmoNext); });
-
-    // 导弹选型切换按钮（交互控件）：点一下在对舰任务候选序上换下一个有弹的弹种
-    m_missileAmmoBtn.setSize(sf::Vector2f(AMMO_BTN_W, AMMO_BTN_H));
-    m_missileAmmoBtn.setText("MSL: --");
-    m_missileAmmoBtn.setCallback([this] { m_cmdQueue.push(UICommandType::MissileAmmoNext); });
 
     m_fpsText.setText("FPS: --");   // 位置由 layoutForWindow 右下锚定
 }
@@ -400,53 +297,66 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     // 先推进折叠动画，再绑定数据（折叠态不影响数据采集）
     m_reactorKinWin->update(deltaTime);
     m_controlWin->update(deltaTime);
-    m_weaponsWin->update(deltaTime);
 
     m_reactorKinWin->panel().bind(snap);
     m_controlWin->panel().bind(snap);
-    m_weaponsWin->panel().bind(snap);
-    refreshWindowBases();   // 弹药行数/栏位状态可能变 → 窗口基区跟随
+    refreshAmmoSelect(snap);   // 弹种面板数据（高度随数据变 → 位置跟着重排）
+    refreshWindowBases();
 
     // 车钟：读当前档位 + 推进游标动画（与矩形信息框互不干扰）
     m_reactorTelegraph->bind(snap);
     m_reactorTelegraph->update(deltaTime);
-
-    // 主炮弹种按钮：标签跟随当前槽的弹种名
-    refreshGunAmmoBtn(snap);
-    refreshMissileAmmoBtn(snap);
 }
 
-// 按钮标签 = 首门主炮当前槽的弹种名（无主炮/无槽 → 占位）
-// ★ 多门主炮时只显示首门 —— 切换是全舰统一的，故显示哪门都一样。
-void GameUI::refreshGunAmmoBtn(const TelemetrySnapshot& snap) {
-    const char* name = "--";
+// 快照 → 弹种面板数据。组序固定：0 = 主炮，1 = 导弹，2 = CIWS（点击结果按此映射回指令）。
+void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
+    std::vector<AmmoSelectWidget::Group> groups;
+    groups.reserve(3);
+
+    // ① 主炮：以首门主炮槽表为准（切换是全舰统一的，显示哪门都一样）
+    AmmoSelectWidget::Group gun;
+    gun.title = "主炮";
     if (!snap.mainGuns.empty()) {
         const auto& t = snap.mainGuns.front();
-        const int i = t.currentSlot;
-        if (i >= 0 && i < static_cast<int>(t.slots.size()) && t.slots[i].name && *t.slots[i].name)
-            name = t.slots[i].name;
+        gun.selected = t.currentSlot;
+        for (const auto& s : t.slots) {
+            AmmoSelectWidget::Item it;
+            it.name = (s.name && *s.name) ? s.name : "--";
+            it.ammo = s.ammo;
+            it.cap  = s.capacity;
+            gun.items.push_back(std::move(it));
+        }
     }
-    m_gunAmmoBtn.setText(std::string("MG AMMO: ") + name);
-}
+    groups.push_back(std::move(gun));
 
-// 按钮标签 = 本帧对舰选型落到的弹种名（自动按优先级 / 手动按玩家选择，同一套挑选逻辑）
-void GameUI::refreshMissileAmmoBtn(const TelemetrySnapshot& snap) {
-    const char* name = "--";
+    // ② 导弹：只列反舰任务候选（与 selected 同源）
+    AmmoSelectWidget::Group msl;
+    msl.title = "导弹";
     for (const auto& m : snap.missiles) {
-        if (!m.selected) continue;
-        if (m.name && *m.name) name = m.name;
-        break;
+        if (!m.asmCandidate) continue;
+        if (m.selected) msl.selected = static_cast<int>(msl.items.size());
+        AmmoSelectWidget::Item it;
+        it.name = (m.name && *m.name) ? m.name : "--";
+        it.id   = (m.id && *m.id) ? m.id : "";
+        it.ammo = static_cast<float>(m.count);
+        it.cap  = static_cast<float>(m.capacity);
+        msl.items.push_back(std::move(it));
     }
-    m_missileAmmoBtn.setText(std::string("MSL: ") + name);
+    groups.push_back(std::move(msl));
+
+    // ③ CIWS：暂无弹种，只出组标题（留空）
+    AmmoSelectWidget::Group ciws;
+    ciws.title = "CIWS";
+    groups.push_back(std::move(ciws));
+
+    m_ammoSelect.setData(std::move(groups));
 }
 
 void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
     m_controlWin->render(window);
-    m_weaponsWin->render(window);
     m_reactorTelegraph->render(window);
-    m_gunAmmoBtn.render(window);
-    m_missileAmmoBtn.render(window);
+    m_ammoSelect.render(window);
     m_fpsText.draw(window);
 }
 
@@ -454,7 +364,6 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_winSize = window.getSize();
     m_reactorKinWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
     m_controlWin->panel().layoutForWindow(window);
-    m_weaponsWin->panel().layoutForWindow(window);
     m_reactorTelegraph->layoutForWindow(window);
     refreshWindowBases();
     // FPS 底部居中
@@ -478,18 +387,14 @@ void GameUI::refreshWindowBases() {
         {HUD_WINDOW_PAD, bottom - 2.f * SLIDER_ROW_GAP - 40.f},
         {SLIDER_BAR_W + 130.f, 2.f * SLIDER_ROW_GAP + 70.f}));
 
-    // 左侧：弹药（动态行数）
-    const int rows = std::max(1, m_ammoObs ? m_ammoObs->rowCount() : 1);
-    const float top = AMMO_TOP_Y - 40.f;
-    const float bot = AMMO_TOP_Y + static_cast<float>(rows) * AMMO_ROW_GAP;
-    m_weaponsWin->setBase(sf::FloatRect(
-        {AMMO_LEFT_X - 80.f, top}, {AMMO_BAR_W + 200.f, bot - top}));
-
-    // 主炮弹种按钮：贴在同一块基区的下缘（弹药行数变了跟着走）
-    const float btnX = AMMO_LEFT_X - 80.f;
-    const float btnY = bot + AMMO_BTN_GAP;
-    m_gunAmmoBtn.setPosition(sf::Vector2f(btnX, btnY));
-    m_missileAmmoBtn.setPosition(sf::Vector2f(btnX, btnY + AMMO_BTN_H + AMMO_BTN_GAP));
+    // 右下：弹种面板（贴损伤示意图左缘；底边与损伤图同边距）
+    const float w = static_cast<float>(m_winSize.x);
+    const float right = w - DamagePreviewLayout::RIGHT_MARGIN
+                          - DamagePreviewLayout::PANEL
+                          - AmmoSelectLayout::GAP_TO_DAMAGE;
+    m_ammoSelect.setPosition(sf::Vector2f(
+        right - m_ammoSelect.width(),
+        h - AmmoSelectLayout::BOTTOM_MARGIN - m_ammoSelect.height()));
 }
 
 void GameUI::setFPS(float fps) {
@@ -500,9 +405,17 @@ void GameUI::setFPS(float fps) {
 
 void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     m_reactorTelegraph->handleEvent(event, window, m_cmdQueue);
-    m_gunAmmoBtn.handleEvent(event, window);   // 点击 → 回调自身推 GunAmmoNext
-    m_missileAmmoBtn.handleEvent(event, window);
+
+    // 弹种面板：点小条 → 点名选中（组序见 refreshAmmoSelect）
+    if (const auto pick = m_ammoSelect.handleEvent(event, window)) {
+        if (pick->group == 0) {          // 主炮：按槽号直选
+            m_cmdQueue.push(UICommandType::GunSelectSlot, pick->item);
+        } else if (pick->group == 1) {   // 导弹：按弹种 id 直选
+            if (const auto* it = m_ammoSelect.itemAt(pick->group, pick->item))
+                m_cmdQueue.push(UICommandType::MissileSelectAmmo, 0, 0.f, it->id.c_str());
+        }
+    }
+
     m_reactorKinWin->handleEvent(event, window);
     m_controlWin->handleEvent(event, window);
-    m_weaponsWin->handleEvent(event, window);
 }

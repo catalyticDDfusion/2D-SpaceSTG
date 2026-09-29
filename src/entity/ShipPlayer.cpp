@@ -301,6 +301,7 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
             ms.name     = ammo ? ammo->name : "";
             ms.count    = mag.getSlotCount(i);
             ms.capacity = mag.getSlotCapacity(i);
+            ms.asmCandidate = ammo && ammo->hasRole(Mission::AntiShip);
             ms.selected = (ammo && ammo == selAmmo);
             snap.missiles.push_back(std::move(ms));
         }

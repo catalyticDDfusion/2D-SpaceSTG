@@ -123,9 +123,9 @@ struct ShipHardware {
     // 当前对舰选型会打出去的那枚弹（HUD 显示用，与 pickSlot 同一套挑选逻辑）；无 → nullptr。
     const MissileAmmoType* selectedAsmAmmo() const;
 
-    // 手动选型：在"反舰任务候选序"上前进到下一个有弹可发的弹种。
-    // ★ 与 Gun::selectNextSlot 同口径（只表达"换一个"，不携带槽号）；一轮找不到 → 停在原处。
-    void cycleAsmAmmo();
+    // 手动选型点名：把选中弹种切到 id（必须是反舰候选且有弹可发，否则忽略）。
+    // id 指向注册表驻留字符串；内部改存该候选自身的 id 指针（不保存调用方指针）。
+    void selectAsmAmmo(const char* id);
 
     const MissileMagazine* findBeamRidingMagazine() const;
     const Gun* primaryGun() const;
@@ -148,7 +148,7 @@ struct ShipHardware {
                          std::list<Missile>& missiles);
 
 private:
-    // 手动选型的锚点弹种 id（nullptr = 自动模式）。指向注册表驻留字符串，进程级存活。
-    // ★ 语义 = "从这枚开始轮转"，不是"只能用这枚"：该弹打光会自动顺延（见 pickSlot）。
-    const char* m_asmAnchorId = nullptr;
+    // 手动选中的弹种 id（nullptr = 自动模式）。指向注册表驻留字符串，进程级存活。
+    // ★ 语义 = "优先用这枚"：该弹打光会自动顺延到下一个够打的（见 pickSlot）。
+    const char* m_asmSelectedId = nullptr;
 };

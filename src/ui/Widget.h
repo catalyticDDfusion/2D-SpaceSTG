@@ -30,7 +30,7 @@ namespace SliderGeom {
     constexpr float T0_VALUE_DX    = 8.f;     // 数值距血条右缘
     constexpr float T0_VALUE_DY    = -22.f;   // 数值垂直（略高于血条上缘）
 
-    // type == 1（行内档，AmmoPanel 用）：标签在血条左侧同行，数值与标签近同基线
+    // type == 1（行内档）：标签在血条左侧同行，数值与标签近同基线
     constexpr float T1_LABEL_DX    = -65.f;   // 标签整体左移至血条外
     constexpr float T1_LABEL_DY    = -10.f;
     constexpr float T1_LIMIT_GAP   = 1.f;

@@ -114,13 +114,13 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     const float shipAng = angle * Const::PI / 180.f;   // 船头世界角 (与 armor 约定一致)
     const float tolRad  = m_fireAlignDeg * (Const::PI / 180.f);
 
-    // ── 0. 弹种切换（意图 → 状态）：全舰主炮统一切到下一个有弹的槽 ──
+    // ── 0. 弹种切换（意图 → 状态）：全舰主炮统一切到点名槽 ──
     // 与火控开关无关：可以在待机时先把弹种选好。
-    if (cmd.gun.cycleAmmo) {
-        for (auto& g : m_hardware.guns) g.selectNextSlot();
+    if (cmd.gun.selectSlot >= 0) {
+        for (auto& g : m_hardware.guns) g.selectSlot(cmd.gun.selectSlot);
     }
-    // 导弹选型同理：在对舰任务候选序上前进到下一个有弹的弹种（弹尽自动顺延）。
-    if (cmd.missile.cycleAmmo) m_hardware.cycleAsmAmmo();
+    // 导弹选型：点名切到指定弹种（由 ShipHardware 校验是否反舰候选 / 是否还有弹）。
+    if (cmd.missile.selectAmmoId) m_hardware.selectAsmAmmo(cmd.missile.selectAmmoId);
 
     // ── 1+2. 主炮瞄准/开火：火控开关关 → 待机(不 track, 炮保持相对静止) ──
     // 逐门炮各自解指向 → 多主炮(挂架偏移/弹速不同)提前量各自正确，无"只对中心那门对"偏差。

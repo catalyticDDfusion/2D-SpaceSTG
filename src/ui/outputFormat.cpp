@@ -88,20 +88,19 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
             return std::string(buf) + label;
         };
         if (isTime) {
-            // 时间专用阶梯 ★进制不规则：s→min 60、min→h 60、h→d 24、d→y 365
-            // （y = 365 d；未计闰年/儒略年 —— 要换口径直接改此表）
+            // 时间专用阶梯 ★进制不规则：s→min 60、min→h 60、h→d 24、d→y 365（未计闰年/儒略年）
             struct { double s; const char* l; } tbl[] = {
-                {1e-6,       "us"},   // 微秒
-                {1e-3,       "ms"},   // 毫秒
-                {1.0,        "s"},    // 秒
-                {60.0,       "min"},  // 分
-                {3600.0,     "h"},    // 时（60 min）
-                {86400.0,    "d"},    // 天（24 h）
-                {31536000.0, "y"},    // 年（365 d）
+                {1e-6,       "us"},
+                {1e-3,       "ms"},
+                {1.0,        "s"},
+                {60.0,       "min"},
+                {3600.0,     "h"},
+                {86400.0,    "d"},
+                {31536000.0, "y"},   // y = 365 d
             };
             for (int i = (int)(sizeof(tbl)/sizeof(tbl[0])) - 1; i >= 0; --i)
                 if (av >= tbl[i].s) return ladder(tbl[i].s, tbl[i].l);
-            return ladder(1.0, "s");   // 兜底（实际到不了：上面已按 us 下限归零）
+            return ladder(1.0, "s");   // 兜底（不可达：上面已按 us 下限归零）
         }
         if (isMass) {
             struct { double s; const char* l; } tbl[] = {

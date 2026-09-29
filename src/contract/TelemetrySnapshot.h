@@ -82,7 +82,8 @@ struct TelemetrySnapshot {
         const char* name     = "";        // 弹型名（如 "HVAR"）
         int         count    = 0;         // 该弹型当前余量
         int         capacity = 0;         // 该弹型装填量
-        bool        selected = false;     // 本帧对舰选型是否落在这一槽（选型按钮的显示真源）
+        bool        asmCandidate = false; // 是否声明了对舰任务（选型面板只列候选）
+        bool        selected = false;     // 本帧对舰选型是否落在这一槽（选型面板大条的真源）
     };
     std::vector<MissileTypeStatus> missiles;   // 每弹型一槽
 

@@ -182,11 +182,11 @@ void PlayerCmd::consumeUICommands(ShipCommand& cmd,
             cmd.reactor.active = true;
             cmd.reactor.mode   = ShipCommand::ReactorCmd::DEPRESS;
             break;
-        case UICommandType::GunAmmoNext:
-            cmd.gun.cycleAmmo = true;
+        case UICommandType::GunSelectSlot:
+            cmd.gun.selectSlot = uc.intParam;
             break;
-        case UICommandType::MissileAmmoNext:
-            cmd.missile.cycleAmmo = true;
+        case UICommandType::MissileSelectAmmo:
+            cmd.missile.selectAmmoId = uc.strParam;
             break;
         default:
             break;

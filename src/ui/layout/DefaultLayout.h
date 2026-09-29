@@ -16,9 +16,8 @@ namespace HUDLayout {
 // 车钟扇弧透明度已拆开独立控制，见 TelegraphLayout::TELEGRAPH_ARC_ALPHA。
 constexpr std::uint8_t HUD_WINDOW_ALPHA = 0;
 
-// ── 左上角：合并栏位面板（反应堆 / 运动学）──
-//   ★ 左侧一列为栏位项，右侧一列为当前栏位内容（纵向堆叠）。
-//   ★ 坐标 = 内容坐标（= 屏幕坐标 − 窗口拖动位移），与 HudWindow 内容渲染一致。
+// ── 左上角：合并栏位面板（反应堆 / 运动学）：左列栏位项、右列内容（纵向堆叠）──
+//   ★ 坐标为内容坐标（= 屏幕坐标 − 窗口拖动位移），与 HudWindow 内容渲染一致。
 constexpr float LEFT_READOUT_DY = 75.f; // 行高（滑条+标签整体堆叠间距）
 constexpr float LOGBAR_H = 16.f;        // 对数条高度（流率/功率/压强）
 constexpr float RKP_TAB_X = 40.f;       // 栏位项左缘
@@ -28,9 +27,8 @@ constexpr float RKP_TAB_DY = 46.f;      // 栏位项纵向间距
 constexpr float RKP_CONTENT_X = 150.f;  // 内容列左缘
 constexpr float RKP_TOP_Y = 74.f;       // 内容首行 y（使框顶紧贴窗口上缘 = 0）
 constexpr float RKP_CHART_GAP = 10.f;   // 图与图之间的间隙
-// 图之后接【滑条/对数条行】的间隙：滑条标签浮在条上方（SliderGeom::T0_LABEL_DY = -32），
-// 沿用图-图的小间隙会让标签压到图的图例上 ⇒ 必须另留这段。
-constexpr float RKP_CHART_ROW_GAP = 40.f;   // ≈ 32(标签偏移) + 8(呼吸)
+// 图后接【滑条/对数条行】的间隙（滑条标签浮在条上方，沿用图-图小间隙会压到图例）
+constexpr float RKP_CHART_ROW_GAP = 40.f;   // ≈ 32(T0_LABEL_DY) + 8
 constexpr float RKP_NUM_ROW_H = 26.f;   // 纯数字行高
 constexpr float RKP_NUM_LABEL_W = 84.f; // 数字行标签列宽（值自标签右缘起）
 constexpr float RKP_WIN_W = 620.f;      // 窗口内容基区宽（图表 + 右侧刻度数字 + 余量）
@@ -63,18 +61,6 @@ inline const sf::Color LOGBAR_LABEL(255, 255, 255,
                                     255); // 对数条标签（构造时赋值，不动态改）
 
 // ── 右上角：反应堆车钟（布局/手感常量见 layout/TelegraphLayout.h）──
-
-// ── 左侧第二列：弹药面板（行数由舰艇配置驱动，默认折叠）──
-constexpr float AMMO_LEFT_X =
-    520.f; // 弹药血条左锚定 x（标签在血条左侧，需留出空间）
-constexpr float AMMO_TOP_Y = 74.f;   // 面板顶部锚定 y（使框顶紧贴窗口上缘 = 0）
-constexpr float AMMO_ROW_GAP = 60.f; // 行距
-constexpr float AMMO_BAR_W = 140.f;  // 血条宽
-constexpr float AMMO_BAR_H = 10.f;   // 血条高
-// 主炮弹种切换按钮（贴在弹药面板基区下缘；位置由 GameUI 跟着行数算）
-constexpr float AMMO_BTN_W = 240.f;
-constexpr float AMMO_BTN_H = 32.f;
-constexpr float AMMO_BTN_GAP = 14.f;  // 与最后一行弹药的间距
 
 // ── 可折叠信息窗（HudWindow）──
 // 每个可拖拽信息框顶部有一条无装饰标题栏（仅标题文字 + 右侧斜切三角按钮），
@@ -236,3 +222,38 @@ constexpr float    LIST_GAP =  6.f;   // 列表底缘与预览面板上缘的间
 constexpr unsigned FONT     = 21;     // 字号（TextRender 默认 24）
 
 } // namespace DamagePreviewLayout
+// ============================================================
+// AmmoSelectLayout — 右下角：弹种切换 + 备弹显示（AmmoSelectWidget）
+// ============================================================
+// ★ 放在【损伤示意图左侧】：右缘距损伤图左缘 GAP_TO_DAMAGE，底边与损伤图同 BOTTOM_MARGIN。
+// ★ 每条 = 衬底（半透明）+ 填充 = 余量/容量；大条另带“数目/总数”与“比例%”两行文字。
+namespace AmmoSelectLayout {
+
+constexpr float WIDTH         = 360.f;  // 组件宽（= 条宽）
+constexpr float GAP_TO_DAMAGE = 24.f;   // 与损伤示意图左缘的间距
+constexpr float BOTTOM_MARGIN = 24.f;   // 底边距窗口下缘（与损伤示意图一致）
+constexpr float BIG_H         = 26.f;   // 大条高
+constexpr float SMALL_H       = 12.f;   // 小条高
+constexpr float LINE_H        = 22.f;   // 文字行高
+constexpr float TITLE_H       = 28.f;   // 组标题行高
+constexpr float BIG_GAP       = 10.f;   // 大条与小条行的间距
+constexpr float SMALL_GAP     = 12.f;   // 小条行与下一组的间距
+constexpr float GROUP_GAP     = 18.f;   // 组间距
+// 小条【并排一行，左对齐，hitbox 之间无空隙】：
+//   hitbox 宽 = min(组件宽 / 小条数, 组件宽 × SMALL_MAX_W_RATIO)   ← 1/3 上限加在【hitbox】上
+//   条宽     = hitbox 宽 × (1 − SMALL_SAFE_RATIO)（左缘贴 hitbox 左缘，右侧留安全余量）
+constexpr float SMALL_SAFE_RATIO  = 1.f / 8.f;  // 滑动条相对 hitbox 右侧留出的安全余量比例
+constexpr float SMALL_MAX_W_RATIO = 1.f / 3.f;  // 【hitbox】宽度上限（占组件宽的比例）
+constexpr unsigned TITLE_SIZE = 20;     // 组标题字号
+constexpr unsigned NAME_SIZE  = 18;     // 弹种名字号
+constexpr unsigned NUM_SIZE   = 16;     // 数目/比例字号
+
+inline const sf::Color TITLE_TEXT(150, 160, 180, 220);   // 组标题
+inline const sf::Color NAME_TEXT(255, 255, 255, 255);    // 弹种名
+inline const sf::Color NAME_HOVER(120, 200, 255, 255);   // 弹种名（悬停）
+inline const sf::Color NUM_TEXT(255, 255, 255, 196);     // 数目/总数、比例%
+inline const sf::Color BAR_BACKING(255, 255, 255, 30);   // 条衬底
+inline const sf::Color BAR_FILL(255, 255, 255, 120);     // 小条填充
+inline const sf::Color BAR_FILL_BIG(120, 200, 255, 170); // 大条填充（选中高亮）
+
+} // namespace AmmoSelectLayout

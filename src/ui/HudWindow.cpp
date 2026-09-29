@@ -94,8 +94,7 @@ void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
     const sf::Vector2i mp = sf::Mouse::getPosition(window);
     const sf::Vector2f mouse(static_cast<float>(mp.x), static_cast<float>(mp.y));
 
-    // 内容区事件优先（仅展开态）：内容坐标系 = 屏幕坐标 − 拖动位移（与 render 的 view 一致）。
-    // 栏位点击被消费后就不该再触发拖拽；折叠中不转发（内容已被裁掉）。
+    // 内容区事件优先（仅展开态）：内容坐标 = 屏幕 − 拖动位移（同 render 的 view）；消费后不再拖拽。
     if (m_contentSink && m_foldT < 0.5f && m_contentSink(event, mouse - m_offset))
         return;
 

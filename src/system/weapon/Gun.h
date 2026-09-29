@@ -25,10 +25,7 @@ public:
 
     // ── 弹药槽管理 ──
     int  addAmmoSlot(const AmmoType& type, int capacity);  // 返回 slot 索引
-    void selectSlot(int slot);        // 切换当前槽位
-    // 切到下一个【有弹】的槽（HUD 按钮的执行层入口）。
-    // 全部槽都空 → 原地不动（不把玩家卡在空槽上）；单槽/空炮 → 无操作。
-    void selectNextSlot();
+    void selectSlot(int slot);        // 切换当前槽位（HUD 备弹点名入口）
     int  currentSlot() const { return m_currentSlot; }
     int  getSlotCount() const { return static_cast<int>(m_slots.size()); }
 
@@ -140,20 +137,6 @@ inline int Gun::addAmmoSlot(const AmmoType& type, int capacity) {
 inline void Gun::selectSlot(int slot) {
     if (slot >= 0 && slot < static_cast<int>(m_slots.size()))
         m_currentSlot = slot;
-}
-
-// 下一个能开火的槽 = current 够打一发（与 tryFire 的判定同一口径）。
-// 一轮找不到 → 停在原槽（全空时报 "打不出去"，但不至于被困在某个槽上）。
-inline void Gun::selectNextSlot() {
-    const int n = static_cast<int>(m_slots.size());
-    if (n <= 1) return;
-    for (int k = 1; k <= n; ++k) {
-        const int i = (m_currentSlot + k) % n;
-        if (m_slots[i].current >= m_slots[i].ammoType.ammoPerShot) {
-            m_currentSlot = i;
-            return;
-        }
-    }
 }
 
 inline const AmmoType& Gun::getAmmoType(int slot) const {

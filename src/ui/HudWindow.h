@@ -25,9 +25,8 @@ public:
     /// 预设锁定态（默认构造即锁定）
     void setLocked(bool locked) { m_locked = locked; }
 
-    /// 内容区事件转发：展开态下，把鼠标事件换算到【内容坐标】（= 屏幕 − 拖动位移）后交给它。
-    /// 返回 true = 已消费（跳过折叠/锁/拖拽等自身处理）。放在窗口内的交互控件靠它拿到事件
-    /// （HudWindow 本身不收 CommandQueue，纯内部状态控件用它即可）。
+    /// 内容区事件转发：展开态下把鼠标事件换算到【内容坐标】（= 屏幕 − 拖动位移）交给它；
+    /// 返回 true = 已消费（跳过折叠/锁/拖拽）。供窗口内的交互控件使用。
     using ContentEventSink = std::function<bool(const sf::Event&, sf::Vector2f)>;
     void setContentEventSink(ContentEventSink sink) { m_contentSink = std::move(sink); }
 

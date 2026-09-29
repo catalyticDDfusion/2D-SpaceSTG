@@ -444,26 +444,28 @@ std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission missi
     return cands;
 }
 
-// 手动锚点在候选序里的下标；无锚点 / 锚点已不在（弹尽或已卸下）→ -1（退回首位）。
-int anchorIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
-                const char* anchorId) {
-    if (!anchorId) return -1;
+// 手动选中弹种在候选序里的下标；未选中 / 已不在候选（弹尽或已卸下）→ -1。
+int selectedIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
+                  const char* selectedId) {
+    if (!selectedId) return -1;
     for (int k = 0; k < static_cast<int>(cands.size()); ++k) {
         const AmmoCand& c = cands[k];
         const MissileAmmoType* a = mags[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
-        if (a && a->id && std::strcmp(a->id, anchorId) == 0) return k;
+        if (a && a->id && std::strcmp(a->id, selectedId) == 0) return k;
     }
     return -1;
 }
 
-// 在候选序上取"第一个够打的槽"的候选下标；全不够打 → -1。
+// 从"选中的那枚"起（含自身）取第一个够打的槽；未选中 → 从候选首位起（= 按优先级）。
+// 全都不够打 → -1。
 int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
-                       const char* anchorId, int need) {
+                       const char* selectedId, int need) {
     const int n = static_cast<int>(cands.size());
     if (n == 0) return -1;
-    const int cur = anchorIndex(cands, mags, anchorId);
+    const int cur = selectedIndex(cands, mags, selectedId);
+    const int start = (cur >= 0) ? cur : 0;
     for (int k = 0; k < n; ++k) {
-        const int idx = (cur + 1 + k) % n;
+        const int idx = (start + k) % n;
         const AmmoCand& c = cands[static_cast<size_t>(idx)];
         if (mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, need)) return idx;
     }
@@ -474,7 +476,7 @@ int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& 
 
 int ShipHardware::pickSlot(Mission mission, int need, MissileMagazine** outMag) {
     const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
-    const int k = pickCandidateIndex(cands, magazines, m_asmAnchorId, need);
+    const int k = pickCandidateIndex(cands, magazines, m_asmSelectedId, need);
     if (k < 0) return -1;
     const AmmoCand& c = cands[static_cast<size_t>(k)];
     if (outMag) *outMag = &magazines[static_cast<size_t>(c.magIdx)].mag;
@@ -483,26 +485,21 @@ int ShipHardware::pickSlot(Mission mission, int need, MissileMagazine** outMag) 
 
 const MissileAmmoType* ShipHardware::selectedAsmAmmo() const {
     const std::vector<AmmoCand> cands = collectCandidates(magazines, Mission::AntiShip);
-    const int k = pickCandidateIndex(cands, magazines, m_asmAnchorId, 1);
+    const int k = pickCandidateIndex(cands, magazines, m_asmSelectedId, 1);
     if (k < 0) return nullptr;
     const AmmoCand& c = cands[static_cast<size_t>(k)];
     return magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
 }
 
-void ShipHardware::cycleAsmAmmo() {
+void ShipHardware::selectAsmAmmo(const char* id) {
     const std::vector<AmmoCand> cands = collectCandidates(magazines, Mission::AntiShip);
-    const int n = static_cast<int>(cands.size());
-    if (n == 0) { m_asmAnchorId = nullptr; return; }
-
-    // 前进到下一个"有弹可发"的弹种；一轮找不到 → 停在原处（与 Gun::selectNextSlot 同口径）。
-    const int cur = anchorIndex(cands, magazines, m_asmAnchorId);
-    for (int k = 1; k <= n; ++k) {
-        const AmmoCand& c = cands[static_cast<size_t>((cur + k + n) % n)];
-        if (!magazines[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, 1)) continue;
-        const MissileAmmoType* a = magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
-        m_asmAnchorId = a ? a->id : nullptr;
-        return;
-    }
+    const int cur = selectedIndex(cands, magazines, id);
+    if (cur < 0) return;   // 不是反舰候选 → 忽略
+    const AmmoCand& c = cands[static_cast<size_t>(cur)];
+    // 空弹种不可选（否则"显示 == 点击"不成立：pickCandidateIndex 会顺延到别人）
+    if (!magazines[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, 1)) return;
+    const MissileAmmoType* a = magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+    m_asmSelectedId = a ? a->id : nullptr;
 }
 
 const Gun* ShipHardware::primaryGun() const {
