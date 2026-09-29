@@ -74,13 +74,25 @@ private:
     struct Slot { int group = -1, item = -1; sf::FloatRect rect; };
     struct ModeBtn { int group = -1; sf::FloatRect rect; };
 
+    // ── 文字槽：一处文字一个 renderer（按数据数量动态生成，之后不销毁、不复用）──
+    //   ★ 内容/字号/颜色没变 → 跳过 setText，保住已 shaping 的几何（否则每帧白重排）。
+    //   ★ 槽数只在【装配期】确定（guns / ciws / magazines 战斗中不增删）⇒ 下标稳定。
+    struct TextSlot {
+        TextRender  r;
+        std::string last;                       // 上次内容（相同则不动）
+        unsigned    size  = 0;                  // 上次字号
+        sf::Color   color = sf::Color::White;   // 上次颜色
+    };
+    static void growSlots(std::vector<TextSlot>& v, int n);   // 只增不减
+
     void layout();               // 依据数据算行位置（组件坐标：左上角 = 原点）
     void drawBar(sf::RenderWindow& window, float x, float y, float w, float h,
                  float ratio, sf::Color fill);
-    void drawText(sf::RenderWindow& window, const std::string& s, unsigned size,
-                  sf::Color color, float x, float cy, bool rightAlign);
-    void drawTextCentered(sf::RenderWindow& window, const std::string& s, unsigned size,
-                          sf::Color color, float cx, float cy);
+    // 写文字槽：有变化才落字；位置每帧按布局重设（只改 transform，不碰几何）
+    void writeSlot(TextSlot& s, unsigned size, sf::Color color, const char* str,
+                   float x, float cy, bool rightAlign);
+    void writeSlotCentered(TextSlot& s, unsigned size, sf::Color color,
+                           const char* str, float cx, float cy);
     int  slotAt(const sf::Vector2f& mouse) const;
     int  btnAt(const sf::Vector2f& mouse) const;
 
@@ -89,13 +101,20 @@ private:
     std::vector<Slot>    m_slots;
     std::vector<ModeBtn> m_btns;
 
+    // ── 文字槽（下标一律 = 组 / 项，与数据同键）──
+    std::vector<TextSlot>              m_titleText;   // [组] 组标题
+    std::vector<TextSlot>              m_bigName;     // [组] 大条名字行（左）
+    std::vector<TextSlot>              m_bigNum;      // [组] 大条 "n/cap" 行（右）
+    std::vector<TextSlot>              m_bigPct;      // [组] 大条 "%" 行（右）
+    std::vector<TextSlot>              m_btnText;     // [组] 模式按钮文字
+    std::vector<std::vector<TextSlot>> m_smallName;   // [组][项] 小条名字
+
     sf::Vector2f m_pos{0.f, 0.f};
     float m_width  = 0.f;
     float m_height = 0.f;
     int   m_hover    = -1;        // 悬停的小条（m_slots 下标）
     int   m_hoverBtn = -1;        // 悬停的模式按钮（m_btns 下标）
 
-    TextRender m_text;
     sf::RectangleShape m_backing;
     sf::RectangleShape m_fill;
 };

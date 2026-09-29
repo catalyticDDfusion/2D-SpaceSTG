@@ -2,13 +2,16 @@
 #include "Camera.h"
 #include "ScreenFlash.h"
 #include "FireControl.h"          // ★ 临时任务：敌方导弹瞄准框的处置配色数据源
+#include "../core/Body.h"                 // 右侧读数：读锁定目标的位姿/速度（Body 接口）
 #include "../core/Constants.h"            // Const::PI（小地图圆缘角度盘）
+#include "../ui/outputFormat.h"            // numFormat（小地图比例尺数值）
 #include "../levels/LevelSession.h"
 #include "../ui/layout/DefaultLayout.h"   // MinimapLayout / DamagePreviewLayout（HUD 常量与配色）
 #include "../system/armor/ArmorSystem.h"   // 损伤示意图：读甲片本地几何
 #include <SFML/System/Angle.hpp>          // sf::radians（小地图速度线段旋转）
 #include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
 #include <algorithm>                      // std::min / std::max（损伤示意图包围盒）
+#include <limits>                         // std::numeric_limits（读数"无解"用 inf）
 
 namespace {
 
@@ -209,6 +212,9 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     // 小地图：HUD 之上、准星之下（准星要压在一切之上）。走 uiView = 窗口像素空间。
     drawMinimap(window, world, camera.zoom());
 
+    // 小地图【右侧】的遥测读数（独立模块，见 drawReadout）。
+    drawReadout(window, world, fx.snap);
+
     drawLevelOverlay(window, level, fx);
 
     // 右下角损伤示意图：与主视图同渲染器、不同意图（全套换色、不压暗）。
@@ -263,7 +269,7 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
     m_minimapCircle.setRadius(R);
     m_minimapCircle.setOrigin({R, R});
     m_minimapCircle.setPosition(c);
-    m_minimapCircle.setFillColor(sf::Color::Transparent);
+    m_minimapCircle.setFillColor(BG);   // CRT 绿底（低 alpha）
     m_minimapCircle.setOutlineThickness(BORDER_THICK);
     m_minimapCircle.setOutlineColor(BORDER);
     window.draw(m_minimapCircle);
@@ -271,6 +277,78 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
     const sf::Vector2f selfPos = world.player->getPosition();
     const sf::Vector2f selfVel = world.player->getVelocity();
     const float lim = R - EDGE_PAD;
+
+    // ── 1b) 比例尺：等距同心环 + 最内环数值 ──
+    //     ① 环在【像素】上等距；② 间距对应一个 1-2-5-10 世界距离的阶梯值，缩放时按阶梯【跳变】；
+    //     ③ 步长：自最细档往上找，取【第一个"能塞下的环数 ≤ SCALE_MAX_RINGS"】的档
+    //       ⇒ 环数尽量多、绝不超上限；★ 超标是【换更粗一档尺度】的信号，不是拒绝绘制第 N+1 环。
+    //     ★ 只标【最内环】的数值（方位 = 东偏南 SCALE_LABEL_DEG）。
+    {
+        // 1-2-5-10 阶梯（世界米）：idx → 1,2,5,10,20,50,…（每十进制 1/2/5）
+        auto ladderWorld = [](int idx) -> double {
+            const double base = std::pow(10.0, idx / 3);
+            const int    m    = idx % 3;                 // 0→1, 1→2, 2→5
+            return base * (m == 0 ? 1.0 : (m == 1 ? 2.0 : 5.0));
+        };
+        // 世界距离 → 像素半径：与 toMap 同一映射。★ 不钳位 —— 超量程的环该【不画】
+        //（toMap 的"贴圆缘"是标记专用，照抄会让超量程的环叠在圆缘上且令下面的 break 永不生效）。
+        auto pxRadius = [&](double worldM) {
+            return static_cast<float>(lim * std::sqrt(worldM / static_cast<double>(rangeM)));
+        };
+
+        // 环数：该步长下"能塞进圆内"的环数（与绘制同一判据，边界不会不一致）
+        auto ringsFor = [&](float px) {
+            int c = 0;
+            for (int k = 1; k <= SCALE_MAX_RINGS + 1; ++k) {
+                if (px * static_cast<float>(k) > lim) break;
+                ++c;
+            }
+            return c;   // 返回 SCALE_MAX_RINGS+1 即"超标"→ 得换更粗的一档
+        };
+
+        // 步长：自最细档往上找，取【第一个"环数 ≤ 上限"】的档（= 环数尽量多，不超上限）。
+        // ★ 超标是【换下一档尺度】的信号，**不是**拒绝绘制第 N+1 个环。
+        int stepIdx = 0;
+        for (int i = 0; i < 40; ++i) {
+            if (ringsFor(pxRadius(ladderWorld(i))) <= SCALE_MAX_RINGS) { stepIdx = i; break; }
+        }
+        const double stepWorld = ladderWorld(stepIdx);
+        const float  stepPx    = pxRadius(stepWorld);
+
+        // 把该步长下塞得下的环全部画出（数量已由步长保证 ≤ 上限，不再截断）
+        for (int k = 1; ; ++k) {
+            const float r = stepPx * static_cast<float>(k);   // 像素等距
+            if (r > lim) break;
+            m_minimapRing.setRadius(r);
+            m_minimapRing.setOrigin({r, r});
+            m_minimapRing.setPosition(c);
+            m_minimapRing.setFillColor(sf::Color::Transparent);
+            m_minimapRing.setOutlineThickness(RING_THICK);
+            m_minimapRing.setOutlineColor(RING);
+            window.draw(m_minimapRing);
+        }
+
+        // 最内环的数值：固定标在【东偏南 SCALE_LABEL_DEG】
+        const float a = SCALE_LABEL_DEG * (Const::PI / 180.f);
+        m_minimapScaleText.setText(
+            outputFormat::numFormat(stepWorld, "m", outputFormat::Style::Prefix, 4));
+        m_minimapScaleText.setCharacterSize(SCALE_TEXT_SIZE);
+        m_minimapScaleText.setColor(RING_TEXT);
+        m_minimapScaleText.setCentered({c.x + std::cos(a) * stepPx, c.y + std::sin(a) * stepPx});
+        m_minimapScaleText.draw(window);
+    }
+
+    // ── 1c) 十字准线：贯穿圆心的水平/垂直基准线（同一条旋转 90° 复用）──
+    {
+        m_minimapCross.setSize({R * 2.f, CROSS_THICK});
+        m_minimapCross.setOrigin({R, CROSS_THICK * 0.5f});   // 左中点 = 圆心 ⇒ 旋转绕圆心、不偏心
+        m_minimapCross.setPosition(c);
+        m_minimapCross.setFillColor(CROSS);
+        m_minimapCross.setRotation(sf::radians(0.f));
+        window.draw(m_minimapCross);
+        m_minimapCross.setRotation(sf::radians(Const::PI / 2.f));
+        window.draw(m_minimapCross);
+    }
 
     // 世界 → 小地图屏幕偏移：径向【开根】，超出量程贴圆缘（保留方位）
     //   |结果| = lim × sqrt(min(dist / rangeM, 1))
@@ -354,6 +432,118 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
 
     // ── 4) 自己：恒在圆心，最后画 → 永远压在最上层 ──
     drawDiamond(c, SELF_COLOR);
+}
+
+// ============================================================
+// drawReadout — 小地图【右侧】的遥测读数（独立模块：直接 TextRender 到屏幕）
+// ============================================================
+// ★ 与小地图分开：这里的数据一半来自遥测快照（本舰加速度 / 引擎功率），一半来自
+//   火控的【锁定目标】（距离 / 相对速度 / 连线正交分解 / 最近点）；小地图一个都不用，
+//   小地图也不该反过来依赖这里的取数。两者只是【坐标挨着】。
+// ★ 无锁定目标 → 目标那 6 行整段不画（不是画成 inf）：没有目标就没有"目标参数"可言。
+//   其余无解才显示 inf：最近点【已过去】（时间） / 相对静止（时间） / 连线退化为零向量。
+
+void PlayingRenderer::drawReadout(sf::RenderWindow& window,
+                                  const BattleWorld& world,
+                                  const TelemetrySnapshot& snap) {
+    using namespace ReadoutLayout;
+    if (!world.player) return;
+
+    const sf::Vector2u ws = window.getSize();
+    if (ws.x == 0u || ws.y == 0u) return;
+
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+
+    // ── 本舰 ──
+    //   加速度：快照存的是 g（ShipPlayer 里 /9.8f），此处换回 m/s²。
+    //   引擎实际功率 = ½·T·Ve（喷射功率，同 PhysicsStep 喂给尾焰/伤害锥的 jetPower）。
+    const float accel_mps2 = snap.accel_gees * 9.8f;
+    const float power_W    = 0.5f * snap.thrust_N * snap.exhaustVel_mps;
+
+    // ── 锁定目标：连线(LOS)正交分解 ──
+    //   r = 目标 − 玩家（连线）；u = r/|r|；v_rel = 目标速度 − 玩家速度
+    //   接近速度 = −(v_rel·u)   （正 = 在接近，负 = 在拉开）
+    //   水平速度 = v_rel 垂直于连线的分量模长（恒 ≥ 0，与接近/拉开无关）
+    //   最近点：t = −(r·v_rel)/|v_rel|²；d = |r + v_rel·t|（垂直距离）
+    //   ★ t ≤ 0 ⇒ 最近点【已经过去】⇒ 按当前速度永远到不了 ⇒ 时间无解 = inf
+    //     （原来夹到 0 是错的：那等于谎称“最近点就是现在”）。
+    //   d 用【未夹】的 t 算 ⇒ 无论最近点在将来还是过去，它都是同一个几何量
+    //     （两轨迹最近能靠多近），恒有解；它回答的不是“能不能到”，而是“能靠多近”。
+    //   ★ 相对静止（|v_rel| ≈ 0）：距离恒定 → d 就是当前距离（有解），t 无解 → inf。
+    float dist_m = kInf, vrel_mps = kInf, closing_mps = kInf;
+    float lateral_mps = kInf, tCpa_s = kInf, dCpa_m = kInf;
+
+    // ★ 没锁定目标就【不显示目标参数】：本舰那 2 行照画，目标那 6 行整段不出。
+    const Body* tgt = world.player->fireControl().lockedShip();
+    if (tgt) {
+        const sf::Vector2f r  = tgt->getPosition() - world.player->getPosition();
+        const sf::Vector2f vr = tgt->getVelocity() - world.player->getVelocity();
+        const auto dot = [](const sf::Vector2f& a, const sf::Vector2f& b) {
+            return a.x * b.x + a.y * b.y;
+        };
+        dist_m   = std::hypot(r.x, r.y);
+        vrel_mps = std::hypot(vr.x, vr.y);
+
+        if (dist_m > 1e-3f) {                       // 连线为零向量时 u 无定义 → 保持 inf
+            const sf::Vector2f u = r / dist_m;
+            const float along = dot(vr, u);          // 沿连线分量（> 0 = 沿连线远离）
+            closing_mps = -along;
+            lateral_mps = std::sqrt(std::max(vrel_mps * vrel_mps - along * along, 0.f));
+        }
+        if (vrel_mps > 1e-3f) {
+            const float tRaw = -dot(r, vr) / (vrel_mps * vrel_mps);
+            if (tRaw > 0.f) tCpa_s = tRaw;          // t ≤ 0（已过去）→ 保持 inf = 无解
+            // 垂距：对【任意】tRaw 都成立（最近点在过/将来都是同一个几何量）
+            dCpa_m = std::hypot(r.x + vr.x * tRaw, r.y + vr.y * tRaw);
+        } else {
+            dCpa_m = dist_m;                         // 相对静止：距离恒定 ⇒ 最近点距离 = 当前距离
+        }
+    }
+
+    // 无解 → 只显示 inf，★ 不拼单位（单位已由行标签说明；numFormat 会给 inf 也拼上单位，
+    // 那样会印出 "infm"）。
+    const auto fmt = [](float v, const char* unit, outputFormat::Style st) {
+        if (!std::isfinite(v)) return std::string("inf");
+        return outputFormat::numFormat(v, unit, st);
+    };
+    const std::string values[ROW_COUNT] = {
+        fmt(accel_mps2,  "m/s²", outputFormat::Style::Prefix),
+        fmt(power_W,     "W",    outputFormat::Style::Prefix),
+        fmt(dist_m,      "m",    outputFormat::Style::Prefix),
+        fmt(vrel_mps,    "m/s",  outputFormat::Style::Prefix),
+        fmt(closing_mps, "m/s",  outputFormat::Style::Prefix),
+        fmt(lateral_mps, "m/s",  outputFormat::Style::Prefix),
+        fmt(tCpa_s,      "s",    outputFormat::Style::Prefix),
+        fmt(dCpa_m,      "m",    outputFormat::Style::Prefix),
+    };
+
+    // 首行上缘 = 小地图圆上缘（圆下缘 − 2R）；左缘 = 圆心 + 半径 + GAP_X。
+    const float x    = MinimapLayout::CX + MinimapLayout::R + GAP_X;
+    const float yTop = static_cast<float>(ws.y) - MinimapLayout::BOTTOM_MARGIN
+                     - 2.f * MinimapLayout::R;
+    const float xVal = x + LABEL_W;
+    const int   rows = tgt ? ROW_COUNT : ROW_SELF;
+
+    for (int i = 0; i < rows; ++i) {
+        const float cy = yTop + ROW_H * (static_cast<float>(i) + 0.5f);
+        ReadoutRow& row = m_readout[i];
+
+        // 字号/颜色/静态标签只写一次 —— 否则每帧 setCharacterSize 会把字形标记为待重整形
+        if (!row.init) {
+            row.label.setCharacterSize(FONT);
+            row.value.setCharacterSize(FONT);
+            row.label.setColor(LABEL);
+            row.value.setColor(VALUE);
+            row.label.setText(LABELS[i]);
+            row.init = true;
+        }
+
+        row.label.setLeftCentered({x, cy});
+        row.label.draw(window);
+        row.value.setText(values[i]);
+        row.value.setLeftCentered({xVal, cy});
+        row.value.draw(window);
+    }
 }
 
 // ============================================================

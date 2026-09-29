@@ -9,6 +9,7 @@
 #include "../ui/Ui.h"
 #include "../ui/LevelEndPanel.h"
 #include "../ui/Widget.h"            // TextRender
+#include "../ui/layout/DefaultLayout.h"   // ReadoutLayout（右侧遥测读数的行数 / 标签 / 配色）
 #include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/ConvexShape.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
@@ -86,6 +87,10 @@ private:
     // ★ world 收 const：只读实体状态（getPosition/getVelocity/isWreck），不写任何字段。
     // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
     void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
+    // 小地图【右侧】的遥测读数：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
+    // ★ 与小地图不是同一个模块：单独取数（快照 + 火控锁定目标）、单独绘制，只是坐标挨着。
+    void drawReadout(sf::RenderWindow& window, const BattleWorld& world,
+                     const TelemetrySnapshot& snap);
     // 右下角护甲/模块损伤示意图：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
     // ★ world 收 const：只读装甲状态（GetPlates / LocalToWorld），不写任何字段。
     // ★ 无背板/边框，直接叠在场景上。画完会留下【预览视图】——调用方随后自行还原 uiView。
@@ -108,14 +113,27 @@ private:
     //   符号对齐 aimBox：舰船/自己/残骸 = 实心菱形，导弹 = 实心三角，
     //   相对速度 = 无箭头线段。形状每帧重设（顶点随尺寸），靠位置+颜色复用。
     sf::CircleShape    m_minimapCircle;    // 圆缘（只描边，不填充）
+    sf::CircleShape    m_minimapRing;      // 比例尺同心环（只描边；逐环重设半径）
+    sf::RectangleShape m_minimapCross;     // 十字准线（同一条复用：水平原样、垂直转 90°）
+    TextRender         m_minimapScaleText; // 比例尺数值（只标最内环，方位东偏南）
     sf::ConvexShape    m_minimapDiamond;   // 实心菱形：舰船 / 自己 / 残骸
     sf::ConvexShape    m_minimapTriangle;  // 实心三角：导弹
     sf::RectangleShape m_minimapVelLine;   // 相对速度线段（无箭头）
 
+    // ── 小地图右侧的遥测读数（每行一对 TextRender）──
+    // ★ 每行【各自持有】label / value：文案与字号恒定 ⇒ 只首帧写一次，
+    //   之后每帧只重写会变的值。★ 同一个 TextRender 反复 setCharacterSize 会把整串字形
+    //   标记为待重整形（哪怕字号没变），8 行就是白烧 8 次 —— 这正是性能事故的成因，故按行拆分。
+    struct ReadoutRow {
+        TextRender label;
+        TextRender value;
+        bool       init = false;   // 字号/颜色/静态标签是否已写过
+    };
+    ReadoutRow m_readout[ReadoutLayout::ROW_COUNT];
+
     // ── 右下角损伤列表（每行两个对齐端，位置随行数变 ⇒ 不能用局部对象）──
     TextRender m_dmgName;    // 模块名（左对齐）
     TextRender m_dmgState;   // 状态词（右对齐）
-
     // ★ 不叠色层：黄(None)/青(Intercepted)两组敌弹框各画一次到此 RT（max 混合），
     //   再整体贴回 —— 同色重叠不叠 alpha。尺寸随窗口，见 drawWorldLayers。
     sf::RenderTexture  m_aimTex;

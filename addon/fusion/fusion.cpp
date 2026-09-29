@@ -51,13 +51,26 @@ double getSigmav_log10(ReactionType type, double temp_keV) {
 }
 
 // ============================================================
+// 逃逸孔口物理: 壅塞流到真空
+//   ṁ = C · A · P · √(γ·m̄ / (k_B·T))
+//   C = (2/(γ+1))^((γ+1)/(2(γ-1))),  γ=5/3 → C = (3/4)² = 0.5625
+// ============================================================
+namespace {
+constexpr double kEscapeGamma = 5.0 / 3.0;
+constexpr double kEscapeChoke = 0.5625;
+inline double escapeChokedMassFlow(double A, double P, double T_K, double m_avg) {
+    return kEscapeChoke * A * P * std::sqrt(kEscapeGamma * m_avg / (k_B * T_K));
+}
+}
+
+// ============================================================
 // Reacter 类实现
 // ============================================================
 
 Reacter::Reacter(double volume)
     : T_keV(0), P(0), V(volume)
     , nD(0), nT(0), nHe3(0), nHe4(0), np(0), nn(0), ne(0)
-    , a(0), b(1.0), a0(0), f_inj(1.0), f_esc(1.0)
+    , a(0), b(1.0), A_vent(0), a0(0), f_inj(1.0), f_esc(1.0)
     , target_T(15.0), target_P(100e6)
     , Kp_T(1.5), Ki_T(3.0), Kp_P(1.5), Ki_P(3.0)
     , err_T_int(0), err_P_int(0)
@@ -117,10 +130,15 @@ void Reacter::reacterCtrlTrigger(int mood) {
             err_T_int = 0; err_P_int = 0;
             break;
         case 2: // STEADY — PI 接管
+            // 已在稳态时(FLANK↔IDLE 只是改 goal)不重置执行器/积分：
+            // 否则 f_inj 从稳态值(FLANK 稳态 ~9)瞬间回 1 → 注入/逃逸(∝a)一起塌
+            // → 排热骤减 → 压强/温度过冲。(STARTUP→STEADY 仍会走重置, 因 a=b=0 起步)
+            if (mode != ReactorMode::STEADY) {
+                f_inj = 1.0; f_esc = 1.0;
+                a = a0; b = 1.0;
+                err_T_int = 0; err_P_int = 0;
+            }
             mode = ReactorMode::STEADY;
-            f_inj = 1.0; f_esc = 1.0;
-            a = a0; b = 1.0;
-            err_T_int = 0; err_P_int = 0;
             break;
         case 3: // DEPRESS — 紧急泄压 dump (a=0, b开大, 不留控制)
             mode = ReactorMode::DEPRESS;
@@ -207,7 +225,15 @@ void Reacter::reacterForward(double dt) {
     // DEPRESS 模式: 注入=0 但逃逸用缓存的切换前注入率驱动, 避免 a×b=0 锁死
     double a_esc = (mode == ReactorMode::DEPRESS) ? a_esc_ref : a;
     double a_total_esc = a_esc * b;
-    mass_flow_esc = a_total_esc * V;
+
+    // —— 逃逸途径 = 真实壅塞孔口 ——
+    // 控制量(a_esc·b·V)给出的目标逃逸质量流, 反解成等效孔面积 A_vent,
+    // 再按真实孔口流率公式回算 mass_flow_esc。与旧实现数值一致(不改物理),
+    // 只是把“虚拟倍率 b”落成“有物理意义的孔面积”, 供后续把 b 直接当阀门开度。
+    double mDot_target = a_total_esc * V;
+    double fluxDenom   = kEscapeChoke * P * std::sqrt(kEscapeGamma * sum_w / (k_B * T_K));
+    A_vent        = (fluxDenom > 0.0) ? mDot_target / fluxDenom : 0.0;
+    mass_flow_esc = escapeChokedMassFlow(A_vent, P, T_K, sum_w);
     mass_flow_inj = a * V;
 
     double m_esc_D   = a_total_esc * w_D;

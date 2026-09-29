@@ -33,6 +33,17 @@ void Bullet::ApplyPenetration(float exitLength_m, float plateDensity) {
     m_length = newLength;
 }
 
+// 曳光参考系同步（每 tick 由世界层对着观察者=玩家调用一次）。
+// ★ 首次调用把构造预填的【世界坐标】past 整体转为【相对坐标】；此后只换参考原点、
+//   不再动 past —— 旧段因而固定在观察者参考系里, 呈曝光痕而非世界划痕。
+void Bullet::setTrailOrigin(sf::Vector2f ref) {
+    if (!m_trailInit) {
+        for (auto& p : past) p -= ref;
+        m_trailInit = true;
+    }
+    m_trailRef = ref;
+}
+
 // 命中定格：位置当场写入（物理阶段）—— 命中帧就能画在命中点上。
 void Bullet::Kill(sf::Vector2f deathWorldPos) {
     m_dying = true;
@@ -68,7 +79,7 @@ void Bullet::addBloom(BloomRenderer& bloom) const {
     sf::Vector2f pts[5];  pts[0] = position;
     std::uint8_t alpha[5]; alpha[0] = static_cast<std::uint8_t>(255.f * headLevel);
     for (int i = 1; i < 5; ++i) {
-        pts[i] = past[i - 1];
+        pts[i] = past[i - 1] + m_trailRef;   // 相对偏移 → 世界坐标（加回观察者原点）
         alpha[i] = static_cast<std::uint8_t>(255.f * headLevel * w[i]);
     }
     bloom.addBatchedRibbon(pts, alpha, m_color, m_tracerWidth);

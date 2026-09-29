@@ -12,7 +12,7 @@ float randomFloat() {
 
 void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color) {
     // ★ 全局数量上限：爆炸/烧蚀同时爆发时防止 vector 无限增长
-    static const size_t kMaxParticles = 2000;
+    static const size_t kMaxParticles = 10000;
 
     // 基准角度
     float baseAngle = std::atan2(direction.y, direction.x);

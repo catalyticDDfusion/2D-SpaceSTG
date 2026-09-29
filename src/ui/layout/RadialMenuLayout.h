@@ -1,5 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
+#include "CommonLayout.h"   // 跨页共用色（PLAYER_BLUE）
 
 // ============================================================
 // RadialMenuLayout — 放射式转盘菜单（主菜单）布局 / 手感常量
@@ -39,7 +40,7 @@ constexpr float BASE_PAD_DEG = 100.f;   // 两端各外延的角度
 
 inline const sf::Color ITEM_NORMAL(180, 190, 210, 170); // 普通项
 inline const sf::Color ITEM_HL(255, 255, 255, 255);     // 选中项
-inline const sf::Color ACCENT(120, 200, 255, 255);      // 强调
+inline const sf::Color ACCENT(CommonLayout::playerBlueAlpha(255)); // 强调 = 玩家蓝
 inline const sf::Color BASE(26, 30, 36, 215);           // 深灰底部环带
 
 } // namespace RadialMenuLayout

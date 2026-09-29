@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/Graphics.hpp>
 #include <cstdint>
+#include "CommonLayout.h"   // 跨页共用色（PLAYER_BLUE）
 
 // ============================================================
 // DefaultLayout — 布局常量
@@ -35,7 +36,7 @@ constexpr float RKP_WIN_W = 620.f;      // 窗口内容基区宽（图表 + 右�
 // 栏位项（无底色）三态文字色：常态暗、悬浮亮、展开高亮
 inline const sf::Color RKP_TAB_IDLE_TEXT(150, 160, 180, 220);
 inline const sf::Color RKP_TAB_HOVER_TEXT(255, 255, 255, 255);
-inline const sf::Color RKP_TAB_ACTIVE_TEXT(120, 200, 255, 255);
+inline const sf::Color RKP_TAB_ACTIVE_TEXT(CommonLayout::playerBlueAlpha(255));   // 展开高亮 = 玩家蓝
 
 // ── 横向血条尺寸（左上合并栏位面板的滑条用）──
 constexpr float SLIDER_BAR_W = 240.f;  // 血条宽
@@ -136,7 +137,7 @@ inline const sf::Color TEXT_OK(80, 255, 120, 255);
 //     导弹               = 三角（敌方黄 / 我方绿，同 enemyMissileAimBox / playerMissileBox）
 //     相对速度           = 无箭头线段（**与所属标记同色**）
 //   小地图空间有限 ⇒ 一律【实心】，不画空心轮廓（那需要线宽，更吃空间）。
-// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角、比例尺。
+// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角。（比例尺已改为同心环，见下方常量）
 namespace MinimapLayout {
 
 // ────────────────────────────────────────────────────────────
@@ -165,6 +166,17 @@ constexpr float CX = HUDLayout::VSLIDER_X0 + 2.f * HUDLayout::VSLIDER_BAR_W
 
 constexpr float BORDER_THICK = 3.f;     // 圆缘线宽（两个旋钮都不跟，见上）
 
+// ── 比例尺：等距同心环 + 最内环数值（2026-09-29）──
+//   ① 环在【像素】上等距；② 间距对应一个【1-2-5-10 世界距离】的阶梯值，缩放时按阶梯【跳变】；
+//   ③ 步长取"能塞下的环数 ≤ SCALE_MAX_RINGS 的最细一档" ⇒ 环数尽量多、绝不超上限；
+//   ④ 只【最内环】标数值（numFormat(v,"m",Prefix)），方位固定 = 东偏南 SCALE_LABEL_DEG。
+//   ★ 与标记同一映射 ⇒ 第 k 环像素半径 = k × 最内环半径，故其世界距离 = k² × 标注值。
+// ★ 上限是【换档信号】：能塞下的环数超过它 → 步长跳到更粗的阶梯档，**不是**拒绝绘制第 N+1 环。
+constexpr int   SCALE_MAX_RINGS  = 4;      // 环数上限（超过则换更粗的尺度）
+constexpr float SCALE_LABEL_DEG  = 30.f;   // 数值方位：东偏南 30°（0°=+x；屏幕 y 向下 = 南）
+constexpr float RING_THICK       = 2.f;    // 环线宽（不跟旋钮，理由同圆缘）
+constexpr unsigned SCALE_TEXT_SIZE = 16;   // 比例尺文字字号
+
 // 量程 = 主视图可见半对角线 × 本系数。★ 这是【距离尺度】不是【尺寸】，两个旋钮都不影响它。
 // 改这一个数就能整体调远近（5 = 视野半径的 5 倍，即面积的 25 倍）。
 constexpr float MINIMAP_RANGE_FACTOR = 5.f;
@@ -185,15 +197,57 @@ constexpr float VEL_START_PX = 7.f * MARKER_SCALE;    // 线段起点距标记�
 // 不会因为"线短到看不见"而在小地图上消失。
 constexpr float VEL_DEADZONE_MPS = 2.f;
 
-// ── 配色（一律对齐 aimBox 的基色）──
-inline const sf::Color BORDER(200, 210, 225, 90);        // 圆缘
-inline const sf::Color SELF_COLOR(51, 153, 255, 235);    // 自己（蓝，同 playerBox）
+// ── 配色 ──
+// ★ 小地图仪表盘（圆底 / 圆缘 / 比例环 / 比例数值）一律走同一个绿 (90,219,120) = #5ADB78
+//   —— 同一色相，各处只有 alpha 不同（用户定 2026-09-29）。
+//   ★ 标记配色（自己/敌/残骸/导弹）仍对齐 aimBox，不在此列。
+inline const sf::Color CRT_GREEN(90, 219, 120);
+inline sf::Color crtGreen(std::uint8_t a) {
+    return sf::Color(CRT_GREEN.r, CRT_GREEN.g, CRT_GREEN.b, a);
+}
+inline const sf::Color BG(crtGreen(30));          // 圆内底色（低 alpha，不遮标记）
+inline const sf::Color BORDER(crtGreen(255));     // 圆缘（100% alpha）
+inline const sf::Color RING(crtGreen(90));        // 比例尺同心环
+inline const sf::Color RING_TEXT(crtGreen(235));  // 比例尺数值文字
+// 十字准线（贯穿圆心的水平/垂直基准线）：比比例环再淡一点 —— 它贯穿整幅图，别抢标记
+constexpr float        CROSS_THICK = 2.f;   // 线宽（不跟旋钮，理由同圆缘）
+constexpr std::uint8_t CROSS_ALPHA = 60;
+inline const sf::Color CROSS(crtGreen(CROSS_ALPHA));
+inline const sf::Color SELF_COLOR(51, 153, 255, 235);    // 自己（蓝，同 playerBox = CommonLayout::PLAYER_BLUE）
 inline const sf::Color ENEMY_COLOR(255, 0, 0, 235);      // 敌舰（红，同 enemyAimBox）
 inline const sf::Color WRECK_COLOR(255, 255, 255, 200);  // 残骸（白，同 debrisBox）
 inline const sf::Color MISSILE_ENEMY(255, 255, 0, 235);  // 敌导弹（黄，同 enemyMissileAimBox 基色）
 inline const sf::Color MISSILE_ALLY(0, 200, 0, 235);     // 我方导弹（绿，同 playerMissileBox）
 
 } // namespace MinimapLayout
+
+// ============================================================
+// ReadoutLayout — 小地图右侧的遥测读数（★ 与小地图【不是同一个模块】）
+// ============================================================
+// ★ 只画文字（每行 = 标签 + 值），直接 TextRender 到屏幕：无背板 / 无边框 / 无交互。
+//   取数也独立 —— 一半来自遥测快照（本舰），一半来自火控的锁定目标，小地图一个都不用。
+// ★ 位置【跟小地图走】：左缘 = 圆心 x + 圆半径 + GAP_X，首行上缘 = 圆上缘。
+// ★ 增删行 = 改 ROW_COUNT + LABELS + 绘制处的取值列表，布局自己排。
+namespace ReadoutLayout {
+
+constexpr int      ROW_COUNT = 8;      // ★ 行数（须与 LABELS 长度一致）
+constexpr int      ROW_SELF  = 2;      // 前 2 行 = 本舰（无锁定目标时【只画这 2 行】）
+constexpr float    GAP_X     = 24.f;   // 与小地图圆【右缘】的横向间隔
+constexpr float    ROW_H     = 28.f;   // 行高（须 ≥ FONT × 字形高比，否则叠行）
+constexpr float    LABEL_W   = 120.f;  // 标签列宽（值自标签右缘起，两端都左对齐）
+constexpr unsigned FONT      = 20;     // 字号（TextRender 默认 24）
+
+// 行序：0-1 = 本舰（加速度 / 引擎功率）；2+ = 锁定目标的运动学（连线正交分解）
+inline const char* const LABELS[ROW_COUNT] = {
+    "加速度", "引擎功率", "目标距离", "相对速度",
+    "接近速度", "水平速度", "最近点时间", "最近点距离",
+};
+
+// 配色：沿用雷达绿（它就在小地图右边 ⇒ 视觉上属于同一块仪表盘）；值比标签亮
+inline const sf::Color LABEL(MinimapLayout::crtGreen(150));
+inline const sf::Color VALUE(MinimapLayout::crtGreen(235));
+
+} // namespace ReadoutLayout
 
 // ============================================================
 // DamagePreviewLayout — 右下角护甲/模块损伤示意图
@@ -268,10 +322,10 @@ constexpr unsigned MODE_SIZE  = 15;     // 模式按钮字号
 
 inline const sf::Color TITLE_TEXT(150, 160, 180, 220);   // 组标题
 inline const sf::Color NAME_TEXT(255, 255, 255, 255);    // 弹种名
-inline const sf::Color NAME_HOVER(120, 200, 255, 255);   // 弹种名（悬停）
+inline const sf::Color NAME_HOVER(CommonLayout::playerBlueAlpha(255));   // 弹种名（悬停）= 玩家蓝
 inline const sf::Color NUM_TEXT(255, 255, 255, 196);     // 数目/总数、比例%
 inline const sf::Color BAR_BACKING(255, 255, 255, 30);   // 条衬底
 inline const sf::Color BAR_FILL(255, 255, 255, 120);     // 小条填充
-inline const sf::Color BAR_FILL_BIG(120, 200, 255, 170); // 大条填充（选中高亮）
+inline const sf::Color BAR_FILL_BIG(CommonLayout::playerBlueAlpha(170)); // 大条填充（选中高亮）= 玩家蓝
 
 } // namespace AmmoSelectLayout

@@ -40,7 +40,7 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     // 压强：值/单位都传【基单位】（numFormat 自带 SI 前缀）
     m_pressure.addSeries(
         [](const TelemetrySnapshot& s) { return s.reactorPressure_MPa * 1e6f; },
-        sf::Color(120, 200, 255), "PRES", "Pa");
+        CommonLayout::playerBlueAlpha(255), "PRES", "Pa");
 
     m_tabText.setCharacterSize(SliderText::LABEL_SIZE);   // 与滑动条标签同字号
     m_numLabel.setCharacterSize(18);

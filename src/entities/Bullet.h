@@ -20,6 +20,10 @@ public:
     // 帧末运动学推进：曳光历史 + 位置 + 寿命（本类唯一的位姿写点）
     void updateKinematics(float deltaTime);
 
+    // 曳光参考原点 = 观察者（玩家）位姿：曳光是相机曝光效果，不是弹丸的世界系划痕。
+    // 每 tick 由世界层同步一次；本帧的 Kill / render / updateKinematics 共用同一原点。
+    void setTrailOrigin(sf::Vector2f ref);
+
     // --- 光晕 ---
     void addBloom(BloomRenderer& bloom) const;
 
@@ -61,14 +65,17 @@ public:
     bool active = true;
 
 private:
-    // 把 p 压进历史头部(past[0]=最新), 整体后移、最旧顶出
+    // 把 p 压进历史头部(past[0]=最新), 整体后移、最旧顶出。
+    // ★ 存的是【相对 m_trailRef】的偏移 —— 曳光钉在观察者参考系里, 不是世界划痕。
     void pushPast(sf::Vector2f p) {
         for (int i = 3; i > 0; --i) past[i] = past[i - 1];
-        past[0] = p;
+        past[0] = p - m_trailRef;
     }
 
     sf::Vector2f position;
-    sf::Vector2f past[4];            // 近 4 格历史坐标 (past[0]最近), 曳光用
+    sf::Vector2f past[4];            // 近 4 格历史【相对 m_trailRef 的偏移】(past[0]最近), 曳光用
+    sf::Vector2f m_trailRef{0.f, 0.f};   // 曳光参考原点（观察者=玩家位姿, 世界系）
+    bool         m_trailInit = false;    // past 是否已由世界坐标转成相对坐标（首次同步后置真）
     sf::Vector2f velocity;
     sf::Color  m_color;              // 弹体颜色 (曳光用)
     const Material* m_material;

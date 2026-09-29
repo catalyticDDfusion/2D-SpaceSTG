@@ -124,6 +124,10 @@ private:
     float afterburner = 0.f;
     float deutRemain, h2oRemain;
     float cachedThrust = 0.f;
+    // 目标压强的实际施加值(Pa): COMBAT 直接跟油门, 切出到 STANDBY 时按限速向下缓降
+    double m_goalPressure = 10e6;
+    // 目标温度的实际施加值(keV): 前馈抬/降温后再按 kTempSlewRate 限速(阻尼, 防压强峰值)
+    double m_goalTemp = 20.0;
 
     EngineTelemetry telemetry;
 

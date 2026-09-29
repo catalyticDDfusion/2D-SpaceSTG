@@ -1,6 +1,7 @@
 #include "SettingsState.h"
 #include "Utility.h"
 #include "GameSettings.h"
+#include "../ui/layout/CommonLayout.h"   // PLAYER_BLUE（旋钮色）
 #include "../world/music.h"     // MusicPlayer（背景音乐总开关）
 #include <algorithm>
 #include <cstdio>
@@ -46,7 +47,7 @@ SettingsState::SettingsState()
     m_track.setFillColor(sf::Color(80, 90, 110, 220));
 
     m_knob.setSize(sf::Vector2f(kKnobW, kKnobH));
-    m_knob.setFillColor(sf::Color(120, 200, 255, 255));
+    m_knob.setFillColor(CommonLayout::playerBlueAlpha(255));
 
     m_lookValue.setCharacterSize(24);
     m_lookValue.setColor(sf::Color::White);

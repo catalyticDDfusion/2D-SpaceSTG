@@ -440,7 +440,7 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
     const float spanAbs = (m_brakeSweepDeg < 0.f) ? -m_brakeSweepDeg : m_brakeSweepDeg;
 
     // 环形扇区：从 startDeg 沿 dirSign 张开 spanDeg；alpha 由 a0 线性到 a1（a0==a1 → 恒定）
-    auto drawSector = [&](float startDeg, float spanDeg, int a0, int a1) {
+    auto drawSector = [&](float startDeg , float spanDeg, int a0, int a1) {
         const float rIn  = radius * kSectorInnerScale;
         const float rOut = radius * kSectorOuterScale;
         auto polar = [&](float angDeg, float r) {
@@ -450,7 +450,6 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
         auto alphaAt = [&](float t) {
             return static_cast<std::uint8_t>(a0 + (a1 - a0) * t);
         };
-
         sf::VertexArray fan(sf::PrimitiveType::Triangles, kSectorSegs * 6);
         for (int i = 0; i < kSectorSegs; ++i) {
             const float t0 = static_cast<float>(i) / kSectorSegs;
@@ -474,10 +473,15 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
         window.draw(fan);
     };
 
+    //   起点统一"往回"半个窄扇形宽（2°）：窄扇形便【对称】跨在船头两侧。
+    //   ★ ω 在 0 附近抖动时 dirSign 会翻号；起点若钉死在船头，窄扇形会左右甩 4°（跳动）。
+    //   ★ 两支共用同一回退量 ⇒ 跨 4° 阈值时几何连续（起点同为 h∓2°，终点同落 h±2°）。
+    const float startDeg = heading - dirSign * (kSectorNarrowDeg * 0.5f);
+
     if (spanAbs < kSectorNarrowDeg)
-        drawSector(heading, kSectorNarrowDeg, kSectorAlphaStart, kSectorAlphaStart);  // 窄扇形（兼作指向）
+        drawSector(startDeg, kSectorNarrowDeg, kSectorAlphaStart, kSectorAlphaStart);  // 窄扇形（对称，兼作指向）
     else
-        drawSector(heading, spanAbs, kSectorAlphaStart, kSectorAlphaEnd);            // 渐变近程扇形
+        drawSector(startDeg, spanAbs, kSectorAlphaStart, kSectorAlphaEnd);             // 渐变近程扇形
 
     // 终点棒：仅当 1 s 内转不到终点时才画（转得到 → 扇形已覆盖终点，再画是重复）
     if (m_showEndLine)

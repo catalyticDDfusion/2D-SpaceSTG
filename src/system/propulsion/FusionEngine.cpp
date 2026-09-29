@@ -28,6 +28,7 @@ FusionEngine::FusionEngine()
     , expansionRatio(EXPANSION)
     , deutCapacity(50000.f), h2oCapacity(450000.f)
     , deutRemain(50000.f), h2oRemain(450000.f)
+    , m_goalPressure(P_STANDBY)
     , telemetry()
 {}
 
@@ -125,12 +126,49 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
         afterburner = 0.f;
     }
 
-    // --- 1. 按模式设 goal_P ---
-    double goalP = P_STANDBY;   // STARTUP / STANDBY 固定
+    // --- 1. 按模式设指令压强 goal_P, 并按压降/升压速率前馈平衡温度 ---
+    //   降压(速率<0): 抬温 ΔT = 0.25×速率(keV 每 MPa/s) —— 给聚变自加热留余量、远离冷阱
+    //   升压(速率>0): 降温 ΔT = (1/8)×速率, 下限 8 keV —— 抑制升压时的聚变过热(保守)
+    //   仅 COMBAT/STANDBY(开环) 参与; STARTUP(闭口自持爬升)/DEPRESS 不参与。
+    const double prevGoal = m_goalPressure;
+    double goalP;
     if (mode == EngineMode::COMBAT) {
-        goalP = static_cast<double>(throttleToGoalP(throttle));
+        m_goalPressure = static_cast<double>(throttleToGoalP(throttle));  // Z/X 已限速
+    } else if (mode == EngineMode::STANDBY) {
+        constexpr double kGoalPDownRate = 300e6;   // Pa/s = 300 MPa/s
+        if (m_goalPressure > P_STANDBY)
+            m_goalPressure = std::max(P_STANDBY, m_goalPressure - kGoalPDownRate * static_cast<double>(dt));
+        else
+            m_goalPressure = P_STANDBY;
+    } else {
+        m_goalPressure = P_STANDBY;   // STARTUP / DEPRESS: 固定目标, 不参与前馈
     }
-    reactor->reacterSetGoal(T_OPT, goalP);
+    goalP = m_goalPressure;
+
+    double goalT = T_OPT;
+    if (mode == EngineMode::COMBAT || mode == EngineMode::STANDBY) {
+        // 指令压强变化速率(MPa/s, 有符号), 限幅到 Z/X 油门能产生的最大速率, 防模式切换的帧级跳变
+        double rate_MPa_s = std::clamp((m_goalPressure - prevGoal) / static_cast<double>(dt) / 1e6,
+                                       -200.0, 200.0);
+        constexpr double kDescendFeed = 1.f;      // 压降抬温系数 (keV 每 MPa/s)
+        constexpr double kRiseFeed    = 1.0 / 4.0; // 升压降温系数
+        constexpr double kRiseFloor_keV = 8.0;     // 升压降温下限
+        if (rate_MPa_s < 0.0) {
+            goalT = T_OPT + kDescendFeed * (-rate_MPa_s);
+        } else if (rate_MPa_s > 0.0) {
+            goalT = std::max(kRiseFloor_keV, T_OPT - kRiseFeed * rate_MPa_s);
+        }
+        // —— 温度目标变化速率阻尼(升/降温都限速) ——
+        // 防止前馈抬温过快 → T 环猛砍注入 → 聚变把压强顶出峰值。
+        // 实测 150MPa/s/kDesc=1.5: 不限→峰值145%; 限 50keV/s → 100%(T 20..25.4)。
+        // 但别限太死(≤20keV/s 时前馈到得太晚 → 降压先把 T 抽到冷阱 → 反而崩)。
+        constexpr double kTempSlewRate = 150.0;   // keV/s
+        double dTmax = kTempSlewRate * static_cast<double>(dt);
+        m_goalTemp += std::clamp(goalT - m_goalTemp, -dTmax, dTmax);
+    } else {
+        m_goalTemp = T_OPT;   // STARTUP(闭循环自持爬升)/DEPRESS: 直通, 不受阻尼
+    }
+    reactor->reacterSetGoal(m_goalTemp, goalP);
 
     // --- 2. 注水: w = P_esc / E_H2O, flow = afterburner² × w ---
     float waterFlow = 0.f;

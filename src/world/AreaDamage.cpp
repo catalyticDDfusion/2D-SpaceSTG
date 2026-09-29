@@ -53,19 +53,19 @@ AngleSweep& angleSweep() {
 // 烧蚀粒子：AbsorbEvent（哪片甲吸收了多少）→ ParticleSystem::emit
 // ============================================================
 //   sim 只报告“哪片甲吸收了 absorbed_J”，这里负责把它变成画面。
-//   数量抖动保留原算式（期望值 nP = E×1e-5，小数部分按概率补 1，上限 30）。
+//   数量抖动保留原算式（期望值 nP = E×1e-6，小数部分按概率补 1，上限 5）。
 void emitAblationParticles(ParticleSystem& ps, const NukeDamage::AbsorbEvent* evs,
                            int nEv, sf::Vector2f rayOrigin, sf::Vector2f enemyVel) {
     for (int e = 0; e < nEv; ++e) {
         const NukeDamage::AbsorbEvent& ev = evs[e];
         if (ev.plateLength_m <= 0.f) continue;   // 退化甲片：原逻辑即不发粒子
 
-        float pExpect = ev.absorbed_J * 1e-5f;
+        float pExpect = ev.absorbed_J * 1e-6f;
         int nP = static_cast<int>(pExpect);
         float frac = pExpect - static_cast<float>(nP);
         if (frac > 0.f && static_cast<float>(rand()) / static_cast<float>(RAND_MAX) < frac)
             nP += 1;
-        if (nP > 30) nP = 30;
+        if (nP > 5) nP = 5;
         if (nP <= 0) continue;
 
         // 粒子方向: 顺尾焰流飞走 (远离喷口)

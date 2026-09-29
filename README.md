@@ -428,7 +428,7 @@ FluidSystem (全舰流体分配)
 
 - **逐源** (glow.frag): 大光源（引擎尾焰）— Cauchy长尾, 白核→淡紫
 - **批量点** (batch_blur.frag): 数百小光源（曳光弹）— RT+3×3 Cauchy模糊
-- **批量线**: 曳光弹拖尾 — `past[4]` 世界坐标历史点连线（宽度由弹丸半径推导）
+- **批量线**: 曳光弹拖尾 — `past[4]` 相对观察者(玩家)坐标历史点连线（宽度由弹丸半径推导）
 
 ### 粒子系统（ParticleSystem / Effects）
 
@@ -634,7 +634,7 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 - [x] **射线密度对齐核弹** — 尾焰与 `ComputeRayFan` 同源（弧间距 = 甲片标准长/8，按最远甲片 8 点定标），采样数随距离有界（~130~240）；此前用"平均甲片宽/4"，比核弹密 8.75×
 - [ ] **发布检查项**：`ui/MainMenuPage.cpp` 的 `ENABLE_SHIP_EDITOR_UI` 改回 0（现为 1 = 开发期开放编辑器入口）
 - [x] **Bloom泛光** — 通用BloomRenderer替代旧Gaussian blur管线
-- [x] **曳光弹** — Bullet 自声明光晕 + `past[4]` 世界坐标历史点连线拖尾（宽度由弹丸半径推导）
+- [x] **曳光弹** — Bullet 自声明光晕 + `past[4]` 相对观察者(玩家)坐标历史点连线拖尾（宽度由弹丸半径推导）
 - [x] **烧蚀视觉** — ExhaustImpingement (exhaust_impinge.frag)，能流→亮度+动压→长度
 - [x] **Cmd/Entity分层** — 输入/AI→ShipCommand→Entity→TelemetrySnapshot单向数据流
 - [x] **状态机重写** — 栈式StateMachine+延迟执行+透明状态(Paused/Settings浮层)

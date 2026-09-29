@@ -65,6 +65,7 @@ public:
     // --- 控制参数 ---
     double a;            // 实际注入率 (kg/m^3/s) = a0 * f_inj
     double b;            // 实际溢出比 = f_esc
+    double A_vent;       // 当前逃逸对应的真实壅塞孔面积 (m²), 由 b 反解(行为不变)
     double a0;           // 初始注入率, 固定基准
     double f_inj;        // 注入控制因子
     double f_esc;        // 逃逸控制因子

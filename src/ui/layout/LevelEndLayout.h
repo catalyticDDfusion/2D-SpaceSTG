@@ -1,5 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
+#include "CommonLayout.h"   // 跨页共用色（PLAYER_BLUE）
 
 // ============================================================
 // LevelEndLayout — 关卡结算面板布局 / 配色（右下角大斜切 + 分层文字）
@@ -40,7 +41,7 @@ inline const sf::Color WEDGE_INNER(66, 72, 82, 235);   // 楔形内层（主体�
 inline const sf::Color TITLE_WIN(120, 255, 160, 255);  // 主标题：通关
 inline const sf::Color TITLE_LOSE(255, 110, 110, 255); // 主标题：失败
 inline const sf::Color TIME_TEXT(240, 240, 245, 255);  // 用时
-inline const sf::Color GROUP_TEXT(120, 200, 255, 255); // 分组标题（PLAYER / ENEMY）
+inline const sf::Color GROUP_TEXT(CommonLayout::playerBlueAlpha(255)); // 分组标题（PLAYER / ENEMY）= 玩家蓝
 inline const sf::Color DATA_TEXT(200, 205, 215, 235);  // 数据行
 inline const sf::Color RETURN_TEXT(200, 210, 225, 220); // Return to Menu 选项
 
