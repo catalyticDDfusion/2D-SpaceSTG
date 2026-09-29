@@ -1,5 +1,6 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
+#include "../contract/EngageMode.h"   // EngageMode / WeaponGroup
 
 // ============================================================
 // ShipCommand — 纯数据结构
@@ -40,8 +41,16 @@ struct ShipCommand {
     // 点名要选的弹种 id（nullptr = 不切）。指向注册表驻留字符串，进程级存活。
     // 导引率/引信/近炸距离不在 cmd 层：它们是弹的自我描述（MissileAmmoType）。
     struct MissileCmd {
-        const char* selectAmmoId = nullptr;
+        const char* selectAmmoId        = nullptr;   // 反舰弹点名
+        const char* selectInterceptorId = nullptr;   // 拦截弹点名
     } missile;
+
+    // ── 武器组交战模式（AmmoSelectWidget 三态按钮 → UICommand → 这里）──
+    // group < 0 = 本次无模式变更（此时 mode 无意义）。
+    struct WeaponModeCmd {
+        int        group = -1;                  // WeaponGroup
+        EngageMode mode  = EngageMode::Auto;
+    } weaponMode;
 
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
     struct LaunchASM {

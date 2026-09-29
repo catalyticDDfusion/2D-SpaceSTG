@@ -5,7 +5,7 @@
 #include "ExhaustImpingement.h"
 #include "effects.h"
 #include "aimBox.h"
-#include "../contract/TelemetrySnapshot.h"   // RenderSystems::snap（小地图圆缘角度盘）
+#include "../contract/TelemetrySnapshot.h"   // RenderSystems::snap（预测刹车位置指针）
 #include "../ui/Ui.h"
 #include "../ui/LevelEndPanel.h"
 #include "../ui/Widget.h"            // TextRender
@@ -37,8 +37,7 @@ struct RenderSystems {
     LevelEndPanel&         endPanel;
     TextRender&            stepText;
     const sf::Vector2f&    mouseWorld;   // 本帧鼠标世界坐标（瞄准框/准星用）
-    // 本帧遥测快照（PlayingState 每帧缓存一份）：小地图圆缘角度盘读 angle /
-    //   angularVelocity / brakeDist_deg。★ 只读 —— 本结构里的都是"借进来"的外部对象。
+    // 本帧遥测快照（PlayingState 每帧缓存一份）：玩家准星的预测刹车指针读 angle / angularVelocity / brakeDist_deg。
     const TelemetrySnapshot& snap;
 };
 
@@ -83,13 +82,10 @@ private:
                      BattleWorld& world,
                      const Levels::LevelSession& level,
                      const RenderSystems& fx);
-    // 正下方圆形小地图：我方恒在圆心，按相对位置/相对速度标记舰船与导弹，
-    // 并在圆缘用两节指针标出【当前指向】与【预测刹车位置】。
+    // 正下方圆形小地图：我方恒在圆心，按相对位置/相对速度标记舰船与导弹。
     // ★ world 收 const：只读实体状态（getPosition/getVelocity/isWreck），不写任何字段。
-    // ★ snap 只用于圆缘角度盘（angle / angularVelocity / brakeDist_deg），触点读数仍走 world。
     // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
-    void drawMinimap(sf::RenderWindow& window, const TelemetrySnapshot& snap,
-                     const BattleWorld& world, float cameraZoom);
+    void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
     // 右下角护甲/模块损伤示意图：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
     // ★ world 收 const：只读装甲状态（GetPlates / LocalToWorld），不写任何字段。
     // ★ 无背板/边框，直接叠在场景上。画完会留下【预览视图】——调用方随后自行还原 uiView。
@@ -115,7 +111,6 @@ private:
     sf::ConvexShape    m_minimapDiamond;   // 实心菱形：舰船 / 自己 / 残骸
     sf::ConvexShape    m_minimapTriangle;  // 实心三角：导弹
     sf::RectangleShape m_minimapVelLine;   // 相对速度线段（无箭头）
-    sf::RectangleShape m_minimapNeedle;    // 圆缘指针（只画圆外那一节）
 
     // ── 右下角损伤列表（每行两个对齐端，位置随行数变 ⇒ 不能用局部对象）──
     TextRender m_dmgName;    // 模块名（左对齐）

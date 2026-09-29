@@ -9,6 +9,86 @@
 #include <cmath>       // std::cos/sin (Nozzle 尾缘锚点旋转)
 
 // ════════════════════════════════════════════════════════════
+// 选弹 — 候选收集 / 选中定位 / 挑槽（任务 → 槽）
+// ════════════════════════════════════════════════════════════
+namespace {
+
+// 候选槽 = 弹架下标 + 槽下标 + 优先级。
+// ★ 存下标而非指针：同一份收集/排序逻辑既能服务于非 const 的选弹（要改弹量），
+//   也能服务于 const 的遥测查询（只读）。
+struct AmmoCand { int magIdx; int slot; int priority; };
+
+typedef std::vector<ShipHardware::MagazineSlot> MagazineSlots;
+
+// 收集"声明了 mission 的弹"，按 priority 降序（stable_sort 保证同分保持 弹架序×槽序）。
+// 未声明该 Mission 的弹不入选 —— 硬过滤，所以"拦截任务永不选到核弹"不需要任何一条 if。
+std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission mission) {
+    std::vector<AmmoCand> cands;
+    for (int mi = 0; mi < static_cast<int>(mags.size()); ++mi) {
+        const MissileMagazine& mag = mags[static_cast<size_t>(mi)].mag;
+        for (int i = 0; i < mag.getSlotCount(); ++i) {
+            const MissileAmmoType* a = mag.getSlotAmmo(i);
+            if (!a) continue;
+            const int p = a->priorityOf(mission);
+            if (p > 0) cands.push_back({mi, i, p});
+        }
+    }
+    std::stable_sort(cands.begin(), cands.end(),
+                     [](const AmmoCand& x, const AmmoCand& y) { return x.priority > y.priority; });
+    return cands;
+}
+
+// 手动选中弹种在候选序里的下标；未选中 / 已不在候选（弹尽或已卸下）→ -1。
+int selectedIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
+                  const char* selectedId) {
+    if (!selectedId) return -1;
+    for (int k = 0; k < static_cast<int>(cands.size()); ++k) {
+        const AmmoCand& c = cands[k];
+        const MissileAmmoType* a = mags[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+        if (a && a->id && std::strcmp(a->id, selectedId) == 0) return k;
+    }
+    return -1;
+}
+
+// 任务 → 弹槽下标。
+//   strict=false（自动）：从"选中的那枚"起（含自身）取第一个够打的；未选中 → 从候选首位起。
+//   strict=true （手动）：只用【点名的那枚】—— 未点名或不够打 → -1（不顺延）。
+// 全都不够打 → -1。
+int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
+                       const char* selectedId, int need, bool strict) {
+    const int n = static_cast<int>(cands.size());
+    if (n == 0) return -1;
+    const int cur = selectedIndex(cands, mags, selectedId);
+    if (strict) {
+        if (cur < 0) return -1;
+        const AmmoCand& c = cands[static_cast<size_t>(cur)];
+        return mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, need) ? cur : -1;
+    }
+    const int start = (cur >= 0) ? cur : 0;
+    for (int k = 0; k < n; ++k) {
+        const int idx = (start + k) % n;
+        const AmmoCand& c = cands[static_cast<size_t>(idx)];
+        if (mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, need)) return idx;
+    }
+    return -1;
+}
+
+// 该任务"优先级最高的非空候选"的弹种 id；无 → nullptr（开局点名用）。
+const char* topUsableCandidateId(const MagazineSlots& mags, Mission mission) {
+    const std::vector<AmmoCand> cands = collectCandidates(mags, mission);
+    for (const AmmoCand& c : cands) {
+        const MissileMagazine& mag = mags[static_cast<size_t>(c.magIdx)].mag;
+        if (mag.canSpendAt(c.slot, 1)) {
+            const MissileAmmoType* a = mag.getSlotAmmo(c.slot);
+            return a ? a->id : nullptr;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+// ════════════════════════════════════════════════════════════
 // 发射管自取：尝试从 queue 拉一个请求发射
 // ════════════════════════════════════════════════════════════
 enum class PullResult { Served, Blocked, Empty, Discarded };
@@ -25,6 +105,12 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     // 无目标也无指向源（驾束 aimSource）→ 无效请求丢弃；
     // 只有 aimSource 的请求（驾束核弹）→ 放行，靠动态指向源制导。
     LaunchCommand& front = queue.front();
+
+    // 该弹所属武器组被【关闭】→ 丢弃订单（不发射；重开也不会补发旧单）。
+    // ★ 已入队订单带的是弹种 id，会绕过 pickSlot 的选型 —— 所以这道门必须在这里。
+    const WeaponGroup group = (front.mission == Mission::AntiMissile)
+                                  ? WeaponGroup::Interceptor : WeaponGroup::AntiShip;
+    if (hw.modeOf(group) == EngageMode::Off) { queue.pop_front(); return PullResult::Discarded; }
     Body* liveTarget = nullptr;
     if (front.targetId != 0) {
         for (auto& m : missiles)
@@ -296,6 +382,12 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             break;
         }
     }
+
+    // ── 开局选型点名（用户定：进游戏直接分配 id）──
+    //   火炮：槽 0 已是默认（Gun::m_currentSlot = 0），无需动作。
+    //   导弹：各任务点名【优先级最高的非空候选】⇒ 开局就能打，且"手动"模式有确定对象。
+    out.m_asmSelectedId         = topUsableCandidateId(out.magazines, Mission::AntiShip);
+    out.m_interceptorSelectedId = topUsableCandidateId(out.magazines, Mission::AntiMissile);
 }
 
 // ============================================================
@@ -417,90 +509,55 @@ int ShipHardware::findSlotByMissileId(const char* missileId, int need, MissileMa
 // ════════════════════════════════════
 // 选弹 — 任务 → 弹槽
 // ════════════════════════════════════
-namespace {
 
-// 候选槽 = 弹架下标 + 槽下标 + 优先级。
-// ★ 存下标而非指针：同一份收集/排序逻辑既能服务于非 const 的选弹（要改弹量），
-//   也能服务于 const 的遥测查询（只读）。
-struct AmmoCand { int magIdx; int slot; int priority; };
-
-typedef std::vector<ShipHardware::MagazineSlot> MagazineSlots;
-
-// 收集"声明了 mission 的弹"，按 priority 降序（stable_sort 保证同分保持 弹架序×槽序）。
-// 未声明该 Mission 的弹不入选 —— 硬过滤，所以"拦截任务永不选到核弹"不需要任何一条 if。
-std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission mission) {
-    std::vector<AmmoCand> cands;
-    for (int mi = 0; mi < static_cast<int>(mags.size()); ++mi) {
-        const MissileMagazine& mag = mags[static_cast<size_t>(mi)].mag;
-        for (int i = 0; i < mag.getSlotCount(); ++i) {
-            const MissileAmmoType* a = mag.getSlotAmmo(i);
-            if (!a) continue;
-            const int p = a->priorityOf(mission);
-            if (p > 0) cands.push_back({mi, i, p});
-        }
-    }
-    std::stable_sort(cands.begin(), cands.end(),
-                     [](const AmmoCand& x, const AmmoCand& y) { return x.priority > y.priority; });
-    return cands;
+// 任务 → 所属武器组（模式与点名 id 都按组寻址）
+static WeaponGroup groupOfMission(Mission mission) {
+    return (mission == Mission::AntiMissile) ? WeaponGroup::Interceptor
+                                             : WeaponGroup::AntiShip;
 }
-
-// 手动选中弹种在候选序里的下标；未选中 / 已不在候选（弹尽或已卸下）→ -1。
-int selectedIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
-                  const char* selectedId) {
-    if (!selectedId) return -1;
-    for (int k = 0; k < static_cast<int>(cands.size()); ++k) {
-        const AmmoCand& c = cands[k];
-        const MissileAmmoType* a = mags[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
-        if (a && a->id && std::strcmp(a->id, selectedId) == 0) return k;
-    }
-    return -1;
-}
-
-// 从"选中的那枚"起（含自身）取第一个够打的槽；未选中 → 从候选首位起（= 按优先级）。
-// 全都不够打 → -1。
-int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
-                       const char* selectedId, int need) {
-    const int n = static_cast<int>(cands.size());
-    if (n == 0) return -1;
-    const int cur = selectedIndex(cands, mags, selectedId);
-    const int start = (cur >= 0) ? cur : 0;
-    for (int k = 0; k < n; ++k) {
-        const int idx = (start + k) % n;
-        const AmmoCand& c = cands[static_cast<size_t>(idx)];
-        if (mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, need)) return idx;
-    }
-    return -1;
-}
-
-}  // namespace
 
 int ShipHardware::pickSlot(Mission mission, int need, MissileMagazine** outMag) {
+    const WeaponGroup g = groupOfMission(mission);
+    const EngageMode  m = modeOf(g);
+    if (m == EngageMode::Off) return -1;   // 关闭 → 该组完全不出弹
+
+    const char* selId = (mission == Mission::AntiMissile) ? m_interceptorSelectedId
+                                                          : m_asmSelectedId;
     const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
-    const int k = pickCandidateIndex(cands, magazines, m_asmSelectedId, need);
+    const int k = pickCandidateIndex(cands, magazines, selId, need,
+                                     /*strict=*/m == EngageMode::Manual);
     if (k < 0) return -1;
     const AmmoCand& c = cands[static_cast<size_t>(k)];
     if (outMag) *outMag = &magazines[static_cast<size_t>(c.magIdx)].mag;
     return c.slot;
 }
 
-const MissileAmmoType* ShipHardware::selectedAsmAmmo() const {
-    const std::vector<AmmoCand> cands = collectCandidates(magazines, Mission::AntiShip);
-    const int k = pickCandidateIndex(cands, magazines, m_asmSelectedId, 1);
-    if (k < 0) return nullptr;
+const MissileAmmoType* ShipHardware::selectedAmmo(Mission mission) const {
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
+    if (cands.empty()) return nullptr;
+    const char* selId = (mission == Mission::AntiMissile) ? m_interceptorSelectedId
+                                                          : m_asmSelectedId;
+    const int cur = selectedIndex(cands, magazines, selId);
+    const int k = (cur >= 0) ? cur : 0;   // 未点名 → 优先级最高那枚
     const AmmoCand& c = cands[static_cast<size_t>(k)];
     return magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
 }
 
-void ShipHardware::selectAsmAmmo(const char* id) {
-    const std::vector<AmmoCand> cands = collectCandidates(magazines, Mission::AntiShip);
+void ShipHardware::selectAmmo(Mission mission, const char* id) {
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
     const int cur = selectedIndex(cands, magazines, id);
-    if (cur < 0) return;   // 不是反舰候选 → 忽略
+    if (cur < 0) return;   // 不是该任务候选 → 忽略
     const AmmoCand& c = cands[static_cast<size_t>(cur)];
     // 空弹种不可选（否则"显示 == 点击"不成立：pickCandidateIndex 会顺延到别人）
     if (!magazines[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, 1)) return;
     const MissileAmmoType* a = magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
-    m_asmSelectedId = a ? a->id : nullptr;
+    const char* chosen = a ? a->id : nullptr;
+    if (mission == Mission::AntiMissile) m_interceptorSelectedId = chosen;
+    else                                 m_asmSelectedId         = chosen;
 }
+
+void ShipHardware::selectAsmAmmo(const char* id)         { selectAmmo(Mission::AntiShip, id); }
+void ShipHardware::selectInterceptorAmmo(const char* id) { selectAmmo(Mission::AntiMissile, id); }
 
 const Gun* ShipHardware::primaryGun() const {
     for (const auto& g : guns)

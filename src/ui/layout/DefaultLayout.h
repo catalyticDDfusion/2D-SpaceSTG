@@ -37,12 +37,17 @@ inline const sf::Color RKP_TAB_IDLE_TEXT(150, 160, 180, 220);
 inline const sf::Color RKP_TAB_HOVER_TEXT(255, 255, 255, 255);
 inline const sf::Color RKP_TAB_ACTIVE_TEXT(120, 200, 255, 255);
 
-// ── 左下角：滑条组（横向半透明血条，手动排布可微调）──
-constexpr float SLIDER_X0 = 40.f;      // 血条左上角 x
+// ── 横向血条尺寸（左上合并栏位面板的滑条用）──
 constexpr float SLIDER_BAR_W = 240.f;  // 血条宽
 constexpr float SLIDER_BAR_H = 16.f;   // 血条高
-constexpr float SLIDER_ROW_GAP = 75.f; // 纵向堆叠行距
-// 各滑条 Y 由 layoutForWindow 按 SLIDER_BOTTOM_MARGIN 左下锚定，不在此写死
+
+// ── 左下角：竖版滑条组（自下而上填充，手动排布可微调）──
+// 各竖条下缘由 layoutForWindow 按 VSLIDER_BOTTOM_MARGIN 左下锚定，不在此写死
+constexpr float VSLIDER_X0      = 80.f;   // 第一根竖条左缘 x（须留出左侧文字列宽度）
+constexpr float VSLIDER_BAR_W   = 30.f;   // 竖条宽
+constexpr float VSLIDER_BAR_H   = 280.f;  // 竖条高
+constexpr float VSLIDER_COL_GAP = 90.f;   // 相邻竖条的列间距（须容下左侧文字列）
+constexpr float VSLIDER_BOTTOM_MARGIN = 40.f; // 竖条下缘距窗口下缘
 
 // ── 滑条颜色（统一在此改配色；alpha 维持原值）──
 inline const sf::Color SLIDER_BACKING(255, 255, 255, 30); // 衬底（半透明）
@@ -50,8 +55,8 @@ inline const sf::Color SLIDER_BAR(255, 255, 255, 120);    // 血条
 inline const sf::Color
     SLIDER_PENDING(255, 255, 255,
                    255); // 待发/目标条（-10→Uint8 246，接近不透明白）
-inline const sf::Color SLIDER_TRI(255, 255, 255, 255);       // 指示三角
 inline const sf::Color SLIDER_VALUE(255, 255, 255, 196);     // 当前值文本
+inline const sf::Color SLIDER_VALUE_HIGHLIGHT(255, 255, 255, 255);     // 当前值文本
 inline const sf::Color SLIDER_LIMIT(255, 255, 255, 150);     // 上下限文本
 inline const sf::Color SLIDER_TICK_LINE(255, 255, 255, 120); // LogBar 刻度线
 inline const sf::Color SLIDER_TICK_TEXT(255, 255, 255, 150); // LogBar 刻度标签
@@ -104,13 +109,10 @@ constexpr unsigned int FONT_SIZE_TITLE = 64;
 // ── 四角锚定边距（相对窗口边缘的像素偏移；UI 固定像素不随窗口缩放）──
 // 设计参照 1600×1200，各角元素从边缘反推：右下角 = (1600-1400, 1200-1040) 等。
 // layoutForWindow 用 winSize − 边距 得到实际锚定坐标，左上角元素保持绝对偏移。
-constexpr float SLIDER_BOTTOM_MARGIN =
-    40.f; // 左下角滑条组距下缘（使框底紧贴窗口下缘 = H）
 constexpr float FPS_BOTTOM_MARGIN = 50.f; // FPS 距下缘（底部居中）
 
 // ── 颜色 ──
 inline const sf::Color TEXT_NORMAL(255, 255, 255, 255);
-inline const sf::Color TEXT_WARN(255, 200, 50, 255);
 inline const sf::Color TEXT_DANGER(255, 80, 80, 255);
 inline const sf::Color TEXT_OK(80, 255, 120, 255);
 
@@ -150,12 +152,18 @@ constexpr float MAP_SCALE    = 1.5f;   // ★ 旋钮①：地图大小（1.0 = �
 constexpr float MARKER_SCALE = 0.5f;   // ★ 旋钮②：标记 / 速度线段（1.0 = 基准）
 
 constexpr float R             = 110.f * MAP_SCALE;    // 圆半径（像素）
-constexpr float BOTTOM_MARGIN =  20.f * MAP_SCALE;    // 圆【下缘】距窗口下缘（水平居中于窗口）
+constexpr float BOTTOM_MARGIN =  20.f * MAP_SCALE;    // 圆【下缘】距窗口下缘
 constexpr float EDGE_PAD      =   8.f * MAP_SCALE;    // 贴边内缩，避免标记压住圆缘
 constexpr float SHIP_DIA      =  11.f * MARKER_SCALE; // 舰船/自己/残骸 菱形对角线全长
 constexpr float MISSILE_SIZE  =   9.f * MARKER_SCALE; // 导弹 三角边长（略小于菱形 → 一眼可辨）
 
-constexpr float BORDER_THICK = 1.f;     // 圆缘线宽（两个旋钮都不跟，见上）
+// 圆心 x：锚在左下【竖滑条组】的右侧（加力条右缘 + LEFT_GAP + 半径），不再水平居中。
+// ★ 直接引用 HUDLayout 的竖滑条常量 ⇒ 以后挪滑条，小地图自动跟着走。
+constexpr float LEFT_GAP = 28.f;   // 与竖滑条组的横向间隔
+constexpr float CX = HUDLayout::VSLIDER_X0 + 2.f * HUDLayout::VSLIDER_BAR_W
+                   + HUDLayout::VSLIDER_COL_GAP + LEFT_GAP + R;
+
+constexpr float BORDER_THICK = 3.f;     // 圆缘线宽（两个旋钮都不跟，见上）
 
 // 量程 = 主视图可见半对角线 × 本系数。★ 这是【距离尺度】不是【尺寸】，两个旋钮都不影响它。
 // 改这一个数就能整体调远近（5 = 视野半径的 5 倍，即面积的 25 倍）。
@@ -176,16 +184,6 @@ constexpr float VEL_START_PX = 7.f * MARKER_SCALE;    // 线段起点距标记�
 // 相对速度低于此值就不画线段。【标记本身不受影响】—— 慢速目标照样有菱形/三角，
 // 不会因为"线短到看不见"而在小地图上消失。
 constexpr float VEL_DEADZONE_MPS = 2.f;
-
-// ── 圆缘角度盘：两节指针（绿 = 当前指向，红 = 预测刹车位置）──
-// ★ 圆是【透明】的，所以"指针被小地图挡住"必须自己实现：只画【圆外】那一节，
-//   起点落在圆缘上向外伸 —— 不是画整根再从圆心穿出去。
-// ★ 角度约定与 ShipEntity::getAngle() 一致：0° = +x，顺时针（屏幕 y 向下），
-//   故角度可直接用，不必翻转 y。
-constexpr float NEEDLE_LEN   = 16.f * MARKER_SCALE;   // 露出圆外的长度
-constexpr float NEEDLE_THICK = 2.f;                   // 线宽（不跟旋钮，理由同其它线宽）
-inline const sf::Color NEEDLE_HEADING( 80, 255, 120, 235);   // 当前指向（绿）
-inline const sf::Color NEEDLE_BRAKE  (255,  80,  80, 235);   // 预测刹车位置（红）
 
 // ── 配色（一律对齐 aimBox 的基色）──
 inline const sf::Color BORDER(200, 210, 225, 90);        // 圆缘
@@ -229,7 +227,9 @@ constexpr unsigned FONT     = 21;     // 字号（TextRender 默认 24）
 // ★ 每条 = 衬底（半透明）+ 填充 = 余量/容量；大条另带“数目/总数”与“比例%”两行文字。
 namespace AmmoSelectLayout {
 
-constexpr float WIDTH         = 360.f;  // 组件宽（= 条宽）
+// ── 两列并排（左 = 拦截弹 / CIWS，右 = 主炮 / 反舰弹）；每列宽 = WIDTH ──
+constexpr float WIDTH         = 360.f;  // 【列】宽（= 大条宽）
+constexpr float COL_GAP       = 24.f;   // 两列之间的间距
 constexpr float GAP_TO_DAMAGE = 24.f;   // 与损伤示意图左缘的间距
 constexpr float BOTTOM_MARGIN = 24.f;   // 底边距窗口下缘（与损伤示意图一致）
 constexpr float BIG_H         = 26.f;   // 大条高
@@ -237,16 +237,34 @@ constexpr float SMALL_H       = 12.f;   // 小条高
 constexpr float LINE_H        = 22.f;   // 文字行高
 constexpr float TITLE_H       = 28.f;   // 组标题行高
 constexpr float BIG_GAP       = 10.f;   // 大条与小条行的间距
-constexpr float SMALL_GAP     = 12.f;   // 小条行与下一组的间距
 constexpr float GROUP_GAP     = 18.f;   // 组间距
+// ★ 每组占【固定高度】（无项的组也照样占位）⇒ 两列底边对齐（CIWS 空组"下面留空"）。
+constexpr float GROUP_H = TITLE_H + LINE_H * 2.f + BIG_H + BIG_GAP + LINE_H + SMALL_H;
 // 小条【并排一行，左对齐，hitbox 之间无空隙】：
-//   hitbox 宽 = min(组件宽 / 小条数, 组件宽 × SMALL_MAX_W_RATIO)   ← 1/3 上限加在【hitbox】上
+//   hitbox 宽 = min(列宽 / 小条数, 列宽 × SMALL_MAX_W_RATIO)   ← 1/3 上限加在【hitbox】上
 //   条宽     = hitbox 宽 × (1 − SMALL_SAFE_RATIO)（左缘贴 hitbox 左缘，右侧留安全余量）
 constexpr float SMALL_SAFE_RATIO  = 1.f / 8.f;  // 滑动条相对 hitbox 右侧留出的安全余量比例
-constexpr float SMALL_MAX_W_RATIO = 1.f / 3.f;  // 【hitbox】宽度上限（占组件宽的比例）
+constexpr float SMALL_MAX_W_RATIO = 1.f / 3.f;  // 【hitbox】宽度上限（占列宽的比例）
+
+// ── 模式按钮：贴在大条右侧；【无边框】，文字 = 状态色实色，背景 = 同色低 alpha ──
+constexpr float MODE_BTN_W    = 56.f;   // 按钮宽
+constexpr float MODE_BTN_H    = 22.f;   // 按钮高
+constexpr float MODE_BTN_GAP  = 8.f;    // 与大条之间的横向间隔
+// 分段大条（CIWS）：段与段之间的空隙（各段【独立衬底】⇒ 一眼看出分了几门）
+constexpr float SEG_GAP       = 3.f;
+constexpr std::uint8_t MODE_BG_ALPHA       = 55;    // 按钮背景 alpha（同色）
+constexpr std::uint8_t MODE_BG_ALPHA_HOVER = 110;   // 悬停时背景 alpha
+inline const char* const MODE_LABEL[3] = { "手动", "自动", "关闭" };   // 下标 = EngageMode
+inline const sf::Color MODE_COLOR[3] = {
+    sf::Color(255, 255, 255),   // 手动：白
+    sf::Color( 80, 220, 120),   // 自动：绿
+    sf::Color(255,  80,  80),   // 关闭：红
+};
+
 constexpr unsigned TITLE_SIZE = 20;     // 组标题字号
 constexpr unsigned NAME_SIZE  = 18;     // 弹种名字号
 constexpr unsigned NUM_SIZE   = 16;     // 数目/比例字号
+constexpr unsigned MODE_SIZE  = 15;     // 模式按钮字号
 
 inline const sf::Color TITLE_TEXT(150, 160, 180, 220);   // 组标题
 inline const sf::Color NAME_TEXT(255, 255, 255, 255);    // 弹种名

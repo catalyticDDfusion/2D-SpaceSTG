@@ -99,8 +99,24 @@ public:
 
 class playerBox : public AimBox {
 public:
+    // ★ 预测刹车（数据由渲染侧从 snapshot 算出 —— brakeDist_deg 在 TelemetrySnapshot 上、
+    //   不在 ShipEntity 上，故用 setter 喂入）：
+    //   sweepDegSigned = 有符号扇形张开角(度) = ±min(|ω| × 1s, brakeDist)（符号 = ω 方向）；
+    //   brakeAngleDeg  = 绝对刹车角(度，不归一化)（仅画终点棒时用得上）；
+    //   showEndLine    = 是否画终点棒。
+    void setBrake(float sweepDegSigned, float brakeAngleDeg, bool showEndLine) {
+        m_brakeSweepDeg = sweepDegSigned;
+        m_brakeAngleDeg = brakeAngleDeg;
+        m_showEndLine   = showEndLine;
+    }
+
     void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f mouseWorldPos = {}) override;
+
+private:
+    float m_brakeAngleDeg = 0.f;
+    float m_brakeSweepDeg = 0.f;   // ★ 有符号：符号 = ω 方向
+    bool  m_showEndLine   = false;
 };
 
 // ============================================================

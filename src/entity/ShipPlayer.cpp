@@ -238,9 +238,12 @@ float ShipPlayer::brakeDistDeg() const {
     float aMax = 0.f;
     for (const float a : m_angAccel)
         if (a > aMax) aMax = a;
-    if (aMax < kAngAccelMin_dps2) return 0.f;        // 窗内无有效样本 → 不预测
+    // ★ 窗内没有有效 α 样本（稳态自转：Δω≡0，测不到减速能力）→ ω²/(2α) 会→∞，
+    //   这里【不做除法也不返回 0】，而是返回哨兵 -1 = "不可用"，由渲染侧走 1s 兜底。
+    if (aMax < kAngAccelMin_dps2) return -1.f;
 
-    return (w * w) / (2.f * aMax);                   // ω² / (2α)
+    const float d = (w * w) / (2.f * aMax);          // ω² / (2α)
+    return std::isfinite(d) ? d : -1.f;              // NaN/Inf → 同样哨兵
 }
 
 // ============================================================
@@ -288,9 +291,10 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.missileCount = totalMissiles;
 
     // 导弹逐弹型：遍历各弹架各槽（多槽混装 → 一弹型一状态）
-    // ★ "选中"标记同样走选弹逻辑（selectedAsmAmmo），标签才与实际会打出去的那枚一致。
+    // ★ "选中"标记同样走选弹逻辑（selectedAmmo），标签才与实际会打出去的那枚一致。
     //   指针相等即命中：两边都取的是 magazines 里的同一个 MissileAmmoType。
-    const MissileAmmoType* selAmmo = m_hardware.selectedAsmAmmo();
+    const MissileAmmoType* selASM = m_hardware.selectedAmmo(Mission::AntiShip);
+    const MissileAmmoType* selInt = m_hardware.selectedAmmo(Mission::AntiMissile);
     snap.missiles.clear();
     for (const auto& slot : m_hardware.magazines) {
         const MissileMagazine& mag = slot.mag;
@@ -301,11 +305,17 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
             ms.name     = ammo ? ammo->name : "";
             ms.count    = mag.getSlotCount(i);
             ms.capacity = mag.getSlotCapacity(i);
-            ms.asmCandidate = ammo && ammo->hasRole(Mission::AntiShip);
-            ms.selected = (ammo && ammo == selAmmo);
+            ms.asmCandidate         = ammo && ammo->hasRole(Mission::AntiShip);
+            ms.interceptorCandidate = ammo && ammo->hasRole(Mission::AntiMissile);
+            ms.asmSelected          = (ammo && ammo == selASM);
+            ms.interceptorSelected  = (ammo && ammo == selInt);
             snap.missiles.push_back(std::move(ms));
         }
     }
+
+    // 武器组交战模式（UI 三态按钮的显示真源）
+    for (int i = 0; i < kWeaponGroupCount; ++i)
+        snap.weaponMode[i] = m_hardware.weaponModes[i];
 
     // 多炮塔：每门主炮/近防炮 → TurretStatus（存活 + 当前槽 + 每槽弹量/弹种名）
     for (const auto& g : m_hardware.guns) {

@@ -388,8 +388,18 @@ void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
     }
 }
 
+namespace {
+// ── 预测刹车可视化（playerBox 专用）──
+constexpr int   kSectorSegs       = 24;      // 扇形角度分段数
+constexpr float kSectorNarrowDeg  = 4.f;     // 窄扇形宽度（指向指示 / 终点棒共用），alpha 不衰减
+constexpr float kSectorInnerScale = 1.f;     // 内径 = 指向线起点(radius)
+constexpr float kSectorOuterScale = 2.f;     // 外径 = 指向线末端(2×radius)
+constexpr int   kSectorAlphaStart = 255;     // 渐变起点 alpha（满）
+constexpr int   kSectorAlphaEnd   = 64;      // 渐变终点 alpha（≈25%）
+}  // namespace
+
 // ============================================================
-// playerBox — 玩家本体：空心十字 + 鼠标指向线 + 船头指向线（维持现色）
+// playerBox — 玩家本体：空心十字 + 鼠标指向线 + 预测刹车扇形（维持现色）
 // ============================================================
 
 void playerBox::draw(sf::RenderTarget& window, float zoom,
@@ -416,18 +426,62 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
     dirLine.setFillColor(col);
     window.draw(dirLine);
 
-    // 船头指向
-    if (zoom > 2.f) {
-        float toPlayerAngle = player.getAngle();
-        sf::Vector2f toPlayerDir(std::cos(toPlayerAngle * Const::PI / 180.f),
-                                 std::sin(toPlayerAngle * Const::PI / 180.f));
-        sf::RectangleShape toPlayerLine(sf::Vector2f(radius, thickness));
-        toPlayerLine.setOrigin(sf::Vector2f(0, thickness / 2.f));
-        toPlayerLine.setPosition(targetPos + toPlayerDir * radius);
-        toPlayerLine.setRotation(sf::degrees(toPlayerAngle));
-        toPlayerLine.setFillColor(col);
-        window.draw(toPlayerLine);
-    }
+    // ── 预测刹车：近程扇形 + 终点窄扇形（仅 1 s 内转不到终点时） ──
+    //   张开角 = min(|ω| × 1s, 刹车角距)：终点常是几圈之外，扇形按"1 s 内转过多少"截断。
+    //   alpha 由满线性衰减到 25%。
+    //   ★ 张开角 < 4° → 用固定 4° 的窄扇形、alpha 恒定 255 —— 它同时充当【船头指向】指示，
+    //     故无任何缩放门控（恒定可见，静止时也不消失）。
+    //   ★ 终点棒也是同一根 4° 窄扇形（恒定 255），落在真实刹车角。
+    //   角度约定与 getAngle() 一致：0° = +x，顺时针（屏幕 y 向下），故直接用，不翻转 y。
+    const float heading = player.getAngle();
+    // 方向 = 有符号张开角的符号（渲染侧从 ω 推出）。不再用 brakeAngle−heading 反推：
+    //   那个差里混了"快照角度 vs 本帧角度"的 ω·dt 偏移，会反向。
+    const float dirSign = (m_brakeSweepDeg < 0.f) ? -1.f : 1.f;
+    const float spanAbs = (m_brakeSweepDeg < 0.f) ? -m_brakeSweepDeg : m_brakeSweepDeg;
+
+    // 环形扇区：从 startDeg 沿 dirSign 张开 spanDeg；alpha 由 a0 线性到 a1（a0==a1 → 恒定）
+    auto drawSector = [&](float startDeg, float spanDeg, int a0, int a1) {
+        const float rIn  = radius * kSectorInnerScale;
+        const float rOut = radius * kSectorOuterScale;
+        auto polar = [&](float angDeg, float r) {
+            const float a = angDeg * Const::PI / 180.f;
+            return sf::Vector2f(std::cos(a), std::sin(a)) * r;
+        };
+        auto alphaAt = [&](float t) {
+            return static_cast<std::uint8_t>(a0 + (a1 - a0) * t);
+        };
+
+        sf::VertexArray fan(sf::PrimitiveType::Triangles, kSectorSegs * 6);
+        for (int i = 0; i < kSectorSegs; ++i) {
+            const float t0 = static_cast<float>(i) / kSectorSegs;
+            const float t1 = static_cast<float>(i + 1) / kSectorSegs;
+            const float ang0 = startDeg + dirSign * spanDeg * t0;
+            const float ang1 = startDeg + dirSign * spanDeg * t1;
+            const sf::Vector2f in0  = targetPos + polar(ang0, rIn);
+            const sf::Vector2f out0 = targetPos + polar(ang0, rOut);
+            const sf::Vector2f in1  = targetPos + polar(ang1, rIn);
+            const sf::Vector2f out1 = targetPos + polar(ang1, rOut);
+            const sf::Color c0(col.r, col.g, col.b, alphaAt(t0));
+            const sf::Color c1(col.r, col.g, col.b, alphaAt(t1));
+            const std::size_t b = static_cast<std::size_t>(i) * 6;
+            fan[b + 0] = sf::Vertex{in0,  c0};
+            fan[b + 1] = sf::Vertex{out0, c0};
+            fan[b + 2] = sf::Vertex{out1, c1};
+            fan[b + 3] = sf::Vertex{in0,  c0};
+            fan[b + 4] = sf::Vertex{out1, c1};
+            fan[b + 5] = sf::Vertex{in1,  c1};
+        }
+        window.draw(fan);
+    };
+
+    if (spanAbs < kSectorNarrowDeg)
+        drawSector(heading, kSectorNarrowDeg, kSectorAlphaStart, kSectorAlphaStart);  // 窄扇形（兼作指向）
+    else
+        drawSector(heading, spanAbs, kSectorAlphaStart, kSectorAlphaEnd);            // 渐变近程扇形
+
+    // 终点棒：仅当 1 s 内转不到终点时才画（转得到 → 扇形已覆盖终点，再画是重复）
+    if (m_showEndLine)
+        drawSector(m_brakeAngleDeg, kSectorNarrowDeg, kSectorAlphaStart, kSectorAlphaStart);
 }
 
 // ============================================================

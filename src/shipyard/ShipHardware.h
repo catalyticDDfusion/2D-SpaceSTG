@@ -7,6 +7,7 @@
 #include "../system/weapon/MissileLauncher.h"
 #include "../system/propulsion/RcsSystem.h"   // RcsSystem::Nozzle (姿控喷口实例)
 #include "../cmd/ShipCapabilities.h"
+#include "../contract/EngageMode.h"   // EngageMode / WeaponGroup
 #include "../world/ShipRenderer.h"   // BarrelRenderInfo (炮管视觉描述)
 #include <vector>
 #include <list>
@@ -113,19 +114,29 @@ struct ShipHardware {
     // ★ 点名弹种时的唯一定位入口（玩家手动选型 / 显式指定）。
     int findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag);
 
-    // ── 选弹：任务 → 弹槽（自动 / 手动统一入口）──
+    // ── 选弹：任务 → 弹槽（自动 / 手动 / 关闭 统一入口）──
     // 候选 = 所有【声明了该 Mission】的弹，按 priority 降序，同分按 弹架序×槽序。
-    //   • 自动（未手动选型）：从候选首位起，取第一个够打的槽。
-    //   • 手动（玩家按过选型按钮）：从选中弹种起轮转，弹尽自动顺延 → 不会因选中的弹打完而死锁。
+    //   • Auto（默认）：从选中弹种起轮转，弹尽自动顺延 → 不会因选中的弹打完而死锁。
+    //   • Manual：只用【点名的那枚】；未点名或已打空 → -1（不顺延）。
+    //   • Off：该武器组完全不出弹 → -1。
     // 未声明该 Mission 的弹一律不入选（硬过滤）；全不可用 → -1。
     int pickSlot(Mission mission, int need, MissileMagazine** outMag);
 
-    // 当前对舰选型会打出去的那枚弹（HUD 显示用，与 pickSlot 同一套挑选逻辑）；无 → nullptr。
-    const MissileAmmoType* selectedAsmAmmo() const;
+    // 该任务"点名/推导"会打出去的那枚（HUD 大条真源）；无候选 → nullptr。
+    // ★ 与模式无关：有点名 → 就显示点名那枚（哪怕已打空，手动模式下它仍是唯一对象）；
+    //   无点名 → 显示优先级最高的候选（不看余量，避免大条在打空的瞬间跳走）。
+    const MissileAmmoType* selectedAmmo(Mission mission) const;
 
-    // 手动选型点名：把选中弹种切到 id（必须是反舰候选且有弹可发，否则忽略）。
+    // 手动选型点名：把选中弹种切到 id（必须是该任务候选且有弹可发，否则忽略）。
     // id 指向注册表驻留字符串；内部改存该候选自身的 id 指针（不保存调用方指针）。
-    void selectAsmAmmo(const char* id);
+    void selectAsmAmmo(const char* id);           // 反舰弹
+    void selectInterceptorAmmo(const char* id);   // 拦截弹
+
+    // ── 武器组交战模式（UI 三态按钮；默认全部 Auto）──
+    EngageMode weaponModes[kWeaponGroupCount] = {
+        EngageMode::Auto, EngageMode::Auto, EngageMode::Auto, EngageMode::Auto };
+    EngageMode modeOf(WeaponGroup g) const { return weaponModes[weaponGroupIndex(g)]; }
+    void setMode(WeaponGroup g, EngageMode m) { weaponModes[weaponGroupIndex(g)] = m; }
 
     const MissileMagazine* findBeamRidingMagazine() const;
     const Gun* primaryGun() const;
@@ -148,7 +159,11 @@ struct ShipHardware {
                          std::list<Missile>& missiles);
 
 private:
-    // 手动选中的弹种 id（nullptr = 自动模式）。指向注册表驻留字符串，进程级存活。
-    // ★ 语义 = "优先用这枚"：该弹打光会自动顺延到下一个够打的（见 pickSlot）。
-    const char* m_asmSelectedId = nullptr;
+    // 选型点名（两任务共用实现）
+    void selectAmmo(Mission mission, const char* id);
+
+    // 手动选中的弹种 id（nullptr = 未点名）。指向注册表驻留字符串，进程级存活。
+    // ★ 两个任务各一份：不能共用 —— 否则反舰的点名会串到拦截候选列表上。
+    const char* m_asmSelectedId         = nullptr;   // 反舰
+    const char* m_interceptorSelectedId = nullptr;   // 拦截
 };

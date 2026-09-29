@@ -128,7 +128,11 @@ void main()
             float lenP   = sqrt(d2);
             // 沿射线进入敌舰圆盘的距离 (近侧轮廓, 朝引擎)
             float entryT = ca / lenP - sqrt(r * r - perpD2);
-            if (lenP <= entryT) continue;            // 片元在敌舰近侧之前 → 影区外
+            float past   = lenP - entryT;            // 越过近弧的距离 (≤0 = 影区外)
+            if (past <= 0.0) continue;
+            // 近弧淡入 (penumbra): 让"半圆"边缘像羽流一样软, 而非阶跃
+            float fade   = clamp(past / r, 0.0, 1.0);
+            fade         = fade * fade * (3.0 - 2.0 * fade);   // smoothstep
             // 横向二次剖面: 影轴 0.5 → 边界 1.0
             float t      = abs(cr) * sqrt(max(A2 - r * r, 0.0)) / (ca * r);
             if (t > 1.0) t = 1.0;
@@ -139,7 +143,7 @@ void main()
             float h2     = occLh * occLh;
             float axialF = h2 / (h2 + s * s);      // s=0→1, s=occHalfDist→0.5
             float removed = 1.0 - latMul;            // 该处最大扣除量 (≤0.5)
-            float m       = 1.0 - removed * axialF;  // 组合乘数: 近处≈latMul, 远处→1
+            float m       = 1.0 - removed * axialF * fade;  // 组合乘数: 近处≈latMul, 远处→1
             if (m < occMul) occMul = m;              // 取最强遮挡 (仍≥0.5)
         }
         final_alpha *= occMul;

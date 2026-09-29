@@ -11,6 +11,21 @@ using SliderText::LABEL_SIZE;
 using SliderText::VALUE_SIZE;
 using SliderText::LIMIT_SIZE;
 using SliderText::TICK_SIZE;
+
+namespace {
+// 数值文本：有 unit 走 outputFormat（SI 前缀阶梯）；无 unit 保留旧的 %g（无量纲量，如节流阀 %）
+std::string valueText(float value, float var, const char* unit, outputFormat::Style style) {
+    if (unit != nullptr)
+        return outputFormat::numFormat(value, unit, style, 4);
+    char buf[16];
+    if (std::fabs(var) < 1e-6f)
+        std::snprintf(buf, sizeof(buf), "0");
+    else
+        std::snprintf(buf, sizeof(buf), "%g", var);
+    return buf;
+}
+}  // namespace
+
 TextRender::TextRender() : text(getSharedFont()) {
     text.setCharacterSize(WidgetLayout::TEXT_SIZE_DEFAULT);
     text.setFillColor(WidgetLayout::TEXT_COLOR_DEFAULT);
@@ -171,7 +186,7 @@ void Button::render(sf::RenderWindow& window) {
 //------------------- slider -------------------
 slider::slider()
     : minValue(0.f), maxValue(100.f), barWidth(200.f), barHeight(14.f),
-      currentPercent(0.f), type(0), hasIndicator(false),
+      currentPercent(0.f), hasIndicator(false),
       labelText("-variable"), uppLimTxt("100%"), lowLimTxt("0%"),
       barColor(WidgetLayout::BAR_DEFAULT), backingColor(WidgetLayout::BAR_BACKING_DEFAULT),
       pendingColor(sf::Color::Transparent) {
@@ -182,18 +197,12 @@ slider::slider()
 }
 
 slider::slider(float minV, float maxV, float initNum, float width, float height,
-               std::string lab, std::string uLim, std::string lLim, int t,
+               std::string lab, std::string uLim, std::string lLim,
                bool hasInd, sf::Color barC, sf::Color backingC, sf::Color pendingC)
     : minValue(minV), maxValue(maxV), barWidth(width), barHeight(height),
-      currentPercent(0.f), type(t), hasIndicator(hasInd),
+      currentPercent(0.f), hasIndicator(hasInd),
       labelText(lab), uppLimTxt(uLim), lowLimTxt(lLim),
       barColor(barC), backingColor(backingC), pendingColor(pendingC) {
-    // ★ 指数档分母常量缓存（防 render 每帧重算 log）
-    if (maxValue > minValue && minValue > 0.f)
-        m_invLogRange = 1.f / std::log(maxValue / minValue);
-    else
-        m_invLogRange = 1.f;
-
     label.setText(labelText.c_str());
     uppLim.setText(uppLimTxt.c_str());
     lowLim.setText(lowLimTxt.c_str());
@@ -203,26 +212,14 @@ slider::slider(float minV, float maxV, float initNum, float width, float height,
 using namespace SliderGeom;
 
 void slider::setPosition(const sf::Vector2f& newPos) {
-    if(type == 0){
-        pos = newPos;
-        label.setPosition(sf::Vector2f(pos.x + T0_LABEL_DX, pos.y + T0_LABEL_DY));
-        lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + T0_LIMIT_GAP));
-        uppLim.setPosition(sf::Vector2f(pos.x + barWidth - T0_UPPER_INSET,
-                                        pos.y + barHeight + T0_LIMIT_GAP));
-        // 数值显示：血条右端外，略抬高于血条上缘
-        m_value.setPosition(sf::Vector2f(pos.x + barWidth + T0_VALUE_DX,
-                                         pos.y + T0_VALUE_DY));
-    }
-    else if(type == 1){
-        pos = newPos;
-        label.setPosition(sf::Vector2f(pos.x + T1_LABEL_DX, pos.y + T1_LABEL_DY));
-        lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + T1_LIMIT_GAP));
-        uppLim.setPosition(sf::Vector2f(pos.x + barWidth - T1_UPPER_INSET,
-                                        pos.y + barHeight + T1_LIMIT_GAP));
-        // 数值显示：血条右端外，与标签近同基线（小一号排版档）
-        m_value.setPosition(sf::Vector2f(pos.x + barWidth + T1_VALUE_DX,
-                                         pos.y + T1_VALUE_DY));
-    }
+    pos = newPos;
+    label.setPosition(sf::Vector2f(pos.x + T0_LABEL_DX, pos.y + T0_LABEL_DY));
+    lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + T0_LIMIT_GAP));
+    uppLim.setPosition(sf::Vector2f(pos.x + barWidth - T0_UPPER_INSET,
+                                    pos.y + barHeight + T0_LIMIT_GAP));
+    // 数值显示：血条右端外，略抬高于血条上缘
+    m_value.setPosition(sf::Vector2f(pos.x + barWidth + T0_VALUE_DX,
+                                     pos.y + T0_VALUE_DY));
 }
 
 void slider::setBarColor(sf::Color c) { barColor = c; }
@@ -314,20 +311,7 @@ void slider::render(sf::RenderWindow& window, float var, float pending,
     window.draw(m_indicator);
 
     // 5. 文本：当前值（固定在血条最右端）+ 0-max 范围
-    std::string valStr;
-    if (unit == nullptr) {
-        // 旧行为：%g 显示 var（未传入单位，兼容现有调用）
-        char buf[16];
-        if (std::fabs(var) < 1e-6f)
-            snprintf(buf, sizeof(buf), "0");
-        else
-            snprintf(buf, sizeof(buf), "%g", var);
-        valStr = buf;
-    } else {
-        valStr = outputFormat::numFormat(displayVal, unit, outputFormat::Style::Prefix, 4);
-    }
-    m_value.setText(valStr);
-    // 位置已在 setPosition() 按 type 定义，此处只更新文本
+    m_value.setText(valueText(displayVal, var, unit, outputFormat::Style::Prefix));
     m_value.draw(window);
 
     label.draw(window);
@@ -466,6 +450,133 @@ void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
     m_value.draw(window);
 
     label.draw(window);
+}
+
+//------------------- VSlider -------------------
+
+using namespace SliderGeomV;
+
+VSlider::VSlider()
+    : minValue(0.f), maxValue(100.f), barWidth(16.f), barHeight(160.f),
+      currentPercent(0.f), hasIndicator(false),
+      labelText("-variable"), uppLimTxt("100%"), lowLimTxt("0%"),
+      barColor(WidgetLayout::BAR_DEFAULT), backingColor(WidgetLayout::BAR_BACKING_DEFAULT),
+      pendingColor(sf::Color::Transparent) {
+    label.setText(labelText.c_str());
+    uppLim.setText(uppLimTxt.c_str());
+    lowLim.setText(lowLimTxt.c_str());
+    m_value.setText("0");//正确获取中心
+    initCommon();
+}
+
+VSlider::VSlider(float minV, float maxV, float initNum, float width, float height,
+                 std::string lab, std::string uLim, std::string lLim,
+                 bool hasInd, sf::Color barC, sf::Color backingC, sf::Color pendingC)
+    : minValue(minV), maxValue(maxV), barWidth(width), barHeight(height),
+      currentPercent(0.f), hasIndicator(hasInd),
+      labelText(lab), uppLimTxt(uLim), lowLimTxt(lLim),
+      barColor(barC), backingColor(backingC), pendingColor(pendingC) {
+    label.setText(labelText.c_str());
+    uppLim.setText(uppLimTxt.c_str());
+    lowLim.setText(lowLimTxt.c_str());
+    m_value.setText("0");   // 同上：值文本需在构造期有内容（origin 按当前文本算）
+    initCommon();
+}
+
+// 构造时预建静态几何（衬底/指示三角/文本样式）
+void VSlider::initCommon() {
+    m_backing.setSize(sf::Vector2f(barWidth, barHeight));
+    m_backing.setFillColor(backingColor);
+
+    m_value.setCharacterSize(VALUE_SIZE+ 10);
+    m_value.setColor(HUDLayout::SLIDER_VALUE_HIGHLIGHT);
+    uppLim.setCharacterSize(LIMIT_SIZE);
+    lowLim.setCharacterSize(LIMIT_SIZE);
+    uppLim.setColor(HUDLayout::SLIDER_LIMIT);
+    lowLim.setColor(HUDLayout::SLIDER_LIMIT);
+    label.setCharacterSize(LABEL_SIZE+ 4);
+    label.setColor(HUDLayout::SLIDER_LABEL);
+
+    // 指示三角：等腰三角，尖端贴条右缘、指向条内（向左）
+    m_indicator.setPointCount(3);
+    m_indicator.setPoint(0, sf::Vector2f(0.f, 0.f));            // 尖端
+    m_indicator.setPoint(1, sf::Vector2f(TRI_LEN, -TRI_HALF));  // 右上
+    m_indicator.setPoint(2, sf::Vector2f(TRI_LEN,  TRI_HALF));  // 右下
+    if (hasIndicator) {
+        m_indicator.setFillColor(barColor);
+        m_indicator.setOutlineThickness(0.f);
+    } else {
+        m_indicator.setFillColor(sf::Color::Transparent);
+        m_indicator.setOutlineColor(barColor);
+        m_indicator.setOutlineThickness(-2.f);
+    }
+}
+
+void VSlider::setPosition(const sf::Vector2f& p) {
+    pos = p;
+    // 左侧一列：三行文字左缘对齐成一列（列左缘 = 条左缘 − 列宽）
+    const float leftX = pos.x - LEFT_COL_W;
+    uppLim.setLeftCentered(sf::Vector2f(leftX + 15.f, pos.y +5.f));                                // 上缘 = 上限
+    label .setLeftCentered(sf::Vector2f(leftX + 15.f, pos.y + 45.f));       // 中上 = 标识
+    lowLim.setLeftCentered(sf::Vector2f(leftX + 15.f, pos.y + barHeight-5.f));                    // 下缘 = 下限
+    m_value.setLeftCentered(sf::Vector2f(leftX + 15.f, pos.y - 20.f));
+}
+
+void VSlider::setBarColor(sf::Color c) { barColor = c; }
+
+// 核心绘制：衬底 → 血条(自下而上) → 待发条(贴合血条上端) → 指示三角 → 文本
+void VSlider::render(sf::RenderWindow& window, float var, float pending,
+                     float displayVal, const char* unit) {
+    currentPercent = (maxValue > minValue)
+        ? (var - minValue) / (maxValue - minValue) : 0.f;
+    if (currentPercent < 0.f) currentPercent = 0.f;
+    else if (currentPercent > 1.f) currentPercent = 1.f;
+
+    const float fillH    = currentPercent * barHeight;
+    const float fillTopY = pos.y + barHeight - fillH;   // 从底部向上长
+
+    // 1. 衬底
+    m_backing.setSize(sf::Vector2f(barWidth, barHeight));
+    m_backing.setPosition(pos);
+    window.draw(m_backing);
+
+    // 2. 血条
+    if (fillH > 0.5f) {
+        m_fill.setSize(sf::Vector2f(barWidth, fillH));
+        m_fill.setFillColor(barColor);
+        m_fill.setPosition(sf::Vector2f(pos.x, fillTopY));
+        window.draw(m_fill);
+    }
+
+    // 3. 待发/目标条：正 = 自血条上端向上，负 = 自血条上端向下
+    if (pendingColor.a > 0 && pending != 0.f && maxValue > minValue) {
+        float len = std::fabs(pending) / (maxValue - minValue) * barHeight;
+        if (len > barHeight) len = barHeight;
+        if (len > 0.5f) {
+            float py = (pending > 0.f) ? (fillTopY - len) : fillTopY;
+            py = std::max(pos.y, py);
+            py = std::min(pos.y + barHeight - len, py);
+            m_pending.setSize(sf::Vector2f(barWidth, len));
+            m_pending.setFillColor(pendingColor);
+            m_pending.setPosition(sf::Vector2f(pos.x, py));
+            window.draw(m_pending);
+        }
+    }
+
+    // 4. 指示三角（条右缘，尖端朝内）
+    m_indicator.setPosition(sf::Vector2f(pos.x + barWidth, fillTopY));
+    window.draw(m_indicator);
+
+    // 5. 文本
+    m_value.setText(valueText(displayVal, var, unit, outputFormat::Style::Prefix));
+    m_value.draw(window);
+    label.draw(window);
+    uppLim.draw(window);
+    lowLim.draw(window);
+}
+
+void VSlider::render(sf::RenderWindow& window, float var) {
+    render(window, var, 0.f, var, nullptr);
 }
 
 //------------------- TextInput -------------------

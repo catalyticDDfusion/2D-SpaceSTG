@@ -144,6 +144,24 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     }
     // 自身位置指示器：取本帧渲染用的那份船体位姿（位姿推进在 render 之后，故与船体同基准）
     m_playerBox.update(world.player->getPosition(), world.player->getVelocity());
+    // 预测刹车：终点角 = 指向 + ω符号 × brakeDist；扇形张开 = min(|ω| × 1s, brakeDist)。
+    //   （算法本体：ShipPlayer::brakeDistDeg —— ω²/(2α)，α 取 1 s 滑窗实测最大值）
+    constexpr float kSweepHorizonSec = 1.f;
+    constexpr float kSweepMaxDeg     = 359.5f;   // 张开角封顶 <360°：绕回一圈会在自身上重叠
+    constexpr float kBrakeMaxDeg     = 720.f;    // 刹车角距超过两周 → 视为"过大"，走 1s 兜底
+    const float wSign = (fx.snap.angularVelocity > 0.f) ? 1.f
+                      : (fx.snap.angularVelocity < 0.f) ? -1.f : 0.f;
+    const float wAbs  = (fx.snap.angularVelocity >= 0.f) ? fx.snap.angularVelocity
+                                                         : -fx.snap.angularVelocity;
+    const float swept = wAbs * kSweepHorizonSec;
+    // 刹车角距可用？ 哨兵 -1（测不到 α / 数值炸了）与 > 两周 一律视为【过大】。
+    const float brakeDist   = fx.snap.brakeDist_deg;
+    const bool  brakeUsable = (brakeDist > 0.f && brakeDist <= kBrakeMaxDeg);
+    // 张开角 = min(|ω| × 1s, 刹车角距)；【过大】时不被 brakeDist 截断，直接用 1s 兜底。
+    const float rawSweep = (brakeUsable && brakeDist < swept) ? brakeDist : swept;
+    const float sweep    = (rawSweep < kSweepMaxDeg) ? rawSweep : kSweepMaxDeg;
+    const float endAngle = brakeUsable ? (fx.snap.angle + wSign * brakeDist) : fx.snap.angle;
+    m_playerBox.setBrake(wSign * sweep, endAngle, brakeUsable && (swept < brakeDist));
     m_playerBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
     // ★ 自绘准星不在此处画：本层早于 UI / 结算面板，在此绘制会被面板盖住。
     //   准星统一在本函数末尾（UI 之后）绘制。
@@ -189,7 +207,7 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     fx.ui.render(window);
 
     // 小地图：HUD 之上、准星之下（准星要压在一切之上）。走 uiView = 窗口像素空间。
-    drawMinimap(window, fx.snap, world, camera.zoom());
+    drawMinimap(window, world, camera.zoom());
 
     drawLevelOverlay(window, level, fx);
 
@@ -224,7 +242,7 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
 //   滚轮一动就得跟着变，任何节流都会让尺度滞后。
 // ★ 不遍历 bullets：炮弹数量最大且无信息量（破片更甚），是唯一有量级成本的一张表。
 
-void PlayingRenderer::drawMinimap(sf::RenderWindow& window, const TelemetrySnapshot& snap,
+void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
                                   const BattleWorld& world, float cameraZoom) {
     using namespace MinimapLayout;   // 函数内 using：避免文件级引入 R 这类短名
 
@@ -234,8 +252,8 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window, const TelemetrySnaps
                                static_cast<float>(window.getSize().y));
     if (winSize.x <= 0.f || winSize.y <= 0.f) return;
 
-    // 圆心：正下方（水平居中、贴下缘）
-    const sf::Vector2f c(winSize.x * 0.5f, winSize.y - BOTTOM_MARGIN - R);
+    // 圆心：左下竖滑条组右侧、贴下缘（x 由 MinimapLayout::CX 锚定，不再水平居中）
+    const sf::Vector2f c(CX, winSize.y - BOTTOM_MARGIN - R);
     // 量程 = 主视图可见【半对角线】× 系数（滚轮缩放时同步）
     const float viewHalfDiag =
         0.5f * std::hypot(winSize.x * cameraZoom, winSize.y * cameraZoom);
@@ -336,28 +354,6 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window, const TelemetrySnaps
 
     // ── 4) 自己：恒在圆心，最后画 → 永远压在最上层 ──
     drawDiamond(c, SELF_COLOR);
-
-    // ── 5) 圆缘角度盘：两节指针（绿 = 当前指向，红 = 预测刹车位置）──
-    //    ★ 圆是【透明】的，所以"指针被小地图挡住"要自己实现：只画【圆外】那一节，
-    //      起点落在圆缘上向外伸 —— 不是画整根再从圆心穿出去。
-    //    角度约定与 ShipEntity::getAngle() 一致：0° = +x，顺时针（屏幕 y 向下），
-    //      故可直接用同一角度，不算 y 翻转。
-    auto drawNeedle = [&](float angDeg, const sf::Color& col) {
-        const float aRad = angDeg * (Const::PI / 180.f);
-        m_minimapNeedle.setSize({NEEDLE_LEN, NEEDLE_THICK});
-        m_minimapNeedle.setOrigin({0.f, NEEDLE_THICK * 0.5f});   // 左中：从圆缘向外伸
-        m_minimapNeedle.setPosition({c.x + std::cos(aRad) * R,
-                                     c.y + std::sin(aRad) * R});
-        m_minimapNeedle.setRotation(sf::radians(aRad));
-        m_minimapNeedle.setFillColor(col);
-        window.draw(m_minimapNeedle);
-    };
-
-    // 刹车位置 = 指向 + 沿 ω 方向再多转 brakeDist（ω ≈ 0 时二者重合）
-    const float wSign = (snap.angularVelocity > 0.f) ? 1.f
-                      : (snap.angularVelocity < 0.f) ? -1.f : 0.f;
-    drawNeedle(snap.angle + wSign * snap.brakeDist_deg, NEEDLE_BRAKE);  // 红：先画
-    drawNeedle(snap.angle, NEEDLE_HEADING);                             // 绿：指向压在上面
 }
 
 // ============================================================

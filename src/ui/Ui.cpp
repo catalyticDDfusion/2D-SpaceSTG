@@ -17,11 +17,11 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     : m_share(0.f, 0.f)
     , m_pressure(0.f, 0.f)
     , m_deutFlow(-3, 0, SLIDER_BAR_W, LOGBAR_H, "fDEUT", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_temp(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0", 0,
+    , m_temp(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0",
              false, SLIDER_BAR, SLIDER_BACKING)
-    , m_h2o(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "H2O", "100%", "0%", 0,
+    , m_h2o(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "H2O", "100%", "0%",
             false, SLIDER_BAR, SLIDER_BACKING)
-    , m_deut(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%", 0,
+    , m_deut(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%",
              false, SLIDER_BAR, SLIDER_BACKING)
     , m_veBar(3, 7, SLIDER_BAR_W, LOGBAR_H, "Ve", false, SLIDER_BAR, SLIDER_BACKING)
     , m_waterFlow(-1, 3, SLIDER_BAR_W, LOGBAR_H, "fH2O", false, SLIDER_BAR, SLIDER_BACKING)
@@ -218,60 +218,18 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
 }
 
 // ============================================================
-// SliderBankInstrument
-// ============================================================
-
-SliderBankInstrument::SliderBankInstrument()
-    : m_pwrSlider(25.f, 400.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "PWR", "400%", "25%", 0,
-                  true, SLIDER_BAR, SLIDER_BACKING, SLIDER_PENDING)
-    , m_abSlider(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "AB", "100%", "0%", 0,
-                 true, SLIDER_BAR, SLIDER_BACKING, SLIDER_PENDING)
-    , m_accelSlider(0.f, 10.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "ACEL", "10g", "0g", 0,
-                    false, SLIDER_BAR, SLIDER_BACKING)
-{
-    // 位置由 layoutForWindow 左下角锚定，构造不排布
-}
-
-void SliderBankInstrument::bind(const TelemetrySnapshot& snap) {
-    m_pwrVal   = snap.throttle * 100.f;
-    m_abVal    = snap.afterburner * 100.f;
-    m_accelVal = snap.accel_gees;
-    m_overloading   = snap.overloading;
-    // 过载警示：血条转危险红（无数值读数，靠颜色表达状态）
-    m_accelSlider.setBarColor(m_overloading ? TEXT_DANGER : SLIDER_BAR);
-}
-
-void SliderBankInstrument::render(sf::RenderWindow& window) {
-    m_pwrSlider.render(window, m_pwrVal);                                  // 无量纲，旧逻辑
-    m_abSlider.render(window, m_abVal);                                    // 无量纲，旧逻辑
-    m_accelSlider.render(window, m_accelVal, 0.f, m_accelVal, "g");        // 有量纲：加速度 g
-}
-
-void SliderBankInstrument::layoutForWindow(const sf::RenderWindow& window) {
-    // 左下角锚定：PWR 贴底（距下缘 SLIDER_BOTTOM_MARGIN），其余自下而上堆叠
-    float bottom = static_cast<float>(window.getSize().y) - SLIDER_BOTTOM_MARGIN;
-    m_pwrSlider.setPosition(sf::Vector2f(SLIDER_X0, bottom));
-    m_abSlider.setPosition(sf::Vector2f(SLIDER_X0, bottom - SLIDER_ROW_GAP));
-    m_accelSlider.setPosition(sf::Vector2f(SLIDER_X0, bottom - SLIDER_ROW_GAP * 2.f));
-}
-
-// ============================================================
-// ReactorButtonControl 已由 ReactorTelegraphControl（车钟）取代，
-// 实现见 ReactorTelegraph.h / ReactorTelegraph.cpp
-// ============================================================
-
-// ============================================================
 // GameUI
 // ============================================================
 
-GameUI::GameUI() {
-    // 两个可拖拽的半透明灰色信息框（只装只读信息）
+GameUI::GameUI()
+    : m_pwrSlider(25.f, 400.f, 100.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "功\n率", "400%", "25%",
+                  true, SLIDER_BAR, SLIDER_BACKING, SLIDER_PENDING)
+    , m_abSlider(0.f, 100.f, 0.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "加\n力", "100%", "0%",
+                 true, SLIDER_BAR, SLIDER_BACKING, SLIDER_PENDING)
+{
+    // 左上：可拖拽的半透明信息框（只装只读信息）
     m_reactorKinWin = std::make_unique<HudWindow>(sf::FloatRect());
-    m_controlWin    = std::make_unique<HudWindow>(sf::FloatRect());
-
-    // 标题栏文字（信息组名，折叠后仍可见）
     m_reactorKinWin->setTitle("Reactor / Kinematics");
-    m_controlWin->setTitle("Kinematics");
 
     // 左上：反应堆 / 运动学 合并栏位面板
     auto tabPanel = std::make_unique<ReactorKinematicsPanel>(RKP_TAB_X, RKP_TOP_Y);
@@ -283,10 +241,6 @@ GameUI::GameUI() {
             return m_tabPanelObs && m_tabPanelObs->handleContentEvent(e, p);
         });
 
-    // 左下：运动学滑条
-    m_sliderBank = std::make_unique<SliderBankInstrument>();
-    m_controlWin->panel().instruments().push_back(std::move(m_sliderBank));
-
     // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
     m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
 
@@ -296,10 +250,10 @@ GameUI::GameUI() {
 void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     // 先推进折叠动画，再绑定数据（折叠态不影响数据采集）
     m_reactorKinWin->update(deltaTime);
-    m_controlWin->update(deltaTime);
 
     m_reactorKinWin->panel().bind(snap);
-    m_controlWin->panel().bind(snap);
+    m_pwrVal = snap.throttle * 100.f;       // 无量纲百分比
+    m_abVal  = snap.afterburner * 100.f;
     refreshAmmoSelect(snap);   // 弹种面板数据（高度随数据变 → 位置跟着重排）
     refreshWindowBases();
 
@@ -308,45 +262,70 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     m_reactorTelegraph->update(deltaTime);
 }
 
-// 快照 → 弹种面板数据。组序固定：0 = 主炮，1 = 导弹，2 = CIWS（点击结果按此映射回指令）。
+// 快照 → 弹种面板数据。组序固定 = WeaponGroup 顺序（0 主炮 / 1 反舰弹 / 2 拦截弹 / 3 CIWS）。
+// 列：0 = 拦截弹 + CIWS（左），1 = 主炮 + 反舰弹（右）。点击结果按组号映射回指令。
 void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
     std::vector<AmmoSelectWidget::Group> groups;
-    groups.reserve(3);
+    groups.reserve(4);
 
-    // ① 主炮：以首门主炮槽表为准（切换是全舰统一的，显示哪门都一样）
+    auto modeOf = [&](WeaponGroup g) {
+        return static_cast<int>(snap.weaponMode[weaponGroupIndex(g)]);
+    };
+    auto makeItem = [](const char* name, const char* id, float ammo, float cap) {
+        AmmoSelectWidget::Item it;
+        it.name = (name && *name) ? name : "--";
+        it.id   = (id   && *id)   ? id   : "";
+        it.ammo = ammo;
+        it.cap  = cap;
+        return it;
+    };
+
+    // ① 主炮（右列上）：以首门主炮槽表为准（切换是全舰统一的，显示哪门都一样）
     AmmoSelectWidget::Group gun;
-    gun.title = "主炮";
+    gun.title = "主炮"; gun.column = 1; gun.mode = modeOf(WeaponGroup::Gun);
     if (!snap.mainGuns.empty()) {
         const auto& t = snap.mainGuns.front();
         gun.selected = t.currentSlot;
-        for (const auto& s : t.slots) {
-            AmmoSelectWidget::Item it;
-            it.name = (s.name && *s.name) ? s.name : "--";
-            it.ammo = s.ammo;
-            it.cap  = s.capacity;
-            gun.items.push_back(std::move(it));
-        }
+        for (const auto& s : t.slots)
+            gun.items.push_back(makeItem(s.name, nullptr, s.ammo, s.capacity));
     }
     groups.push_back(std::move(gun));
 
-    // ② 导弹：只列反舰任务候选（与 selected 同源）
-    AmmoSelectWidget::Group msl;
-    msl.title = "导弹";
+    // ② 反舰弹（右列下）：只列对舰任务候选（双角色弹会同时出现在这里与拦截弹）
+    AmmoSelectWidget::Group asmG;
+    asmG.title = "反舰弹"; asmG.column = 1; asmG.mode = modeOf(WeaponGroup::AntiShip);
     for (const auto& m : snap.missiles) {
         if (!m.asmCandidate) continue;
-        if (m.selected) msl.selected = static_cast<int>(msl.items.size());
-        AmmoSelectWidget::Item it;
-        it.name = (m.name && *m.name) ? m.name : "--";
-        it.id   = (m.id && *m.id) ? m.id : "";
-        it.ammo = static_cast<float>(m.count);
-        it.cap  = static_cast<float>(m.capacity);
-        msl.items.push_back(std::move(it));
+        if (m.asmSelected) asmG.selected = static_cast<int>(asmG.items.size());
+        asmG.items.push_back(makeItem(m.name, m.id,
+                                      static_cast<float>(m.count),
+                                      static_cast<float>(m.capacity)));
     }
-    groups.push_back(std::move(msl));
+    groups.push_back(std::move(asmG));
 
-    // ③ CIWS：暂无弹种，只出组标题（留空）
+    // ③ 拦截弹（左列上）：只列拦截任务候选
+    AmmoSelectWidget::Group itc;
+    itc.title = "拦截弹"; itc.column = 0; itc.mode = modeOf(WeaponGroup::Interceptor);
+    for (const auto& m : snap.missiles) {
+        if (!m.interceptorCandidate) continue;
+        if (m.interceptorSelected) itc.selected = static_cast<int>(itc.items.size());
+        itc.items.push_back(makeItem(m.name, m.id,
+                                     static_cast<float>(m.count),
+                                     static_cast<float>(m.capacity)));
+    }
+    groups.push_back(std::move(itc));
+
+    // ④ CIWS（左列下）：【逐门】一栏位（不共用备弹），大条横切成 N 段各示一门，数字取合计。
+    //    每门 Ciws 只 addAmmoSlot 一次 ⇒ 取首槽；无别的弹种 → 小条行留空。
     AmmoSelectWidget::Group ciws;
-    ciws.title = "CIWS";
+    ciws.title = "CIWS"; ciws.column = 0; ciws.mode = modeOf(WeaponGroup::Ciws);
+    ciws.segmented = true;
+    for (const auto& t : snap.ciwsGuns) {
+        const float a = t.slots.empty() ? 0.f : t.slots.front().ammo;
+        const float c = t.slots.empty() ? 0.f : t.slots.front().capacity;
+        const char* nm = t.slots.empty() ? "CIWS" : t.slots.front().name;
+        ciws.items.push_back(makeItem(nm, nullptr, a, c));
+    }
     groups.push_back(std::move(ciws));
 
     m_ammoSelect.setData(std::move(groups));
@@ -354,7 +333,9 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
 
 void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
-    m_controlWin->render(window);
+    // 单位传 "%"：走 numFormat 显示成 "51.4%"（不传单位就是裸 %g 数字）
+    m_pwrSlider.render(window, m_pwrVal, 0.f, m_pwrVal, "%");
+    m_abSlider.render(window, m_abVal, 0.f, m_abVal, "%");
     m_reactorTelegraph->render(window);
     m_ammoSelect.render(window);
     m_fpsText.draw(window);
@@ -363,8 +344,12 @@ void GameUI::render(sf::RenderWindow& window) {
 void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_winSize = window.getSize();
     m_reactorKinWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
-    m_controlWin->panel().layoutForWindow(window);
     m_reactorTelegraph->layoutForWindow(window);
+    // 左下：两条竖滑条并排，竖条下缘距窗口下缘 VSLIDER_BOTTOM_MARGIN
+    const float top  = static_cast<float>(m_winSize.y) - VSLIDER_BOTTOM_MARGIN - VSLIDER_BAR_H;
+    const float step = VSLIDER_BAR_W + VSLIDER_COL_GAP;
+    m_pwrSlider.setPosition(sf::Vector2f(VSLIDER_X0, top));
+    m_abSlider .setPosition(sf::Vector2f(VSLIDER_X0 + step, top));
     refreshWindowBases();
     // FPS 底部居中
     m_fpsText.setCentered(sf::Vector2f(
@@ -380,12 +365,6 @@ void GameUI::refreshWindowBases() {
     const float rkpH = m_tabPanelObs ? m_tabPanelObs->contentHeight() : 0.f;
     m_reactorKinWin->setBase(sf::FloatRect(
         {HUD_WINDOW_PAD, RKP_TOP_Y - 40.f}, {RKP_WIN_W, rkpH + 40.f}));
-
-    // 左下：滑条组（3 行，底锚定）。base 左同取 HUD_WINDOW_PAD → 框左贴 0
-    const float bottom = h - SLIDER_BOTTOM_MARGIN;
-    m_controlWin->setBase(sf::FloatRect(
-        {HUD_WINDOW_PAD, bottom - 2.f * SLIDER_ROW_GAP - 40.f},
-        {SLIDER_BAR_W + 130.f, 2.f * SLIDER_ROW_GAP + 70.f}));
 
     // 右下：弹种面板（贴损伤示意图左缘；底边与损伤图同边距）
     const float w = static_cast<float>(m_winSize.x);
@@ -406,16 +385,23 @@ void GameUI::setFPS(float fps) {
 void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     m_reactorTelegraph->handleEvent(event, window, m_cmdQueue);
 
-    // 弹种面板：点小条 → 点名选中（组序见 refreshAmmoSelect）
+    // 弹种面板：点小条 → 点名选中；点模式按钮 → 三态循环（组号 = WeaponGroup）
     if (const auto pick = m_ammoSelect.handleEvent(event, window)) {
-        if (pick->group == 0) {          // 主炮：按槽号直选
+        if (pick->kind == AmmoSelectWidget::Pick::Kind::ModeButton) {
+            const int next = (m_ammoSelect.groupMode(pick->group) + 1) % 3;
+            m_cmdQueue.push2(UICommandType::SetWeaponMode, pick->group, next);
+        } else if (pick->group == static_cast<int>(WeaponGroup::Gun)) {
             m_cmdQueue.push(UICommandType::GunSelectSlot, pick->item);
-        } else if (pick->group == 1) {   // 导弹：按弹种 id 直选
-            if (const auto* it = m_ammoSelect.itemAt(pick->group, pick->item))
-                m_cmdQueue.push(UICommandType::MissileSelectAmmo, 0, 0.f, it->id.c_str());
-        }
+        } else if (pick->group == static_cast<int>(WeaponGroup::AntiShip) ||
+                   pick->group == static_cast<int>(WeaponGroup::Interceptor)) {
+            if (const auto* it = m_ammoSelect.itemAt(pick->group, pick->item)) {
+                const UICommandType t = (pick->group == static_cast<int>(WeaponGroup::AntiShip))
+                                            ? UICommandType::MissileSelectAmmo
+                                            : UICommandType::InterceptorSelectAmmo;
+                m_cmdQueue.push(t, 0, 0.f, it->id.c_str());
+            }
+        }   // WeaponGroup::Ciws 无小条 → 不会有点击
     }
 
     m_reactorKinWin->handleEvent(event, window);
-    m_controlWin->handleEvent(event, window);
 }

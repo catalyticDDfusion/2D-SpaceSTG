@@ -6,12 +6,10 @@
 #include "Widget.h"
 #include "AmmoSelectWidget.h"   // 右下：弹种切换 + 备弹显示（独立组件）
 #include "../contract/CommandQueue.h"
-#include "core/Control.h"
 #include "core/Instrument.h"
 #include "core/Panel.h"
 #include "../contract/TelemetrySnapshot.h"
 #include <SFML/Graphics.hpp>
-#include <cstdio>
 #include <memory>
 #include <vector>
 
@@ -74,23 +72,6 @@ private:
 };
 
 // ============================================================
-// 读值滑条组 Instrument (只显示)
-// ============================================================
-
-class SliderBankInstrument : public Instrument {
-public:
-  SliderBankInstrument();
-  void bind(const TelemetrySnapshot &snap) override;
-  void render(sf::RenderWindow &window) override;
-  void layoutForWindow(const sf::RenderWindow &window) override;
-
-private:
-  slider m_pwrSlider, m_abSlider, m_accelSlider;
-  float m_pwrVal = 100.f, m_abVal = 0.f, m_accelVal = 0.f;
-  bool m_overloading = false;
-};
-
-// ============================================================
 // GameUI — HUD 顶层编排
 // ============================================================
 
@@ -118,7 +99,10 @@ private:
 
   // 每个信息分组一个可拖拽窗口
   std::unique_ptr<HudWindow> m_reactorKinWin; // 左上：反应堆/运动学（合并栏位面板）
-  std::unique_ptr<HudWindow> m_controlWin;    // 左下：运动学滑条
+
+  // 左下：竖版滑条（直接画在主画布上，不套信息框 —— 无需锁定/拖动/折叠）
+  VSlider m_pwrSlider, m_abSlider;
+  float m_pwrVal = 100.f, m_abVal = 0.f;   // 本帧值（bind 写、render 读）
 
   // 右下：弹种切换 + 备弹显示（独立组件；屏幕锚定，不进信息框）
   AmmoSelectWidget m_ammoSelect;
@@ -126,7 +110,6 @@ private:
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};
 
-  std::unique_ptr<SliderBankInstrument> m_sliderBank;
   std::unique_ptr<ReactorTelegraphControl>
       m_reactorTelegraph;                          // 右上：反应堆车钟
   ReactorKinematicsPanel *m_tabPanelObs = nullptr; // 同上：转发内容事件 / 查 contentHeight()

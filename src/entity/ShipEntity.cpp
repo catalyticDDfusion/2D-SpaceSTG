@@ -119,16 +119,25 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     if (cmd.gun.selectSlot >= 0) {
         for (auto& g : m_hardware.guns) g.selectSlot(cmd.gun.selectSlot);
     }
-    // 导弹选型：点名切到指定弹种（由 ShipHardware 校验是否反舰候选 / 是否还有弹）。
-    if (cmd.missile.selectAmmoId) m_hardware.selectAsmAmmo(cmd.missile.selectAmmoId);
+    // 导弹选型：点名切到指定弹种（由 ShipHardware 校验是否反舰/拦截候选、是否还有弹）。
+    if (cmd.missile.selectAmmoId)        m_hardware.selectAsmAmmo(cmd.missile.selectAmmoId);
+    if (cmd.missile.selectInterceptorId) m_hardware.selectInterceptorAmmo(cmd.missile.selectInterceptorId);
+    // 武器组交战模式（UI 三态按钮）
+    if (cmd.weaponMode.group >= 0 && cmd.weaponMode.group < kWeaponGroupCount)
+        m_hardware.setMode(static_cast<WeaponGroup>(cmd.weaponMode.group), cmd.weaponMode.mode);
 
     // ── 1+2. 主炮瞄准/开火：火控开关关 → 待机(不 track, 炮保持相对静止) ──
     // 逐门炮各自解指向 → 多主炮(挂架偏移/弹速不同)提前量各自正确，无"只对中心那门对"偏差。
     //   mode0 = 直指 aimPos(鼠标/直射, 无提前量)
     //   mode1 = 追踪目标: 以本炮口 + 本炮弹速现调 Nagv 算提前量 (无正解 → (0,0) → 本帧不动炮)
+    // 武器组模式：主炮 / CIWS 各一个（Off = 整组不开火；Auto = 打空按槽序循环切）
+    const EngageMode gunMode  = m_hardware.modeOf(WeaponGroup::Gun);
+    const EngageMode ciwsMode = m_hardware.modeOf(WeaponGroup::Ciws);
+
     bool mainFired = false;
-    if (cmd.gun.fireControl) {
+    if (cmd.gun.fireControl && gunMode != EngageMode::Off) {
         for (auto& g : m_hardware.guns) {
+            if (gunMode == EngageMode::Auto) g.advanceToUsableSlot();   // 打空自动换弹种
             sf::Vector2f aimDir;
             bool haveAim = false;
             if (cmd.gun.mode == 1) {
@@ -195,6 +204,8 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
         bool anyEngaged = false;
         for (auto& ciws : m_hardware.ciws) {
             if (!ciws.isAlive()) continue;
+            if (ciwsMode == EngageMode::Off) continue;   // 关闭 → 近防炮不开火
+            if (ciwsMode == EngageMode::Auto) ciws.getGun().advanceToUsableSlot();
             ciws.update(dt, hullOrigin(), velocity, shipAng,
                         fcOrders.ciwsTarget, bullets, bulletId);
             anyEngaged = true;

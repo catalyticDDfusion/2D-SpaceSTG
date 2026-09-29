@@ -2,6 +2,7 @@
 #include <SFML/System/Vector2.hpp>
 #include <string>
 #include <vector>
+#include "EngageMode.h"   // EngageMode / WeaponGroup（武器组三态按钮的真源）
 
 // ============================================================
 // TelemetrySnapshot — 遥测快照（sim → 上层的只读契约）
@@ -82,10 +83,16 @@ struct TelemetrySnapshot {
         const char* name     = "";        // 弹型名（如 "HVAR"）
         int         count    = 0;         // 该弹型当前余量
         int         capacity = 0;         // 该弹型装填量
-        bool        asmCandidate = false; // 是否声明了对舰任务（选型面板只列候选）
-        bool        selected = false;     // 本帧对舰选型是否落在这一槽（选型面板大条的真源）
+        bool        asmCandidate = false; // 声明了对舰任务（反舰弹组只列候选）
+        bool        interceptorCandidate = false; // 声明了拦截任务（拦截弹组只列候选）
+        bool        asmSelected = false;         // 反舰组大条落在这一槽
+        bool        interceptorSelected = false; // 拦截组大条落在这一槽
     };
     std::vector<MissileTypeStatus> missiles;   // 每弹型一槽
+
+    // ── 武器组交战模式（UI 三态按钮的显示真源；顺序同 WeaponGroup）──
+    EngageMode weaponMode[kWeaponGroupCount] = {
+        EngageMode::Auto, EngageMode::Auto, EngageMode::Auto, EngageMode::Auto };
 
     // ── 乘员 ──
     float crewHP    = 100.f;

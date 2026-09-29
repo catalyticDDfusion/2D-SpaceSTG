@@ -26,6 +26,9 @@ public:
     // ── 弹药槽管理 ──
     int  addAmmoSlot(const AmmoType& type, int capacity);  // 返回 slot 索引
     void selectSlot(int slot);        // 切换当前槽位（HUD 备弹点名入口）
+    // 当前槽打不出（弹尽 / 槽死）→ 按槽序【循环】切到下一个可发的槽；返回是否切换。
+    // ★ "自动"模式用：主炮打空自动换弹种（顺序 = 槽声明序）。
+    bool advanceToUsableSlot();
     int  currentSlot() const { return m_currentSlot; }
     int  getSlotCount() const { return static_cast<int>(m_slots.size()); }
 
@@ -137,6 +140,21 @@ inline int Gun::addAmmoSlot(const AmmoType& type, int capacity) {
 inline void Gun::selectSlot(int slot) {
     if (slot >= 0 && slot < static_cast<int>(m_slots.size()))
         m_currentSlot = slot;
+}
+
+inline bool Gun::advanceToUsableSlot() {
+    const int n = static_cast<int>(m_slots.size());
+    if (n <= 1) return false;
+    auto usable = [&](int i) {
+        const Slot& s = m_slots[static_cast<size_t>(i)];
+        return s.isAlive && s.current >= s.ammoType.ammoPerShot;
+    };
+    if (usable(m_currentSlot)) return false;   // 当前槽还能打 → 不切
+    for (int k = 1; k < n; ++k) {
+        const int i = (m_currentSlot + k) % n;
+        if (usable(i)) { m_currentSlot = i; return true; }
+    }
+    return false;   // 全部不可发 → 保持不动
 }
 
 inline const AmmoType& Gun::getAmmoType(int slot) const {

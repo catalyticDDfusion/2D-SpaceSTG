@@ -188,6 +188,13 @@ void PlayerCmd::consumeUICommands(ShipCommand& cmd,
         case UICommandType::MissileSelectAmmo:
             cmd.missile.selectAmmoId = uc.strParam;
             break;
+        case UICommandType::InterceptorSelectAmmo:
+            cmd.missile.selectInterceptorId = uc.strParam;
+            break;
+        case UICommandType::SetWeaponMode:
+            cmd.weaponMode.group = uc.intParam;
+            cmd.weaponMode.mode  = static_cast<EngageMode>(uc.intParam2);
+            break;
         default:
             break;
         }
