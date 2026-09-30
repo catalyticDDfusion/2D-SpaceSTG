@@ -35,11 +35,15 @@ public:
   bool handleContentEvent(const sf::Event &event, sf::Vector2f mouse);
   /// 当前状态下内容区所需高度（供窗口内容基区尺寸）
   float contentHeight() const;
+  /// 是否已「点开」某个栏位（= 进入页面）。右上角车钟与它联动显示。
+  bool open() const { return m_expanded != Tab::None; }
+  /// 是否悬浮在某个栏位上（只出预览、未点开）。车钟【同样】联动显示。
+  bool hovered() const { return m_hover != Tab::None; }
 
 private:
   enum class Tab { None, Reactor, Kinematics };
   Tab tabAt(const sf::Vector2f &mouse) const;
-  void drawTab(sf::RenderWindow &window, Tab tab, float y);
+  void drawTab(sf::RenderWindow &window, Tab tab, int index);   // index: 0 = 左，1 = 右
   void drawNumber(sf::RenderWindow &window, float y, const char *label,
                   const std::string &value);
 
@@ -113,4 +117,5 @@ private:
   std::unique_ptr<ReactorTelegraphControl>
       m_reactorTelegraph;                          // 右上：反应堆车钟
   ReactorKinematicsPanel *m_tabPanelObs = nullptr; // 同上：转发内容事件 / 查 contentHeight()
+  bool m_telegraphVisible = false;                 // 车钟本帧是否可见（由 update 定）
 };

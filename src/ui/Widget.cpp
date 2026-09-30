@@ -489,13 +489,13 @@ void VSlider::initCommon() {
     m_backing.setFillColor(backingColor);
 
     m_value.setCharacterSize(VALUE_SIZE+ 10);
-    m_value.setColor(HUDLayout::SLIDER_VALUE_HIGHLIGHT);
+    m_value.setColor(WidgetLayout::VSLIDER_TEXT);
     uppLim.setCharacterSize(LIMIT_SIZE);
     lowLim.setCharacterSize(LIMIT_SIZE);
-    uppLim.setColor(HUDLayout::SLIDER_LIMIT);
-    lowLim.setColor(HUDLayout::SLIDER_LIMIT);
+    uppLim.setColor(WidgetLayout::VSLIDER_LIMIT);
+    lowLim.setColor(WidgetLayout::VSLIDER_LIMIT);
     label.setCharacterSize(LABEL_SIZE+ 4);
-    label.setColor(HUDLayout::SLIDER_LABEL);
+    label.setColor(WidgetLayout::VSLIDER_TEXT);
 
     // 指示三角：等腰三角，尖端贴条右缘、指向条内（向左）
     m_indicator.setPointCount(3);
@@ -535,6 +535,14 @@ void VSlider::render(sf::RenderWindow& window, float var, float pending,
     const float fillH    = currentPercent * barHeight;
     const float fillTopY = pos.y + barHeight - fillH;   // 从底部向上长
 
+    // 数值变化高亮：var 变了 → 0.2s 内条/三角/数值用强调色（首次渲染不触发）
+    const float now = m_clock.getElapsedTime().asSeconds();
+    if (m_hasLastVar && var != m_lastVar) m_flashUntil = now + WidgetLayout::VSLIDER_FLASH_SECONDS;
+    m_hasLastVar = true;
+    m_lastVar    = var;
+    const bool fl = now < m_flashUntil;
+    const sf::Color barCol = fl ? WidgetLayout::VSLIDER_FLASH_COLOR : barColor;
+
     // 1. 衬底
     m_backing.setSize(sf::Vector2f(barWidth, barHeight));
     m_backing.setPosition(pos);
@@ -543,7 +551,7 @@ void VSlider::render(sf::RenderWindow& window, float var, float pending,
     // 2. 血条
     if (fillH > 0.5f) {
         m_fill.setSize(sf::Vector2f(barWidth, fillH));
-        m_fill.setFillColor(barColor);
+        m_fill.setFillColor(barCol);
         m_fill.setPosition(sf::Vector2f(pos.x, fillTopY));
         window.draw(m_fill);
     }
@@ -564,13 +572,20 @@ void VSlider::render(sf::RenderWindow& window, float var, float pending,
     }
 
     // 4. 指示三角（条右缘，尖端朝内）
+    if (hasIndicator) m_indicator.setFillColor(barCol);
+    else              m_indicator.setOutlineColor(barCol);
     m_indicator.setPosition(sf::Vector2f(pos.x + barWidth, fillTopY));
     window.draw(m_indicator);
 
     // 5. 文本
+    m_value.setColor(fl ? WidgetLayout::VSLIDER_FLASH_COLOR : WidgetLayout::VSLIDER_TEXT);
     m_value.setText(valueText(displayVal, var, unit, outputFormat::Style::Prefix));
     m_value.draw(window);
     label.draw(window);
+    // 上下限：平时二档，值变化时跟到三档
+    const sf::Color limCol = fl ? WidgetLayout::VSLIDER_TEXT : WidgetLayout::VSLIDER_LIMIT;
+    uppLim.setColor(limCol);
+    lowLim.setColor(limCol);
     uppLim.draw(window);
     lowLim.draw(window);
 }

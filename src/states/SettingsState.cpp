@@ -13,6 +13,8 @@ namespace {
 constexpr float kTitleY      = 100.f;   // 标题 y
 constexpr float kRowY        = 300.f;   // 首个设置行 y（视野随动）
 constexpr float kRow2Y       = 430.f;   // 第二个设置行 y（背景音乐开关）
+constexpr float kVol1Y       = 560.f;   // BGM 音量行 y
+constexpr float kVol2Y       = 690.f;   // 音效音量行 y
 constexpr float kLabelX      = 300.f;   // 设置项标签 x
 constexpr float kToggleW     = 120.f;
 constexpr float kToggleH     = 44.f;
@@ -76,11 +78,26 @@ SettingsState::SettingsState()
         gs.save();
         refreshMusicUi();
     });
+
+    // ── 音量滑条（BGM / 音效）：同一个「标签 + 滑条 + 数值」布局 ──
+    m_bgmRow.label.setText("Music Volume");
+    m_sfxRow.label.setText("Sound Effects");
+    for (VolumeRow* r : {&m_bgmRow, &m_sfxRow}) {
+        r->label.setCharacterSize(24);
+        r->label.setColor(sf::Color::White);
+        r->value.setCharacterSize(24);
+        r->value.setColor(sf::Color::White);
+        r->track.setSize(sf::Vector2f(kTrackW, kTrackH));
+        r->track.setFillColor(sf::Color(80, 90, 110, 220));
+        r->knob.setSize(sf::Vector2f(kKnobW, kKnobH));
+        r->knob.setFillColor(CommonLayout::playerBlueAlpha(255));
+    }
 }
 
 void SettingsState::onEnter() {
     refreshLookUi();
     refreshMusicUi();
+    refreshVolumeUi();
 }
 
 void SettingsState::onExit() {
@@ -90,9 +107,9 @@ void SettingsState::onExit() {
 // 滑条几何 / 交互
 // ============================================================
 
-sf::FloatRect SettingsState::trackHit() const {
-    const sf::Vector2f p = m_track.getPosition();
-    const sf::Vector2f s = m_track.getSize();
+sf::FloatRect SettingsState::trackHit(const sf::RectangleShape& track) const {
+    const sf::Vector2f p = track.getPosition();
+    const sf::Vector2f s = track.getSize();
     return sf::FloatRect({p.x, p.y - kHitPadY}, {s.x, s.y + kHitPadY * 2.f});
 }
 
@@ -125,6 +142,31 @@ void SettingsState::refreshMusicUi() {
     m_musicToggle.setText(GameSettings::getInstance().musicEnabled() ? "ON" : "OFF");
 }
 
+// 音量行：文本取百分比、滑块按音量定位（轨道位置每帧会变 ⇒ 每帧重算）
+void SettingsState::refreshVolumeUi() {
+    const GameSettings& gs = GameSettings::getInstance();
+    VolumeRow* rows[2] = {&m_bgmRow, &m_sfxRow};
+    const float vals[2] = {gs.musicVolume(), gs.sfxVolume()};
+    for (int i = 0; i < 2; ++i) {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(vals[i] * 100.f + 0.5f));
+        rows[i]->value.setText(buf);
+        const float cx = rows[i]->track.getPosition().x + vals[i] * kTrackW;
+        rows[i]->knob.setPosition({cx - kKnobW * 0.5f,
+                                   rows[i]->track.getPosition().y + (kTrackH - kKnobH) * 0.5f});
+    }
+}
+
+// 拖动音量滑条 → 写设置 + 立即应用到音频子系统
+void SettingsState::applyVolumeFromMouse(int which, float mouseX) {
+    VolumeRow& r = (which == 0) ? m_bgmRow : m_sfxRow;
+    const float v = std::clamp((mouseX - r.track.getPosition().x) / kTrackW, 0.f, 1.f);
+    GameSettings& gs = GameSettings::getInstance();
+    if (which == 0) gs.setMusicVolume(v); else gs.setSfxVolume(v);
+    applyAudioVolumes();
+    refreshVolumeUi();
+}
+
 void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     m_backButton.handleEvent(event, window);
     m_lookToggle.handleEvent(event, window);
@@ -133,20 +175,26 @@ void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window
     const float mouseX = static_cast<float>(sf::Mouse::getPosition(window).x);
 
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-        if (mb->button == sf::Mouse::Button::Left &&
-            trackHit().contains(sf::Vector2f(static_cast<float>(mb->position.x),
-                                             static_cast<float>(mb->position.y)))) {
-            m_draggingKnob = true;
-            applyStrengthFromMouse(mouseX);
+        if (mb->button == sf::Mouse::Button::Left) {
+            const sf::Vector2f p(static_cast<float>(mb->position.x),
+                                 static_cast<float>(mb->position.y));
+            if (trackHit(m_track).contains(p)) {
+                m_dragSlider = 0; applyStrengthFromMouse(mouseX);
+            } else if (trackHit(m_bgmRow.track).contains(p)) {
+                m_dragSlider = 1; applyVolumeFromMouse(0, mouseX);
+            } else if (trackHit(m_sfxRow.track).contains(p)) {
+                m_dragSlider = 2; applyVolumeFromMouse(1, mouseX);
+            }
         }
     }
 
-    if (m_draggingKnob) {
+    if (m_dragSlider >= 0) {
         if (event.is<sf::Event::MouseMoved>()) {
-            applyStrengthFromMouse(mouseX);
+            if (m_dragSlider == 0) applyStrengthFromMouse(mouseX);
+            else                   applyVolumeFromMouse(m_dragSlider - 1, mouseX);
         } else if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
             if (mr->button == sf::Mouse::Button::Left) {
-                m_draggingKnob = false;
+                m_dragSlider = -1;
                 GameSettings::getInstance().save();   // 松手才写盘
             }
         }
@@ -166,7 +214,8 @@ void SettingsState::render(sf::RenderWindow& window) {
     window.setView(sf::View(sf::FloatRect({0.f, 0.f},
                                           {static_cast<float>(sz.x), static_cast<float>(sz.y)})));
 
-    refreshLookUi();   // 保证滑块/数值与设置同步
+    refreshLookUi();      // 保证滑块/数值与设置同步
+    refreshVolumeUi();
 
     window.draw(m_background);
     m_titleText.draw(window);
@@ -179,6 +228,14 @@ void SettingsState::render(sf::RenderWindow& window) {
 
     m_musicLabel.draw(window);
     m_musicToggle.render(window);
+
+    // 音量行（BGM / 音效）
+    for (VolumeRow* r : {&m_bgmRow, &m_sfxRow}) {
+        r->label.draw(window);
+        window.draw(r->track);
+        window.draw(r->knob);
+        r->value.draw(window);
+    }
 
     m_backButton.render(window);
 
@@ -207,6 +264,14 @@ void SettingsState::layoutForWindow(const sf::RenderWindow& window) {
     m_musicLabel.setPosition(sf::Vector2f(kLabelX, kRow2Y));
     m_musicToggle.setPosition(sf::Vector2f(kLabelX, kRow2Y + 50.f));
 
+    // 音量行：标签 / 滑条 / 数值（与视野随动行同偏移）
+    m_bgmRow.label.setPosition(sf::Vector2f(kLabelX, kVol1Y));
+    m_bgmRow.track.setPosition(sf::Vector2f(kTrackX, kVol1Y + 62.f));
+    m_bgmRow.value.setPosition(sf::Vector2f(kValueX, kVol1Y + 50.f));
+    m_sfxRow.label.setPosition(sf::Vector2f(kLabelX, kVol2Y));
+    m_sfxRow.track.setPosition(sf::Vector2f(kTrackX, kVol2Y + 62.f));
+    m_sfxRow.value.setPosition(sf::Vector2f(kValueX, kVol2Y + 50.f));
+
     m_backButton.setPosition(sf::Vector2f(50.f, h - 80.f));
     m_backButton.setCallback([this]() {
         if (m_onBack) m_onBack();
@@ -214,4 +279,5 @@ void SettingsState::layoutForWindow(const sf::RenderWindow& window) {
 
     refreshLookUi();
     refreshMusicUi();
+    refreshVolumeUi();
 }

@@ -132,6 +132,7 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     //   仅 COMBAT/STANDBY(开环) 参与; STARTUP(闭口自持爬升)/DEPRESS 不参与。
     const double prevGoal = m_goalPressure;
     double goalP;
+    
     if (mode == EngineMode::COMBAT) {
         m_goalPressure = static_cast<double>(throttleToGoalP(throttle));  // Z/X 已限速
     } else if (mode == EngineMode::STANDBY) {

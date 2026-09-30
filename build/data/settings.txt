@@ -1,3 +1,5 @@
-camera_lookahead_enabled=1
+camera_lookahead_enabled=0
 camera_lookahead_strength=1
 music_enabled=0
+music_volume=0.2475
+sfx_volume=0.2125

@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
 
   auto &bgm = MusicPlayer::getInstance();
   bgm.play("assets/bgm.ogg", true);
-  bgm.setVolume(10.f);
+  applyAudioVolumes();
 
   Game game(window);
   game.run();

@@ -1,4 +1,5 @@
 #include "music.h"
+#include "../core/GameSettings.h"
 #include <algorithm>
 #include <utility>   // std::move（registerBuffer）
 
@@ -185,4 +186,17 @@ void MusicPlayer::setEnabled(bool on) {
 
     if (currentFile_.empty()) return;
     play(currentFile_, m_loop);
+}
+
+// ==================== 用户音量应用 ====================
+
+namespace {
+constexpr float kMusicBaseVolume = 10.f;    // 未调音量时的现状基准
+constexpr float kSfxBaseVolume   = 100.f;
+}
+
+void applyAudioVolumes() {
+    const GameSettings& gs = GameSettings::getInstance();
+    MusicPlayer::getInstance().setVolume(kMusicBaseVolume * gs.musicVolume());
+    SoundEffectPlayer::getInstance().setMasterVolume(kSfxBaseVolume * gs.sfxVolume());
 }

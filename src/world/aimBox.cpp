@@ -1,5 +1,6 @@
 #include "aimBox.h"
 #include "core/Constants.h"   // Const::PI
+#include "../core/Palette.h"   // 配色真源
 #include "../core/Body.h"
 #include "../entity/ShipEntity.h"
 #include "../entity/ShipEnemy.h"
@@ -10,15 +11,8 @@
 #include <limits>
 #include <SFML/Graphics.hpp>
 
-// ============================================================
-// 配色契约：蓝/绿 = 我方，红/黄/白 = 敌方/中立（每派两色分 本体/导弹）
-//   玩家本体  蓝 (51,153,255)   —— 维持现色
-//   玩家导弹  绿 (0,200,0)
-//   敌舰      红 (255,0,0)      —— 维持现色
-//   敌导弹    黄 (255,255,0)    —— 基础色；★ 临时任务按处置状态改色（threatMarkColor）
-//   残骸      白 (255,255,255)  —— 中立目标(debrisBox)
-//   关卡目标区 青白 (200,230,255) —— 非派系(levelTargetBox, 与关卡步骤提示文字同色)
-//   命中提前量 = 与宿主同色
+// 配色：一律走 core/Palette.h（唯一真源）—— 阵营 / 威胁处置 / 中性色都在那里，
+//   本文件不再写字面量（也不在此列色值，避免与真源脱节）。
 // ============================================================
 
 bool AimBox::getOffScreenEdge(const sf::View& view, sf::Vector2f& edgePos, sf::Vector2f& dir, float paddingTarget) const {
@@ -95,6 +89,17 @@ sf::Color fade(const sf::Color& c, float t) {
 // ★ 长度只影响箭头视觉，不影响预瞄框位置——框取的是直线交点。调箭头长短只改这个数。
 constexpr float kRelVelArrowTime = 0.2f;
 
+// ── 预瞄标记的显示范围 ──
+// 鼠标到目标框 AABB 的距离（屏幕像素）超过此值 → 不画提前量标记。
+// 避免弹多时满屏预瞄三角；鼠标靠近哪个目标就看哪个的预瞄。
+constexpr float kLeadNearAabbPx = 60.f;
+
+// ── 非威胁敌弹的弱化 ──
+// 不在玩家威胁名单（ThreatMark::None）的敌方导弹：主三角缩到一半、线宽 75% —— 降噪，
+// 让"被火控盯上"的那些弹更跳出来。（基准 = enemyMissileAimBox 的 host 半径 10px / 线宽 2px）
+constexpr float kNonThreatScale      = 0.5f;
+constexpr float kNonThreatThickScale = 0.75f;
+
 // ── 同色不叠色混合（黄/青两组各用一次，配合离屏 RT）──
 // 用 max 方程：dst = max(src, dst)。写进【清成全透明的离屏 RT】时，同色重叠像素的
 //   color/alpha 都取 max → 不再累加；透明填充(max(dst,0)=dst)也不会擦掉已有内容。
@@ -109,11 +114,11 @@ const sf::BlendMode kNoStackBlend(
 //   未来重写时连 ThreatMark 一起删。
 sf::Color threatMarkColor(ThreatMark m) {
     switch (m) {
-        case ThreatMark::Tracked:       return sf::Color(255, 140,   0 , 196);  // 橙
-        case ThreatMark::CiwsCandidate: return sf::Color(200, 120, 255 , 196);  // 紫
-        case ThreatMark::Intercepted:   return sf::Color(  0, 220, 200 , 196);  // 青
-        case ThreatMark::CiwsTarget:    return sf::Color(255,  60, 170 , 255);  // 品红
-        case ThreatMark::None: default: return sf::Color(255, 255,   0 , 128);  // 黄(现状)
+        case ThreatMark::Tracked:       return Palette::alpha(Palette::THREAT_TRACKED, 196);        // 橙
+        case ThreatMark::CiwsCandidate: return Palette::alpha(Palette::THREAT_CIWS_CANDIDATE, 196); // 紫
+        case ThreatMark::Intercepted:   return Palette::alpha(Palette::THREAT_INTERCEPTED, 196);    // 青
+        case ThreatMark::CiwsTarget:    return Palette::alpha(Palette::THREAT_CIWS_TARGET, 255);    // 品红
+        case ThreatMark::None: default: return Palette::alpha(Palette::ENEMY_MISSILE, 128);         // 黄(现状)
     }
 }
 
@@ -263,24 +268,36 @@ void drawRelVelArrow(sf::RenderTarget& w, sf::Vector2f origin, sf::Vector2f dir,
 }
 
 // 屏内态统一编排：主框(空心多边形) + 相对速度箭头 + 命中提前量(宿主同形，略小)
+// ★ showArrow=false：组内成员不画逐个箭头（箭头改由组框在组中心画一次）。
+// ★ 提前量标记只在鼠标靠近目标框（AABB 距离 ≤ kLeadNearAabbPx）时才画。
 void drawHostAndLead(sf::RenderTarget& w, float zoom, const ShipEntity& player,
                      sf::Vector2f targetPos, sf::Vector2f targetVel,
                      sf::Color col,
                      int hostSides, float hostRadius, float hostRot, float hostThick,
                      int leadSides, float leadRadius, float leadThick,
+                     bool showArrow = true,
+                     sf::Vector2f mouseWorldPos = {},
                      const sf::RenderStates& rs = {}) {
     drawHollowPoly(w, targetPos, hostSides, hostRadius, hostRot, col, zoom, hostThick, rs);
 
     // 相对速度箭头：自目标位置指向 Vrel(=目标−玩家)，长度 k·|Vrel|（固定屏幕像素）
     sf::Vector2f relVel = targetVel - player.getVelocity();
     float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
-    if (relSpeed > 1e-4f) {
+    if (showArrow && relSpeed > 1e-4f) {
         drawRelVelArrow(w, targetPos, relVel / relSpeed,
                         kRelVelArrowTime * relSpeed, col, zoom, rs);
     }
 
+    // 鼠标到宿主框 AABB 的距离（世界单位，宿主框半长 = hostRadius×zoom）：
+    //   框外取到边界的距离，框内为 0；免 sqrt（比平方）。
+    const float halfW = hostRadius * zoom;
+    const float dx = std::max(std::abs(mouseWorldPos.x - targetPos.x) - halfW, 0.f);
+    const float dy = std::max(std::abs(mouseWorldPos.y - targetPos.y) - halfW, 0.f);
+    const float nearPx = kLeadNearAabbPx * zoom;   // 屏幕像素 → 世界
+    const bool  leadNear = (dx * dx + dy * dy) <= nearPx * nearPx;
+
     Lead L = computeLead(player, targetPos, targetVel);
-    if (L.valid) {
+    if (L.valid && leadNear) {
         // 三角提前量指向逼近方向；菱形(旋转对称)不转，纯标点
         drawHollowPoly(w, L.pos, leadSides, leadRadius,
                        (leadSides == 3) ? L.angleDeg : 0.f, col, zoom, leadThick, rs);
@@ -313,9 +330,9 @@ void drawFourStrokes(sf::RenderTarget& w, sf::Vector2f center,
 // ============================================================
 
 void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
-                        const ShipEntity& player, sf::Vector2f) {
+                        const ShipEntity& player, sf::Vector2f mouseWorldPos) {
     sf::Vector2f edgePos, dir;
-    const sf::Color col = fade(sf::Color(255, 0, 0), transparency);
+    const sf::Color col = fade(Palette::ENEMY_RED, transparency);
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
@@ -323,7 +340,8 @@ void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
         drawHostAndLead(window, zoom, player, targetPos, targetVel,
                         col,
                         /*host*/4, 18.f, 0.f, 5.f,   // 与玩家准心同厚
-                        /*lead*/4, 9.f,  2.f);       // 预瞄保持细
+                        /*lead*/4, 9.f,  2.f,        // 预瞄保持细
+                        /*showArrow*/true, mouseWorldPos);
     }
 }
 
@@ -332,7 +350,7 @@ void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
 // ============================================================
 
 void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
-                          const ShipEntity& player, sf::Vector2f) {
+                          const ShipEntity& player, sf::Vector2f mouseWorldPos) {
     sf::Vector2f edgePos, dir;
     // ★ 临时任务：颜色随处置状态变（见 threatMarkColor / ThreatMark）
     const sf::Color col = fade(threatMarkColor(m_threatMark), transparency);
@@ -344,11 +362,44 @@ void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom, rs);
     } else {
+        // ★ 非威胁弹（不在玩家威胁名单）→ 弱化：三角半径 ×0.5、线宽 ×0.75
+        const bool  nonThreat = (m_threatMark == ThreatMark::None);
+        const float hostR = 10.f * (nonThreat ? kNonThreatScale : 1.f);
+        const float hostT =  2.f * (nonThreat ? kNonThreatThickScale : 1.f);
         drawHostAndLead(window, zoom, player, targetPos, targetVel,
                         col,
-                        /*host*/3, 10.f, -90.f, 2.f,   // 与玩家准心同厚; 顶点朝上
-                        /*lead*/3, 6.f,        1.f,    // 预瞄保持细
-                        rs);
+                        /*host*/3, hostR, -90.f, hostT, // 与玩家准心同厚；顶点朝上
+                        /*lead*/3, 6.f,        1.f,     // 预瞄保持细
+                        m_showRelVelArrow, mouseWorldPos, rs);
+    }
+}
+
+// ============================================================
+// missileGroupBox — 导弹分组框：中性色空心矩形 + 组中心相对速度箭头
+// ============================================================
+
+void missileGroupBox::draw(sf::RenderTarget& window, float zoom,
+                           const ShipEntity& player, sf::Vector2f) {
+    // ★ 组中心屏外 → 不画（分组框不做屏幕边缘标记）
+    sf::Vector2f edgePos, dir;
+    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) return;
+
+    const sf::Color col = fade(Palette::GROUP_BOX, transparency);   // 中性色
+
+    sf::RectangleShape rect(sf::Vector2f(m_halfSize.x * 2.f, m_halfSize.y * 2.f));
+    rect.setOrigin(m_halfSize);
+    rect.setPosition(targetPos);
+    rect.setFillColor(sf::Color::Transparent);
+    rect.setOutlineColor(col);
+    rect.setOutlineThickness(2.f * zoom);
+    window.draw(rect);
+
+    // 组中心相对速度箭头（组内成员的箭头已由 drawHostAndLead 关闭）
+    sf::Vector2f relVel = targetVel - player.getVelocity();
+    float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
+    if (relSpeed > 1e-4f) {
+        drawRelVelArrow(window, targetPos, relVel / relSpeed,
+                        kRelVelArrowTime * relSpeed, col, zoom);
     }
 }
 
@@ -361,7 +412,7 @@ void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
 void debrisBox::draw(sf::RenderTarget& window, float zoom,
                      const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
-    const sf::Color col = fade(sf::Color(255, 255, 255), transparency);
+    const sf::Color col = fade(Palette::WRECK, transparency);
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
@@ -379,7 +430,7 @@ void debrisBox::draw(sf::RenderTarget& window, float zoom,
 void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
                             const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
-    const sf::Color col = fade(sf::Color(0, 200, 0), transparency);
+    const sf::Color col = fade(Palette::ALLY_MISSILE, transparency);
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
@@ -404,7 +455,7 @@ constexpr int   kSectorAlphaEnd   = 64;      // 渐变终点 alpha（≈25%）
 
 void playerBox::draw(sf::RenderTarget& window, float zoom,
                   const ShipEntity& player, sf::Vector2f mouseWorldPos) {
-    const sf::Color col = fade(sf::Color(51, 153, 255), transparency);
+    const sf::Color col = fade(Palette::PLAYER_BLUE, transparency);
     float radius = 30.f * zoom;
     float thickness = 5.f * zoom;
     float length = 20.f * zoom;
@@ -497,7 +548,7 @@ void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
     float thickness = 3.5f * zoom;
     float yBase     = targetPos.y - 38.f * zoom;
     float alpha     = 0.5f;
-    sf::Color color(255, 40, 40, static_cast<uint8_t>(255 * alpha));
+    sf::Color color = Palette::alpha(Palette::LOCK_MARKER, static_cast<uint8_t>(255 * alpha));
 
     // 倒三角 ▼: 尖端在下，开口在上
     // 左翼
@@ -537,7 +588,7 @@ void levelTargetBox::setRegion(sf::Vector2f center, sf::Vector2f size) {
 
 void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
                           const ShipEntity&, sf::Vector2f) {
-    const sf::Color col = fade(sf::Color(200, 230, 255), transparency);
+    const sf::Color col = fade(Palette::LEVEL_TARGET, transparency);
 
     // 空域中心在屏外 → 退回家族通用的边缘标记。
     // （矩形可能有个角还露在屏内，但不值得为这点精度再写一路判定。）
@@ -578,5 +629,5 @@ void MouseCrosshair::drawAt(sf::RenderWindow& window, float scale) {
     sf::Vector2f worldMousePos = window.mapPixelToCoords(sf::Mouse::getPosition(window));
 
     drawFourStrokes(window, worldMousePos, thickness, length, innerGap, 0.f,
-                    sf::Color(51, 153, 255, static_cast<uint8_t>(255 * 0.5f)));
+                    Palette::alpha(Palette::PLAYER_BLUE, static_cast<uint8_t>(255 * 0.5f)));
 }

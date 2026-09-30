@@ -10,6 +10,7 @@
 #include "../world/ScreenFlash.h"
 #include "../fleet/EnemyFleetCommander.h"
 #include "../system/armor/ArmorSystem.h"
+#include "../core/Palette.h"   // 配色真源
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
 #include "../levels/LevelDef.h"
@@ -45,7 +46,7 @@ bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
 PlayingState::PlayingState() {
     m_levelStepText.setText("");        // 文字每帧由当前教学步骤填入，见 PlayingRenderer
     m_levelStepText.setCharacterSize(28);
-    m_levelStepText.setColor(sf::Color(200, 230, 255, 235));
+    m_levelStepText.setColor(Palette::alpha(Palette::LEVEL_TARGET, 235));
 }
 
 // ============================================================
@@ -281,6 +282,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             if (clicked && !clicked->isDead()) {
                 m_world.player->fireControl().lockShip(clicked);
             }
+        }
+        // 左键点读数区底部三角形 → 展开/关闭遥测读数（命中缓存由渲染器绘制时建立）
+        if (mb->button == sf::Mouse::Button::Left) {
+            (void)m_renderer.toggleReadout(sf::Vector2i(mb->position.x, mb->position.y));
         }
     }
 

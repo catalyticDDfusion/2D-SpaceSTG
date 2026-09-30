@@ -16,6 +16,18 @@ float fillRatio(const AmmoSelectWidget::Item& it) {
 // ── 数据 ──
 
 void AmmoSelectWidget::setData(std::vector<Group> groups) {
+    // ── 数值变化高亮：ammo 与上一帧不同 → 该 (组,项) 高亮 FLASH_SECONDS 秒 ──
+    const float now = m_clock.getElapsedTime().asSeconds();
+    m_flashUntil.resize(groups.size());
+    for (size_t g = 0; g < groups.size(); ++g) {
+        std::vector<float>& fu = m_flashUntil[g];
+        const std::vector<Item>& items = groups[g].items;
+        if (fu.size() != items.size()) fu.assign(items.size(), 0.f);   // 首次/项数变 → 不触发
+        if (g >= m_groups.size() || m_groups[g].items.size() != items.size()) continue;
+        for (size_t i = 0; i < items.size(); ++i)
+            if (m_groups[g].items[i].ammo != items[i].ammo) fu[i] = now + FLASH_SECONDS;
+    }
+
     m_groups = std::move(groups);
     m_width  = WIDTH * 2.f + COL_GAP;
     m_hover  = -1;
@@ -61,42 +73,60 @@ void AmmoSelectWidget::layout() {
     }
 
     // 两列【独立】堆叠：列 0 在左、列 1 在右；列内组序 = m_groups 里 column 匹配的顺序。
-    // 每组占固定高度 GROUP_H（无论有几项），所以同一列各组的行位完全对齐。
     const float bigW = WIDTH - MODE_BTN_W - MODE_BTN_GAP;   // 大条宽（右侧让位给模式按钮）
-    float colBottom[2] = {0.f, 0.f};
 
+    // ── 各列内容总高（折叠组矮、展开组高）──
+    float colH[2] = {0.f, 0.f};
+    for (int col = 0; col < 2; ++col) {
+        const float gh = m_colExpanded[col] ? GROUP_H : GROUP_H_COLLAPSED;
+        float h = 0.f;
+        for (int g = 0; g < static_cast<int>(m_groups.size()); ++g)
+            if (m_groups[static_cast<size_t>(g)].column == col) h += gh + GROUP_GAP;
+        colH[col] = (h > 0.f) ? (h - GROUP_GAP) : 0.f;   // 去掉末尾多余的组间距
+    }
+    m_height = std::max(colH[0], colH[1]);
+
+    // ★ 列内【底对齐】：本列内容自底向上生长 ⇒ 另一列未展开时，其内容仍留在底部。
     for (int col = 0; col < 2; ++col) {
         const float colX = static_cast<float>(col) * (WIDTH + COL_GAP);
-        float gy = 0.f;
+        const bool  exp  = m_colExpanded[col];
+        float gy = m_height - colH[col];
         for (int g = 0; g < static_cast<int>(m_groups.size()); ++g) {
-            const Group& grp = m_groups[g];
+            const Group& grp = m_groups[static_cast<size_t>(g)];
             if (grp.column != col) continue;
 
-            // 组标题（左缘 = 列左缘）
-            Row title;
-            title.group   = g;
-            title.isTitle = true;
-            title.barX    = colX;
-            title.nameY   = gy;
-            m_rows.push_back(title);
+            const int n = static_cast<int>(grp.items.size());
+            int big = grp.selected;
+            if (big < 0 || big >= n) big = 0;
 
-            // 模式按钮：贴在大条右侧、与大条垂直居中
-            m_btns.push_back({g, sf::FloatRect(
-                {colX + bigW + MODE_BTN_GAP,
-                 gy + TITLE_H + (BIG_H - MODE_BTN_H) * 0.5f},
-                {MODE_BTN_W, MODE_BTN_H})});
+            if (!exp) {
+                // ── 折叠态：头行(模块类型 + 当前弹种) + 当前备弹条 + 模式按钮 ──
+                if (n > 0) {
+                    Row b;
+                    b.group = g; b.item = big; b.isBig = true; b.collapsed = true;
+                    b.segmented = grp.segmented;
+                    b.nameY = gy;                    // 头行
+                    b.barY  = gy + TITLE_H;
+                    b.barH  = BIG_H;
+                    b.barX  = colX;
+                    b.barW  = bigW;                  // 右侧让位给模式按钮
+                    m_rows.push_back(b);
+                }
+                m_btns.push_back({g, sf::FloatRect(
+                    {colX + bigW + MODE_BTN_GAP,
+                     gy + TITLE_H + (BIG_H - MODE_BTN_H) * 0.5f},
+                    {MODE_BTN_W, MODE_BTN_H})});
+                gy += GROUP_H_COLLAPSED + GROUP_GAP;
+                continue;
+            }
 
-            if (!grp.items.empty()) {
-                const int n = static_cast<int>(grp.items.size());
-                int big = grp.selected;
-                if (big < 0 || big >= n) big = 0;
-
-                // 大条：第一行 = 名字 + 数目/总数，第二行 = 比例%，再往下是条
+            // ── 展开态：头行(模块类型+当前弹种+数目/总数) / 百分比 / 条 / 小条行 / 模式按钮 ──
+            if (n > 0) {
                 Row b;
                 b.group = g; b.item = big; b.isBig = true;
                 b.segmented = grp.segmented;
-                b.nameY = gy + TITLE_H;
-                b.barY  = gy + TITLE_H + LINE_H * 2.f;
+                b.nameY = gy;                        // 头行
+                b.barY  = gy + TITLE_H + LINE_H;
                 b.barH  = BIG_H;
                 b.barX  = colX;
                 b.barW  = bigW;
@@ -110,7 +140,7 @@ void AmmoSelectWidget::layout() {
                     const float hitW = std::min(WIDTH / static_cast<float>(smallCount),
                                                 WIDTH * SMALL_MAX_W_RATIO);
                     const float barW = hitW * (1.f - SMALL_SAFE_RATIO);
-                    const float sy   = gy + TITLE_H + LINE_H * 2.f + BIG_H + BIG_GAP;
+                    const float sy   = gy + TITLE_H + LINE_H + BIG_H + BIG_GAP;
                     int sc = 0;
                     for (int i = 0; i < n; ++i) {
                         if (i == big) continue;
@@ -130,13 +160,14 @@ void AmmoSelectWidget::layout() {
                     }
                 }
             }
-            // 无项（CIWS）：本组只画标题 + 模式按钮，其余高度照样占位 → 下方留空。
+            // 无项（CIWS）：本组只画头行 + 模式按钮，其余高度照样占位 → 下方留空。
+            m_btns.push_back({g, sf::FloatRect(
+                {colX + bigW + MODE_BTN_GAP,
+                 gy + TITLE_H + LINE_H + (BIG_H - MODE_BTN_H) * 0.5f},
+                {MODE_BTN_W, MODE_BTN_H})});
             gy += GROUP_H + GROUP_GAP;
         }
-        colBottom[col] = gy;
     }
-    m_height = std::max(colBottom[0], colBottom[1]);
-    if (m_height > 0.f) m_height -= GROUP_GAP;   // 去掉末尾多余的组间距
 }
 
 // ── 绘制 ──
@@ -173,42 +204,83 @@ void AmmoSelectWidget::writeSlotCentered(TextSlot& s, unsigned size, sf::Color c
     s.r.setCentered({cx, cy});
 }
 
-void AmmoSelectWidget::drawBar(sf::RenderWindow& window, float x, float y,
+void AmmoSelectWidget::drawBar(sf::RenderWindow& window, float ax, float ay,
                                float w, float h, float ratio, sf::Color fill) {
     m_backing.setSize({w, h});
-    m_backing.setPosition({m_pos.x + x, m_pos.y + y});
+    m_backing.setPosition({ax, ay});
     m_backing.setFillColor(BAR_BACKING);
     window.draw(m_backing);
 
     const float fw = w * ratio;
     if (fw > 0.5f) {
         m_fill.setSize({fw, h});
-        m_fill.setPosition({m_pos.x + x, m_pos.y + y});
+        m_fill.setPosition({ax, ay});
         m_fill.setFillColor(fill);
         window.draw(m_fill);
     }
 }
 
 void AmmoSelectWidget::render(sf::RenderWindow& window) {
-    for (const Row& r : m_rows) {
-        if (r.isTitle) {
-            TextSlot& ts = m_titleText[r.group];
-            writeSlot(ts, TITLE_SIZE, TITLE_TEXT, m_groups[r.group].title.c_str(),
-                      m_pos.x + r.barX, m_pos.y + r.nameY + TITLE_H * 0.5f, false);
-            ts.r.draw(window);
-            continue;
-        }
+    const float top = m_pos.y - m_height;   // ★ m_pos = 【左下角】 ⇒ 换算成顶部
 
+    // 数值变化高亮：FLASH_SECONDS 内该 (组,项) 用强调色
+    const float now = m_clock.getElapsedTime().asSeconds();
+    auto flashing = [&](int g, int i) {
+        return g >= 0 && g < static_cast<int>(m_flashUntil.size())
+            && i >= 0 && i < static_cast<int>(m_flashUntil[static_cast<size_t>(g)].size())
+            && now < m_flashUntil[static_cast<size_t>(g)][static_cast<size_t>(i)];
+    };
+
+    // 分段大条（CIWS）：逐段各自衬底，空隙直接露底 → 一眼看分了几门
+    auto drawSegs = [&](const Row& r, float ax, float ay) {
+        const std::vector<Item>& items = m_groups[r.group].items;
+        const int   n    = static_cast<int>(items.size());
+        const float gap  = SEG_GAP;
+        float segW = (r.barW - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
+        if (segW < 0.f) segW = 0.f;
+        for (int i = 0; i < n; ++i)
+            drawBar(window, ax + static_cast<float>(i) * (segW + gap), ay,
+                    segW, r.barH, fillRatio(items[static_cast<size_t>(i)]),
+                    flashing(r.group, i) ? FLASH_COLOR : BAR_FILL_BIG);
+    };
+
+    for (const Row& r : m_rows) {
         const Item& it = m_groups[r.group].items[r.item];
         const float ratio = fillRatio(it);
 
         if (r.isBig) {
-            const float cy1 = m_pos.y + r.nameY + LINE_H * 0.5f;
-            const float cy2 = m_pos.y + r.nameY + LINE_H * 1.5f;
-
-            // 分段组（CIWS）：名字取组标题、数字取【合计】；非分段 = 选中项自身
             const std::vector<Item>& items = m_groups[r.group].items;
-            const char* label = r.segmented ? m_groups[r.group].title.c_str() : it.name.c_str();
+            const float cyHdr = top + r.nameY + TITLE_H * 0.5f;   // 头行中线
+            // 头行高亮：分段组看任一段，普通组看选中项
+            bool fl = flashing(r.group, r.item);
+            if (r.segmented)
+                for (int i = 0; i < static_cast<int>(items.size()); ++i)
+                    fl = fl || flashing(r.group, i);
+
+            // ── 头行左半：【模块类型】+【当前弹种】= 两个独立 TextRender、固定 x 槽（上下对齐）──
+            TextSlot& sTitle = m_titleText[r.group];
+            writeSlot(sTitle, TITLE_SIZE, fl ? FLASH_COLOR : TITLE_TEXT,
+                      m_groups[r.group].title.c_str(), m_pos.x + r.barX, cyHdr, false);
+            sTitle.r.draw(window);
+            if (!r.segmented) {   // 分段组(CIWS)无独立弹种 → 头行只写类型
+                TextSlot& sName = m_bigName[r.group];
+                writeSlot(sName, NAME_SIZE, fl ? FLASH_COLOR : NAME_TEXT, it.name.c_str(),
+                          m_pos.x + r.barX + HDR_TYPE_W, cyHdr, false);
+                sName.r.draw(window);
+            }
+
+            // ── 折叠态：头行 + 条 ──
+            if (r.collapsed) {
+                if (r.segmented && !items.empty())
+                    drawSegs(r, m_pos.x + r.barX, top + r.barY);
+                else
+                    drawBar(window, m_pos.x + r.barX, top + r.barY, r.barW, r.barH, ratio,
+                            fl ? FLASH_COLOR : BAR_FILL_BIG);
+                continue;
+            }
+
+            // ── 展开态：头行右侧 = 数目/总数；下一行右侧 = 百分比 ──
+            // 数字取【合计】（分段组）或选中项自身
             float sumAmmo = it.ammo, sumCap = it.cap;
             if (r.segmented) {
                 sumAmmo = 0.f; sumCap = 0.f;
@@ -216,44 +288,36 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
             }
             const float agg = (sumCap > 0.f) ? std::clamp(sumAmmo / sumCap, 0.f, 1.f) : 0.f;
 
-            TextSlot& sName = m_bigName[r.group];
-            writeSlot(sName, NAME_SIZE, NAME_TEXT, label, m_pos.x + r.barX, cy1, false);
-            sName.r.draw(window);
-
             char buf[64];
             std::snprintf(buf, sizeof(buf), "%.0f/%.0f", sumAmmo, sumCap);
             TextSlot& sNum = m_bigNum[r.group];
-            writeSlot(sNum, NUM_SIZE, NUM_TEXT, buf, m_pos.x + r.barX + r.barW, cy1, true);
+            writeSlot(sNum, NUM_SIZE, NUM_TEXT, buf, m_pos.x + r.barX + r.barW, cyHdr, true);
             sNum.r.draw(window);
 
             std::snprintf(buf, sizeof(buf), "%.0f%%", agg * 100.f);
             TextSlot& sPct = m_bigPct[r.group];
-            writeSlot(sPct, NUM_SIZE, NUM_TEXT, buf, m_pos.x + r.barX + r.barW, cy2, true);
+            writeSlot(sPct, NUM_SIZE, NUM_TEXT, buf, m_pos.x + r.barX + r.barW,
+                      top + r.nameY + TITLE_H + LINE_H * 0.5f, true);
             sPct.r.draw(window);
 
-            if (r.segmented && !items.empty()) {
-                // 段宽 = (条宽 − 段间空隙) / 段数；每段各自衬底 ⇒ 空隙处直接露底，一眼看分了几门
-                const int   n    = static_cast<int>(items.size());
-                const float gap  = SEG_GAP;
-                float segW = (r.barW - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
-                if (segW < 0.f) segW = 0.f;
-                for (int i = 0; i < n; ++i)
-                    drawBar(window, r.barX + static_cast<float>(i) * (segW + gap), r.barY,
-                            segW, r.barH, fillRatio(items[static_cast<size_t>(i)]), BAR_FILL_BIG);
-            } else {
-                drawBar(window, r.barX, r.barY, r.barW, r.barH, ratio, BAR_FILL_BIG);
-            }
+            if (r.segmented && !items.empty())
+                drawSegs(r, m_pos.x + r.barX, top + r.barY);
+            else
+                drawBar(window, m_pos.x + r.barX, top + r.barY, r.barW, r.barH, ratio,
+                        fl ? FLASH_COLOR : BAR_FILL_BIG);
         } else {
             const bool hovered = (r.slot >= 0 && r.slot == m_hover);
+            const bool fl = flashing(r.group, r.item);
             TextSlot& s = m_smallName[r.group][r.item];
-            writeSlot(s, NAME_SIZE, hovered ? NAME_HOVER : NAME_TEXT, it.name.c_str(),
-                      m_pos.x + r.barX, m_pos.y + r.nameY + LINE_H * 0.5f, false);
+            writeSlot(s, NAME_SIZE, hovered ? NAME_HOVER : (fl ? FLASH_COLOR : NAME_TEXT), it.name.c_str(),
+                      m_pos.x + r.barX, top + r.nameY + LINE_H * 0.5f, false);
             s.r.draw(window);
-            drawBar(window, r.barX, r.barY, r.barW, r.barH, ratio, BAR_FILL);
+            drawBar(window, m_pos.x + r.barX, top + r.barY, r.barW, r.barH, ratio,
+                    fl ? FLASH_COLOR : BAR_FILL);
         }
     }
 
-    // 模式按钮：无边框；背景 = 状态色低 alpha，文字 = 状态色实色。
+    // 模式按钮（仅展开态存在）：无边框；背景 = 状态色低 alpha，文字 = 状态色实色。
     for (int i = 0; i < static_cast<int>(m_btns.size()); ++i) {
         const ModeBtn& b = m_btns[i];
         const int   mode = groupMode(b.group);
@@ -261,14 +325,14 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
         const std::uint8_t a = (i == m_hoverBtn) ? MODE_BG_ALPHA_HOVER : MODE_BG_ALPHA;
 
         m_backing.setSize(b.rect.size);
-        m_backing.setPosition({m_pos.x + b.rect.position.x, m_pos.y + b.rect.position.y});
+        m_backing.setPosition({m_pos.x + b.rect.position.x, top + b.rect.position.y});
         m_backing.setFillColor(sf::Color(c.r, c.g, c.b, a));
         window.draw(m_backing);
 
         TextSlot& t = m_btnText[b.group];
         writeSlotCentered(t, MODE_SIZE, c, MODE_LABEL[mode],
                           m_pos.x + b.rect.position.x + b.rect.size.x * 0.5f,
-                          m_pos.y + b.rect.position.y + b.rect.size.y * 0.5f);
+                          top + b.rect.position.y + b.rect.size.y * 0.5f);
         t.r.draw(window);
     }
 }
@@ -276,16 +340,28 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
 // ── 交互 ──
 
 int AmmoSelectWidget::slotAt(const sf::Vector2f& mouse) const {
-    const sf::Vector2f local = mouse - m_pos;   // 命中区存在组件坐标
+    const sf::Vector2f local(mouse.x - m_pos.x, mouse.y - (m_pos.y - m_height));  // 命中区存于【顶部】坐标系
     for (int i = 0; i < static_cast<int>(m_slots.size()); ++i)
         if (m_slots[i].rect.contains(local)) return i;
     return -1;
 }
 
 int AmmoSelectWidget::btnAt(const sf::Vector2f& mouse) const {
-    const sf::Vector2f local = mouse - m_pos;
+    const sf::Vector2f local(mouse.x - m_pos.x, mouse.y - (m_pos.y - m_height));
     for (int i = 0; i < static_cast<int>(m_btns.size()); ++i)
         if (m_btns[i].rect.contains(local)) return i;
+    return -1;
+}
+
+// 鼠标是否在某列上（列矩形 = 整列竖向范围；用【当前高度】⇒ 展开后向上移动仍算在列内）
+int AmmoSelectWidget::colAt(const sf::Vector2f& mouse) const {
+    const float lx = mouse.x - m_pos.x;
+    const float ly = mouse.y - (m_pos.y - m_height);
+    if (ly < 0.f || ly > m_height) return -1;
+    for (int col = 0; col < 2; ++col) {
+        const float x0 = static_cast<float>(col) * (WIDTH + COL_GAP);
+        if (lx >= x0 && lx <= x0 + WIDTH) return col;
+    }
     return -1;
 }
 
@@ -295,6 +371,15 @@ AmmoSelectWidget::handleEvent(const sf::Event& event, const sf::RenderWindow& wi
     const sf::Vector2f mouse(static_cast<float>(mp.x), static_cast<float>(mp.y));
 
     if (event.is<sf::Event::MouseMoved>()) {
+        // ★ 悬停哪一列 → 哪一列展开（两列独立）；展开/收起改变行位 ⇒ 立即重排，
+        //   否则同帧的点击会命中旧布局的 hitbox。
+        const int col = colAt(mouse);
+        bool changed = false;
+        for (int c = 0; c < 2; ++c) {
+            const bool on = (c == col);
+            if (m_colExpanded[c] != on) { m_colExpanded[c] = on; changed = true; }
+        }
+        if (changed) layout();
         m_hover    = slotAt(mouse);
         m_hoverBtn = btnAt(mouse);
         return std::nullopt;

@@ -17,6 +17,8 @@
 #include <SFML/Graphics/RenderTexture.hpp>
 #include <SFML/Graphics/Sprite.hpp>
 #include <SFML/System/Vector2.hpp>
+#include <unordered_map>
+#include <vector>
 
 class Camera;
 namespace Levels { class LevelSession; }
@@ -73,6 +75,8 @@ public:
     // 右键锁定：命中上一帧 drawWorldLayers 建立的屏幕坐标缓存。
     // 返回 nullptr 表示没点中任何敌舰。
     Body* hitTest(sf::Vector2i screenPos) { return m_enemyAimBox.hitTest(screenPos); }
+    /// 左键点读数区（与悬浮范围同一块）→ 切换常驻展开/关闭。返回 true = 命中（已消费）。
+    bool toggleReadout(sf::Vector2i screenPos);
 
 private:
     void drawWorldLayers(sf::RenderWindow& window, Camera& camera,
@@ -89,9 +93,14 @@ private:
     void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
     // 小地图【右侧】的遥测读数：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
     // ★ 与小地图不是同一个模块：单独取数（快照 + 火控锁定目标）、单独绘制，只是坐标挨着。
+    // ★ 【底边】对齐小地图圆【下缘】，行序自下而上（原列表上下倒置）；
+    //   展开两种方式并行（无动画）：【悬浮】临时展开、【点击】底部三角形常驻切换；
+    //   三角形按当前实际是否展开画：展开 = 尖端朝上 Δ，关闭 = 尖端朝下 ▽。
+    // ★ |加速度| > FORCE_ACCEL_MPS2 时强制显示「加速度」行。
     void drawReadout(sf::RenderWindow& window, const BattleWorld& world,
                      const TelemetrySnapshot& snap);
     // 右下角护甲/模块损伤示意图：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
+    // ★ 损坏模块列表在面板【左侧】、底边与面板下缘对齐（向上生长）。
     // ★ world 收 const：只读装甲状态（GetPlates / LocalToWorld），不写任何字段。
     // ★ 无背板/边框，直接叠在场景上。画完会留下【预览视图】——调用方随后自行还原 uiView。
     void drawDamagePreview(sf::RenderWindow& window, const BattleWorld& world);
@@ -99,9 +108,23 @@ private:
                           const Levels::LevelSession& level,
                           const RenderSystems& fx);
 
+    // ── 反舰弹分组（4D: x y vx vy 聚类）──（算法与取舍见 cpp 的 updateMissileGroups）
+    // 只决定渲染层的「组框 / 箭头」取舍，不写世界；★ 成员一律存 id（防悬空）。
+    struct MissileGroup {
+        double sumX = 0, sumY = 0, sumVX = 0, sumVY = 0;   // 成员和（均值 = sum/count）
+        int    count = 0;
+        float  minX = 0, maxX = 0, minY = 0, maxY = 0;     // xy 包围范围（画框用）
+        std::vector<unsigned long long> ids;
+    };
+    void updateMissileGroups(const std::list<Missile>& missiles, float zoom);
+    std::vector<MissileGroup> m_missileGroups;
+    std::unordered_map<unsigned long long, int> m_missileGroupOf;  // id → 组下标
+    float m_lastGroupZoom = -1.f;   // 上次分组时的 zoom：拉远(zoom 变大) → 清空重建
+
     // ── 渲染器自有状态 ──
     enemyAimBox        m_enemyAimBox;
     enemyMissileAimBox m_enemyMissileAimBox;
+    missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形 + 组中心箭头）
     playerMissileBox   m_playerMissileBox;
     playerBox          m_playerBox;
     debrisBox          m_debrisBox;          // 残骸(敌舰死后中立目标)
@@ -130,6 +153,12 @@ private:
         bool       init = false;   // 字号/颜色/静态标签是否已写过
     };
     ReadoutRow m_readout[ReadoutLayout::ROW_COUNT];
+
+    // 读数底部三角形（展开/关闭指示 + 点击目标）；SFML 图形，非文字。
+    sf::ConvexShape    m_readoutTri;
+    sf::RectangleShape m_readoutUnderline;  // 锁定（常驻展开）时三角形下方的横线
+    sf::FloatRect      m_readoutHitRect;    // 命中缓存 = 整个悬浮区（drawReadout 每帧建立）
+    bool               m_readoutOpen = false;  // 常驻展开（点击锁定）
 
     // ── 右下角损伤列表（每行两个对齐端，位置随行数变 ⇒ 不能用局部对象）──
     TextRender m_dmgName;    // 模块名（左对齐）

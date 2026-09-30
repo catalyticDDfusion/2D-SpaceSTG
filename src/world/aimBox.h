@@ -76,12 +76,34 @@ public:
     //   见 PlayingRenderer），使同色框重叠时不叠 alpha。
     void setNoStackBlend(bool on) { m_noStack = on; }
 
+    // ★ 分组：组内成员(≥2 发)不再逐个画相对速度箭头 —— 箭头改由组框在组中心画一次。
+    void setShowRelVelArrow(bool on) { m_showRelVelArrow = on; }
+
     void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 
 private:
     ThreatMark m_threatMark = ThreatMark::None;
     bool       m_noStack    = false;
+    bool       m_showRelVelArrow = true;
+};
+
+// ============================================================
+// missileGroupBox — 导弹分组框（★ 分组：一组的包围矩形）
+// ============================================================
+// 中性色空心矩形（= 组内 xy 范围 ×1.1） + 组中心一次相对速度箭头。
+//   单发组不画框（仍由 enemyMissileAimBox 照常画箭头）；组中心屏外不画。
+// 数据由 PlayingRenderer 每帧从聚类结果喂入（setHalfSize + update）。
+class missileGroupBox : public AimBox {
+public:
+    // halfSize = 矩形半长宽（世界单位）
+    void setHalfSize(sf::Vector2f halfSize) { m_halfSize = halfSize; }
+
+    void draw(sf::RenderTarget& target, float zoom,
+              const ShipEntity& ship, sf::Vector2f = {}) override;
+
+private:
+    sf::Vector2f m_halfSize{0.f, 0.f};
 };
 
 class playerMissileBox : public AimBox {

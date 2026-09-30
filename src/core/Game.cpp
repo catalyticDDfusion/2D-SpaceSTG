@@ -131,7 +131,7 @@ void Game::initStateMachine() {
     MusicPlayer& bgm = MusicPlayer::getInstance();
     bgm.setEnabled(GameSettings::getInstance().musicEnabled());
     bgm.play("assets/bgm.ogg", true);
-    bgm.setVolume(10.f);
+    applyAudioVolumes();   // BGM / SFX 音量（用户设置）
 }
 
 // ============================================================

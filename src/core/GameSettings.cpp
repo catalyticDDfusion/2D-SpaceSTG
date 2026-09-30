@@ -11,6 +11,14 @@ void GameSettings::setCameraLookAheadStrength(float s) {
     m_camLookStrength = std::clamp(s, 0.f, 1.f);
 }
 
+void GameSettings::setMusicVolume(float v) {
+    m_musicVolume = std::clamp(v, 0.f, 1.f);
+}
+
+void GameSettings::setSfxVolume(float v) {
+    m_sfxVolume = std::clamp(v, 0.f, 1.f);
+}
+
 void GameSettings::load(const std::string& path) {
     m_path = path;
 
@@ -34,6 +42,10 @@ void GameSettings::load(const std::string& path) {
             }
         } else if (key == "music_enabled") {
             m_musicEnabled = (val == "1" || val == "true");
+        } else if (key == "music_volume") {
+            try { setMusicVolume(std::stof(val)); } catch (...) {}
+        } else if (key == "sfx_volume") {
+            try { setSfxVolume(std::stof(val)); } catch (...) {}
         }
     }
 }
@@ -44,4 +56,6 @@ void GameSettings::save() const {
     out << "camera_lookahead_enabled=" << (m_camLookEnabled ? 1 : 0) << "\n";
     out << "camera_lookahead_strength=" << m_camLookStrength << "\n";
     out << "music_enabled=" << (m_musicEnabled ? 1 : 0) << "\n";
+    out << "music_volume=" << m_musicVolume << "\n";
+    out << "sfx_volume=" << m_sfxVolume << "\n";
 }

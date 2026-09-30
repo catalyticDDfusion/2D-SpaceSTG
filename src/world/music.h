@@ -88,3 +88,7 @@ private:
     bool m_enabled = true;   // 总开关：false → play() 不出声、resume() 无效
     bool m_loop    = true;   // 记住最近一次 play() 的循环标志（重新启用时用）
 };
+
+// 用户音量 → 播放器（唯一入口）：BGM 基准 10、SFX 基准 100，各乘 GameSettings 里的 [0,1] 音量。
+// 启动时与设置页拖动音量滑条时调用。
+void applyAudioVolumes();

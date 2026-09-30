@@ -31,10 +31,20 @@ public:
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:
+    // 一行「标签 + 滑条 + 数值」（音量用）
+    struct VolumeRow {
+        TextRender         label;
+        TextRender         value;
+        sf::RectangleShape track;
+        sf::RectangleShape knob;
+    };
+
     void refreshLookUi();                        // 同步开关文本/数值/滑块位置
     void refreshMusicUi();                       // 同步背景音乐开关文本
+    void refreshVolumeUi();                      // 同步两行音量（数值 + 滑块位置）
     void applyStrengthFromMouse(float mouseX);   // 滑条拖动 → 改强度
-    sf::FloatRect trackHit() const;              // 滑条命中区（上下加宽便于点击）
+    void applyVolumeFromMouse(int which, float mouseX);  // which: 0 = BGM，1 = SFX
+    sf::FloatRect trackHit(const sf::RectangleShape& track) const;  // 滑条命中区（上下加宽）
 
     TextRender m_titleText;
     Button   m_backButton;
@@ -46,11 +56,16 @@ private:
     sf::RectangleShape m_track;         // 滑条轨道
     sf::RectangleShape m_knob;          // 滑块
     TextRender m_lookValue;             // 强度百分比
-    bool m_draggingKnob = false;
 
     // ── 背景音乐设置 ──
     TextRender m_musicLabel;            // "Background Music"
     Button   m_musicToggle;             // ON/OFF 开关
+
+    // ── 音量（BGM / 音效）：标签 + 滑条 + 数值 ──
+    VolumeRow m_bgmRow, m_sfxRow;
+
+    // 正在拖动的滑条：−1 无；0 = 视野强度；1 = BGM 音量；2 = SFX 音量
+    int m_dragSlider = -1;
 
     MouseCrosshair m_mouseCrosshair;    // 自绘鼠标
     std::function<void()> m_onBack;

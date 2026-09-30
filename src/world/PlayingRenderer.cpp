@@ -8,15 +8,27 @@
 #include "../levels/LevelSession.h"
 #include "../ui/layout/DefaultLayout.h"   // MinimapLayout / DamagePreviewLayout（HUD 常量与配色）
 #include "../system/armor/ArmorSystem.h"   // 损伤示意图：读甲片本地几何
+#include "../core/Palette.h"              // 配色真源
 #include <SFML/System/Angle.hpp>          // sf::radians（小地图速度线段旋转）
+#include <SFML/Window/Mouse.hpp>          // sf::Mouse（读数区悬浮展开）
 #include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
 #include <algorithm>                      // std::min / std::max（损伤示意图包围盒）
 #include <limits>                         // std::numeric_limits（读数"无解"用 inf）
+#include <unordered_set>                  // 导弹分组：loose/已入组 id 去重
 
 namespace {
 
 // 教学步骤提示的纵向位置（UI 视图像素空间，y 自顶向下；顶部居中，避开 HUD 面板）
 constexpr float kStepTextY = 90.f;
+
+// ── 反舰弹分组阈值（位置为屏幕像素；★ Camera::zoom = 米/像素 → 米 = px × zoom）──
+constexpr float kGroupXYThreshPx = 80.f;    // 位置并入阈值（屏幕像素）
+constexpr float kGroupVelThresh  = 120.f;   // 速度并入阈值（m/s）
+constexpr float kGroupBoxMargin  = 1.1f;    // 组框范围余量
+constexpr float kGroupBoxMinPx    = 18.f;    // 组框最小边（屏幕像素）
+constexpr float kGroupBoxMaxPx    = 150.f;   // 组框最大边（屏幕像素）
+constexpr float kGroupEvictMargin = 1.25f;   // 剔除阈值 = 并入阈值 × 此值（滞回，抑制闪烁）
+constexpr float kGroupZoomRebuildEps = 0.002f;  // zoom 增长超过此比例 → 判定为“拉远”并重建
 
 // ★ 临时任务：把【玩家火控】的处置结论折算成瞄准框配色档位。
 //   优先级：近防炮当前目标 > 已派拦截弹 > 近防炮候选 > 仅在威胁名单 > 不在名单。
@@ -44,6 +56,130 @@ void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            const RenderSystems& fx) {
     drawWorldLayers(window, camera, world, level, fx);
     drawOverlay(window, camera, world, level, fx);
+}
+
+// ============================================================
+// updateMissileGroups — 反舰弹 4D(x,y,vx,vy) 分组（增量：每帧清洗 ~1%）
+// ============================================================
+// 成员存 id；每帧：剔死 → 各组自检剔除越界成员（回落重分配）→ 新弹并入已知组/新建 → 重建查表。
+// ★ 不做强制清洗：组只在“自身出现越界成员”时被拆 —— 消除轮换清洗带来的周期性闪烁。
+void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, float zoom) {    // ★ 拉远（zoom 变大 = 米/像素变大）→ 位置阈值变大，整个聚类度量改变：清空重来。
+    //   放大（zoom 变小）不用重建：成员越界剔除会自然把大组拆开。
+    if (zoom > m_lastGroupZoom * (1.f + kGroupZoomRebuildEps)) m_missileGroups.clear();
+    m_lastGroupZoom = zoom;
+    // 候选 = 存活反舰弹（拦截弹不参与）
+    struct Mv { unsigned long long id; sf::Vector2f pos, vel; };
+    std::vector<Mv> alive;
+    alive.reserve(missiles.size());
+    for (const auto& m : missiles) {
+        if (m.ownerType != 1 || m.isInterceptor()) continue;
+        alive.push_back({ m.getId(), m.getPosition(), m.getVelocity() });
+    }
+    std::unordered_map<unsigned long long, int> look;
+    look.reserve(alive.size() * 2);
+    for (int i = 0; i < static_cast<int>(alive.size()); ++i) look[alive[i].id] = i;
+
+    // 重算组聚合（成员少，直接重算最稳）
+    auto recompute = [&](MissileGroup& g) {
+        g.sumX = g.sumY = g.sumVX = g.sumVY = 0.0;
+        g.count = 0;
+        g.minX = g.minY =  std::numeric_limits<float>::max();
+        g.maxX = g.maxY = -std::numeric_limits<float>::max();
+        for (auto id : g.ids) {
+            const Mv& v = alive[look[id]];
+            g.sumX += v.pos.x; g.sumY += v.pos.y;
+            g.sumVX += v.vel.x; g.sumVY += v.vel.y;
+            ++g.count;
+            g.minX = std::min(g.minX, v.pos.x); g.maxX = std::max(g.maxX, v.pos.x);
+            g.minY = std::min(g.minY, v.pos.y); g.maxY = std::max(g.maxY, v.pos.y);
+        }
+    };
+
+    // 回落集合（被剔除的成员 + 未入组的新弹），去重
+    std::vector<unsigned long long> loose;
+    std::unordered_set<unsigned long long> looseSet;
+    auto addLoose = [&](unsigned long long id) {
+        if (looseSet.insert(id).second) loose.push_back(id);
+    };
+
+    const float thXY     = kGroupXYThreshPx * zoom;             // 屏幕像素 → 米
+    const float evictXY  = thXY * kGroupEvictMargin;            // 剔除阈值（滞回）
+    const float evictVel = kGroupVelThresh * kGroupEvictMargin;
+
+    // 1) 各组自检：剔死 → 剔除越界成员（回落 loose）→ 剔空自删
+    for (auto& g : m_missileGroups) {
+        g.ids.erase(std::remove_if(g.ids.begin(), g.ids.end(),
+                     [&](unsigned long long id) { return look.find(id) == look.end(); }),
+                    g.ids.end());
+        if (g.ids.empty()) continue;   // 统一在下方删除
+        recompute(g);
+        if (g.count <= 1) continue;    // 单发组无“越界”可言
+
+        const float cx  = static_cast<float>(g.sumX  / g.count);
+        const float cy  = static_cast<float>(g.sumY  / g.count);
+        const float cvx = static_cast<float>(g.sumVX / g.count);
+        const float cvy = static_cast<float>(g.sumVY / g.count);
+        const size_t before = g.ids.size();
+        g.ids.erase(std::remove_if(g.ids.begin(), g.ids.end(), [&](unsigned long long id) {
+            const Mv& v = alive[look[id]];
+            const bool out = std::abs(v.pos.x - cx) > evictXY ||
+                             std::abs(v.pos.y - cy) > evictXY ||
+                             std::abs(v.vel.x - cvx) > evictVel ||
+                             std::abs(v.vel.y - cvy) > evictVel;
+            if (out) addLoose(id);
+            return out;
+        }), g.ids.end());
+        if (g.ids.size() != before && !g.ids.empty()) recompute(g);
+    }
+    m_missileGroups.erase(std::remove_if(m_missileGroups.begin(), m_missileGroups.end(),
+                          [](const MissileGroup& g) { return g.ids.empty(); }),
+                          m_missileGroups.end());
+
+    // 2) 未在任何组内的存活弹（新弹）→ loose
+    std::unordered_set<unsigned long long> grouped;
+    for (const auto& g : m_missileGroups)
+        for (auto id : g.ids) grouped.insert(id);
+    for (const auto& a : alive)
+        if (!grouped.count(a.id)) addLoose(a.id);
+
+    // 3) 逐个与【所有已知组】比对：命中则并入并更新均值/极值，全败才新建组
+    for (auto id : loose) {
+        const Mv& v = alive[look[id]];
+        int hit = -1;
+        for (int gi = 0; gi < static_cast<int>(m_missileGroups.size()); ++gi) {
+            const auto& g = m_missileGroups[gi];
+            const float cx  = static_cast<float>(g.sumX  / g.count);
+            const float cy  = static_cast<float>(g.sumY  / g.count);
+            const float cvx = static_cast<float>(g.sumVX / g.count);
+            const float cvy = static_cast<float>(g.sumVY / g.count);
+            if (std::abs(v.pos.x - cx) > thXY || std::abs(v.pos.y - cy) > thXY) continue;
+            if (std::abs(v.vel.x - cvx) > kGroupVelThresh ||
+                std::abs(v.vel.y - cvy) > kGroupVelThresh) continue;
+            hit = gi; break;
+        }
+        if (hit < 0) {
+            MissileGroup g;
+            g.ids.push_back(id);
+            g.sumX = v.pos.x; g.sumY = v.pos.y;
+            g.sumVX = v.vel.x; g.sumVY = v.vel.y;
+            g.count = 1;
+            g.minX = g.maxX = v.pos.x; g.minY = g.maxY = v.pos.y;
+            m_missileGroups.push_back(std::move(g));
+        } else {
+            auto& g = m_missileGroups[hit];
+            g.ids.push_back(id);
+            g.sumX += v.pos.x; g.sumY += v.pos.y;
+            g.sumVX += v.vel.x; g.sumVY += v.vel.y;
+            ++g.count;
+            g.minX = std::min(g.minX, v.pos.x); g.maxX = std::max(g.maxX, v.pos.x);
+            g.minY = std::min(g.minY, v.pos.y); g.maxY = std::max(g.maxY, v.pos.y);
+        }
+    }
+
+    // 4) 重建 id → 组下标（渲染查表）
+    m_missileGroupOf.clear();
+    for (int gi = 0; gi < static_cast<int>(m_missileGroups.size()); ++gi)
+        for (auto id : m_missileGroups[gi].ids) m_missileGroupOf[id] = gi;
 }
 
 // ============================================================
@@ -105,6 +241,29 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     // ★ 临时任务：敌方来袭弹的处置配色，数据源 = 玩家火控（只读查询）
     const FireControl& fc = world.player->fireControl();
 
+    // ★ 分组：本帧先增量更新反舰弹的 4D 分组，再据此决定谁画逐个速度箭头。
+    const float zoomNow = camera.zoom();
+    updateMissileGroups(world.missiles, zoomNow);
+    auto inMultiGroup = [&](unsigned long long id) {
+        auto it = m_missileGroupOf.find(id);
+        return it != m_missileGroupOf.end() && m_missileGroups[it->second].count > 1;
+    };
+    // 组框（中性色矩形 + 组中心箭头）先画，组内三角再叠在其上；单发组不画框。
+    for (const auto& g : m_missileGroups) {
+        if (g.count < 2) continue;
+        const float inv = 1.f / static_cast<float>(g.count);
+        const sf::Vector2f c (static_cast<float>(g.sumX  * inv), static_cast<float>(g.sumY  * inv));
+        const sf::Vector2f cv(static_cast<float>(g.sumVX * inv), static_cast<float>(g.sumVY * inv));
+        // 范围 ×1.1，再夹到 [最小边, 最大边]（屏幕像素）；米 → px = 米 / zoom
+        const float wpx = std::clamp((g.maxX - g.minX) * kGroupBoxMargin / zoomNow,
+                                     kGroupBoxMinPx, kGroupBoxMaxPx);
+        const float hpx = std::clamp((g.maxY - g.minY) * kGroupBoxMargin / zoomNow,
+                                     kGroupBoxMinPx, kGroupBoxMaxPx);
+        m_missileGroupBox.setHalfSize({ wpx * 0.5f * zoomNow, hpx * 0.5f * zoomNow });
+        m_missileGroupBox.update(c, cv);
+        m_missileGroupBox.draw(window, zoomNow, *world.player, fx.mouseWorld);
+    }
+
     // ★ 不叠色：黄(None)/青(Intercepted)两组敌弹框先各自画进离屏 RT（max 混合 →
     //   同色重叠不叠 alpha），再整体贴回；其余档位与玩家导弹照旧直接画。
     const sf::View worldView   = camera.worldView();
@@ -119,6 +278,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             if (m.ownerType != 1) continue;
             if (enemyMissileMark(fc, m) != want) continue;
             m_enemyMissileAimBox.setThreatMark(want);
+            m_enemyMissileAimBox.setShowRelVelArrow(!inMultiGroup(m.getId()));
             m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
             m_enemyMissileAimBox.draw(m_aimTex, camera.zoom(), *world.player, fx.mouseWorld);
         }
@@ -138,6 +298,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             if (mk == ThreatMark::None || mk == ThreatMark::Intercepted)
                 continue;                                    // 已在上方离屏 RT 画过
             m_enemyMissileAimBox.setThreatMark(mk);
+            m_enemyMissileAimBox.setShowRelVelArrow(!inMultiGroup(m.getId()));
             m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
             m_enemyMissileAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         } else {
@@ -234,7 +395,7 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
         m_flashRect.setSize({static_cast<float>(ws.x), static_cast<float>(ws.y)});
         m_flashRect.setPosition({0.f, 0.f});
         m_flashRect.setFillColor(
-            sf::Color(255, 255, 255, static_cast<std::uint8_t>(flashA)));
+            Palette::alpha(Palette::WHITE, static_cast<std::uint8_t>(flashA)));
         window.draw(m_flashRect);
     }
 }
@@ -258,8 +419,9 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
                                static_cast<float>(window.getSize().y));
     if (winSize.x <= 0.f || winSize.y <= 0.f) return;
 
-    // 圆心：左下竖滑条组右侧、贴下缘（x 由 MinimapLayout::CX 锚定，不再水平居中）
-    const sf::Vector2f c(CX, winSize.y - BOTTOM_MARGIN - R);
+    // 圆心 = 下方居中组的【锚点】；横/纵向都由 BottomCenterLayout 由窗口尺寸算出
+    const sf::Vector2f c(BottomCenterLayout::mapCX(winSize.x),
+                         BottomCenterLayout::mapCY(winSize.y));
     // 量程 = 主视图可见【半对角线】× 系数（滚轮缩放时同步）
     const float viewHalfDiag =
         0.5f * std::hypot(winSize.x * cameraZoom, winSize.y * cameraZoom);
@@ -435,6 +597,16 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
 }
 
 // ============================================================
+// toggleReadout — 左键点读数区底部三角形 → 切换展开/关闭
+// ============================================================
+// ★ 命中区由 drawReadout 每帧建立（同准星/锁定缓存那套：绘制时才知道窗口尺寸）。
+bool PlayingRenderer::toggleReadout(sf::Vector2i screenPos) {
+    if (!m_readoutHitRect.contains(sf::Vector2f(screenPos))) return false;
+    m_readoutOpen = !m_readoutOpen;   // 无动画
+    return true;
+}
+
+// ============================================================
 // drawReadout — 小地图【右侧】的遥测读数（独立模块：直接 TextRender 到屏幕）
 // ============================================================
 // ★ 与小地图分开：这里的数据一半来自遥测快照（本舰加速度 / 引擎功率），一半来自
@@ -456,9 +628,10 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
 
     // ── 本舰 ──
     //   加速度：快照存的是 g（ShipPlayer 里 /9.8f），此处换回 m/s²。
-    //   引擎实际功率 = ½·T·Ve（喷射功率，同 PhysicsStep 喂给尾焰/伤害锥的 jetPower）。
+    //   功率 = 【反应堆聚变功率】（snap.fusionPower_MW 存 MW，换回 W）。
+    //   ★ 不是喷射功率 ½·T·Ve —— 那只是推力侧的一个切面，不是反应堆输出。
     const float accel_mps2 = snap.accel_gees * 9.8f;
-    const float power_W    = 0.5f * snap.thrust_N * snap.exhaustVel_mps;
+    const float power_W    = snap.fusionPower_MW * 1e6f;
 
     // ── 锁定目标：连线(LOS)正交分解 ──
     //   r = 目标 − 玩家（连线）；u = r/|r|；v_rel = 目标速度 − 玩家速度
@@ -517,15 +690,30 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
         fmt(dCpa_m,      "m",    outputFormat::Style::Prefix),
     };
 
-    // 首行上缘 = 小地图圆上缘（圆下缘 − 2R）；左缘 = 圆心 + 半径 + GAP_X。
-    const float x    = MinimapLayout::CX + MinimapLayout::R + GAP_X;
-    const float yTop = static_cast<float>(ws.y) - MinimapLayout::BOTTOM_MARGIN
-                     - 2.f * MinimapLayout::R;
+    // 左缘 = 圆心 + 半径 + GAP_X；【底边】= 小地图圆【下缘】（行块自下而上堆）
+    const float x    = BottomCenterLayout::mapCX(static_cast<float>(ws.x))
+                     + MinimapLayout::R + GAP_X;
+    const float yBot = BottomCenterLayout::mapCY(static_cast<float>(ws.y))
+                     + MinimapLayout::R;              // 圆下缘
     const float xVal = x + LABEL_W;
-    const int   rows = tgt ? ROW_COUNT : ROW_SELF;
 
+    // ── 判定区（悬浮显示 + 点击锁定【共用同一块】）──
+    const sf::FloatRect hitRect({x - 8.f, yBot - (ROW_H * ROW_COUNT + HANDLE_H)},
+                                {HOVER_W + 8.f, ROW_H * ROW_COUNT + HANDLE_H});
+    const sf::Vector2i mp = sf::Mouse::getPosition(window);
+    const bool hovered = hitRect.contains(
+        {static_cast<float>(mp.x), static_cast<float>(mp.y)});
+    const bool expanded = m_readoutOpen || hovered;
+    m_readoutHitRect = hitRect;   // 命中缓存：供 toggleReadout
+
+    // ★ 加速度过大时，即使未展开也强制多画一行
+    const bool forceAccel = (std::abs(accel_mps2) > FORCE_ACCEL_MPS2);
+    const int  rows = expanded ? (tgt ? ROW_COUNT : ROW_SELF)
+                               : (forceAccel ? 1 : 0);
+
+    // ★ 行序【自下而上】：行 0 贴最底（紧贴句柄之上），即原列表上下倒置
     for (int i = 0; i < rows; ++i) {
-        const float cy = yTop + ROW_H * (static_cast<float>(i) + 0.5f);
+        const float cy = yBot - HANDLE_H - ROW_H * (static_cast<float>(i) + 0.5f);
         ReadoutRow& row = m_readout[i];
 
         // 字号/颜色/静态标签只写一次 —— 否则每帧 setCharacterSize 会把字形标记为待重整形
@@ -543,6 +731,32 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
         row.value.setText(values[i]);
         row.value.setLeftCentered({xVal, cy});
         row.value.draw(window);
+    }
+
+    // ── 底部三角形（SFML 图形）：展开 = 尖端朝上 Δ；关闭 = 尖端朝下 ▽ ──
+    const float cx = x + HANDLE_TRI_W * 0.5f;
+    const float cy = yBot - HANDLE_H * 0.5f;
+    const float hw = HANDLE_TRI_W * 0.5f, hh = HANDLE_TRI_H * 0.5f;
+    m_readoutTri.setPointCount(3);
+    if (expanded) {
+        m_readoutTri.setPoint(0, {0.f, -hh});   // 尖端朝上
+        m_readoutTri.setPoint(1, {-hw,  hh});
+        m_readoutTri.setPoint(2, { hw,  hh});
+    } else {
+        m_readoutTri.setPoint(0, {0.f,  hh});   // 尖端朝下
+        m_readoutTri.setPoint(1, {-hw, -hh});
+        m_readoutTri.setPoint(2, { hw, -hh});
+    }
+    m_readoutTri.setPosition({cx, cy});
+    m_readoutTri.setFillColor(LABEL);
+    window.draw(m_readoutTri);
+
+    // 锁定（常驻展开）→ 三角形【下方】加一条横线，宽 = 三角形底宽
+    if (m_readoutOpen) {
+        m_readoutUnderline.setSize({HANDLE_TRI_W, HANDLE_LOCK_TH});
+        m_readoutUnderline.setPosition({cx - hw, cy + hh + HANDLE_LOCK_GAP});
+        m_readoutUnderline.setFillColor(LABEL);
+        window.draw(m_readoutUnderline);
     }
 }
 
@@ -583,26 +797,30 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
     const sf::Vector2u ws = window.getSize();
     const float left = static_cast<float>(ws.x) - RIGHT_MARGIN - PANEL;
     const float top  = static_cast<float>(ws.y) - BOTTOM_MARGIN - PANEL;
-    if (left < 0.f || top < 0.f) return;   // 窗口太小 → 干脆不画，免得糊到别的面板上
+    // 损坏列表在面板【左侧】：右缘 = 面板左缘 − LIST_GAP
+    const float listRight = left - LIST_GAP;
+    const float listLeft  = listRight - LIST_W;
+    if (left < 0.f || top < 0.f || listLeft < 0.f) return;  // 窗口太小 → 干脆不画，免得糊到别的面板上
 
-    // ── 损坏模块列表：底缘贴预览上缘，逐行【向上】生长 ──
-    //   格式：模块名【左对齐】、状态词【右对齐】，两端分贴面板的左右缘。
+    // ── 损坏模块列表：底边与面板下缘对齐，逐行【向上】生长 ──
+    //   格式：模块名【左对齐】、状态词【右对齐】，两端分贴列表的左右缘。
     //   ★ 只列已【摧毁】的 —— ModuleHealth::DAMAGED 全工程从未被写入，没有"受伤"这一档。
     //   ★ 摧毁 = 功能失能，不等于"甲打烂了"：阈值按模块类型分档（反应堆仅 5%），
     //     所以这里会列出外观仍完好的模块 —— 列表说"功能没了"，预览说"甲还有多厚"。
+    const float listBot = static_cast<float>(ws.y) - BOTTOM_MARGIN;   // = 面板下缘
     for (int i = 0, row = 0; i < armor.GetModuleCount(); ++i) {
         if (!armor.IsModuleDestroyed(i)) continue;   // 只关心坏掉的
         const ModuleDef* def = armor.GetModuleDef(i);
         if (!def) continue;                          // 越界返回 nullptr（API 契约）
 
-        const float cy = top - LIST_GAP - ROW_H * (static_cast<float>(row) + 0.5f);
+        const float cy = listBot - ROW_H * (static_cast<float>(row) + 0.5f);
         if (cy < 0.f) break;                         // 顶出窗口就停，不画半行
 
         // 两端同色（警示红）：这一行整个都在报"这个模块没了"，名称不必再分主次
         m_dmgName.setCharacterSize(FONT);
         m_dmgName.setColor(HUDLayout::TEXT_DANGER);
         m_dmgName.setText(def->name);
-        m_dmgName.setLeftCentered({left, cy});       // 左缘贴面板左缘
+        m_dmgName.setLeftCentered({listLeft, cy});   // 左缘贴列表左缘
         m_dmgName.draw(window);
 
         m_dmgState.setCharacterSize(FONT);
@@ -610,7 +828,7 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
         m_dmgState.setText("损坏");
         // 右对齐 = 左端起在 (右缘 − 实测字宽)；宽度不给猜的列宽，字形一变就错
         m_dmgState.setLeftCentered(
-            {left + PANEL - m_dmgState.getLocalBounds().size.x, cy});
+            {listRight - m_dmgState.getLocalBounds().size.x, cy});
         m_dmgState.draw(window);
 
         ++row;

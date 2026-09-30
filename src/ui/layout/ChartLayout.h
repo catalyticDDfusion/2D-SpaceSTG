@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/Graphics.hpp>
 #include <cstddef>
+#include "../../core/Palette.h"   // 色值真源
 
 // ChartLayout — 时序图（折线/份额）的几何与配色
 namespace ChartLayout {
@@ -25,7 +26,7 @@ constexpr float TARGET_DIV = 4.f;      // 目标分段数：定 nice 步长的�
 constexpr float SCALE_LABEL_DX = 8.f;   // 数字距图框右缘
 constexpr float SCALE_LABEL_INSET = 7.f;// 数字中心相对框上/下缘的内缩（免得上半截悬空）
 constexpr unsigned SCALE_FONT = 13;
-inline const sf::Color SCALE_TEXT(200, 210, 225, 190);
+inline const sf::Color SCALE_TEXT = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_LABEL);
 
 // ── 图例（图框下方逐行：色块 + 名称 + 当前值）──
 constexpr float LEGEND_GAP = 4.f;        // 图框下缘到图例首行的间距
@@ -34,8 +35,8 @@ constexpr unsigned LEGEND_FONT = 13;
 constexpr float LEGEND_SWATCH = 7.f;     // 色块边长
 constexpr float LEGEND_SWATCH_GAP = 6.f; // 色块与名称间距
 constexpr float LEGEND_VALUE_DX = 8.f;   // 名称与当前值的间距
-inline const sf::Color LEGEND_TEXT(200, 210, 225, 200);
+inline const sf::Color LEGEND_TEXT = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_LABEL);
 
-inline const sf::Color FRAME(200, 210, 225, 70);   // 图框描边
+inline const sf::Color FRAME = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_TRACE);   // 图框描边
 
 } // namespace ChartLayout

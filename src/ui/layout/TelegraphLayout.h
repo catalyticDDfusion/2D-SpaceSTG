@@ -13,8 +13,8 @@
 // ============================================================
 namespace TelegraphLayout {
 
-// ── 扇弧透明度（与信息窗 HUD_WINDOW_ALPHA 已拆开，独立控制）──
-constexpr std::uint8_t TELEGRAPH_ARC_ALPHA = 20;
+// ── 扇弧透明度（走四阶的背景级；与信息窗 HUD_WINDOW_ALPHA 相互独立）──
+constexpr std::uint8_t TELEGRAPH_ARC_ALPHA = Palette::A_SURFACE;
 
 // ── 几何（整体 0.8×：只动这两个半径，字号/游标尺寸不动）──
 constexpr float RADIUS_OUT = 336.f; // 外缘半径（游标所在）
@@ -39,12 +39,10 @@ constexpr float DAMP_C = 20.f;       // 游标阻尼（越小回弹越明显）
 constexpr unsigned ITEM_FONT = 18; // 档位名字号
 
 // ── 配色（扇弧 alpha 独立，见 TELEGRAPH_ARC_ALPHA）──
-inline const sf::Color ARC_IDLE(128, 128, 128,
-                                TELEGRAPH_ARC_ALPHA); // 未激活扇弧
-inline const sf::Color ARC_ACTIVE(CommonLayout::playerBlueAlpha(
-                                      TELEGRAPH_ARC_ALPHA)); // 当前档位扇弧 = 玩家蓝
-inline const sf::Color TEXT_IDLE(200, 210, 225, 170);          // 未激活档位名
-inline const sf::Color TEXT_ACTIVE(200, 210, 225, 255);        // 当前档位名
-inline const sf::Color CURSOR(255, 255, 255, 255);             // 游标（白）
+inline const sf::Color ARC_IDLE    = Palette::alpha(Palette::GRAY, TELEGRAPH_ARC_ALPHA); // 未激活扇弧
+inline const sf::Color ARC_ACTIVE  = Palette::alpha(Palette::PLAYER_BLUE, TELEGRAPH_ARC_ALPHA); // 当前档位扇弧
+inline const sf::Color TEXT_IDLE   = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_LABEL); // 未激活档位名
+inline const sf::Color TEXT_ACTIVE = Palette::LIGHT_BLUE_GRAY;                      // 当前档位名
+inline const sf::Color CURSOR      = Palette::WHITE;                                // 游标（白）
 
 } // namespace TelegraphLayout

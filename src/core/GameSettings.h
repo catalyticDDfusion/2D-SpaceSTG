@@ -26,6 +26,13 @@ public:
     bool  musicEnabled() const { return m_musicEnabled; }
     void  setMusicEnabled(bool on) { m_musicEnabled = on; }
 
+    // ── 音量（0..1；1 = 现状基准音量）──
+    //   生效方式：设置页拖动时立即调 applyAudioVolumes()（world/music.h），存盘后开局再应用。
+    float musicVolume() const { return m_musicVolume; }
+    float sfxVolume()   const { return m_sfxVolume; }
+    void  setMusicVolume(float v);   // 内部 clamp 到 [0,1]
+    void  setSfxVolume(float v);
+
     // ── 存盘 / 读盘 ──
     void load(const std::string& path);   // 记下路径并读取；文件不存在则保持默认
     void save() const;                    // 写回 m_path
@@ -38,4 +45,6 @@ private:
     bool  m_camLookEnabled  = true;    // 视野随动默认开启
     float m_camLookStrength = 0.40f;   // 默认强度 40%
     bool  m_musicEnabled    = true;    // 背景音乐默认开启
+    float m_musicVolume     = 1.f;     // 背景音乐音量（1 = 基准）
+    float m_sfxVolume       = 1.f;     // 游戏音效音量（1 = 基准）
 };

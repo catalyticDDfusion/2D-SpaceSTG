@@ -176,6 +176,12 @@ private:
 
     void initCommon();
 
+    // ★ 数值变化高亮：var 变化后 VSLIDER_FLASH_SECONDS 内，条/三角/数值改强调色。
+    sf::Clock m_clock;
+    float m_lastVar    = 0.f;
+    bool  m_hasLastVar = false;
+    float m_flashUntil = 0.f;
+
 public:
     VSlider();
     VSlider(float minV, float maxV, float initNum, float width, float height,
