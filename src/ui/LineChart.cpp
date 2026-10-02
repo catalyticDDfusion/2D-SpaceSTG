@@ -88,7 +88,7 @@ void LineChart::drawPlot(sf::RenderWindow& window, const sf::FloatRect& inner) {
                 ? static_cast<float>(k + (cap - s.count)) / static_cast<float>(cap - 1)
                 : 0.f;
             m_line.append(sf::Vertex{{inner.position.x + inner.size.x * tx,
-                                      yToPixel(v, inner)}, *s.color});
+                                      yToPixel(v, inner)}, s.color});
         }
         window.draw(m_line);
     }
