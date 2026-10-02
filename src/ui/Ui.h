@@ -35,10 +35,12 @@ public:
   bool handleContentEvent(const sf::Event &event, sf::Vector2f mouse);
   /// 当前状态下内容区所需高度（供窗口内容基区尺寸）
   float contentHeight() const;
-  /// 是否已「点开」某个栏位（= 进入页面）。右上角车钟与它联动显示。
-  bool open() const { return m_expanded != Tab::None; }
-  /// 是否悬浮在某个栏位上（只出预览、未点开）。车钟【同样】联动显示。
-  bool hovered() const { return m_hover != Tab::None; }
+  /// 是否已「点开」反应堆栏位（= 进入页面）。右上角车钟与它联动显示。
+  bool reactorOpen() const { return m_expanded == Tab::Reactor; }
+  /// 是否悬浮在反应堆栏位上（只出预览、未点开）。车钟【同样】联动显示。
+  bool reactorHovered() const { return m_hover == Tab::Reactor; }
+  /// 反应堆平衡温度（可拖动条）：有变更则【取出一次】并清脏（供 GameUI 转发成命令）
+  bool takeEquilTempRequest(float& keV);
 
 private:
   enum class Tab { None, Reactor, Kinematics };
@@ -47,15 +49,21 @@ private:
   void drawNumber(sf::RenderWindow &window, float y, const char *label,
                   const std::string &value);
 
-  // ── 反应堆栏位 ──
-  PieShareChart m_share;      // 核反应贡献比例（DD / DT / D3He）
-  LineChart m_pressure;       // 压强折线
-  LogBar m_deutFlow;          // 氘流率（两栏共用一份实例：同一帧只显示一个栏位）
-  slider m_temp;              // 温度
+  // ── 反应堆栏位 ──（★ 预览=比例+聚变功率两张；展开后 6 张竖排：比例/功率/压强/氘流率/温度/放能率）
+  PieShareChart m_share;        // 核反应贡献比例（DD / DT / D3He）
+  LineChart m_fusionPower;      // 聚变功率折线 (W)
+  LineChart m_pressure;         // 压强折线（仅展开显示，不进悬浮预览）
+  LineChart m_deutFlowChart;  // 氘流率折线
+  LineChart m_tempChart;      // 温度折线
+  LineChart m_fusionRate;     // 聚变放能率折线 = 实际放能 / 输入氘理论放能上限（%）
+  slider    m_equilTemp;      // 平衡温度拖动条（唯一可拖动的条；范围见 FusionEngine::EQUIL_TEMP_*）
+  float     m_equilTempVal   = 20.f;    // 当前设定值 (keV)
+  bool      m_equilTempDirty = false;   // 有变更待 GameUI 取走
   // ── 运动学栏位 ──
   slider m_h2o, m_deut;       // 剩余水 / 氘余量
   LogBar m_veBar;             // 排气速度
   LogBar m_waterFlow, m_flow; // 水流率 / 合质量流率
+  LogBar m_deutFlow;          // 氘流率（运动学栏位仍用对数条；反应堆栏位已改折线）
   // ── 纯数字行（非滑动条）──
   TextRender m_numLabel, m_numValue;
   // ── 栏位项（无底色，纯文字）──
@@ -68,7 +76,7 @@ private:
   // 本帧缓存（bind 写、render 读）
   float m_h2oVal = 0.f, m_deutVal = 0.f, m_h2oKg = 0.f, m_deutKg = 0.f;
   float m_waterFlow_kgs = 0.f, m_deutFlow_kgs = 0.f, m_flow_kgs = 0.f;
-  float m_ve = 0.f, m_tempKeV = 0.f;
+  float m_ve = 0.f;
   float m_burnTime_s = 0.f;  bool m_burnValid = false;
   float m_deltaV_mps = 0.f;  bool m_deltaVValid = false;
 
@@ -85,7 +93,8 @@ public:
 
   void update(float deltaTime, const TelemetrySnapshot &snap);
   void render(sf::RenderWindow &window);
-  void handleEvent(const sf::Event &event, const sf::RenderWindow &window);
+  /// 返回 true = 被 UI 消费（调用方据此跳过低优先级世界交互）
+  bool handleEvent(const sf::Event &event, const sf::RenderWindow &window);
 
   /// 窗口尺寸变化时四角锚定重排所有 UI 元素（Resized 事件 + 初次构造后调用）
   void layoutForWindow(const sf::RenderWindow &window);

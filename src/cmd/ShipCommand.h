@@ -75,6 +75,9 @@ struct ShipCommand {
         bool active = false;
         enum Mode { NONE = -1, STARTUP = 0, STANDBY, COMBAT, SHUTDOWN, DEPRESS };
         Mode mode = NONE;
+        // 平衡温度设定（反应堆栏位的可拖动条）：mode == NONE 时表示"只改平衡温度，不切模式"
+        bool  setEquilTemp  = false;
+        float equilTemp_keV = 20.f;
     } reactor;
 
     // ── 雷达（未来）──

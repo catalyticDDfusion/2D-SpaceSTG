@@ -21,7 +21,7 @@ constexpr unsigned TEXT_SIZE_DEFAULT = 24;
 inline const sf::Color BUTTON_IDLE    = Palette::alpha(Palette::BTN_IDLE, Palette::A_LABEL);  // 常态
 inline const sf::Color BUTTON_HOVER   = Palette::alpha(Palette::BTN_HOVER, Palette::A_EMPH);  // 悬停
 inline const sf::Color BUTTON_PRESSED = Palette::alpha(Palette::BTN_PRESSED, Palette::A_EMPH); // 按下
-inline const sf::Color BUTTON_TEXT    = Palette::WHITE;   // 按钮文字
+inline const sf::Color BUTTON_TEXT    = sf::Color(255, 255, 255, 255);   // 按钮文字（纯白：Button 只用于非游戏内界面）
 constexpr unsigned BUTTON_TEXT_SIZE = 24;
 
 // ── slider / LogBar 默认条色（参数化构造会传入自己的色覆盖）──

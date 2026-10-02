@@ -20,6 +20,7 @@ enum class UICommandType {
     MissileSelectAmmo,     // 反舰弹选型点名：切到指定弹种（strParam = 弹种 id）
     InterceptorSelectAmmo, // 拦截弹选型点名：切到指定弹种（strParam = 弹种 id）
     SetWeaponMode,         // 武器组交战模式：intParam = WeaponGroup，intParam2 = EngageMode
+    SetReactorEquilTemp,   // 反应堆平衡温度（可拖动条）：floatParam = 温度 (keV)
     // 未来:
     // RadarToggle,
     // ECMToggle,

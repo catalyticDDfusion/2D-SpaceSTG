@@ -41,5 +41,5 @@ spreadPerp = 0
 color = 255,140,60
 ammoPerShot = 1
 tracerWidth = 8
-warhead = "Nuke10kt"
+warhead = "10kt核"
 capacity = 20

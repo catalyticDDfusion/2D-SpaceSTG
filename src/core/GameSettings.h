@@ -33,6 +33,14 @@ public:
     void  setMusicVolume(float v);   // 内部 clamp 到 [0,1]
     void  setSfxVolume(float v);
 
+    // ── UI 配色（3 基础色 + 4 档 alpha；各分量 0..255）──
+    //   生效方式：【启动时】写入 Palette（GameSettings.cpp 的 ColorBootstrap），
+    //   设置页改完只存盘，重启后生效。
+    int  uiColor(int i, int c) const { return m_uiColor[i][c]; }  // i:0..2 基础色，c:0..2 = R/G/B
+    int  uiAlpha(int i)        const { return m_uiAlpha[i]; }      // i:0..3 alpha 档
+    void setUiColor(int i, int c, int v);   // 内部 clamp 到 [0,255]
+    void setUiAlpha(int i, int v);
+
     // ── 存盘 / 读盘 ──
     void load(const std::string& path);   // 记下路径并读取；文件不存在则保持默认
     void save() const;                    // 写回 m_path
@@ -47,4 +55,10 @@ private:
     bool  m_musicEnabled    = true;    // 背景音乐默认开启
     float m_musicVolume     = 1.f;     // 背景音乐音量（1 = 基准）
     float m_sfxVolume       = 1.f;     // 游戏音效音量（1 = 基准）
+
+    // 默认配色 = 用户调好的三原色 + 四档 alpha（settings.txt 缺键时用这些）
+    int   m_uiColor[3][3] = {{ 96, 144, 255 },
+                             { 96, 224, 128 },
+                             { 255,  0,   0 }};   // 0 = 蓝系，1 = 绿系，2 = 红系
+    int   m_uiAlpha[4]    = { 40, 80, 160, 255 }; // 背景级 / 浅色 / 中等 / 强调
 };

@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/Graphics/View.hpp>
 #include <SFML/System/Vector2.hpp>
+#include <optional>
 
 // ============================================================
 // Camera — 世界视图 + UI 视图 + zoom + look-ahead 偏移的唯一持有者
@@ -27,6 +28,8 @@ public:
 
     void zoomBy(float factor);          // 滚轮：>1 缩小视野（限幅在实现内）
     void reset(sf::Vector2f targetPos); // 开局：zoom 归 1、偏移清零、中心归位
+    /// CapsLock：运行时切换 look-ahead（屏幕锁定/非锁定）。★ 不读写 GameSettings
+    void toggleLookAhead();
 
     float zoom() const { return m_zoom; }
 
@@ -42,4 +45,5 @@ private:
                                        //   只阻尼偏移量：若改成阻尼绝对中心，一阶滞后会产生
                                        //   v·τ 的稳态偏移（方向 = 速度方向）→ 船朝世界速度方向漂。
     float        m_zoom = 1.0f;        // 视野倍率：世界视图尺寸 = 窗口像素 × zoom
+    std::optional<bool> m_lookOverride;   // 空 = 跟随设置；有值 = CapsLock 的运行时覆盖
 };

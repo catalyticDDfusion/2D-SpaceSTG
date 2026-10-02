@@ -152,6 +152,13 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
 // ============================================================
 
 TelemetrySnapshot::Feedback ShipPlayer::executeReactor(const ShipCommand::ReactorCmd& rc) {
+    // 平衡温度设定（可拖动条）：只改平衡温度基准，与模式互不影响
+    if (rc.setEquilTemp)
+        m_propulsion.setReactorEquilTemp(static_cast<double>(rc.equilTemp_keV));
+
+    if (rc.mode == ShipCommand::ReactorCmd::NONE)
+        return {"REACTOR", "ACCEPTED"};   // 仅改温度，无模式切换
+
     switch (rc.mode) {
     case ShipCommand::ReactorCmd::STARTUP:  m_propulsion.cmdStartup();  break;
     case ShipCommand::ReactorCmd::STANDBY:  m_propulsion.cmdStandby();  break;
@@ -289,6 +296,7 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     int totalMissiles = 0;
     for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
     snap.missileCount = totalMissiles;
+    snap.missileLaunchCapable = m_hardware.missileLaunchCapable();
 
     // 导弹逐弹型：遍历各弹架各槽（多槽混装 → 一弹型一状态）
     // ★ "选中"标记同样走选弹逻辑（selectedAmmo），标签才与实际会打出去的那枚一致。

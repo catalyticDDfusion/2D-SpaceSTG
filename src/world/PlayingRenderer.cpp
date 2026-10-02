@@ -10,6 +10,7 @@
 #include "../system/armor/ArmorSystem.h"   // 损伤示意图：读甲片本地几何
 #include "../core/Palette.h"              // 配色真源
 #include <SFML/System/Angle.hpp>          // sf::radians（小地图速度线段旋转）
+#include <SFML/System/Clock.hpp>          // sf::Clock（小地图单击/双击计时）
 #include <SFML/Window/Mouse.hpp>          // sf::Mouse（读数区悬浮展开）
 #include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
 #include <algorithm>                      // std::min / std::max（损伤示意图包围盒）
@@ -29,6 +30,7 @@ constexpr float kGroupBoxMinPx    = 18.f;    // 组框最小边（屏幕像素�
 constexpr float kGroupBoxMaxPx    = 150.f;   // 组框最大边（屏幕像素）
 constexpr float kGroupEvictMargin = 1.25f;   // 剔除阈值 = 并入阈值 × 此值（滞回，抑制闪烁）
 constexpr float kGroupZoomRebuildEps = 0.002f;  // zoom 增长超过此比例 → 判定为“拉远”并重建
+constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单枚已可分辨：不画组框
 
 // ★ 临时任务：把【玩家火控】的处置结论折算成瞄准框配色档位。
 //   优先级：近防炮当前目标 > 已派拦截弹 > 近防炮候选 > 仅在威胁名单 > 不在名单。
@@ -244,13 +246,18 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     // ★ 分组：本帧先增量更新反舰弹的 4D 分组，再据此决定谁画逐个速度箭头。
     const float zoomNow = camera.zoom();
     updateMissileGroups(world.missiles, zoomNow);
+    // 拉近（zoom < kGroupBoxHideZoom）→ 单枚已可分辨：不画组框，也不抑制单枚速度箭头
+    const bool groupBoxes = (zoomNow >= kGroupBoxHideZoom);
     auto inMultiGroup = [&](unsigned long long id) {
+        if (!groupBoxes) return false;
         auto it = m_missileGroupOf.find(id);
         return it != m_missileGroupOf.end() && m_missileGroups[it->second].count > 1;
     };
+    // ★ 锁定玩家 = 本发的 m_target 就是玩家船（敌拦截弹/目标已清的弹不算）→ 只有这些才画速度箭头
+    auto lockedOnPlayer = [&](const Missile& m) { return m.m_target == world.player.get(); };
     // 组框（中性色矩形 + 组中心箭头）先画，组内三角再叠在其上；单发组不画框。
     for (const auto& g : m_missileGroups) {
-        if (g.count < 2) continue;
+        if (!groupBoxes || g.count < 2) continue;
         const float inv = 1.f / static_cast<float>(g.count);
         const sf::Vector2f c (static_cast<float>(g.sumX  * inv), static_cast<float>(g.sumY  * inv));
         const sf::Vector2f cv(static_cast<float>(g.sumVX * inv), static_cast<float>(g.sumVY * inv));
@@ -278,7 +285,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             if (m.ownerType != 1) continue;
             if (enemyMissileMark(fc, m) != want) continue;
             m_enemyMissileAimBox.setThreatMark(want);
-            m_enemyMissileAimBox.setShowRelVelArrow(!inMultiGroup(m.getId()));
+            m_enemyMissileAimBox.setShowRelVelArrow(lockedOnPlayer(m) && !inMultiGroup(m.getId()));
             m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
             m_enemyMissileAimBox.draw(m_aimTex, camera.zoom(), *world.player, fx.mouseWorld);
         }
@@ -298,7 +305,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             if (mk == ThreatMark::None || mk == ThreatMark::Intercepted)
                 continue;                                    // 已在上方离屏 RT 画过
             m_enemyMissileAimBox.setThreatMark(mk);
-            m_enemyMissileAimBox.setShowRelVelArrow(!inMultiGroup(m.getId()));
+            m_enemyMissileAimBox.setShowRelVelArrow(lockedOnPlayer(m) && !inMultiGroup(m.getId()));
             m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
             m_enemyMissileAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         } else {
@@ -419,17 +426,32 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
                                static_cast<float>(window.getSize().y));
     if (winSize.x <= 0.f || winSize.y <= 0.f) return;
 
-    // 圆心 = 下方居中组的【锚点】；横/纵向都由 BottomCenterLayout 由窗口尺寸算出
-    const sf::Vector2f c(BottomCenterLayout::mapCX(winSize.x),
-                         BottomCenterLayout::mapCY(winSize.y));
-    // 量程 = 主视图可见【半对角线】× 系数（滚轮缩放时同步）
-    const float viewHalfDiag =
-        0.5f * std::hypot(winSize.x * cameraZoom, winSize.y * cameraZoom);
-    const float rangeM = viewHalfDiag * MINIMAP_RANGE_FACTOR;   // 小地图量程（世界单位）
+    const float curR = minimapRadius();
+    const sf::Vector2f c = minimapCenter(winSize);
+
+    // 目标量程：手动 = 主视图可见半对角线 × 系数（滚轮同步）；自动 = 兜住所有在役敌舰
+    float target = 0.5f * std::hypot(winSize.x * cameraZoom, winSize.y * cameraZoom)
+                 * MINIMAP_RANGE_FACTOR;
+    if (m_minimapAuto) {
+        const sf::Vector2f pl = world.player->getPosition();
+        float far = 0.f;
+        for (const ShipEnemy& e : world.enemies)
+            if (!e.isWreck()) far = std::max(far, (e.getPosition() - pl).length());
+        target = (far > 0.f) ? far : m_minimapRangeM;   // 无在役敌舰 → 保持当前量程
+    }
+    // 指数平滑（每帧乘常数；首帧直接就位）
+    if (m_minimapRangeM <= 0.f)        m_minimapRangeM = target;
+    else if (m_minimapRangeM < target) m_minimapRangeM = std::min(m_minimapRangeM * AUTO_ZOOM_IN,  target);
+    else if (m_minimapRangeM > target) m_minimapRangeM = std::max(m_minimapRangeM * AUTO_ZOOM_OUT, target);
+    const float rangeM = m_minimapRangeM;
+
+    // 命中缓存（同 aimBox：绘制时建立、输入时消费）
+    m_minimapCenter = c;
+    m_minimapR      = curR;
 
     // ── 1) 圆缘（只描边，不填充）──
-    m_minimapCircle.setRadius(R);
-    m_minimapCircle.setOrigin({R, R});
+    m_minimapCircle.setRadius(curR);
+    m_minimapCircle.setOrigin({curR, curR});
     m_minimapCircle.setPosition(c);
     m_minimapCircle.setFillColor(BG);   // CRT 绿底（低 alpha）
     m_minimapCircle.setOutlineThickness(BORDER_THICK);
@@ -438,7 +460,7 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
 
     const sf::Vector2f selfPos = world.player->getPosition();
     const sf::Vector2f selfVel = world.player->getVelocity();
-    const float lim = R - EDGE_PAD;
+    const float lim = curR - EDGE_PAD;
 
     // ── 1b) 比例尺：等距同心环 + 最内环数值 ──
     //     ① 环在【像素】上等距；② 间距对应一个 1-2-5-10 世界距离的阶梯值，缩放时按阶梯【跳变】；
@@ -502,8 +524,8 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
 
     // ── 1c) 十字准线：贯穿圆心的水平/垂直基准线（同一条旋转 90° 复用）──
     {
-        m_minimapCross.setSize({R * 2.f, CROSS_THICK});
-        m_minimapCross.setOrigin({R, CROSS_THICK * 0.5f});   // 左中点 = 圆心 ⇒ 旋转绕圆心、不偏心
+        m_minimapCross.setSize({curR * 2.f, CROSS_THICK});
+        m_minimapCross.setOrigin({curR, CROSS_THICK * 0.5f});   // 左中点 = 圆心 ⇒ 旋转绕圆心、不偏心
         m_minimapCross.setPosition(c);
         m_minimapCross.setFillColor(CROSS);
         m_minimapCross.setRotation(sf::radians(0.f));
@@ -524,8 +546,8 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
     };
 
     // 实心菱形（舰船 / 自己 / 残骸）
-    auto drawDiamond = [&](const sf::Vector2f& at, const sf::Color& col) {
-        const float h = SHIP_DIA * 0.5f;
+    auto drawDiamond = [&](const sf::Vector2f& at, const sf::Color& col, float scale = 1.f) {
+        const float h = SHIP_DIA * 0.5f * scale;
         m_minimapDiamond.setPointCount(4);
         m_minimapDiamond.setPoint(0, {0.f, -h});
         m_minimapDiamond.setPoint(1, {h, 0.f});
@@ -571,11 +593,18 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
     // ── 2) 舰船：敌舰（红菱形）/ 残骸（白菱形）。两者都给相对速度线段 ──
     //    ★ 残骸也标 —— 对齐主视图的 debrisBox（白菱形 = 可继续击毁的中立目标）。
     //    线段先画、标记后画，使线从标记底下伸出。
+    //    ★ 序号按 enemies 全表递增（含残骸）→ 调用方可直接映射回同一张表。
+    m_minimapContacts.clear();
+    const Body* locked = world.player->fireControl().lockedShip();
+    int enemyIndex = 0;
     for (const ShipEnemy& e : world.enemies) {
+        const int idx = enemyIndex++;
         const sf::Vector2f d   = toMap(e.getPosition());
         const sf::Color    col = e.isWreck() ? WRECK_COLOR : ENEMY_COLOR;
         drawRelVel(c + d, e.getVelocity() - selfVel, col);
-        drawDiamond(c + d, col);
+        // 锁定目标 → 标记放大（SEL_SCALE）
+        drawDiamond(c + d, col, (&e == locked) ? MinimapLayout::SEL_SCALE : 1.f);
+        if (!e.isWreck()) m_minimapContacts.push_back({idx, c + d});   // 残骸不可选
     }
 
     // ── 3) 导弹：敌方黄 / 我方绿（三角）；线段【只给玩家威胁名单里的敌弹】 ──
@@ -594,6 +623,18 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
 
     // ── 4) 自己：恒在圆心，最后画 → 永远压在最上层 ──
     drawDiamond(c, SELF_COLOR);
+
+    // ── 5) 延迟单击结算 + 模式标签（圆下方左侧，无边框）──
+    if (m_minimapLastClickS >= 0.f &&
+        m_minimapClickClock.getElapsedTime().asSeconds() - m_minimapLastClickS > DBLCLICK_S) {
+        m_minimapAuto = !m_minimapAuto;   // 0.2s 内无第二击 → 单击：切模式
+        m_minimapLastClickS = -1.f;
+    }
+    m_minimapModeText.setText(m_minimapAuto ? "自动" : "手动");
+    m_minimapModeText.setCharacterSize(SCALE_TEXT_SIZE);
+    m_minimapModeText.setColor(RING_TEXT);
+    m_minimapModeText.setLeftCentered({c.x - curR, c.y + curR + MODE_LABEL_DY});
+    m_minimapModeText.draw(window);
 }
 
 // ============================================================
@@ -603,6 +644,49 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
 bool PlayingRenderer::toggleReadout(sf::Vector2i screenPos) {
     if (!m_readoutHitRect.contains(sf::Vector2f(screenPos))) return false;
     m_readoutOpen = !m_readoutOpen;   // 无动画
+    return true;
+}
+
+// 小地图点选：几何缓存由 drawMinimap 建立、输入时消费（首帧未画过 → 不命中）
+bool PlayingRenderer::capturesMinimap(const sf::Vector2i& pixel) const {
+    if (m_minimapR <= 0.f) return false;
+    const sf::Vector2f p(static_cast<float>(pixel.x), static_cast<float>(pixel.y));
+    return (p - m_minimapCenter).length() <= m_minimapR;
+}
+
+int PlayingRenderer::minimapHitTest(const sf::Vector2i& pixel) const {
+    const sf::Vector2f p(static_cast<float>(pixel.x), static_cast<float>(pixel.y));
+    int   best   = -1;
+    float bestD2 = MinimapLayout::PICK_R * MinimapLayout::PICK_R;
+    for (const MinimapContact& ct : m_minimapContacts) {
+        const sf::Vector2f d = ct.screen - p;
+        const float d2 = d.x * d.x + d.y * d.y;
+        if (d2 <= bestD2) { bestD2 = d2; best = ct.enemyIndex; }   // 取最近
+    }
+    return best;
+}
+
+// 小地图当前显示半径 / 圆心（放大时左缘不动、向右扩；下缘贴 BOTTOM）
+float PlayingRenderer::minimapRadius() const {
+    return MinimapLayout::R * (m_minimapZoom ? MinimapLayout::ZOOM_SCALE : 1.f);
+}
+
+sf::Vector2f PlayingRenderer::minimapCenter(const sf::Vector2f& winSize) const {
+    const float curR = minimapRadius();
+    return sf::Vector2f(BottomCenterLayout::mapCX(winSize.x) + (curR - MinimapLayout::R),
+                        winSize.y - BottomCenterLayout::BOTTOM - curR);
+}
+
+// 左键点在小地图圆内：0.2s 内第二击 = 双击（放大/还原）；否则延迟结算为单击（切模式）
+bool PlayingRenderer::minimapClick(const sf::Vector2i& pixel) {
+    if (!capturesMinimap(pixel)) return false;
+    const float t = m_minimapClickClock.getElapsedTime().asSeconds();
+    if (m_minimapLastClickS >= 0.f && t - m_minimapLastClickS <= MinimapLayout::DBLCLICK_S) {
+        m_minimapZoom = !m_minimapZoom;
+        m_minimapLastClickS = -1.f;       // 已判为双击，不再结算为单击
+    } else {
+        m_minimapLastClickS = t;          // 挂起：等 0.2s 看有没有第二击
+    }
     return true;
 }
 
@@ -691,10 +775,11 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
     };
 
     // 左缘 = 圆心 + 半径 + GAP_X；【底边】= 小地图圆【下缘】（行块自下而上堆）
-    const float x    = BottomCenterLayout::mapCX(static_cast<float>(ws.x))
-                     + MinimapLayout::R + GAP_X;
-    const float yBot = BottomCenterLayout::mapCY(static_cast<float>(ws.y))
-                     + MinimapLayout::R;              // 圆下缘
+    const sf::Vector2f mc = minimapCenter(sf::Vector2f(static_cast<float>(ws.x),
+                                                       static_cast<float>(ws.y)));
+    const float curR = minimapRadius();
+    const float x    = mc.x + curR + GAP_X;    // 放大时随圆右缘右移
+    const float yBot = mc.y + curR;            // 圆下缘
     const float xVal = x + LABEL_W;
 
     // ── 判定区（悬浮显示 + 点击锁定【共用同一块】）──
@@ -718,10 +803,12 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
 
         // 字号/颜色/静态标签只写一次 —— 否则每帧 setCharacterSize 会把字形标记为待重整形
         if (!row.init) {
+            // 行 0-1 = 本舰（自家仪表：雷达绿）；行 2+ = 锁定敌舰（威胁信息：标准红）
+            const bool isTarget = (i >= ROW_SELF);
             row.label.setCharacterSize(FONT);
             row.value.setCharacterSize(FONT);
-            row.label.setColor(LABEL);
-            row.value.setColor(VALUE);
+            row.label.setColor(isTarget ? TARGET_LABEL : LABEL);
+            row.value.setColor(isTarget ? TARGET_VALUE : VALUE);
             row.label.setText(LABELS[i]);
             row.init = true;
         }

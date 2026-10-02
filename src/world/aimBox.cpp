@@ -427,6 +427,11 @@ void debrisBox::draw(sf::RenderTarget& window, float zoom,
 //   （友方弹无提前量）
 // ============================================================
 
+namespace {
+constexpr float kPlayerMissileScale      = 0.5f;   // 玩家导弹 Y 框：臂长 / 内隙
+constexpr float kPlayerMissileThickScale = 0.75f;  // 线宽
+}  // namespace
+
 void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
                             const ShipEntity& player, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
@@ -435,7 +440,10 @@ void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
     } else {
-        drawHollowY(window, targetPos, col, zoom, 5.f, 14.f, 10.f);  // 与玩家准心同厚
+        drawHollowY(window, targetPos, col, zoom,
+                    5.f  * kPlayerMissileThickScale,   // 线宽 75%
+                    14.f * kPlayerMissileScale,        // 臂长 1/2
+                    10.f * kPlayerMissileScale);       // 内隙 1/2
     }
 }
 

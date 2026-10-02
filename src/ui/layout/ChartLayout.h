@@ -28,13 +28,14 @@ constexpr float SCALE_LABEL_INSET = 7.f;// 数字中心相对框上/下缘的内
 constexpr unsigned SCALE_FONT = 13;
 inline const sf::Color SCALE_TEXT = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_LABEL);
 
-// ── 图例（图框下方逐行：色块 + 名称 + 当前值）──
+// ── 图例（图框下方：色块 + 名称 + 当前值；默认逐行竖排，可改横排）──
 constexpr float LEGEND_GAP = 4.f;        // 图框下缘到图例首行的间距
-constexpr float LEGEND_ROW_H = 15.f;     // 行高
-constexpr unsigned LEGEND_FONT = 13;
+constexpr float LEGEND_ROW_H = 18.f;     // 行高（必须 ≥ 字号，否则上下行挤在一起）
+constexpr unsigned LEGEND_FONT = 15;     // 图例字号
 constexpr float LEGEND_SWATCH = 7.f;     // 色块边长
 constexpr float LEGEND_SWATCH_GAP = 6.f; // 色块与名称间距
 constexpr float LEGEND_VALUE_DX = 8.f;   // 名称与当前值的间距
+constexpr float LEGEND_ITEM_GAP = 12.f;  // 【横排】时相邻条目（色块+名+值）之间的间距
 inline const sf::Color LEGEND_TEXT = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_LABEL);
 
 inline const sf::Color FRAME = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_TRACE);   // 图框描边

@@ -8,6 +8,10 @@
 
 namespace ArmorFrag {
 
+// 特征碎片质量门槛 (0.5 g)：低于此值视为不产生有意义的碎片。
+// ★ 物理侧(本文件 Compute 的 nFrag) 与生成侧(SolidImpact 采样丢弃) 共用同一口径。
+inline constexpr float MIN_FRAG_MASS_KG = 5e-4f;
+
 struct Input {
     float projMass_kg       = 0.f;
     float projDensity_kgpm3 = 7800.f;   // 弹丸密度 (默认钢)

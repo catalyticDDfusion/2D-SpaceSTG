@@ -1,6 +1,7 @@
 #include "PhysicsStep.h"
 #include "ShipShipCollision.h"
 #include "exhaust.h"
+#include <cstdio>                     // [诊断] 峰值统计 printf
 #include "music.h"                    // SoundEffectPlayer
 #include "../system/armor/ArmorSystem.h"
 
@@ -118,6 +119,18 @@ void PhysicsStep::step(BattleWorld& world,
         // 尾焰遮挡(阴影): 由烧蚀数据(enemyCenter + sigma)重建遮挡列表
         for (const auto& d : impingement.data())
             m_exhaustOccluders.push_back(ExhaustOccluder{d.enemyCenter, d.sigma_enemy});
+    }
+
+    // ── [诊断] Bullet 类实体峰值（弹丸 + 破片，含玩家/敌方全部）──
+    //   仅当刷新历史纪录时打印一行，不刷屏；终端最后一行即最高值。
+    {
+        static int s_maxBullets = 0;
+        int n = static_cast<int>(world.bullets.size() + world.fragments.size());
+        if (n > s_maxBullets) {
+            s_maxBullets = n;
+            std::printf("[bullets] peak=%d (bullets=%zu fragments=%zu)\n",
+                        n, world.bullets.size(), world.fragments.size());
+        }
     }
 }
 

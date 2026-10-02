@@ -62,6 +62,9 @@ struct TelemetrySnapshot {
     // ── 弹药 ──
     int missileCount = 0;                 // 全弹架导弹总数（保留兼容）
     float bulletSpeed_mps = 0.f;
+    // 导弹发射能力：发射管【任一存活】即可发（多管互为备份）⇒ 全毁才为 false。
+    //   UI 据此把"反舰弹 / 拦截弹"栏位的备弹条标红。无发射管 → true（与"没装导弹"区分）。
+    bool  missileLaunchCapable = true;
 
     // ── 炮塔弹药（多炮塔兼容：每门主炮/近防炮一门，含每槽弹量 + 炮塔存活）──
     struct SlotStatus {

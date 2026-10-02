@@ -39,11 +39,23 @@ private:
         sf::RectangleShape knob;
     };
 
+    // 一行 UI 配色：标签 + 每通道一根滑条 + 数值（色行 3 通道，alpha 行只用第 0 根）
+    struct PaletteRow {
+        TextRender         label;
+        TextRender         value;
+        TextRender         cap[3];             // 通道小标 R/G/B（alpha 行不用）
+        sf::RectangleShape track[3];
+        sf::RectangleShape knob[3];
+        int                channels = 3;
+    };
+
     void refreshLookUi();                        // 同步开关文本/数值/滑块位置
     void refreshMusicUi();                       // 同步背景音乐开关文本
     void refreshVolumeUi();                      // 同步两行音量（数值 + 滑块位置）
+    void refreshPaletteUi();                     // 同步 7 行配色（数值 + 滑块位置）
     void applyStrengthFromMouse(float mouseX);   // 滑条拖动 → 改强度
     void applyVolumeFromMouse(int which, float mouseX);  // which: 0 = BGM，1 = SFX
+    void applyPaletteFromMouse(int row, int ch, float mouseX);  // 配色滑条拖动
     sf::FloatRect trackHit(const sf::RectangleShape& track) const;  // 滑条命中区（上下加宽）
 
     TextRender m_titleText;
@@ -63,6 +75,12 @@ private:
 
     // ── 音量（BGM / 音效）：标签 + 滑条 + 数值 ──
     VolumeRow m_bgmRow, m_sfxRow;
+
+    // ── UI 配色（重启生效）：0..2 = 基础色，3..6 = alpha 四档 ──
+    TextRender  m_paletteTitle;
+    PaletteRow  m_palette[7];
+    int         m_dragPalRow = -1;   // 正在拖的配色行（−1 无）
+    int         m_dragPalCh  = 0;    // 正在拖的通道
 
     // 正在拖动的滑条：−1 无；0 = 视野强度；1 = BGM 音量；2 = SFX 音量
     int m_dragSlider = -1;

@@ -205,18 +205,23 @@ void AmmoSelectWidget::writeSlotCentered(TextSlot& s, unsigned size, sf::Color c
 }
 
 void AmmoSelectWidget::drawBar(sf::RenderWindow& window, float ax, float ay,
-                               float w, float h, float ratio, sf::Color fill) {
-    m_backing.setSize({w, h});
-    m_backing.setPosition({ax, ay});
-    m_backing.setFillColor(BAR_BACKING);
-    window.draw(m_backing);
+                               float w, float h, float ratio, sf::Color fill, sf::Color backing) {
+    // ★ 填充段与衬底段【互斥】：各占各的宽度，不再"衬底整宽 + 填充叠上去"，
+    //   否则半透明填充会被衬底垫亮，alpha 档位就不等于观感。
+    const float fw = w * ratio;      // 填充段宽
+    const float bw = w - fw;         // 衬底段宽（未填充部分）
 
-    const float fw = w * ratio;
     if (fw > 0.5f) {
         m_fill.setSize({fw, h});
         m_fill.setPosition({ax, ay});
         m_fill.setFillColor(fill);
         window.draw(m_fill);
+    }
+    if (bw > 0.5f) {
+        m_backing.setSize({bw, h});
+        m_backing.setPosition({ax + fw, ay});
+        m_backing.setFillColor(backing);
+        window.draw(m_backing);
     }
 }
 
@@ -241,7 +246,10 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
         for (int i = 0; i < n; ++i)
             drawBar(window, ax + static_cast<float>(i) * (segW + gap), ay,
                     segW, r.barH, fillRatio(items[static_cast<size_t>(i)]),
-                    flashing(r.group, i) ? FLASH_COLOR : BAR_FILL_BIG);
+                    items[static_cast<size_t>(i)].dead
+                        ? DEAD_FG
+                        : (flashing(r.group, i) ? FLASH_COLOR : BAR_FILL_BIG),
+                    items[static_cast<size_t>(i)].dead ? BAR_BACKING_DEAD : BAR_BACKING);
     };
 
     for (const Row& r : m_rows) {
@@ -251,21 +259,24 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
         if (r.isBig) {
             const std::vector<Item>& items = m_groups[r.group].items;
             const float cyHdr = top + r.nameY + TITLE_H * 0.5f;   // 头行中线
-            // 头行高亮：分段组看任一段，普通组看选中项
-            bool fl = flashing(r.group, r.item);
+            // 头行高亮 / 失能：分段组看任一段，普通组看选中项（与"条"同一口径）
+            bool fl   = flashing(r.group, r.item);
+            bool dead = it.dead;
             if (r.segmented)
-                for (int i = 0; i < static_cast<int>(items.size()); ++i)
-                    fl = fl || flashing(r.group, i);
+                for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+                    fl   = fl   || flashing(r.group, i);
+                    dead = dead || items[static_cast<size_t>(i)].dead;
+                }
 
             // ── 头行左半：【模块类型】+【当前弹种】= 两个独立 TextRender、固定 x 槽（上下对齐）──
             TextSlot& sTitle = m_titleText[r.group];
-            writeSlot(sTitle, TITLE_SIZE, fl ? FLASH_COLOR : TITLE_TEXT,
+            writeSlot(sTitle, TITLE_SIZE, dead ? DEAD_FG : (fl ? FLASH_COLOR : TITLE_TEXT),
                       m_groups[r.group].title.c_str(), m_pos.x + r.barX, cyHdr, false);
             sTitle.r.draw(window);
             if (!r.segmented) {   // 分段组(CIWS)无独立弹种 → 头行只写类型
                 TextSlot& sName = m_bigName[r.group];
-                writeSlot(sName, NAME_SIZE, fl ? FLASH_COLOR : NAME_TEXT, it.name.c_str(),
-                          m_pos.x + r.barX + HDR_TYPE_W, cyHdr, false);
+                writeSlot(sName, NAME_SIZE, it.dead ? DEAD_FG : (fl ? FLASH_COLOR : NAME_TEXT),
+                          it.name.c_str(), m_pos.x + r.barX + HDR_TYPE_W, cyHdr, false);
                 sName.r.draw(window);
             }
 
@@ -275,7 +286,8 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
                     drawSegs(r, m_pos.x + r.barX, top + r.barY);
                 else
                     drawBar(window, m_pos.x + r.barX, top + r.barY, r.barW, r.barH, ratio,
-                            fl ? FLASH_COLOR : BAR_FILL_BIG);
+                            it.dead ? DEAD_FG : (fl ? FLASH_COLOR : BAR_FILL_BIG),
+                            it.dead ? BAR_BACKING_DEAD : BAR_BACKING);
                 continue;
             }
 
@@ -291,12 +303,14 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
             char buf[64];
             std::snprintf(buf, sizeof(buf), "%.0f/%.0f", sumAmmo, sumCap);
             TextSlot& sNum = m_bigNum[r.group];
-            writeSlot(sNum, NUM_SIZE, NUM_TEXT, buf, m_pos.x + r.barX + r.barW, cyHdr, true);
+            writeSlot(sNum, NUM_SIZE, it.dead ? DEAD_FG : NUM_TEXT, buf,
+                      m_pos.x + r.barX + r.barW, cyHdr, true);
             sNum.r.draw(window);
 
             std::snprintf(buf, sizeof(buf), "%.0f%%", agg * 100.f);
             TextSlot& sPct = m_bigPct[r.group];
-            writeSlot(sPct, NUM_SIZE, NUM_TEXT, buf, m_pos.x + r.barX + r.barW,
+            writeSlot(sPct, NUM_SIZE, it.dead ? DEAD_FG : NUM_TEXT, buf,
+                      m_pos.x + r.barX + r.barW,
                       top + r.nameY + TITLE_H + LINE_H * 0.5f, true);
             sPct.r.draw(window);
 
@@ -304,16 +318,20 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
                 drawSegs(r, m_pos.x + r.barX, top + r.barY);
             else
                 drawBar(window, m_pos.x + r.barX, top + r.barY, r.barW, r.barH, ratio,
-                        fl ? FLASH_COLOR : BAR_FILL_BIG);
+                        it.dead ? DEAD_FG : (fl ? FLASH_COLOR : BAR_FILL_BIG),
+                        it.dead ? BAR_BACKING_DEAD : BAR_BACKING);
         } else {
             const bool hovered = (r.slot >= 0 && r.slot == m_hover);
             const bool fl = flashing(r.group, r.item);
             TextSlot& s = m_smallName[r.group][r.item];
-            writeSlot(s, NAME_SIZE, hovered ? NAME_HOVER : (fl ? FLASH_COLOR : NAME_TEXT), it.name.c_str(),
-                      m_pos.x + r.barX, top + r.nameY + LINE_H * 0.5f, false);
+            writeSlot(s, NAME_SIZE,
+                      it.dead ? DEAD_FG
+                              : (hovered ? NAME_HOVER : (fl ? FLASH_COLOR : NAME_TEXT)),
+                      it.name.c_str(), m_pos.x + r.barX, top + r.nameY + LINE_H * 0.5f, false);
             s.r.draw(window);
             drawBar(window, m_pos.x + r.barX, top + r.barY, r.barW, r.barH, ratio,
-                    fl ? FLASH_COLOR : BAR_FILL);
+                    it.dead ? DEAD_FG : (fl ? FLASH_COLOR : BAR_FILL),
+                    it.dead ? BAR_BACKING_DEAD : BAR_BACKING);
         }
     }
 

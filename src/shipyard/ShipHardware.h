@@ -35,6 +35,15 @@ struct ShipHardware {
     // ── 导弹：通用发射管（role==Launcher，无任务/无弹架绑定）──
     std::vector<MissileLauncher> launchers;
 
+    // 导弹发射能力：任一发射管存活即可发（多管互为备份）⇒ 全毁才 false。
+    //   无发射管 → true（不判失能，与"没装导弹"分开）。
+    bool missileLaunchCapable() const {
+        if (launchers.empty()) return true;
+        for (const MissileLauncher& l : launchers)
+            if (l.isAlive()) return true;
+        return false;
+    }
+
     // ── 弹药架（role==Magazine：弹种 + 战斗部）──
     // 弹架只回答"我装了什么弹"，不声明任务：任务归属是弹种的使用建议（MissileAmmoType::roles）。
     struct MagazineSlot {

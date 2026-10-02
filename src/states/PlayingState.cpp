@@ -258,6 +258,8 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_debugNav = !m_debugNav;
             std::cout << "[Nav] debug print " << (m_debugNav ? "ON" : "OFF") << "\n";
         }
+        // CapsLock：切换视野随动（屏幕 锁定/非锁定）——运行时覆盖，不改设置
+        if (key->scancode == sf::Keyboard::Scancode::CapsLock) m_camera.toggleLookAhead();
         if (key->code == sf::Keyboard::Key::Escape && m_onPause) {
             MusicPlayer::getInstance().pause();
             if (m_world.player && m_world.player->m_thrustHandle >= 0) {
@@ -274,27 +276,55 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_camera.zoomBy((mw->delta > 0) ? 0.9f : 1.1f);   // 限幅在 Camera 内
     }
 
-    // ★ 右键锁定/解锁敌舰；左键是开火（PlayerCmd::buildGunCmd 读 mouseLeft），
-    //   两者不再抢同一个键。命中缓存由渲染器在绘制时建立，故问它。
-    if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-        if (mb->button == sf::Mouse::Button::Right && m_world.player && !m_world.player->isDead()) {
-            Body* clicked = m_renderer.hitTest(sf::Vector2i(mb->position.x, mb->position.y));
-            if (clicked && !clicked->isDead()) {
-                m_world.player->fireControl().lockShip(clicked);
-            }
-        }
-        // 左键点读数区底部三角形 → 展开/关闭遥测读数（命中缓存由渲染器绘制时建立）
-        if (mb->button == sf::Mouse::Button::Left) {
-            (void)m_renderer.toggleReadout(sf::Vector2i(mb->position.x, mb->position.y));
-        }
+    // 左键抬起 → 解除 UI 占用
+    if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
+        if (mr->button == sf::Mouse::Button::Left) m_uiMouseCaptured = false;
     }
 
-    // 转发给 UI（切到 UI view 确保按钮坐标映射正确）
+    // UI 先于世界：切到 UI view 确保坐标映射正确；消费了左键按下 → 置占用
     {
         sf::View prevView = window.getView();
         window.setView(m_camera.uiView());
-        m_ui.handleEvent(event, window);
+        const bool uiUsed = m_ui.handleEvent(event, window);
         window.setView(prevView);
+
+        if (uiUsed) {
+            if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>())
+                if (mb->button == sf::Mouse::Button::Left) m_uiMouseCaptured = true;
+        }
+    }
+
+    // 世界判定（低优先级）：UI 占用左键时跳过。命中缓存均由渲染器绘制时建立。
+    if (!m_uiMouseCaptured) {
+        if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
+            // 右键选中敌舰：小地图圆内只查小地图标记，否则退回主视图命中（命中即锁定/解锁）
+            if (mb->button == sf::Mouse::Button::Right && m_world.player && !m_world.player->isDead()) {
+                const sf::Vector2i px(mb->position.x, mb->position.y);
+                Body* clicked = nullptr;
+                if (m_renderer.capturesMinimap(px)) {
+                    const int idx = m_renderer.minimapHitTest(px);
+                    if (idx >= 0) {
+                        auto it = m_world.enemies.begin();
+                        for (int k = 0; k < idx && it != m_world.enemies.end(); ++k) ++it;
+                        if (it != m_world.enemies.end()) clicked = &*it;
+                    }
+                } else {
+                    clicked = m_renderer.hitTest(px);
+                }
+                if (clicked && !clicked->isDead()) {
+                    m_world.player->fireControl().lockShip(clicked);
+                }
+            }
+            // 左键：小地图圆内 / 读数区 → 消费（不开火）
+            if (mb->button == sf::Mouse::Button::Left) {
+                const sf::Vector2i px(mb->position.x, mb->position.y);
+                if (m_renderer.minimapClick(px)) {
+                    m_uiMouseCaptured = true;
+                } else if (m_renderer.toggleReadout(px)) {
+                    m_uiMouseCaptured = true;
+                }
+            }
+        }
     }
 }
 
@@ -329,6 +359,8 @@ void PlayingState::update(float deltaTime) {
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
+    // UI 占用中的左键不算扣扳机（PlayerCmd 无需感知 UI）
+    input.mouseLeft = input.mouseLeft && !m_uiMouseCaptured;
 
     // 相机跟随。★ look-ahead 阻尼偏移每 tick 只在这里推进一次（本 tick 唯一一次）；
     //   此后只是 setView 使用它 —— 位姿推进在 render 之后，故不再需要“绘制前再对准”。

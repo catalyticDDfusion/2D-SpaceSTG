@@ -78,6 +78,15 @@ public:
     /// 左键点读数区（与悬浮范围同一块）→ 切换常驻展开/关闭。返回 true = 命中（已消费）。
     bool toggleReadout(sf::Vector2i screenPos);
 
+    /// 像素是否落在小地图圆内（缓存由 drawMinimap 建立）
+    bool capturesMinimap(const sf::Vector2i& pixel) const;
+
+    /// 像素是否点在小地图上的敌舰标记上 → 返回 world.enemies 序号（-1 = 无）
+    int minimapHitTest(const sf::Vector2i& pixel) const;
+
+    /// 左键点在小地图圆内 → 处理并返回 true（单击切模式 / 双击放大，见 .cpp）
+    bool minimapClick(const sf::Vector2i& pixel);
+
 private:
     void drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                          BattleWorld& world,
@@ -91,6 +100,8 @@ private:
     // ★ world 收 const：只读实体状态（getPosition/getVelocity/isWreck），不写任何字段。
     // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
     void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
+    float        minimapRadius() const;                            // 当前显示半径
+    sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前圆心（放大时向右扩）
     // 小地图【右侧】的遥测读数：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
     // ★ 与小地图不是同一个模块：单独取数（快照 + 火控锁定目标）、单独绘制，只是坐标挨着。
     // ★ 【底边】对齐小地图圆【下缘】，行序自下而上（原列表上下倒置）；
@@ -142,6 +153,23 @@ private:
     sf::ConvexShape    m_minimapDiamond;   // 实心菱形：舰船 / 自己 / 残骸
     sf::ConvexShape    m_minimapTriangle;  // 实心三角：导弹
     sf::RectangleShape m_minimapVelLine;   // 相对速度线段（无箭头）
+
+    // 小地图命中缓存（drawMinimap 填，capturesMinimap / minimapHitTest 读）
+    sf::Vector2f m_minimapCenter{0.f, 0.f};
+    float        m_minimapR = 0.f;              // <= 0 = 尚未画过
+    struct MinimapContact {
+        int          enemyIndex = -1;   // world.enemies 序号
+        sf::Vector2f screen;            // 标记中心屏幕像素
+    };
+    std::vector<MinimapContact> m_minimapContacts;   // 只装敌舰
+
+    // 小地图模式 / 缩放（左键单击切模式、双击放大；判定见 minimapClick）
+    bool  m_minimapAuto      = true;      // 量程模式：自动兜住敌舰 / 手动跟随相机
+    bool  m_minimapZoom      = false;     // 双击放大（显示尺寸 ×ZOOM_SCALE）
+    float m_minimapRangeM    = 0.f;       // 当前量程（指数平滑逼近目标）
+    float m_minimapLastClickS = -1.f;     // 挂起的单击时刻（-1 = 无；超时结算为切模式）
+    sf::Clock  m_minimapClickClock;       // 单击 / 双击计时
+    TextRender m_minimapModeText;         // “自动 / 手动”标签
 
     // ── 小地图右侧的遥测读数（每行一对 TextRender）──
     // ★ 每行【各自持有】label / value：文案与字号恒定 ⇒ 只首帧写一次，

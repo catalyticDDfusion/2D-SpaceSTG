@@ -8,7 +8,7 @@ EditorMenuPage::EditorMenuPage()
 {
     titleText.setText("EDITOR");
     titleText.setCharacterSize(FONT_SIZE_TITLE);
-    titleText.setColor(sf::Color(220, 220, 255, 255));
+    titleText.setColor(sf::Color::White);
 
     // 舰船编辑器（装甲 + 挂载）
     shipButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));

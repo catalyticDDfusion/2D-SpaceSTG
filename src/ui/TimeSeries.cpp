@@ -23,7 +23,9 @@ float TimeSeries::contentHeight() const { return BOX_H + legendHeight(); }
 
 float TimeSeries::legendHeight() const {
     if (m_series.empty()) return 0.f;
-    return LEGEND_GAP + static_cast<float>(m_series.size()) * LEGEND_ROW_H;
+    // 横排：不管几条都只占一行
+    const float rows = m_legendHorizontal ? 1.f : static_cast<float>(m_series.size());
+    return LEGEND_GAP + rows * LEGEND_ROW_H;
 }
 
 void TimeSeries::bind(const TelemetrySnapshot& snap) {
@@ -88,28 +90,36 @@ void TimeSeries::drawLegend(sf::RenderWindow& window) {
     TextRender         label;    // 局部对象：一帧只画一次，构造成本可忽略
     sf::RectangleShape swatch;
     const float top = m_y + BOX_H + LEGEND_GAP;
+    float       penX = m_x;      // 【横排】时的游标；竖排不用
+    const float rowCy = top + LEGEND_ROW_H * 0.5f;
 
     for (std::size_t i = 0; i < m_series.size(); ++i) {
         const Series& s = m_series[i];
-        const float cy = top + LEGEND_ROW_H * (static_cast<float>(i) + 0.5f);
+        const float cy = m_legendHorizontal
+                       ? rowCy
+                       : top + LEGEND_ROW_H * (static_cast<float>(i) + 0.5f);
+        const float x0 = m_legendHorizontal ? penX : m_x;
 
         swatch.setSize({LEGEND_SWATCH, LEGEND_SWATCH});
-        swatch.setPosition({m_x, cy - LEGEND_SWATCH * 0.5f});
+        swatch.setPosition({x0, cy - LEGEND_SWATCH * 0.5f});
         swatch.setFillColor(s.color);
         window.draw(swatch);
 
         label.setCharacterSize(LEGEND_FONT);
         label.setColor(LEGEND_TEXT);
         label.setText(s.name);
-        label.setLeftCentered({m_x + LEGEND_SWATCH + LEGEND_SWATCH_GAP, cy});
+        label.setLeftCentered({x0 + LEGEND_SWATCH + LEGEND_SWATCH_GAP, cy});
         label.draw(window);
 
         // 值接在名称右侧：用实测字形宽度定位，不给每行猜一个固定列宽
         const float nameW = label.getLocalBounds().size.x;
+        const float valX  = x0 + LEGEND_SWATCH + LEGEND_SWATCH_GAP + nameW + LEGEND_VALUE_DX;
         label.setColor(s.color);
         label.setText(outputFormat::numFormat(s.last, s.unit, outputFormat::Style::Prefix));
-        label.setLeftCentered({m_x + LEGEND_SWATCH + LEGEND_SWATCH_GAP + nameW + LEGEND_VALUE_DX,
-                               cy});
+        label.setLeftCentered({valX, cy});
         label.draw(window);
+
+        if (m_legendHorizontal)
+            penX = valX + label.getLocalBounds().size.x + LEGEND_ITEM_GAP;
     }
 }

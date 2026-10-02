@@ -38,7 +38,7 @@ constexpr float RKP_TOP_Y = 34.f;         // 栏位行顶 y（= 内容基区顶�
 // 内容列左缘 = 栏位项【文字】左缘（含内缩）⇒ 下方图表/滑条起点与"反应堆"文字左侧对齐
 constexpr float RKP_CONTENT_X = RKP_TAB_X + RKP_TAB_PAD_X;
 constexpr float RKP_CHART_GAP = 12.f;   // 图与图之间的间隙
-// 图后接【滑条/对数条行】的间隙（滑条标签浮在条上方，沿用图-图小间隙会压到图例）
+// 图后接【滑条行】的间隙（滑条标签浮在条上方，沿用图-图小间隙会压到图例）
 constexpr float RKP_CHART_ROW_GAP = 48.f;
 constexpr float RKP_NUM_ROW_H = 31.f;   // 纯数字行高
 constexpr float RKP_NUM_LABEL_W = 84.f; // 数字行标签列宽（值自标签右缘起）
@@ -115,7 +115,7 @@ constexpr unsigned int FONT_SIZE_TITLE = 64;
 // ── 四角锚定边距（相对窗口边缘的像素偏移；UI 固定像素不随窗口缩放）──
 // 设计参照 1600×1200，各角元素从边缘反推：右下角 = (1600-1400, 1200-1040) 等。
 // layoutForWindow 用 winSize − 边距 得到实际锚定坐标，左上角元素保持绝对偏移。
-constexpr float FPS_BOTTOM_MARGIN = 50.f; // FPS 距下缘（底部居中）
+constexpr float FPS_BOTTOM_MARGIN = 50.f; // FPS 距窗口右缘 / 下缘（右下角）
 
 // ── 颜色 ──
 inline const sf::Color TEXT_NORMAL = Palette::WHITE;
@@ -161,6 +161,15 @@ constexpr float R             = 110.f * MAP_SCALE;    // 圆半径（像素）
 constexpr float EDGE_PAD      =   8.f * MAP_SCALE;    // 贴边内缩，避免标记压住圆缘
 constexpr float SHIP_DIA      =  11.f * MARKER_SCALE; // 舰船/自己/残骸 菱形对角线全长
 constexpr float MISSILE_SIZE  =   9.f * MARKER_SCALE; // 导弹 三角边长（略小于菱形 → 一眼可辨）
+constexpr float SEL_SCALE     =   2.f;                // 被锁定目标的标记放大倍数
+// ── 双击放大 / 自动量程（左键：单击切模式、双击放大）──
+constexpr float ZOOM_SCALE    =   2.f;                // 双击后小地图显示尺寸倍数
+constexpr float DBLCLICK_S    =   0.2f;               // 双击判定时标（秒）
+constexpr float AUTO_ZOOM_IN  =   1.05f;              // 自动量程：需变大时每帧乘
+constexpr float AUTO_ZOOM_OUT =   0.95f;              // 自动量程：需变小时每帧乘
+constexpr float MODE_LABEL_DY =  10.f;                // “自动/手动”文字距圆下缘
+// 小地图点选命中半径（px）：只对在役敌舰生效
+constexpr float PICK_R        =  18.f;
 
 // ★ 圆心（x / y）不再是常量：由紧随本命名空间之后的 BottomCenterLayout 按窗口尺寸算出。
 
@@ -289,6 +298,9 @@ inline const char* const LABELS[ROW_COUNT] = {
 // 配色：沿用雷达绿（它就在小地图右边 ⇒ 视觉上属于同一块仪表盘）；值比标签亮
 inline const sf::Color LABEL(MinimapLayout::crtGreen(Palette::A_LABEL));
 inline const sf::Color VALUE(MinimapLayout::crtGreen(Palette::A_EMPH));
+// 行 2+ = 锁定敌舰（威胁信息 ⇒ 标准红，与自家绿色读数区分）
+inline const sf::Color TARGET_LABEL(Palette::ENEMY_RED);
+inline const sf::Color TARGET_VALUE(Palette::ENEMY_RED);
 
 } // namespace ReadoutLayout
 
@@ -358,8 +370,9 @@ constexpr float MODE_BTN_H    = BIG_H;  // 按钮高（= 弹药条高，上下�
 constexpr float MODE_BTN_GAP  = 8.f;    // 与大条之间的横向间隔
 // 分段大条（CIWS）：段与段之间的空隙（各段【独立衬底】⇒ 一眼看出分了几门）
 constexpr float SEG_GAP       = 3.f;
-constexpr std::uint8_t MODE_BG_ALPHA       = Palette::A_SURFACE; // 按钮背景 alpha（同色）
-constexpr std::uint8_t MODE_BG_ALPHA_HOVER = Palette::A_TRACE;   // 悬停时背景 alpha
+// ★ 运行期可写（Palette::A_* 会由启动引导覆盖）⇒ 不能是 constexpr
+inline const std::uint8_t MODE_BG_ALPHA       = Palette::A_SURFACE; // 按钮背景 alpha（同色）
+inline const std::uint8_t MODE_BG_ALPHA_HOVER = Palette::A_TRACE;   // 悬停时背景 alpha
 inline const char* const MODE_LABEL[3] = { "手动", "自动", "关闭" };   // 下标 = EngageMode
 inline const sf::Color MODE_COLOR[3] = {
     Palette::WHITE,       // 手动：白
@@ -380,6 +393,11 @@ inline const sf::Color NUM_TEXT     = Palette::alpha(Palette::INSTRUMENT, Palett
 inline const sf::Color BAR_BACKING  = Palette::alpha(Palette::INSTRUMENT, Palette::A_SURFACE); // 条衬底
 inline const sf::Color BAR_FILL     = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL);   // 小条填充
 inline const sf::Color BAR_FILL_BIG = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL);   // 大条填充（选中高亮）
+
+// ★ 栏位失能（被打爆）：条与文字【整体换红并降档】——
+//   条衬底取一档，其余（条填充 + 全部文字）取二档，不走三档。
+inline const sf::Color BAR_BACKING_DEAD = Palette::alpha(Palette::RED, Palette::A_SURFACE); // 条衬底（一档）
+inline const sf::Color DEAD_FG          = Palette::alpha(Palette::RED, Palette::A_TRACE);   // 条填充 + 全部文字（二档）
 
 // ── 数值变化高亮：ammo 变化后 FLASH_SECONDS 内，该【条填充 + 名字文字】改用强调色 ──
 constexpr float        FLASH_SECONDS = 0.5f;

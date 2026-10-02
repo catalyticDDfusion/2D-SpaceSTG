@@ -38,8 +38,8 @@ constexpr unsigned ITEM_SIZE = 50;  // 菜单项字号
 constexpr float BASE_THICKNESS = 200.f; // 环带径向厚度
 constexpr float BASE_PAD_DEG = 100.f;   // 两端各外延的角度
 
-inline const sf::Color ITEM_NORMAL = Palette::alpha(Palette::ITEM_BLUE_GRAY, Palette::A_LABEL); // 普通项
-inline const sf::Color ITEM_HL     = Palette::WHITE;      // 选中项
+inline const sf::Color ITEM_NORMAL(255, 255, 255, 180); // 普通项（文字，纯白半透）
+inline const sf::Color ITEM_HL    (255, 255, 255, 255); // 选中项（文字，纯白）
 inline const sf::Color ACCENT      = Palette::PLAYER_BLUE; // 强调 = 玩家蓝
 inline const sf::Color BASE        = Palette::alpha(Palette::DARK_BASE, Palette::A_EMPH); // 深灰底部环带
 

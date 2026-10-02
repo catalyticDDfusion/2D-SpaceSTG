@@ -28,6 +28,12 @@ Camera::Camera() {
     m_uiView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
 }
 
+// ── CapsLock：运行时切换 look-ahead（只覆盖本次运行，不读写 GameSettings）──
+void Camera::toggleLookAhead() {
+    const GameSettings& gs = GameSettings::getInstance();
+    m_lookOverride = !m_lookOverride.value_or(gs.cameraLookAheadEnabled());
+}
+
 // ── 每帧一次：推进 look-ahead 偏移 → 对准 ──
 void Camera::update(sf::Vector2f targetPos, float dt,
                     sf::Vector2u windowSize, sf::Vector2i mousePixel) {
@@ -43,10 +49,10 @@ void Camera::update(sf::Vector2f targetPos, float dt,
     const sf::Vector2f norm((mouseF.x - win.x * 0.5f) / win.x,
                             (mouseF.y - win.y * 0.5f) / win.y);
 
-    // 强度从设置读（关闭时 = 0 → 相机硬跟随玩家）
+    // 强度从设置读（关闭时 = 0 → 相机硬跟随玩家）；CapsLock 的运行时覆盖优先
     const GameSettings& gs = GameSettings::getInstance();
-    const float lookAhead = gs.cameraLookAheadEnabled()
-                          ? gs.cameraLookAheadStrength() : 0.f;
+    const bool lookOn = m_lookOverride.value_or(gs.cameraLookAheadEnabled());
+    const float lookAhead = lookOn ? gs.cameraLookAheadStrength() : 0.f;
 
     // ★ 只阻尼【偏移量】，绝不阻尼船体位置。
     //   曾把阻尼加在绝对中心上（中心 ← 阻尼趋近 targetPos + 偏移）：一阶滞后的

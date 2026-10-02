@@ -33,7 +33,8 @@ ReactorTelegraphControl::ReactorTelegraphControl()
 {
     m_text.setCharacterSize(ITEM_FONT);
     m_text.setColor(TEXT_IDLE);
-    m_cursorDeg = slotCenterDeg(m_targetSlot);
+    m_cursorDeg = slotCenterDeg(m_actualSlot);
+    m_targetDeg = slotCenterDeg(m_targetSlot);
 }
 
 // ============================================================
@@ -44,18 +45,25 @@ void ReactorTelegraphControl::bind(const TelemetrySnapshot& snap) {
     if (!snap.reactorMode) return;
     for (int i = 0; i < SLOT_COUNT; ++i) {
         if (std::strcmp(snap.reactorMode, kSlots[i].label) == 0) {
-            m_targetSlot = i;
+            m_actualSlot = i;
+            if (!m_targetSet) {       // 玩家还没下过令 → 目标跟实际（直接就位，不播动画）
+                m_targetSlot = i;
+                m_targetDeg  = slotCenterDeg(i);
+            }
             return;
         }
     }
 }
 
 void ReactorTelegraphControl::update(float dt) {
-    // 阻尼弹簧吸附到目标档位中心角（车钟手感）
-    const float target = slotCenterDeg(m_targetSlot);
-    const float acc = SPRING_K * (target - m_cursorDeg) - DAMP_C * m_cursorVel;
-    m_cursorVel += acc * dt;
-    m_cursorDeg += m_cursorVel * dt;
+    // 阻尼弹簧：外箭追【目标档位】(UI)，内箭追【实际档位】(遥测)
+    auto springTo = [&](float& deg, float& vel, float to) {
+        const float acc = SPRING_K * (to - deg) - DAMP_C * vel;
+        vel += acc * dt;
+        deg += vel * dt;
+    };
+    springTo(m_targetDeg, m_targetVel, slotCenterDeg(m_targetSlot));
+    springTo(m_cursorDeg, m_cursorVel, slotCenterDeg(m_actualSlot));
 }
 
 // ============================================================
@@ -76,17 +84,23 @@ int ReactorTelegraphControl::slotAtPixel(const sf::Vector2f& pixel) const {
     return slot;
 }
 
-void ReactorTelegraphControl::handleEvent(const sf::Event& event,
+bool ReactorTelegraphControl::handleEvent(const sf::Event& event,
                                           const sf::RenderWindow& window,
                                           CommandQueue& cmdQueue) {
     (void)window;
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-        if (mb->button != sf::Mouse::Button::Left) return;
+        if (mb->button != sf::Mouse::Button::Left) return false;
         const sf::Vector2f p(static_cast<float>(mb->position.x),
                              static_cast<float>(mb->position.y));
         const int slot = slotAtPixel(p);
-        if (slot >= 0) cmdQueue.push(kSlots[slot].cmd);
+        if (slot >= 0) {
+            m_targetSlot = slot;       // UI 自己记下目标（遥测回的是实际值，不是它）
+            m_targetSet  = true;
+            cmdQueue.push(kSlots[slot].cmd);
+            return true;
+        }
     }
+    return false;
 }
 
 void ReactorTelegraphControl::layoutForWindow(const sf::RenderWindow& window) {
@@ -116,7 +130,7 @@ void ReactorTelegraphControl::drawArc(sf::RenderWindow& window, int slot,
 }
 
 void ReactorTelegraphControl::render(sf::RenderWindow& window) {
-    // 当前档位 = 离游标最近的槽位（动画期间也能正确高亮）
+    // 高亮 = 离内箭最近的槽位（内箭弹簧追实际档位 ⇒ 稳态即实际，动画期间不跳）
     const float rel = (m_cursorDeg - ANGLE_START) / SLOT_DEG;
     const int activeSlot = std::clamp(static_cast<int>(rel), 0, SLOT_COUNT - 1);
 
@@ -139,17 +153,17 @@ void ReactorTelegraphControl::render(sf::RenderWindow& window) {
         m_text.draw(window);
     }
 
-    // ── 游标：最外缘、朝内的细等腰三角 ──
-    const sf::Vector2f d = ui::dirDeg(m_cursorDeg);
-    const sf::Vector2f tangent(-d.y, d.x);
-    const sf::Vector2f tip  = m_pivot + d * (RADIUS_OUT - CURSOR_LEN);
-    const sf::Vector2f base1 = m_pivot + d * RADIUS_OUT + tangent * CURSOR_HALF_W;
-    const sf::Vector2f base2 = m_pivot + d * RADIUS_OUT - tangent * CURSOR_HALF_W;
-
-    sf::ConvexShape tri(3);
-    tri.setPoint(0, tip);
-    tri.setPoint(1, base1);
-    tri.setPoint(2, base2);
-    tri.setFillColor(CURSOR);
-    window.draw(tri);
+    // ── 游标：内外两枚（外 = 目标档位、内 = 当前角度），均朝圆心 ──
+    auto drawCursor = [&](float deg, float rOut, const sf::Color& col) {
+        const sf::Vector2f d = ui::dirDeg(deg);
+        const sf::Vector2f tangent(-d.y, d.x);
+        sf::ConvexShape tri(3);
+        tri.setPoint(0, m_pivot + d * (rOut - CURSOR_LEN));
+        tri.setPoint(1, m_pivot + d * rOut + tangent * CURSOR_HALF_W);
+        tri.setPoint(2, m_pivot + d * rOut - tangent * CURSOR_HALF_W);
+        tri.setFillColor(col);
+        window.draw(tri);
+    };
+    drawCursor(m_targetDeg, RADIUS_OUT, CURSOR_OUTER);                              // 外：目标（弹簧缓动）
+    drawCursor(m_cursorDeg, RADIUS_OUT - CURSOR_LEN - CURSOR_SEP, CURSOR_INNER);    // 内：实际（弹簧缓动）
 }

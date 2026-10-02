@@ -12,9 +12,9 @@ namespace {
 
 
 // 破片生成参数（ArmorFragmentation 输出 → 弹射物）
-constexpr float MASS_SIGMA   = 0.7f;         // log10 空间 σ (放宽质量随机范围)
+constexpr float MASS_SIGMA_FRAC = 0.5f;      // σ = 平均质量 × 本值；采样截止 2σ
 constexpr float LIFETIME_K   = 0.003f;       // lifetime = k * √E_kinetic
-constexpr float MIN_MASS_KG  = 1e-5f;        // 0.01g 下限（碎片最小质量；比它轻的样本丢弃）
+constexpr float MIN_MASS_KG  = ArmorFrag::MIN_FRAG_MASS_KG;  // 0.5g 下限（与物理侧同口径）
 constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, 避开 t=0 自击
 
 // 破片中立全伤 owner：异于 玩家0/敌1/残骸−1，故对任何装甲目标 owner 都不相等
@@ -44,7 +44,7 @@ void detonateShell(const WarheadDef& def, sf::Vector2f boom,
 // 终止（全部在物理侧，本函数不设任何数量闸门）：
 //   ArmorFrag 给出 nFrag = 0（可用质量不足一枚特征碎片）⇒ 三路 spawnFrags 全部早退；
 //   eImpact < 20 J ⇒ 单条命中不生成；medianVel <= 0 ⇒ 单路不生成；
-//   质量截断（< max(0.1·中位质量, MIN_MASS_KG)）⇒ 逐枚丢弃。
+//   质量截断（< MIN_MASS_KG）⇒ 逐枚丢弃。
 void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
                         std::vector<Bullet>& fragments,
                         std::mt19937& rng, int& bulletId) {
@@ -62,21 +62,24 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
 
         // ── 破片生成辅助 lambda ──
         auto spawnFrags = [&](int count, float medianMass, float medianVel,
-                              float coneAngle, sf::Vector2f baseDir,
-                              int ownerType) {
+                              float coneAngle, float maxAngle,
+                              sf::Vector2f baseDir, int ownerType) {
             if (count <= 0 || medianMass <= 0.f || medianVel <= 0.f) return;
 
             float sigmaAngle = coneAngle / 2.f;   // 2σ = coneAngle
             std::normal_distribution<float> angleDist(0.f, sigmaAngle);
-            std::lognormal_distribution<float> massDist(
-                std::log(medianMass), MASS_SIGMA);
+            float sigmaMass = medianMass * MASS_SIGMA_FRAC;   // σ = 平均质量 / 2
+            std::normal_distribution<float> massDist(medianMass, sigmaMass);
             std::normal_distribution<float> velDist(medianVel, medianVel * 0.35f);
 
             for (int i = 0; i < count; ++i) {
+                // 截止 2σ：m ∈ [平均质量 − 2σ, 平均质量 + 2σ] = [0, 2·平均质量]
                 float m = massDist(rng);
-                if (m < std::max(medianMass * 0.1f, MIN_MASS_KG)) continue;   // 质量截断
+                if (m < medianMass - 2.f * sigmaMass
+                 || m > medianMass + 2.f * sigmaMass) continue;
+                if (m < MIN_MASS_KG) continue;   // 质量截断
 
-                float ang = std::clamp(angleDist(rng), -coneAngle, coneAngle);
+                float ang = std::clamp(angleDist(rng), -maxAngle, maxAngle);
                 float vel = velDist(rng);
 
                 float c = std::cos(ang), s = std::sin(ang);
@@ -108,19 +111,35 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
             }
         };
 
-        // ── 前向喷射 (反弹回射击者方向) ──
-        sf::Vector2f backDir = -hi.incomingDir;  // 反方向
+        // ── 前向喷射 (超高速撞击≈表面爆炸: 沿甲片法向朝射击者喷出) ──
+        //   法向 = 甲片边线垂线 (与 ApplyImpact 同约定 (ey,-ex)), 转到世界后取
+        //   朝射击者那一支 (与入射方向反向)。
+        const auto& plate = hi.armor->GetPlates()[hi.plateIndex];
+        sf::Vector2f edge = plate.localB - plate.localA;
+        sf::Vector2f nl(edge.y, -edge.x);
+        float nLen = std::sqrt(nl.x * nl.x + nl.y * nl.y);
+        sf::Vector2f normal = (nLen > 1e-6f)
+            ? hi.armor->LocalToWorld(nl / nLen)
+                  - hi.armor->LocalToWorld(sf::Vector2f(0.f, 0.f))
+            : -hi.incomingDir;
+        if (normal.x * hi.incomingDir.x + normal.y * hi.incomingDir.y > 0.f)
+            normal = -normal;                    // 朝外(朝射击者)
+        //   σ = ejectaAngleForward_rad ⇒ 入参 coneAngle = 2σ;
+        //   截止 = min(2σ, 90°: 与甲片平行)。
+        float fwdCone = 2.f * result.ejectaAngleForward_rad;
         spawnFrags(result.ejectaCountForward,
                    result.ejectaMedianMass_kg,
                    result.ejectaVelocity_mps,
-                   result.ejectaAngleForward_rad,
-                   backDir, FRAG_NEUTRAL_OWNER);
+                   fwdCone,
+                   std::min(fwdCone, Const::PI * 0.5f),
+                   normal, FRAG_NEUTRAL_OWNER);
 
         // ── 后向喷射 (穿透后向内飞) ──
         if (result.ejectaCountBackward > 0) {
             spawnFrags(result.ejectaCountBackward,
                        result.ejectaMedianMass_kg,
                        result.ejectaVelocity_mps,
+                       result.ejectaAngleBackward_rad,
                        result.ejectaAngleBackward_rad,
                        hi.incomingDir, FRAG_NEUTRAL_OWNER);
         }
@@ -130,6 +149,7 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
             spawnFrags(result.spallCount,
                        result.spallMass_kg / static_cast<float>(result.spallCount),
                        result.spallVelocity_mps,
+                       result.spallAngle_rad,
                        result.spallAngle_rad,
                        hi.incomingDir, FRAG_NEUTRAL_OWNER);
         }

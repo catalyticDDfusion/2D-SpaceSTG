@@ -25,6 +25,26 @@ constexpr float kKnobW       = 16.f;
 constexpr float kKnobH       = 28.f;
 constexpr float kValueX      = 940.f;   // 强度文本 x
 constexpr float kHitPadY     = 12.f;    // 滑条命中区上下加宽
+
+// ── UI 配色区块（重启生效）──
+//   左列 = 3 基础色（每行 R/G/B 三根滑条）；右列 = 4 档 alpha（每行一根）
+constexpr float kPalTitleY    = 760.f;  // 区块标题 y
+constexpr float kPalY0        = 830.f;  // 两列首行 y
+constexpr float kPalRowH      = 56.f;   // 色行行距（要留出 R/G/B 小标）
+constexpr float kPalTrackX0   = 430.f;  // 色行第 1 根滑条 x
+constexpr float kPalTrackW    = 105.f;  // 色行滑条宽
+constexpr float kPalTrackGap  = 25.f;   // 色行滑条间距
+constexpr float kPalValueX    = 810.f;  // 色行数值 x（"96, 144, 255"）
+constexpr float kPalAlphaX    = 1000.f; // alpha 列标签 x
+constexpr float kPalAlphaRowH = 48.f;   // alpha 行行距
+constexpr float kPalAlphaTrX  = 1130.f; // alpha 滑条 x
+constexpr float kPalAlphaTrW  = 290.f;  // alpha 滑条宽
+constexpr float kPalAlphaValX = 1440.f; // alpha 数值 x
+constexpr float kPalBarH      = 12.f;   // 轨道高
+constexpr float kPalKnobW     = 12.f;
+constexpr float kPalKnobH     = 22.f;
+constexpr float kPalBarDY     = 6.f;    // 轨道相对行 y
+constexpr float kPalCapDY     = -22.f;  // R/G/B 小标相对行 y
 } // namespace
 
 SettingsState::SettingsState()
@@ -92,12 +112,41 @@ SettingsState::SettingsState()
         r->knob.setSize(sf::Vector2f(kKnobW, kKnobH));
         r->knob.setFillColor(CommonLayout::playerBlueAlpha(255));
     }
+
+    // ── UI 配色（重启生效）：3 基础色 + 4 档 alpha ──
+    m_paletteTitle.setText("UI Palette  (Color 1/2/3 = 蓝/绿/红 · Alpha 1-4 = 背景/浅色/中等/强调 · 重启生效)");
+    m_paletteTitle.setCharacterSize(22);
+    m_paletteTitle.setColor(sf::Color::White);
+
+    static const char* kPalLabel[7] = {
+        "Color 1", "Color 2", "Color 3", "Alpha 1", "Alpha 2", "Alpha 3", "Alpha 4"
+    };
+    static const char* kChannelCap[3] = { "R", "G", "B" };
+    for (int i = 0; i < 7; ++i) {
+        PaletteRow& r = m_palette[i];
+        r.channels = (i < 3) ? 3 : 1;
+        r.label.setText(kPalLabel[i]);
+        r.label.setCharacterSize(22);
+        r.label.setColor(sf::Color::White);
+        r.value.setCharacterSize(22);
+        r.value.setColor(sf::Color::White);
+        for (int c = 0; c < 3; ++c) {
+            r.cap[c].setText(kChannelCap[c]);
+            r.cap[c].setCharacterSize(16);
+            r.cap[c].setColor(sf::Color(180, 180, 200));
+            r.track[c].setSize(sf::Vector2f(kPalTrackW, kPalBarH));
+            r.track[c].setFillColor(sf::Color(80, 90, 110, 220));
+            r.knob[c].setSize(sf::Vector2f(kPalKnobW, kPalKnobH));
+            r.knob[c].setFillColor(CommonLayout::playerBlueAlpha(255));
+        }
+    }
 }
 
 void SettingsState::onEnter() {
     refreshLookUi();
     refreshMusicUi();
     refreshVolumeUi();
+    refreshPaletteUi();
 }
 
 void SettingsState::onExit() {
@@ -167,6 +216,42 @@ void SettingsState::applyVolumeFromMouse(int which, float mouseX) {
     refreshVolumeUi();
 }
 
+// 配色行：写数值文本 + 滑块位置。★ 只在进入页面 / 拖动时同步（不每帧重复 setText）
+void SettingsState::refreshPaletteUi() {
+    const GameSettings& gs = GameSettings::getInstance();
+    for (int i = 0; i < 7; ++i) {
+        PaletteRow& r = m_palette[i];
+        char buf[32];
+        if (i < 3) {
+            std::snprintf(buf, sizeof(buf), "%d, %d, %d",
+                          gs.uiColor(i, 0), gs.uiColor(i, 1), gs.uiColor(i, 2));
+        } else {
+            std::snprintf(buf, sizeof(buf), "%d", gs.uiAlpha(i - 3));
+        }
+        r.value.setText(buf);
+
+        for (int c = 0; c < r.channels; ++c) {
+            const float v = (i < 3) ? gs.uiColor(i, c) / 255.f : gs.uiAlpha(i - 3) / 255.f;
+            const sf::Vector2f tp = r.track[c].getPosition();
+            const float cx = tp.x + v * r.track[c].getSize().x;
+            r.knob[c].setPosition(sf::Vector2f(cx - kPalKnobW * 0.5f,
+                                               tp.y + (kPalBarH - kPalKnobH) * 0.5f));
+        }
+    }
+}
+
+// 拖动配色滑条 → 写设置（0..255）。★ 不应用到 Palette：重启后才生效
+void SettingsState::applyPaletteFromMouse(int row, int ch, float mouseX) {
+    const PaletteRow& r = m_palette[row];
+    const float x0 = r.track[ch].getPosition().x;
+    const float w  = r.track[ch].getSize().x;
+    const int v = static_cast<int>(std::clamp((mouseX - x0) / w, 0.f, 1.f) * 255.f + 0.5f);
+    GameSettings& gs = GameSettings::getInstance();
+    if (row < 3) gs.setUiColor(row, ch, v);
+    else         gs.setUiAlpha(row - 3, v);
+    refreshPaletteUi();
+}
+
 void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     m_backButton.handleEvent(event, window);
     m_lookToggle.handleEvent(event, window);
@@ -184,6 +269,28 @@ void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window
                 m_dragSlider = 1; applyVolumeFromMouse(0, mouseX);
             } else if (trackHit(m_sfxRow.track).contains(p)) {
                 m_dragSlider = 2; applyVolumeFromMouse(1, mouseX);
+            } else {
+                // UI 配色滑条（7 行 × 各自通道）
+                for (int i = 0; i < 7 && m_dragPalRow < 0; ++i) {
+                    for (int c = 0; c < m_palette[i].channels; ++c) {
+                        if (trackHit(m_palette[i].track[c]).contains(p)) {
+                            m_dragPalRow = i; m_dragPalCh = c;
+                            applyPaletteFromMouse(i, c, mouseX);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (m_dragPalRow >= 0) {
+        if (event.is<sf::Event::MouseMoved>()) {
+            applyPaletteFromMouse(m_dragPalRow, m_dragPalCh, mouseX);
+        } else if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
+            if (mr->button == sf::Mouse::Button::Left) {
+                m_dragPalRow = -1;
+                GameSettings::getInstance().save();   // 松手才写盘（重启生效）
             }
         }
     }
@@ -237,6 +344,19 @@ void SettingsState::render(sf::RenderWindow& window) {
         r->value.draw(window);
     }
 
+    // UI 配色区块
+    m_paletteTitle.draw(window);
+    for (int i = 0; i < 7; ++i) {
+        PaletteRow& r = m_palette[i];
+        r.label.draw(window);
+        r.value.draw(window);
+        for (int c = 0; c < r.channels; ++c) {
+            window.draw(r.track[c]);
+            window.draw(r.knob[c]);
+            if (i < 3) r.cap[c].draw(window);
+        }
+    }
+
     m_backButton.render(window);
 
     m_mouseCrosshair.drawAt(window, 1.f);   // 自绘鼠标（OS 光标已隐藏）
@@ -277,7 +397,31 @@ void SettingsState::layoutForWindow(const sf::RenderWindow& window) {
         if (m_onBack) m_onBack();
     });
 
+    // UI 配色区块：左列 3 基础色（每行 R/G/B 三根滑条），右列 4 档 alpha
+    m_paletteTitle.setPosition(sf::Vector2f(kLabelX, kPalTitleY));
+    for (int i = 0; i < 7; ++i) {
+        PaletteRow& r = m_palette[i];
+        if (i < 3) {
+            const float y = kPalY0 + static_cast<float>(i) * kPalRowH;
+            r.label.setPosition(sf::Vector2f(kLabelX, y));
+            r.value.setPosition(sf::Vector2f(kPalValueX, y));
+            for (int c = 0; c < 3; ++c) {
+                const float x = kPalTrackX0 + static_cast<float>(c) * (kPalTrackW + kPalTrackGap);
+                r.track[c].setSize(sf::Vector2f(kPalTrackW, kPalBarH));
+                r.track[c].setPosition(sf::Vector2f(x, y + kPalBarDY));
+                r.cap[c].setPosition(sf::Vector2f(x + kPalTrackW * 0.5f - 6.f, y + kPalCapDY));
+            }
+        } else {
+            const float y = kPalY0 + static_cast<float>(i - 3) * kPalAlphaRowH;
+            r.label.setPosition(sf::Vector2f(kPalAlphaX, y));
+            r.value.setPosition(sf::Vector2f(kPalAlphaValX, y));
+            r.track[0].setSize(sf::Vector2f(kPalAlphaTrW, kPalBarH));
+            r.track[0].setPosition(sf::Vector2f(kPalAlphaTrX, y + kPalBarDY));
+        }
+    }
+
     refreshLookUi();
     refreshMusicUi();
     refreshVolumeUi();
+    refreshPaletteUi();
 }

@@ -122,6 +122,9 @@ private:
 
     sf::Vector2f m_mouseWorld;    // 本帧鼠标世界坐标（每帧算一次，不反复问 OS）
 
+    // 左键被 UI 占用（消费按下→置真，抬起→清假；跨帧保持到松手）
+    bool m_uiMouseCaptured = false;
+
     // ── 玩家无敌（调试用，F1 即时切换；纯运行时，不存盘、不进舰船定义）──
     //   生效点全在物理阶段：见 PhysicsStep::step 的 playerInvincible 参数说明。
     bool m_playerInvincible = false;

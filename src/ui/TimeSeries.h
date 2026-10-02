@@ -73,6 +73,8 @@ protected:
     float m_x = 0.f, m_y = 0.f;
     int   m_tick = 0;                  // 采样节拍（每 SAMPLE_EVERY 帧一采）
     float m_lo = 0.f, m_hi = 1.f;      // ★ 本帧量程（图级，非系列级）
+    // 图例排版：false = 逐条【竖排】（默认）；true = 全部挤在【一行横排】（比例图用）
+    bool  m_legendHorizontal = false;
     std::vector<Series> m_series;
     sf::RectangleShape  m_frame;
     TextRender          m_labelHi, m_labelLo;   // 框右外侧：上/下限两个数字

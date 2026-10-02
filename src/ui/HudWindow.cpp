@@ -90,31 +90,31 @@ void HudWindow::snapToEdges(const sf::RenderWindow& window) {
 
 // ── 事件 ──
 
-void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
+bool HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     const sf::Vector2i mp = sf::Mouse::getPosition(window);
     const sf::Vector2f mouse(static_cast<float>(mp.x), static_cast<float>(mp.y));
 
     // 内容区事件优先（仅展开态）：内容坐标 = 屏幕 − 拖动位移（同 render 的 view）；消费后不再拖拽。
     if (m_contentSink && m_foldT < 0.5f && m_contentSink(event, mouse - m_offset))
-        return;
+        return true;
 
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left) {
             // 三角按钮 → 切换折叠（优先于拖动）
             if (arrowRect().contains(mouse)) {
                 m_collapsed = !m_collapsed;
-                return;
+                return true;
             }
             // 锁按钮 → 切换锁定/解锁
             if (lockRect().contains(mouse)) {
                 m_locked = !m_locked;
-                return;
+                return true;
             }
             // 未锁定时，框内其余处 → 拖动整块
             if (!m_locked && boxRect().contains(mouse)) {
                 m_dragging = true;
                 m_dragMouse = mouse;
-                return;
+                return true;
             }
         }
     }
@@ -122,13 +122,17 @@ void HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
         if (event.is<sf::Event::MouseMoved>()) {
             m_offset += mouse - m_dragMouse;
             m_dragMouse = mouse;
-        } else if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
+            return true;
+        }
+        if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
             if (mr->button == sf::Mouse::Button::Left) {
                 m_dragging = false;
                 snapToEdges(window);   // 松手吸附到窗口边缘
+                return true;
             }
         }
     }
+    return false;
 }
 
 // ── 渲染 ──

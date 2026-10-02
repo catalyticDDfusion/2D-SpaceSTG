@@ -43,6 +43,9 @@ public:
     EngineMode getMode() const;
     const char* getModeName() const;
 
+    // ---- 平衡温度（反应堆栏位可拖动条；转发到内部 FusionEngine）----
+    void setReactorEquilTemp(double keV) { engine.setEquilTemp(keV); }
+
     // ---- 引擎初始化 ----
     // exitDiameter_m: 喷口出口直径, 来自 Nozzle 模块的装配期几何推导
     void init(float reactorVolume, float expansionRatio, float exitDiameter_m,

@@ -32,6 +32,7 @@ public:
         std::string id;      // 调用方自用标识（组件不解释；导弹弹种 id 走这里）
         float ammo = 0.f;    // 当前余量
         float cap  = 0.f;    // 容量（上限）
+        bool  dead = false;  // 该栏位【被打爆/失能】→ 它的备弹条改用红色低 alpha
     };
     struct Group {
         std::string title;         // 组标题（主炮 / 反舰弹 / 拦截弹 / CIWS）
@@ -95,7 +96,7 @@ private:
 
     void layout();               // 依据数据算行位置（组件坐标：原点 = 左下角，y 向上为负）
     void drawBar(sf::RenderWindow& window, float ax, float ay, float w, float h,
-                 float ratio, sf::Color fill);   // 坐标 =【屏幕绝对】
+                 float ratio, sf::Color fill, sf::Color backing);   // 坐标 =【屏幕绝对】
     // 写文字槽：有变化才落字；位置每帧按布局重设（只改 transform，不碰几何）
     void writeSlot(TextSlot& s, unsigned size, sf::Color color, const char* str,
                    float x, float cy, bool rightAlign);

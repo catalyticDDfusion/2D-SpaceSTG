@@ -146,6 +146,10 @@ void Game::run() {
                 m_window.close();
                 return;
             }
+            // ★ 失焦：除「恢复焦点 / 窗口尺寸」外一律不投递（否则后台按键仍会打到状态机）
+            if (!m_window.hasFocus() && !event->is<sf::Event::FocusGained>()
+                && !event->is<sf::Event::Resized>())
+                continue;
             m_fsm.handleEvent(*event, m_window);
         }
 

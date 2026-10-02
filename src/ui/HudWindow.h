@@ -30,7 +30,8 @@ public:
     using ContentEventSink = std::function<bool(const sf::Event&, sf::Vector2f)>;
     void setContentEventSink(ContentEventSink sink) { m_contentSink = std::move(sink); }
 
-    void handleEvent(const sf::Event& event, const sf::RenderWindow& window);
+    /// 返回 true = 窗口消费了该事件（内容 / 折叠 / 锁定 / 拖动）
+    bool handleEvent(const sf::Event& event, const sf::RenderWindow& window);
     void update(float dt);   // 推进折叠动画
     void render(sf::RenderWindow& window);
 

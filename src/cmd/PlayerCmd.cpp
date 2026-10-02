@@ -8,6 +8,9 @@
 InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     InputSnapshot in;
     in.dt        = dt;
+    in.mousePixel = sf::Mouse::getPosition(window);   // 先取像素：失焦时鎄准不至于跳到 (0,0)
+    // ★ 失焦 → 其余全 false（开火 / 推进 / 导弹都是轮询的，事件层拦不到这里）
+    if (!window.hasFocus()) return in;
     in.w         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W);
     in.a         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A);
     in.s         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S);
@@ -23,7 +26,6 @@ InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     in.space     = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space);
     in.mouseLeft  = sf::Mouse::isButtonPressed(sf::Mouse::Button::Left);
     in.mouseRight = sf::Mouse::isButtonPressed(sf::Mouse::Button::Right);
-    in.mousePixel = sf::Mouse::getPosition(window);
     return in;
 }
 
@@ -194,6 +196,11 @@ void PlayerCmd::consumeUICommands(ShipCommand& cmd,
         case UICommandType::SetWeaponMode:
             cmd.weaponMode.group = uc.intParam;
             cmd.weaponMode.mode  = static_cast<EngageMode>(uc.intParam2);
+            break;
+        case UICommandType::SetReactorEquilTemp:
+            cmd.reactor.active        = true;
+            cmd.reactor.setEquilTemp  = true;
+            cmd.reactor.equilTemp_keV = uc.floatParam;
             break;
         default:
             break;

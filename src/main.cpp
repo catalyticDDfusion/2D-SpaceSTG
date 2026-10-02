@@ -1,4 +1,6 @@
 #include "Game.h"
+#include "core/GameSettings.h"
+#include "core/Palette.h"   // 配色引导（非 GCC 回退用）
 #include "core/RedNoise.h"   // 引擎推力音：程序生成红噪声（不走 assets/thrust.ogg）
 #include "world/music.h"
 #include <SFML/Graphics.hpp>
@@ -102,6 +104,14 @@ int main(int argc, char **argv) {
       return 0;
     }
   }
+
+#ifndef __GNUC__
+  // ★ 非 GCC 回退：没有 init_priority，只能在 main 最早期补一次“读设定 + 应用配色”。
+  //   注意此时 layout 里的派生色已经完成静态初始化，只有 Palette 的直接别名会跟上；
+  //   本项目用 MinGW(GCC) 构建，正常走 GameSettings.cpp 里的 ColorBootstrap。
+  GameSettings::getInstance().load("data/settings.txt");
+  Palette::applyUiColors();
+#endif
 
   // 初始化随机数种子
   std::srand(static_cast<unsigned>(std::time(nullptr)));

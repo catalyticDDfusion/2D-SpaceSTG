@@ -131,8 +131,14 @@ private:
     sf::RectangleShape m_fill;      // 血条
     sf::RectangleShape m_pending;   // 待发/目标条
     sf::ConvexShape     m_indicator; // 指示三角
+    sf::RectangleShape  m_grip;      // 可拖动标记（三角上方的横线）
+
+    bool m_draggable = false;            // 可拖动模式（默认关）
+    bool m_dragging  = false;            // 本帧是否正在拖动
+    std::function<void(float)> m_onChange;  // 拖动回调（新值）
 
     void initCommon();  // 构造时初始化静态几何/文本
+    sf::FloatRect hitRect() const;   // 拖动命中区（条矩形，上下加宽）
 
 public:
     slider();// 默认构造函数
@@ -145,6 +151,15 @@ public:
     void render(sf::RenderWindow& window, float var);// 绘制血条（待发值=0，正常模式）
     void render(sf::RenderWindow& window, float var, float pending,
                 float displayVal, const char* unit);// 重载：数值文本显示 displayVal（4位有效数字+前缀+单位）
+
+    // ── 可拖动模式（默认关）──
+    //   ① 外观：指示三角【上方多一条横线】，与只读条区分；
+    //   ② 交互：命中条内 → 开始拖动，通过 onChange(新值) 把值交回调用方。
+    //   ★ 本组件【不持有】值：render 仍由调用方传入当前值。
+    //      mouse 用【内容空间】坐标（与 setPosition 同一坐标系，供面板转发事件用）。
+    void setDraggable(bool on) { m_draggable = on; }
+    void setOnChange(std::function<void(float)> cb) { m_onChange = std::move(cb); }
+    bool handleEvent(const sf::Event& event, const sf::Vector2f& mouse);  // true = 已消费
 };
 
 // ============================================================

@@ -14,7 +14,8 @@
 namespace TelegraphLayout {
 
 // ── 扇弧透明度（走四阶的背景级；与信息窗 HUD_WINDOW_ALPHA 相互独立）──
-constexpr std::uint8_t TELEGRAPH_ARC_ALPHA = Palette::A_SURFACE;
+// ★ 运行期可写（Palette::A_* 会由启动引导覆盖）⇒ 不能是 constexpr
+inline const std::uint8_t TELEGRAPH_ARC_ALPHA = Palette::A_SURFACE;
 
 // ── 几何（整体 0.8×：只动这两个半径，字号/游标尺寸不动）──
 constexpr float RADIUS_OUT = 336.f; // 外缘半径（游标所在）
@@ -32,6 +33,7 @@ constexpr float GAP_DEG = 1.5f; // 相邻扇弧之间的角度间隙（不紧密
 // ── 游标（细等腰三角，尖朝圆心）──
 constexpr float CURSOR_LEN = 26.f;   // 三角高（径向）
 constexpr float CURSOR_HALF_W = 7.f; // 底边半宽
+constexpr float CURSOR_SEP = 8.f;    // 内外两枚游标的径向间距（外=目标、内=实际）
 constexpr float SPRING_K = 220.f;    // 游标吸附弹簧刚度
 constexpr float DAMP_C = 20.f;       // 游标阻尼（越小回弹越明显）
 
@@ -43,6 +45,8 @@ inline const sf::Color ARC_IDLE    = Palette::alpha(Palette::GRAY, TELEGRAPH_ARC
 inline const sf::Color ARC_ACTIVE  = Palette::alpha(Palette::PLAYER_BLUE, TELEGRAPH_ARC_ALPHA); // 当前档位扇弧
 inline const sf::Color TEXT_IDLE   = Palette::alpha(Palette::LIGHT_BLUE_GRAY, Palette::A_LABEL); // 未激活档位名
 inline const sf::Color TEXT_ACTIVE = Palette::LIGHT_BLUE_GRAY;                      // 当前档位名
-inline const sf::Color CURSOR      = Palette::WHITE;                                // 游标（白）
+// 游标（白）：内箭一档 alpha、外箭二档 alpha（四阶阶梯见 Palette::A_*）
+inline const sf::Color CURSOR_INNER = Palette::alpha(Palette::WHITE, Palette::A_SURFACE);
+inline const sf::Color CURSOR_OUTER = Palette::alpha(Palette::WHITE, Palette::A_TRACE);
 
 } // namespace TelegraphLayout

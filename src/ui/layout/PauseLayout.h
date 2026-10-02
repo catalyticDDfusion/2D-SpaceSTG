@@ -35,7 +35,7 @@ constexpr float ITEM_T_END = 0.62f;
 constexpr float ITEM_HIT_R = 120.f; // 悬停命中半径
 constexpr unsigned ITEM_SIZE = 34;
 
-inline const sf::Color ITEM_NORMAL(190, 196, 208, 220); // 未选中
+inline const sf::Color ITEM_NORMAL(255, 255, 255, 220); // 未选中
 inline const sf::Color ITEM_HL(255, 255, 255, 255);     // 选中
 
 } // namespace PauseLayout

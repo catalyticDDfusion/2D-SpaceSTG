@@ -35,14 +35,14 @@ constexpr float GROUP_TO_DATA = 32.f;
 constexpr float DATA_LINE_H = 26.f;
 constexpr float BODY_TO_NEXT_GRP = 28.f;
 
-// ── 配色 ──
+// ── 配色 ──（★ 非游戏内界面：文字一律纯白，只靠 alpha 分主次）
 inline const sf::Color WEDGE_OUTER(40, 44, 52, 235);   // 楔形外层（描边色）
 inline const sf::Color WEDGE_INNER(66, 72, 82, 235);   // 楔形内层（主体）
-inline const sf::Color TITLE_WIN(120, 255, 160, 255);  // 主标题：通关
-inline const sf::Color TITLE_LOSE(255, 110, 110, 255); // 主标题：失败
-inline const sf::Color TIME_TEXT(240, 240, 245, 255);  // 用时
-inline const sf::Color GROUP_TEXT(CommonLayout::playerBlueAlpha(255)); // 分组标题（PLAYER / ENEMY）= 玩家蓝
-inline const sf::Color DATA_TEXT(200, 205, 215, 235);  // 数据行
-inline const sf::Color RETURN_TEXT(200, 210, 225, 220); // Return to Menu 选项
+inline const sf::Color TITLE_WIN(120, 255, 160, 255);  // 主标题：通关（★ 语义色，保持绿）
+inline const sf::Color TITLE_LOSE(255, 110, 110, 255); // 主标题：失败（★ 语义色，保持红）
+inline const sf::Color TIME_TEXT(255, 255, 255, 255);  // 用时
+inline const sf::Color GROUP_TEXT(255, 255, 255, 255); // 分组标题（PLAYER / ENEMY）
+inline const sf::Color DATA_TEXT(255, 255, 255, 235);  // 数据行
+inline const sf::Color RETURN_TEXT(255, 255, 255, 220);// Return to Menu 选项
 
 } // namespace LevelEndLayout

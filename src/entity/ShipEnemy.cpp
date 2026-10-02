@@ -95,7 +95,9 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
                 if (std::abs(w) < 1e-3f) return 0.f;
                 const float brk   = (w > 0.f) ? -1.f : 1.f;   // 刹车所需力矩符号
                 const float tauA  = attitudeTorqueMax(brk);
-                const float aFull = (tauGMax + tauA) / I * (180.f / Const::PI);
+                // ★ 与下面 alphaCap 同口径：真正发得出去的 α 受 m_maxAngAccel 封顶
+                const float aFull = std::min(m_maxAngAccel,
+                    (tauGMax + tauA) / I * (180.f / Const::PI));
                 if (!hasVec) return (w * w) / (2.f * aFull);  // 纯轮：恒 α，直接解析
                 // 要 brk 方向的力矩 ⇒ 喷管目标角 = −brk·limit
                 const float thetaT = -brk * m_hardware.engine.gimbalLimit_deg;
@@ -108,8 +110,11 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
                     const float step = rate * h;
                     const float d    = thetaT - theta;
                     theta += (std::abs(d) <= step) ? d : (d > 0.f ? step : -step);
-                    wp   += (thrustN * L * std::sin(theta * Const::PI / 180.f) + brk * tauA)
-                            / I * (180.f / Const::PI) * h;
+                    // ★ τ_g = −T·L·sinθ（同 updateNozzleGimbal 的 −turnRequest·limit），再按 aFull 封顶
+                    const float aInst =
+                        (-thrustN * L * std::sin(theta * Const::PI / 180.f) + brk * tauA)
+                        / I * (180.f / Const::PI);
+                    wp   += std::clamp(aInst, -aFull, aFull) * h;
                     dist += wp * h;
                     if (wp * w <= 0.f) return std::abs(dist);  // 换向途中 ω 已过零 → 停住
                 }
@@ -233,6 +238,7 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     int totalMissiles = 0;
     for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
     snap.missileCount = totalMissiles;
+    snap.missileLaunchCapable = m_hardware.missileLaunchCapable();
 
     return snap;
 }

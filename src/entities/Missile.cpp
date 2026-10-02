@@ -18,7 +18,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
                  Body* target,
                  const MissileAmmoType& ammo, const LaunchCommand& cmd)
     : Rocket(pos, vel,
-             ammo.dryMass_kg + (ammo.warhead() ? ammo.warhead()->runtimeMass_kg() : 0.f),
+             ammo.dryMass_kg + (ammo.warhead() ? ammo.warhead()->mass_kg : 0.f),
              Rocket::Config{
                .maxThrust_N         = ammo.thrust_N,
                .exhaustVelocity_mps = ammo.exhaustVelocity_mps,

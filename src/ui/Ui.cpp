@@ -1,6 +1,8 @@
 #include "Ui.h"
 #include "layout/DefaultLayout.h"
 #include "../core/Palette.h"   // 配色真源
+#include "../core/Constants.h" // Const::E_D_FUSION_Jpkg（聚变放能率）
+#include "../system/propulsion/FusionEngine.h"  // EQUIL_TEMP_MIN/MAX_KEV（平衡温度范围）
 #include "Utility.h"
 #include <algorithm>
 #include <cmath>
@@ -18,10 +20,16 @@ namespace BCL = BottomCenterLayout; // 屏幕下方居中组（竖滑条 + 小�
 
 ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     : m_share(0.f, 0.f)
+    , m_fusionPower(0.f, 0.f)
     , m_pressure(0.f, 0.f)
+    , m_deutFlowChart(0.f, 0.f)
+    , m_tempChart(0.f, 0.f)
+    , m_fusionRate(0.f, 0.f)
+    , m_equilTemp(static_cast<float>(FusionEngine::EQUIL_TEMP_MIN_KEV),
+                  static_cast<float>(FusionEngine::EQUIL_TEMP_MAX_KEV),
+                  20.f, SLIDER_BAR_W, SLIDER_BAR_H, "T EQU", "    80", "10",
+                  true, SLIDER_BAR, SLIDER_BACKING)
     , m_deutFlow(-3, 0, SLIDER_BAR_W, LOGBAR_H, "fDEUT", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_temp(0.f, 40.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "TEMP", "40", "0",
-             false, SLIDER_BAR, SLIDER_BACKING)
     , m_h2o(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "H2O", "100%", "0%",
             false, SLIDER_BAR, SLIDER_BACKING)
     , m_deut(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%",
@@ -40,20 +48,62 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     m_share.addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDHe3_W; },
                       Palette::CHART_D3HE, "D3He", "%");
 
+    // 聚变功率：值/单位传【基单位】W（numFormat 自带 SI 前缀）
+    m_fusionPower.addSeries(
+        [](const TelemetrySnapshot& s) { return s.fusionPower_MW * 1e6f; },
+        CommonLayout::playerBlueAlpha(255), "PFUS", "W");
+
     // 压强：值/单位都传【基单位】（numFormat 自带 SI 前缀）
     m_pressure.addSeries(
         [](const TelemetrySnapshot& s) { return s.reactorPressure_MPa * 1e6f; },
         CommonLayout::playerBlueAlpha(255), "PRES", "Pa");
 
+    // 氘流率 / 温度：反应堆栏位改用折线（原来分别是对数条 / 线性滑条）
+    m_deutFlowChart.addSeries(
+        [](const TelemetrySnapshot& s) { return s.deutFlow_kgs; },
+        CommonLayout::playerBlueAlpha(255), "fDEUT", "kg/s");
+    m_tempChart.addSeries(
+        [](const TelemetrySnapshot& s) { return s.reactorTemp_keV; },
+        CommonLayout::playerBlueAlpha(255), "TEMP", "keV");
+
+    // 聚变放能率 = 实际聚变功率 / 输入氘的理论放能上限（百分比）
+    //   理论上限 = 能量密度常数 × 氘流率（见 Const::E_D_FUSION_Jpkg）
+    m_fusionRate.addSeries(
+        [](const TelemetrySnapshot& s) {
+            const double cap = Const::E_D_FUSION_Jpkg * s.deutFlow_kgs;   // 输入氘聚变总能（W）
+            if (cap <= 0.0) return 0.f;                                   // 无氘输入 → 不判
+            return static_cast<float>(s.fusionPower_MW * 1e6 / cap * 100.0);
+        },
+        CommonLayout::playerBlueAlpha(255), "η", "%");
+
     m_tabText.setCharacterSize(RKP_TAB_FONT);   // 栏位项字号（比滑动条标签大）
     m_numLabel.setCharacterSize(18);
     m_numValue.setCharacterSize(18);
+
+    // ── 平衡温度拖动条（反应堆栏位底部，唯一可拖动的条）──
+    //   拖动只更新本地设定值并置脏；由 GameUI 取走转成命令（见 takeEquilTempRequest）。
+    m_equilTemp.setDraggable(true);
+    m_equilTemp.setOnChange([this](float keV) {
+        m_equilTempVal   = keV;
+        m_equilTempDirty = true;
+    });
+}
+
+bool ReactorKinematicsPanel::takeEquilTempRequest(float& keV) {
+    if (!m_equilTempDirty) return false;
+    m_equilTempDirty = false;
+    keV = m_equilTempVal;
+    return true;
 }
 
 void ReactorKinematicsPanel::bind(const TelemetrySnapshot& snap) {
     // 图表每帧 bind（采样节拍在基类）—— 不因未显示而漏采历史
     m_share.bind(snap);
+    m_fusionPower.bind(snap);
     m_pressure.bind(snap);
+    m_deutFlowChart.bind(snap);
+    m_tempChart.bind(snap);
+    m_fusionRate.bind(snap);
 
     m_h2oVal  = (snap.maxPropellant_kg > 0.001f)
               ? (snap.propellant_kg / snap.maxPropellant_kg * 100.f) : 0.f;
@@ -66,7 +116,6 @@ void ReactorKinematicsPanel::bind(const TelemetrySnapshot& snap) {
     m_deutFlow_kgs  = snap.deutFlow_kgs;
     m_flow_kgs      = snap.massFlow_kgs;
     m_ve            = snap.exhaustVel_mps;
-    m_tempKeV       = snap.reactorTemp_keV;
 
     // 剩余燃烧时间 = min(水/水流率, 氘/氘流率)；某路流率为 0 ⇒ 该项视为∞（不构成限制）
     const float tWater = (snap.waterFlow_kgs > 1e-6f)
@@ -99,6 +148,10 @@ ReactorKinematicsPanel::Tab ReactorKinematicsPanel::tabAt(const sf::Vector2f& mo
 }
 
 bool ReactorKinematicsPanel::handleContentEvent(const sf::Event& event, sf::Vector2f mouse) {
+    // 拖动条优先：命中就消费掉 —— 既不会误触栏位切换，也不会被窗口整体拖拽抢走。
+    //（mouse 为内容坐标，与滑条 setPosition 同一坐标系；仅展开态才有这条）
+    if (m_expanded == Tab::Reactor && m_equilTemp.handleEvent(event, mouse)) return true;
+
     const Tab hit = tabAt(mouse);
 
     if (event.is<sf::Event::MouseMoved>()) {
@@ -151,9 +204,13 @@ float ReactorKinematicsPanel::contentHeight() const {
     float c = 0.f;   // 栏位行【下方】的内容块高度（含该栏位自己的首行偏移）
     if (full == Tab::Reactor || preview == Tab::Reactor) {
         c = RKP_FIRST_DY_REACTOR + m_share.contentHeight() + RKP_CHART_GAP
-          + m_pressure.contentHeight()
-          + ((full == Tab::Reactor) ? RKP_CHART_ROW_GAP : RKP_CHART_GAP);
-        if (full == Tab::Reactor) c += 2.f * LEFT_READOUT_DY;   // + 氘流率 + 温度
+          + m_fusionPower.contentHeight();
+        if (full == Tab::Reactor)   // 展开才追：压强 / 氘流率 / 温度 / 放能率
+            c += RKP_CHART_GAP + m_pressure.contentHeight()
+               + RKP_CHART_GAP + m_deutFlowChart.contentHeight()
+               + RKP_CHART_GAP + m_tempChart.contentHeight()
+               + RKP_CHART_GAP + m_fusionRate.contentHeight()
+               + RKP_CHART_ROW_GAP + LEFT_READOUT_DY;   // + 平衡温度拖动条
     } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
         c = RKP_FIRST_DY_KINEM + ((full == Tab::Kinematics)
           ? (6.f * LEFT_READOUT_DY + 2.f * RKP_NUM_ROW_H)   // 6 条 + 时间/Δv 两行
@@ -174,21 +231,31 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
 
     if (full == Tab::Reactor || preview == Tab::Reactor) {
         y += RKP_FIRST_DY_REACTOR;   // 反应堆首行偏移（独立）
-        // 悬浮预览 = 两张图（上下）；展开 = 再追氘流率 + 温度
+        // 悬浮预览 = 比例 + 聚变功率（上下两张）；展开 = 再追压强/氘流率/温度/放能率
         m_share.setPosition(cx, y);
         m_share.render(window);
         y += m_share.contentHeight() + RKP_CHART_GAP;   // 图 → 图：小间隙
-        m_pressure.setPosition(cx, y);
-        m_pressure.render(window);
-        // 图 → 滑条行：滑条标签浮在条上方，必须另留间隔（否则标签压图的图例）
-        y += m_pressure.contentHeight()
-           + ((full == Tab::Reactor) ? RKP_CHART_ROW_GAP : RKP_CHART_GAP);
+        m_fusionPower.setPosition(cx, y);
+        m_fusionPower.render(window);
         if (full == Tab::Reactor) {
-            m_deutFlow.setPosition(sf::Vector2f(cx, y));
-            m_deutFlow.render(window, m_deutFlow_kgs, "kg/s");
-            y += LEFT_READOUT_DY;
-            m_temp.setPosition(sf::Vector2f(cx, y));
-            m_temp.render(window, m_tempKeV, 0.f, m_tempKeV, "keV");
+            // 展开才有的四张图：压强 / 氘流率 / 温度 / 聚变放能率（图→图统一小间隙）
+            y += m_fusionPower.contentHeight() + RKP_CHART_GAP;
+            m_pressure.setPosition(cx, y);
+            m_pressure.render(window);
+            y += m_pressure.contentHeight() + RKP_CHART_GAP;
+            m_deutFlowChart.setPosition(cx, y);
+            m_deutFlowChart.render(window);
+            y += m_deutFlowChart.contentHeight() + RKP_CHART_GAP;
+            m_tempChart.setPosition(cx, y);
+            m_tempChart.render(window);
+            y += m_tempChart.contentHeight() + RKP_CHART_GAP;
+            m_fusionRate.setPosition(cx, y);
+            m_fusionRate.render(window);
+
+            // 平衡温度拖动条：滑条标签浮在条上方 ⇒ 图→条行另留间隔
+            y += m_fusionRate.contentHeight() + RKP_CHART_ROW_GAP;
+            m_equilTemp.setPosition(sf::Vector2f(cx, y));
+            m_equilTemp.render(window, m_equilTempVal);
         }
     } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
         y += RKP_FIRST_DY_KINEM;   // 运动学首行偏移（独立）
@@ -267,12 +334,15 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     refreshAmmoSelect(snap);   // 弹种面板数据（高度随数据变 → 位置跟着重排）
     refreshWindowBases();
 
-    // 车钟：与左上角面板【联动】——点开栏位（进入页面）或【鼠标悬浮】就显示；
-    // ★ 反应堆 SHUTDOWN 时【强制显示】（含起始冷堆：必须能点到 STARTUP）。
-    const bool forced = (snap.reactorMode && std::strcmp(snap.reactorMode, "SHUTDOWN") == 0);
-    m_telegraphVisible = forced ||
-        (m_tabPanelObs && (m_tabPanelObs->open() || m_tabPanelObs->hovered()));
-    // 读当前档位 + 推进游标动画（隐藏时也保持同步，避免显示瞬间游标跳）
+    // 车钟：与左上角面板【联动】——点开/悬浮【反应堆】栏位才显示（运动学栏位不出钟）；
+    // ★ 实际档位未到 IDLE/FLANK（冷堆 / 启动中）时【强制显示】，到档后自行取消。
+    const char* mode = snap.reactorMode;
+    const bool  reactorUp = mode && (std::strcmp(mode, "IDLE") == 0 ||
+                                     std::strcmp(mode, "FLANK") == 0);
+    m_telegraphVisible = (mode && !reactorUp) ||
+        (m_tabPanelObs && (m_tabPanelObs->reactorOpen() ||
+                           m_tabPanelObs->reactorHovered()));
+    // 读当前档位 + 推进游标弹簧（隐藏时也保持同步，避免显示瞬间游标跳）
     m_reactorTelegraph->bind(snap);
     m_reactorTelegraph->update(deltaTime);
 }
@@ -286,12 +356,13 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
     auto modeOf = [&](WeaponGroup g) {
         return static_cast<int>(snap.weaponMode[weaponGroupIndex(g)]);
     };
-    auto makeItem = [](const char* name, const char* id, float ammo, float cap) {
+    auto makeItem = [](const char* name, const char* id, float ammo, float cap, bool dead) {
         AmmoSelectWidget::Item it;
         it.name = (name && *name) ? name : "--";
         it.id   = (id   && *id)   ? id   : "";
         it.ammo = ammo;
         it.cap  = cap;
+        it.dead = dead;   // 栏位失能 → 备弹条改红
         return it;
     };
 
@@ -300,9 +371,10 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
     gun.title = "主炮"; gun.column = 1; gun.mode = modeOf(WeaponGroup::Gun);
     if (!snap.mainGuns.empty()) {
         const auto& t = snap.mainGuns.front();
+        const bool dead = !t.alive;          // ★ 主炮多门先用首门数据：首门失能 → 本栏位标红
         gun.selected = t.currentSlot;
         for (const auto& s : t.slots)
-            gun.items.push_back(makeItem(s.name, nullptr, s.ammo, s.capacity));
+            gun.items.push_back(makeItem(s.name, nullptr, s.ammo, s.capacity, dead));
     }
     groups.push_back(std::move(gun));
 
@@ -314,7 +386,8 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
         if (m.asmSelected) asmG.selected = static_cast<int>(asmG.items.size());
         asmG.items.push_back(makeItem(m.name, m.id,
                                       static_cast<float>(m.count),
-                                      static_cast<float>(m.capacity)));
+                                      static_cast<float>(m.capacity),
+                                      !snap.missileLaunchCapable));   // 发射管全毁 → 标红
     }
     groups.push_back(std::move(asmG));
 
@@ -326,7 +399,8 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
         if (m.interceptorSelected) itc.selected = static_cast<int>(itc.items.size());
         itc.items.push_back(makeItem(m.name, m.id,
                                      static_cast<float>(m.count),
-                                     static_cast<float>(m.capacity)));
+                                     static_cast<float>(m.capacity),
+                                     !snap.missileLaunchCapable));   // 发射管全毁 → 标红
     }
     groups.push_back(std::move(itc));
 
@@ -339,7 +413,7 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
         const float a = t.slots.empty() ? 0.f : t.slots.front().ammo;
         const float c = t.slots.empty() ? 0.f : t.slots.front().capacity;
         const char* nm = t.slots.empty() ? "近防炮" : t.slots.front().name;
-        ciws.items.push_back(makeItem(nm, nullptr, a, c));
+        ciws.items.push_back(makeItem(nm, nullptr, a, c, !t.alive));   // 逐门：该门阵亡 → 该段标红
     }
     groups.push_back(std::move(ciws));
 
@@ -366,9 +440,10 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_pwrSlider.setPosition(sf::Vector2f(BCL::pwrX(winW), top));
     m_abSlider .setPosition(sf::Vector2f(BCL::abX(winW),  top));
     refreshWindowBases();
-    // FPS 底部居中
+    // FPS 右下角
+    const float fpsW = m_fpsText.getLocalBounds().size.x;
     m_fpsText.setCentered(sf::Vector2f(
-        static_cast<float>(m_winSize.x) * 0.5f,
+        static_cast<float>(m_winSize.x) - FPS_BOTTOM_MARGIN - fpsW * 0.5f,
         static_cast<float>(m_winSize.y) - FPS_BOTTOM_MARGIN));
 }
 
@@ -393,11 +468,15 @@ void GameUI::setFPS(float fps) {
     m_fpsText.setText(buf);
 }
 
-void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
-    if (m_telegraphVisible) m_reactorTelegraph->handleEvent(event, window, m_cmdQueue);
+bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
+    bool used = false;   // 是否有子控件消费了本次事件
+
+    if (m_telegraphVisible && m_reactorTelegraph->handleEvent(event, window, m_cmdQueue))
+        used = true;
 
     // 弹种面板：点小条 → 点名选中；点模式按钮 → 三态循环（组号 = WeaponGroup）
     if (const auto pick = m_ammoSelect.handleEvent(event, window)) {
+        used = true;
         if (pick->kind == AmmoSelectWidget::Pick::Kind::ModeButton) {
             const int next = (m_ammoSelect.groupMode(pick->group) + 1) % 3;
             m_cmdQueue.push2(UICommandType::SetWeaponMode, pick->group, next);
@@ -414,5 +493,14 @@ void GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
         }   // WeaponGroup::Ciws 无小条 → 不会有点击
     }
 
-    m_reactorKinWin->handleEvent(event, window);
+    if (m_reactorKinWin->handleEvent(event, window)) used = true;
+
+    // 反应堆平衡温度拖动条：拖动产生的变更 → 转成一条命令
+    if (m_tabPanelObs) {
+        float keV = 0.f;
+        if (m_tabPanelObs->takeEquilTempRequest(keV))
+            m_cmdQueue.push(UICommandType::SetReactorEquilTemp, 0, keV);
+    }
+
+    return used;
 }

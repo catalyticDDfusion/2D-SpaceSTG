@@ -9,6 +9,7 @@ PieShareChart::PieShareChart(float x, float y) : TimeSeries(x, y) {
     m_area.setPrimitiveType(sf::PrimitiveType::TriangleStrip);
     m_lo = 0.f;      // 份额总和恒为 100% ⇒ 量程固定，不随数据变化
     m_hi = 100.f;
+    m_legendHorizontal = true;   // 比例图：图例（DD / DT / D3He）横排一行
 }
 
 // 原始值 → 百分比：先各自夹到非负，再按本帧总和归一化。

@@ -97,6 +97,14 @@ public:
 
     void  resetFuel();
 
+    // ── 平衡温度（反应堆栏位的可拖动条）──
+    //   只改【恒定平衡温度】基准，不改每帧算出的动态目标 m_goalTemp。
+    //   可调范围也在这里（反应堆栏位拖动条与引擎共用同一份）。
+    static constexpr double EQUIL_TEMP_MIN_KEV = 10.0;  // 下限
+    static constexpr double EQUIL_TEMP_MAX_KEV = 80.0;  // 上限
+    void   setEquilTemp(double keV);                    // 内部 clamp 到上面范围
+    double equilTemp() const { return m_equilTemp; }
+
     // --- 尾焰渲染（引擎内部管理附属 JetExhaust）---
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
     // 尾焰遮挡(阴影): 世界遮挡列表指针 (转发给内部 JetExhaust)
@@ -113,10 +121,15 @@ private:
     // 点火配方: 冷堆初值 + 待机目标 + 喷管参数。init() 冷启动与 cmdStartup() 复燃共用。
     void igniteReactor();
 
+    // 从冷堆起堆, 起堆完成后落到 target 档 (cmdStartup/cmdStandby/cmdCombat 共用)
+    void beginStartup(EngineMode target);
+
     Reacter*      reactor;
     FusionNozzle* nozzle;
 
     EngineMode mode = EngineMode::SHUTDOWN;
+    // 起堆完成后要落到哪个档(默认 IDLE); 见 beginStartup()
+    EngineMode m_startupTarget = EngineMode::STANDBY;
 
     float expansionRatio;
     float deutCapacity, h2oCapacity;
@@ -128,6 +141,8 @@ private:
     double m_goalPressure = 10e6;
     // 目标温度的实际施加值(keV): 前馈抬/降温后再按 kTempSlewRate 限速(阻尼, 防压强峰值)
     double m_goalTemp = 20.0;
+    // 恒定平衡温度(keV): 前馈公式的基准（可拖动条调的就是它）
+    double m_equilTemp = 20.0;
 
     EngineTelemetry telemetry;
 

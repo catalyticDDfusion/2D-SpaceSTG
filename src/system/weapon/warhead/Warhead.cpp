@@ -40,7 +40,7 @@ void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
     }
     if (inRange.empty()) return;
 
-    NukeDamage::ProcessNuke(ctx.position, def.yield_J, def.plasmaMass_kg,
+    NukeDamage::ProcessNuke(ctx.position, def.yield_J, def.mass_kg,
                             kNukeEtaKinetic, inRange);
 
     // ★ 导弹不在此单独结算：ArmorTargets::build 已把存活导弹的装甲并入 armorTargets
@@ -73,11 +73,12 @@ void detonateKinetic(const WarheadDef& def, const DetonationContext& ctx) {
 //   炸药的化学能部分暂忽略：均速/速度σ/扩散角σ 都是直接参数。
 void detonateFragmentation(const WarheadDef& def, const DetonationContext& ctx) {
     if (!ctx.projectiles || !def.material) return;
-    if (def.fragmentCount <= 0 || def.fragmentMass_kg <= 0.f) return;
+    if (def.fragmentCount <= 0 || def.mass_kg <= 0.f) return;
 
-    // 等宽高圆柱（与所有投射物同一约定：直径 = 长度）：
+    // 单片质量 = 弹头质量 / 片数；等宽高圆柱（与所有投射物同一约定：直径 = 长度）：
     //   m = ρ·π·r²·L, L = 2r  ⇒  r = ∛(m / (2πρ))
-    const float r = std::cbrt(def.fragmentMass_kg / (2.f * Const::PI * def.material->density));
+    const float fragMass = def.mass_kg / static_cast<float>(def.fragmentCount);
+    const float r = std::cbrt(fragMass / (2.f * Const::PI * def.material->density));
     if (r <= 0.f) return;
 
     // 随机源：本文件自带单一引擎，无需从 props 穿参进来。
