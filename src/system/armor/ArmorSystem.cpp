@@ -268,14 +268,20 @@ sf::Vector2f ArmorSystem::GetModuleWorldCenter(int moduleId) const {
 // 世界变换
 // ============================================================
 sf::Transform ArmorSystem::getTransform() const {
-    sf::Transform t;
-    t.translate(m_pos);
-    t.rotate(sf::degrees(m_rot));
-    return t;
+    if (m_xfDirty) {
+        sf::Transform t;
+        t.translate(m_pos);
+        t.rotate(sf::degrees(m_rot));
+        m_xf      = t;
+        m_xfInv   = t.getInverse();   // 一并算好，WorldToLocal 直接用
+        m_xfDirty = false;
+    }
+    return m_xf;
 }
 
 sf::Transform ArmorSystem::getInverseTransform() const {
-    return getTransform().getInverse();
+    if (m_xfDirty) getTransform();   // 重建正向时一并重建逆向
+    return m_xfInv;
 }
 
 sf::Vector2f ArmorSystem::WorldToLocal(sf::Vector2f w) const {

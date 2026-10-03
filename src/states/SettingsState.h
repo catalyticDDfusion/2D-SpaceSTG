@@ -10,6 +10,7 @@
 // 透明浮层，覆盖在进入前的页面上。当前设置项：
 //   1) 视野随动偏移（相机 look-ahead）：ON/OFF 开关 + 强度滑条（0~100%）
 //   2) 背景音乐总开关（Background Music）：ON/OFF 开关（关闭后重启仍保持）
+//   3) 窗口模式（Window Mode）：无边框全屏 / 边框全屏（重启生效）
 // 页面自身自绘鼠标准星（OS 光标已隐藏）。
 // 设置值经 GameSettings 单例读写，滑条松手 / 开关点击时存盘。
 // ============================================================
@@ -51,6 +52,7 @@ private:
 
     void refreshLookUi();                        // 同步开关文本/数值/滑块位置
     void refreshMusicUi();                       // 同步背景音乐开关文本
+    void refreshWindowModeUi();                  // 同步窗口模式开关文本
     void refreshVolumeUi();                      // 同步两行音量（数值 + 滑块位置）
     void refreshPaletteUi();                     // 同步 7 行配色（数值 + 滑块位置）
     void applyStrengthFromMouse(float mouseX);   // 滑条拖动 → 改强度
@@ -72,6 +74,10 @@ private:
     // ── 背景音乐设置 ──
     TextRender m_musicLabel;            // "Background Music"
     Button   m_musicToggle;             // ON/OFF 开关
+
+    // ── 窗口模式（重启生效）──
+    TextRender m_winModeLabel;          // "Window Mode"
+    Button   m_winModeToggle;           // Borderless / Maximized
 
     // ── 音量（BGM / 音效）：标签 + 滑条 + 数值 ──
     VolumeRow m_bgmRow, m_sfxRow;

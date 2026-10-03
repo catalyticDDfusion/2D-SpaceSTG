@@ -2,6 +2,7 @@
 #include "core/Constants.h"   // Const::PI / Const::TWO_PI
 #include "ArmorSystem.h"
 #include "ArmorCollision.h"
+#include "AngleSweep.h"       // 角扫描线（尾焰/核弹共用）
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -125,14 +126,34 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
         const float E_per_ray  = E_thermal      * sectorFrac;
         const float I_per_ray  = I_plasma_total * sectorFrac;
 
-        const float a0 = fan.baseAngle - fan.span * 0.5f;   // 扇区起始角
+        // ── 候选集：角扫描线（与尾焰同款，见 AngleSweep.h）──
+        //   整圈(span ≥ π)罕见（仅贴脸/内爆）→ 退回全扫描，避免环绕处理。
+        const bool useSweep = fan.span < Const::PI;
+        angleSweep::Sweep sweep;
+        if (useSweep) {
+            const sf::Vector2f lp = armor->WorldToLocal(origin);
+            const sf::Vector2f bd = armor->WorldToLocal(
+                origin + sf::Vector2f(std::cos(fan.baseAngle),
+                                      std::sin(fan.baseAngle))) - lp;
+            const float lbase = std::atan2(bd.y, bd.x);   // 刚体变换保角
+            angleSweep::build(sweep, armor->GetPlates(), lp, lbase,
+                              -fan.span * 0.5f, fan.span * 0.5f);
+        }
 
         for (int i = 0; i < fan.nRays; ++i) {
-            const float a = a0 + fan.step * static_cast<float>(i);
+            const float rel = -fan.span * 0.5f + fan.step * static_cast<float>(i);
+            const float a   = fan.baseAngle + rel;
             sf::Vector2f d(std::cos(a), std::sin(a));
+            const int* cand  = nullptr;
+            int        nCand = 0;
+            if (useSweep) {
+                angleSweep::advance(sweep, rel);
+                cand  = sweep.active.data();
+                nCand = static_cast<int>(sweep.active.size());
+            }
             Ray r{origin, d, fan.maxDist, E_per_ray, I_per_ray, kPropK};
             // 核爆不看吸收事件（无烧蚀粒子），只算伤害
-            ApplyRay(*armor, r, nullptr, 0, nullptr);
+            ApplyRay(*armor, r, cand, nCand, nullptr);
         }
 
         // 甲片损伤结算：模块失能判定（幂等）

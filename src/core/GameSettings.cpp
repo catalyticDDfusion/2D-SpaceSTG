@@ -57,6 +57,11 @@ void GameSettings::load(const std::string& path) {
             try { setMusicVolume(std::stof(val)); } catch (...) {}
         } else if (key == "sfx_volume") {
             try { setSfxVolume(std::stof(val)); } catch (...) {}
+        } else if (key == "window_mode") {
+            try {
+                m_windowMode = (std::stoi(val) == 1) ? WindowMode::BorderedMaximized
+                                                     : WindowMode::Borderless;
+            } catch (...) {}
         } else if (key.rfind("ui_color", 0) == 0) {
             // ui_color<i>_<r|g|b>，i = 0..2
             if (key.size() >= 11) {
@@ -82,6 +87,7 @@ void GameSettings::save() const {
     out << "music_enabled=" << (m_musicEnabled ? 1 : 0) << "\n";
     out << "music_volume=" << m_musicVolume << "\n";
     out << "sfx_volume=" << m_sfxVolume << "\n";
+    out << "window_mode=" << static_cast<int>(m_windowMode) << "\n";
     for (int i = 0; i < 3; ++i) {
         out << "ui_color" << i << "_r=" << m_uiColor[i][0] << "\n";
         out << "ui_color" << i << "_g=" << m_uiColor[i][1] << "\n";

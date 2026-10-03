@@ -51,8 +51,8 @@ public:
     int  GetModuleCount() const { return static_cast<int>(m_modules.size()); }
 
     // ---- 世界变换 ----
-    void SetPosition(sf::Vector2f pos) { m_pos = pos; m_aabbDirty = true; }
-    void SetRotation(float deg)       { m_rot = deg; m_aabbDirty = true; }
+    void SetPosition(sf::Vector2f pos) { m_pos = pos; m_aabbDirty = true; m_xfDirty = true; }
+    void SetRotation(float deg)       { m_rot = deg; m_aabbDirty = true; m_xfDirty = true; }
     void SetVelocity(sf::Vector2f vel){ m_vel = vel; }
     sf::Vector2f GetPosition() const  { return m_pos; }
     sf::Vector2f GetVelocity() const  { return m_vel; }
@@ -159,6 +159,15 @@ private:
     //   （Reset 只清损伤、不动几何 ⇒ 不需置脏；localA/localB 仅在构造时写入。）
     mutable sf::FloatRect m_aabbCache;
     mutable bool          m_aabbDirty = true;
+
+    // ── 位姿变换惰性缓存（正向 + 逆向）──
+    //   getTransform 每次都新建 sf::Transform 并做一次 sin/cos，getInverse 还要通用 3×3 求逆；
+    //   而 WorldToLocal/LocalToWorld 在射线/碰撞热路径上每条射线要调 2~4 次，
+    //   位姿在一次爆炸/一帧内不变 ⇒ 只在位姿变化时重建一次。
+    //   失效点：SetPosition / SetRotation。
+    mutable sf::Transform m_xf;
+    mutable sf::Transform m_xfInv;
+    mutable bool          m_xfDirty = true;
 };
 
 #endif  // ARMOR_SYSTEM_H

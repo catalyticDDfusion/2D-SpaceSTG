@@ -18,6 +18,8 @@ constexpr float kVol2Y       = 690.f;   // 音效音量行 y
 constexpr float kLabelX      = 300.f;   // 设置项标签 x
 constexpr float kToggleW     = 120.f;
 constexpr float kToggleH     = 44.f;
+constexpr float kWinModeX    = 780.f;   // 窗口模式行 x（背景音乐行右侧空位）
+constexpr float kWinToggleW  = 200.f;
 constexpr float kTrackX      = 500.f;   // 滑条轨道 x
 constexpr float kTrackW      = 400.f;
 constexpr float kTrackH      = 14.f;
@@ -99,6 +101,21 @@ SettingsState::SettingsState()
         refreshMusicUi();
     });
 
+    // ── 窗口模式（两档循环；重启生效）──
+    m_winModeLabel.setText("Window Mode");
+    m_winModeLabel.setCharacterSize(24);
+    m_winModeLabel.setColor(sf::Color::White);
+
+    m_winModeToggle.setSize(sf::Vector2f(kWinToggleW, kToggleH));
+    m_winModeToggle.setCallback([this]() {
+        GameSettings& gs = GameSettings::getInstance();
+        const bool bordered = (gs.windowMode() == GameSettings::WindowMode::BorderedMaximized);
+        gs.setWindowMode(bordered ? GameSettings::WindowMode::Borderless
+                                  : GameSettings::WindowMode::BorderedMaximized);
+        gs.save();
+        refreshWindowModeUi();
+    });
+
     // ── 音量滑条（BGM / 音效）：同一个「标签 + 滑条 + 数值」布局 ──
     m_bgmRow.label.setText("Music Volume");
     m_sfxRow.label.setText("Sound Effects");
@@ -145,6 +162,7 @@ SettingsState::SettingsState()
 void SettingsState::onEnter() {
     refreshLookUi();
     refreshMusicUi();
+    refreshWindowModeUi();
     refreshVolumeUi();
     refreshPaletteUi();
 }
@@ -189,6 +207,13 @@ void SettingsState::refreshLookUi() {
 // 背景音乐开关：文本与 GameSettings 同步（开关点击时已存盘）
 void SettingsState::refreshMusicUi() {
     m_musicToggle.setText(GameSettings::getInstance().musicEnabled() ? "ON" : "OFF");
+}
+
+// 窗口模式开关：文本与 GameSettings 同步（点击时已存盘；重启后建窗生效）
+void SettingsState::refreshWindowModeUi() {
+    const bool bordered = (GameSettings::getInstance().windowMode()
+                           == GameSettings::WindowMode::BorderedMaximized);
+    m_winModeToggle.setText(bordered ? "Maximized" : "Borderless");
 }
 
 // 音量行：文本取百分比、滑块按音量定位（轨道位置每帧会变 ⇒ 每帧重算）
@@ -256,6 +281,7 @@ void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window
     m_backButton.handleEvent(event, window);
     m_lookToggle.handleEvent(event, window);
     m_musicToggle.handleEvent(event, window);
+    m_winModeToggle.handleEvent(event, window);
 
     const float mouseX = static_cast<float>(sf::Mouse::getPosition(window).x);
 
@@ -336,6 +362,9 @@ void SettingsState::render(sf::RenderWindow& window) {
     m_musicLabel.draw(window);
     m_musicToggle.render(window);
 
+    m_winModeLabel.draw(window);
+    m_winModeToggle.render(window);
+
     // 音量行（BGM / 音效）
     for (VolumeRow* r : {&m_bgmRow, &m_sfxRow}) {
         r->label.draw(window);
@@ -384,6 +413,10 @@ void SettingsState::layoutForWindow(const sf::RenderWindow& window) {
     m_musicLabel.setPosition(sf::Vector2f(kLabelX, kRow2Y));
     m_musicToggle.setPosition(sf::Vector2f(kLabelX, kRow2Y + 50.f));
 
+    // 窗口模式行：标签 + 循环开关（占背景音乐行右侧空位）
+    m_winModeLabel.setPosition(sf::Vector2f(kWinModeX, kRow2Y));
+    m_winModeToggle.setPosition(sf::Vector2f(kWinModeX, kRow2Y + 50.f));
+
     // 音量行：标签 / 滑条 / 数值（与视野随动行同偏移）
     m_bgmRow.label.setPosition(sf::Vector2f(kLabelX, kVol1Y));
     m_bgmRow.track.setPosition(sf::Vector2f(kTrackX, kVol1Y + 62.f));
@@ -422,6 +455,7 @@ void SettingsState::layoutForWindow(const sf::RenderWindow& window) {
 
     refreshLookUi();
     refreshMusicUi();
+    refreshWindowModeUi();
     refreshVolumeUi();
     refreshPaletteUi();
 }

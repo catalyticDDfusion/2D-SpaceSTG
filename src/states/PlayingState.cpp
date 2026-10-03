@@ -347,15 +347,6 @@ void PlayingState::update(float deltaTime) {
         return;
     }
 
-    // 曳光参考系 = 观察者（玩家）：曳光是相机曝光效果，不是弹丸在世界系里的划痕。
-    // 本 tick 定点同步一次 —— 本帧的 Kill 与随后的 render / updateKinematics 共用同一原点
-    // （位姿推进在 render 之后，故参考原点在全 tick 内恒定）。本 tick 新生成的弹丸
-    // 由下一 tick 的这次同步接管，其首帧退化为一点，无视觉偏差。
-    {
-        const sf::Vector2f observer = m_world.player->getPosition();
-        for (auto& b : m_world.bullets)   b.setTrailOrigin(observer);
-        for (auto& f : m_world.fragments) f.setTrailOrigin(observer);
-    }
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);

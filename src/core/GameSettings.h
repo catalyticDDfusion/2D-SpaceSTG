@@ -33,6 +33,13 @@ public:
     void  setMusicVolume(float v);   // 内部 clamp 到 [0,1]
     void  setSfxVolume(float v);
 
+    // ── 窗口模式（重启生效；main 建窗时读取）──
+    //   Borderless        = 无边框全屏（桌面尺寸 + 无边框）
+    //   BorderedMaximized = 边框全屏（桌面尺寸 + 标题栏，Windows 下再最大化为工作区）
+    enum class WindowMode : int { Borderless = 0, BorderedMaximized = 1 };
+    WindowMode windowMode() const { return m_windowMode; }
+    void setWindowMode(WindowMode m) { m_windowMode = m; }
+
     // ── UI 配色（3 基础色 + 4 档 alpha；各分量 0..255）──
     //   生效方式：【启动时】写入 Palette（GameSettings.cpp 的 ColorBootstrap），
     //   设置页改完只存盘，重启后生效。
@@ -55,6 +62,7 @@ private:
     bool  m_musicEnabled    = true;    // 背景音乐默认开启
     float m_musicVolume     = 1.f;     // 背景音乐音量（1 = 基准）
     float m_sfxVolume       = 1.f;     // 游戏音效音量（1 = 基准）
+    WindowMode m_windowMode = WindowMode::Borderless;   // 启动窗口模式（重启生效）
 
     // 默认配色 = 用户调好的三原色 + 四档 alpha（settings.txt 缺键时用这些）
     int   m_uiColor[3][3] = {{ 96, 144, 255 },

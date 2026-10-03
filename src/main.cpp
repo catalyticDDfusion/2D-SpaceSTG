@@ -128,7 +128,24 @@ int main(int argc, char **argv) {
   //   要恢复原采样音效：把本行换回 sfx.loadSound("thrust", "assets/thrust.ogg");
   sfx.registerBuffer("thrust", RedNoise::makeBuffer());
 
-  sf::RenderWindow window(sf::VideoMode({1600, 1200}), "Space STG - Rocket Physics");
+  // ★ 窗口模式（设置项 window_mode，重启生效）：先读设置再建窗。
+  //   Borderless        = 无边框全屏（桌面尺寸 + 无边框；Alt+F4 退出）
+  //   BorderedMaximized = 边框全屏（桌面尺寸 + 标题栏，Windows 下再最大化为工作区）
+  //   窗口尺寸变化已被各状态 layoutForWindow + Camera/模糊 RT 的 Resized 链覆盖。
+  GameSettings& settings = GameSettings::getInstance();
+  settings.load("data/settings.txt");
+  const bool bordered = (settings.windowMode() == GameSettings::WindowMode::BorderedMaximized);
+
+  sf::VideoMode mode = sf::VideoMode::getDesktopMode();
+  if (mode.size.x == 0 || mode.size.y == 0)
+    mode = sf::VideoMode({1600, 1200});   // 取不到桌面尺寸 → 退回固定窗口
+  sf::RenderWindow window(mode, "Space STG - Rocket Physics",
+                          bordered ? sf::Style::Default : sf::Style::None);
+#ifdef _WIN32
+  // 边框模式：最大化到工作区。否则客户区=桌面高，标题栏会把窗口底部挤出屏幕。
+  if (bordered)
+    ShowWindow(static_cast<HWND>(window.getNativeHandle()), SW_MAXIMIZE);
+#endif
   // ★ 垂直同步: 消除撕裂。切独显后帧要跨适配器拷给核显扫描输出, present 时刻相对
   //   扫描线自由漂移 → 出现水平错位接缝。sleep 限帧只知"距上次显示过了多久", 不知道
   //   扫描到哪一行, 治不了撕裂; 只有把 present 锁到垂直消隐才行。

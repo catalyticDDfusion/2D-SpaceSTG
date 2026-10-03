@@ -2,6 +2,7 @@
 #include "core/Constants.h"                  // Const::PI / Const::TWO_PI
 #include "../system/armor/ArmorSystem.h"
 #include "../system/armor/NukeDamage.h"      // ApplyRay / Ray / AbsorbEvent
+#include "../system/armor/AngleSweep.h"      // 角扫描线（尾焰/核弹共用）
 #include "effects.h"                         // ParticleSystem
 #include <cmath>
 #include <cstdlib>                           // rand / RAND_MAX (烧蚀粒子数量抖动)
@@ -13,8 +14,6 @@ namespace AreaDamage {
 // 内部: 角区间扫描线的复用缓冲（单线程；每帧每目标复用，热路径零分配）
 // ============================================================
 namespace {
-// 角区间外扩容差：抵消 atan2 / 局部变换往返的浮点误差，并兜住"射线正好掠过甲片端点"
-constexpr float kAngEps = 1e-4f;
 
 // ---- V2 尾焰规格：唯一的调参处 ----
 // 采样余量 = 【船半张角】的倍数。必须 kCullHalfScale >= kRayHalfScale，
@@ -31,22 +30,6 @@ constexpr float kAlongDepth_m = 1.f;
 //   ★ 必须配占比 dtheta/(2*theta_H)：两者相乘后全锥求和 = E_total
 inline float exhaustShape(float theta, float halfThetaH) {
     return (Const::PI * 0.5f) * std::cos(Const::PI * theta / (2.f * halfThetaH));
-}
-
-struct SweepEvent {
-    float angle;   // 相对【尾焰轴】的角度
-    int   idx;     // 甲片索引
-    bool  add;     // true = 进入活跃集, false = 离开
-};
-
-struct AngleSweep {
-    std::vector<SweepEvent> events;   // 每目标重建
-    std::vector<int>        active;   // 当前角度上的活跃甲片（含恒参与兜底项）
-};
-
-AngleSweep& angleSweep() {
-    static AngleSweep s;
-    return s;
 }
 
 // ============================================================
@@ -144,39 +127,15 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
         sf::Vector2f enemyVel = (ti < targetVelocities.size())
             ? targetVelocities[ti] : sf::Vector2f(0.f, 0.f);
 
-        // ══ 角区间扫描线：把「每射线 × 全部甲片」换成「每射线 × 活跃甲片」══
-        //   线段相对原点张开的角区间 = "能命中它的射线方向集合"（凸集性质）⇒ 沿角扫描
-        //   即得任意角度的候选集（典型 6~20 片，而非 P≈175 片）。
-        //   ★ 只决定候选集；命中判定仍由 LineSegmentIntersect 给出（平行 / u∈[0,1] / t>1e-6 保留）。
-        auto& sw = angleSweep();
-        sw.events.clear();
-        sw.active.clear();
+        // ══ 角区间扫描线：把「每射线 × 全部甲片」换成「每射线 × 活跃甲片」（见 AngleSweep.h）══
+        static angleSweep::Sweep s_sweep;   // 单线程；每目标重建，热路径零分配
+        angleSweep::Sweep& sw = s_sweep;
         {
             const sf::Vector2f lp    = armor->WorldToLocal(origin);
             const sf::Vector2f ldir  = armor->WorldToLocal(origin + thrustDir) - lp;
             const float        lbase = std::atan2(ldir.y, ldir.x);   // 刚体变换保角
-            const auto& plates = armor->GetPlates();
-            for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
-                if (plates[i].IsDestroyed()) continue;   // 与旧行为一致：已毁甲片不参与
-                const sf::Vector2f dA = plates[i].localA - lp;
-                const sf::Vector2f dB = plates[i].localB - lp;
-                float tA = std::remainder(std::atan2(dA.y, dA.x) - lbase, Const::TWO_PI);
-                float tB = std::remainder(std::atan2(dB.y, dB.x) - lbase, Const::TWO_PI);
-                float lo = std::min(tA, tB), hi = std::max(tA, tB);
-                if (hi - lo > Const::PI) {
-                    // 角区间跨过背面（原点极近甲片或在线上）→ 区间不可靠，
-                    // 该甲片恒参与本目标所有射线（兜底，宁多测不漏）
-                    sw.active.push_back(i);
-                    continue;
-                }
-                if (hi < wLo || lo > wHi) continue;              // 完全在窗口外 → 永不命中
-                sw.events.push_back({std::max(lo, wLo) - kAngEps, i, true});
-                sw.events.push_back({std::min(hi, wHi) + kAngEps, i, false});
-            }
-            std::sort(sw.events.begin(), sw.events.end(),
-                [](const SweepEvent& x, const SweepEvent& y) { return x.angle < y.angle; });
+            angleSweep::build(sw, armor->GetPlates(), lp, lbase, wLo, wHi);
         }
-        size_t evCursor = 0;
 
         // ★ 吸收事件缓冲必须在射线循环【外】：AbsorbEvent 有非平凡默认构造，
         //   放进循环会让编译器每条射线都刷一遍这 64 项。
@@ -187,20 +146,7 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
             const float rel = wLo + dTheta * (static_cast<float>(i) + 0.5f);
 
             // 推进扫描线到本射线角度：进入/离开活跃集
-            while (evCursor < sw.events.size() && sw.events[evCursor].angle <= rel) {
-                const SweepEvent& e = sw.events[evCursor++];
-                if (e.add) {
-                    sw.active.push_back(e.idx);
-                } else {
-                    for (size_t k = 0; k < sw.active.size(); ++k) {
-                        if (sw.active[k] == e.idx) {
-                            sw.active[k] = sw.active.back();
-                            sw.active.pop_back();
-                            break;
-                        }
-                    }
-                }
-            }
+            angleSweep::advance(sw, rel);
             if (sw.active.empty()) continue;   // 该角度无任何可命中甲片（能量无归属，与旧行为一致）
 
             // 单射线能量 = 总能 × 角向形状 × 单射线占比 × 沿程
