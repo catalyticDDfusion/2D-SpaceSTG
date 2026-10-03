@@ -24,6 +24,8 @@ void ShipEntity::buildHardware(const ShipConfig& cfg, int ownerType) {
     ShipHardware::Build(m_hardware, armor, cfg, ownerType);
     m_rcs.init(&m_hardware.rcsNozzles, &m_fluid, &armor);
     initNozzleGimbal();   // 几何已就绪 → 采集喷管甲片顶点（相对枢轴）
+    // 核爆冲量传递路径：甲片 → 本船 Body（线冲量 Δv=J/M + 角冲量 Δω=(r×J)/I）。
+    armor.onImpulse = [this](sf::Vector2f J, sf::Vector2f p) { applyImpulseAt(J, p); };
 }
 
 // ── 流体系统：从 Tank 模块装配（推进反应质量 H2O 从储罐抽取）──

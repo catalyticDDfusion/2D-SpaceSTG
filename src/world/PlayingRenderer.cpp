@@ -349,10 +349,14 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     }
 
     // ══ RenderLayer::Bloom — 批量光晕（additive，最后叠加）══
+    //   ★ 视锥剔除：世界视口外的整条曳光不生成顶点（大战场/拉远时省大量顶点与上传）。
+    const sf::View bloomView = camera.worldView();
+    const sf::FloatRect viewRect(bloomView.getCenter() - bloomView.getSize() * 0.5f,
+                                 bloomView.getSize());
     for (const auto& bullet : world.bullets)
-        bullet.addBloom(fx.bloom);
+        bullet.addBloom(fx.bloom, viewRect);
     for (const auto& frag : world.fragments)
-        frag.addBloom(fx.bloom);
+        frag.addBloom(fx.bloom, viewRect);
     fx.bloom.drawBatched(window);
     fx.bloom.clear();
 

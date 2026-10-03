@@ -22,7 +22,7 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
     sf::Vector2f lp2 = armor.WorldToLocal(ray.origin + ray.dir * ray.maxDist);
     sf::Vector2f lv  = lp2 - lp;
 
-    struct Hit { float t; int idx; };
+    struct Hit { float t; int idx; sf::Vector2f lp; };
     // ★ 栈上定长缓冲：避免每条射线堆分配（热路径，尾焰每帧上千条射线）。
     //   容量 64：角扫描候选 = 精确命中集合（典型 6~20），余量足够；截断会丢最近甲片。
     std::array<Hit, kMaxRayHits> hitBuf;
@@ -36,14 +36,14 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
             if (plates[i].IsDestroyed()) continue;
             auto hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
             if (hr.hit && hr.time > 1e-6f && nHits < static_cast<int>(hitBuf.size()))
-                hitBuf[nHits++] = {hr.time, i};
+                hitBuf[nHits++] = {hr.time, i, hr.localPoint};
         }
     } else {
         for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
             if (plates[i].IsDestroyed()) continue;
             auto hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
             if (hr.hit && hr.time > 1e-6f && nHits < static_cast<int>(hitBuf.size()))
-                hitBuf[nHits++] = {hr.time, i};
+                hitBuf[nHits++] = {hr.time, i, hr.localPoint};
         }
     }
     if (nHits == 0) return 0;
@@ -68,8 +68,13 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
                 E_deposit = E_remain * (ray.propK / hitDist);
         }
 
-        // 热辐射剥蚀甲块 (只剥受照面, 来向 = 射线方向)
-        armor.AccumulateDamage(h.idx, E_deposit, ray.dir);
+        // 按 tag 分流：热射线走升华热剥蚀；核爆走气化冲量（累计 + 阈值粉碎）。
+        if (ray.thermal) {
+            armor.AccumulateDamage(h.idx, E_deposit, ray.dir);
+        } else {
+            armor.DepositNuke(h.idx, E_deposit, ray.impulse0,
+                              ray.dir, armor.LocalToWorld(h.lp));
+        }
         // 无穿透：命中第一片甲即止（E_remain 递减为将来留白）
         float absorbed = E_remain;
 
@@ -158,6 +163,8 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
 
         // 甲片损伤结算：模块失能判定（幂等）
         armor->FlushFrameImpulse();
+        // 核爆冲量传出到船体（每甲片一次）+ 清零累计器
+        armor->FlushNukeImpulse();
     }
 }
 

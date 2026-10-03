@@ -150,11 +150,11 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     // 1: 渐变曳光条带（历史多点，段内线性 alpha）— 批量通道唯一的几何源
     if (!m_ribbons.empty()) {
         sf::VertexArray ribbons(sf::PrimitiveType::Triangles);
-        ribbons.resize(m_ribbons.size() * 4 * 6);  // 每根 4 段
+        ribbons.resize(m_ribbons.size() * 2 * 6);  // 每根 2 段（顶点数为原 4 段的一半）
         size_t vi = 0;
         for (const auto& rib : m_ribbons) {
             float halfW = std::max(std::sqrt(rib.width) * zoomScale * 20.f, 0.5f * zoomScale);
-            for (int s = 0; s < 4; ++s) {
+            for (int s = 0; s < 2; ++s) {
                 sf::Vector2f a = rib.pts[s], b = rib.pts[s + 1];
                 float dx = b.x - a.x, dy = b.y - a.y;
                 float len = std::hypot(dx, dy);

@@ -154,7 +154,8 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
 
             const float a = baseAngle + rel;
             sf::Vector2f d(std::cos(a), std::sin(a));
-            NukeDamage::Ray r{origin, d, maxD, E_ray, 0.f};  // 尾焰纯热辐射, 冲量为0
+            // 尾焰：纯热辐射（thermal tag → 走升华热剥蚀），无冲量、无传播衰减
+            NukeDamage::Ray r{origin, d, maxD, E_ray, 0.f, 0.f, true};
 
             // sim 算伤害并回报吸收事件 → 这里把它变成烧蚀粒子
             int nEv = NukeDamage::ApplyRay(

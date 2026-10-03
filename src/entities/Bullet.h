@@ -25,7 +25,8 @@ public:
     void setTrailOrigin(sf::Vector2f ref);
 
     // --- 光晕 ---
-    void addBloom(BloomRenderer& bloom) const;
+    // viewRect = 相机世界视口；整条曳光的包围盒全在视口外则直接跳过（视锥剔除）。
+    void addBloom(BloomRenderer& bloom, const sf::FloatRect& viewRect) const;
 
     // --- 碰撞系统接口 ---
     sf::Vector2f   GetPosition()         const { return position; }

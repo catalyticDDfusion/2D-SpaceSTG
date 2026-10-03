@@ -118,6 +118,13 @@ struct ArmorPlate {
     // ── 船-船碰撞韧性: 撞击命中减 1, ≤0 → 整板塌 (毁块 → 从碰撞/渲染移除)。Player=1, Enemy=10 ──
     int collisionHealth = 0;
 
+    // ── 核爆气化冲量（X 射线烧蚀路径）：每 tick 累计器，结算后由
+    //   ArmorSystem::FlushNukeImpulse 传出并清零。 ──
+    float        nukeEnergyAcc_J   = 0.f;   // 本 tick 累计沉积能量 (J)
+    float        nukeImpulseAcc_Ns = 0.f;   // 本 tick 累计冲量 (N·s，标量，方向 = 受照面法向)
+    sf::Vector2f nukeNormal{1.f, 0.f};      // 冲量方向 = 背离爆心（沿射线传播方向；推船方向）
+    sf::Vector2f nukeHitPoint{};            // 作用点（最新命中点，世界系；角冲量力臂）
+
     // ── destroyed 块占比 (0..1): 提取供 IsDestroyed / GetPlateColor / 模块阈值共用 ──
     //   O(1)：读缓存计数，不再遍历 blocks（见 destroyedBlocks 注释）
     float DestroyedRatio() const {

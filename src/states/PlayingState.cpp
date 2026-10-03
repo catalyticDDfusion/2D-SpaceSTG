@@ -340,6 +340,15 @@ void PlayingState::update(float deltaTime) {
     // 所以暂停 / 结算定格时白幕也能正常散尽。
     ScreenFlash::getInstance().setObserver(m_world.player->getPosition());
 
+    // 曳光参考原点 = 玩家位姿（曳光是相机曝光效果，不是世界系划痕）：
+    //   第一轮同步（函数开头）— 让本帧物理阶段的 Kill 用上正确的 ref；
+    //   本帧新生成的投射物赶不上这一轮，由物理后那一轮补（见下方）。
+    {
+        const sf::Vector2f trailRef = m_world.player->getPosition();
+        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef);
+        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef);
+    }
+
     // ★ 结算定格：世界整体停摆 —— 不采输入、不积分、不推进判定、不刷 HUD。
     //   render 每帧照常跑（面板就是它画的），状态全部停在定格那一刻。
     if (m_level.frozen()) {
@@ -477,6 +486,16 @@ void PlayingState::update(float deltaTime) {
     //   判定读到的存活数必须是本帧最终值；放在 render 之前，死物就不会多画一帧。
     //   见 world/EntityCleanup.h
     entityCleanup::run(m_world);
+
+    // 曳光参考原点 = 玩家位姿 —— ★ 第二轮同步（物理后）：本帧新生成的投射物
+    //   （玩家/敌舰开火、物理阶段的蜕皮/破片）没赶上函数开头那一轮。若不补，
+    //   它们的第一段曳光会以 m_trailRef={0,0}（世界原点）记录 ⇒ 渲染时沿玩家
+    //   速度方向少掉一个 dt 的位移 v_p·dt（表现为“曳光滞后 1dt”）。
+    {
+        const sf::Vector2f trailRef = m_world.player->getPosition();
+        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef);
+        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef);
+    }
 
     // ── FPS 统计（20 帧环形缓冲区）──
     // 用真实帧时间（含渲染耗时）而非被 cap 的模拟 dt：低帧率不失真、首帧不除零

@@ -83,6 +83,16 @@ public:
     // 本帧甲片损伤结算（模块失能判定）；名字里的 impulse 是历史遗留（冲量通道已移除）
     void FlushFrameImpulse();
 
+    // ---- 核爆气化冲量（X 射线烧蚀路径，与热剥蚀并列）----
+    //   累计能量/冲量 → 算气化反冲冲量 → 单位面积冲量 ≥ 阈值即整片粉碎。
+    //   rayDirWorld = 射线方向(世界单位向量)；用于取【受照面】法向（朝爆心）。
+    //   ★ 反射舰(IsReflective)：不沉积能量（无气化），只吃自带冲量。
+    void DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
+                     sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint);
+    // 结算：遍历甲片传出累计冲量(每甲片一次) + 清零；核爆末尾每目标调一次。
+    void FlushNukeImpulse();
+    bool IsReflective() const { return m_reflective; }
+
     // ---- 船-船撞击塌板: 碰撞韧性耗尽 → 整板塌(毁所有块) → 从碰撞/渲染移除 ----
     void CrumplePlate(int plateIdx);
 
@@ -129,6 +139,11 @@ public:
 
     // ---- 回调：模块失能通知 ----
     std::function<void(int moduleId)> onModuleDisabled;
+
+    // ---- 回调：核爆冲量传出 ----
+    //   每 (tick × 甲片) 调用一次，传【原始】冲量（不 damp/buff）。
+    //   impulseWorld 方向 = 背离爆心（气化反冲沿射线传播方向）；worldPoint = 命中点（角冲量力臂）。
+    std::function<void(sf::Vector2f impulseWorld, sf::Vector2f worldPoint)> onImpulse;
 
 private:
     sf::Transform getInverseTransform() const;

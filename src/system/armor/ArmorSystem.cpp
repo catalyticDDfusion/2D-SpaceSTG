@@ -10,7 +10,11 @@
 // 反射层（整船开关）对热辐射的【残余穿透率】：1% 进入甲片 = 99% 免疫。
 //   0 = 完全免疫；1 = 完全无减伤。想调强弱改这一个数。
 //   适用范围 = 所有走 AccumulateDamage 的热辐射伤害（核弹射线 / 尾焰射线）。
-static constexpr float kReflectiveTransmit = 0.01f;
+static constexpr float kReflectiveTransmit = 0.0f;   // 反射舰 = 100% 辐射免疫（原 1% 透过）
+
+// ── 核爆气化冲量（X 射线烧蚀）──
+static constexpr float kNukeLambda_m = 0.02f;   // 硬 X 沉积层厚（半衰减距离，20 mm）
+static constexpr float kNukeImpulseK = 1.0f;    // 冲量阈值单旋钮：i_cr = k·h·√(ρσ)（待标定）
 
 // ============================================================
 // 内部: 甲片物理参数初始化
@@ -529,6 +533,65 @@ void ArmorSystem::FlushFrameImpulse() {
     for (int i = 0; i < static_cast<int>(m_plates.size()); ++i) {
         if (m_plates[i].moduleId >= 0 && IsPlateFatalToModule(i))
             OnPlateDestroyed(i);
+    }
+}
+
+// ============================================================
+// 核爆气化冲量（X 射线烧蚀路径）
+// ============================================================
+// 每射线命中一次调用：累计能量/冲量 → 算气化反冲冲量 → 超阈值即整片粉碎。
+//   ★ 阈值判定用【累计值】，所以判死后后续射线自然穿透（IsDestroyed 跳过）。
+void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
+                              sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint) {
+    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
+    auto& p = m_plates[plateIdx];
+    if (p.IsDestroyed() || p.blocks.empty()) return;
+
+    const Material* s = p.material;
+    if (!s || s->density <= 0.f) return;
+
+    // 受照面法向（朝爆心一侧）：垂线取号与 ApplyImpact 同约定 (ey,-ex)，+n = front 侧。
+    sf::Vector2f edge = p.localB - p.localA;
+    sf::Vector2f nl(edge.y, -edge.x);
+    float nlLen = std::sqrt(nl.x * nl.x + nl.y * nl.y);
+    if (!(nlLen > 1e-6f)) return;
+    nl /= nlLen;
+    sf::Vector2f worldN = LocalToWorld(nl) - LocalToWorld(sf::Vector2f(0.f, 0.f));
+    // ★ 冲量方向 = 气化反冲 = 【背离爆心】（沿射线传播方向）：
+    //   烧蚀面朝爆心、喷发朝爆心 → 剩余甲片被推向背离爆心一侧。
+    //   取与射线方向【同侧】的那支法向（弹头自带冲量也是向外推，同向）。
+    if (worldN.x * rayDirWorld.x + worldN.y * rayDirWorld.y < 0.f) worldN = -worldN;
+
+    p.nukeNormal   = worldN;
+    p.nukeHitPoint = worldHitPoint;
+    // ★ 反射舰 = 100% 辐射免疫：不沉积能量（无气化），只吃自带冲量。
+    if (!m_reflective) p.nukeEnergyAcc_J += energy_J;
+    p.nukeImpulseAcc_Ns += impulse_Ns;
+
+    // 沉积层厚 = min(λ, 甲片厚)；气化质量 = min(可气化上限, 能量能气化的量)
+    const float A     = std::max(p.length * 1.f, 1e-6f);   // 甲片受照面积 = 长 × 1m
+    const float d     = std::min(kNukeLambda_m, p.originalThickness_m);
+    const float e_vap = (s->eVapor > 0.f) ? s->eVapor : 1.f;
+    const float mMax  = s->density * A * d;
+    const float m     = std::min(mMax, p.nukeEnergyAcc_J / e_vap);
+    const float eKin  = std::max(0.f, p.nukeEnergyAcc_J - m * e_vap);
+    const float v     = (m > 0.f) ? std::sqrt(2.f * eKin / m) : 0.f;
+    const float I_tot = m * v + p.nukeImpulseAcc_Ns;
+
+    // 阈值：单位面积冲量 i ≥ k·h_eff·√(ρσ) → 整片粉碎
+    const float i     = I_tot / A;
+    const float h_eff = p.originalThickness_m * (1.f - p.DestroyedRatio());
+    const float sigma = (s->hardness_Pa > 0.f) ? s->hardness_Pa : 1.f;
+    const float i_cr  = kNukeImpulseK * h_eff * std::sqrt(s->density * sigma);
+    if (i >= i_cr) CrumplePlate(plateIdx);
+}
+
+void ArmorSystem::FlushNukeImpulse() {
+    for (auto& p : m_plates) {
+        if (p.nukeImpulseAcc_Ns > 0.f && onImpulse)
+            onImpulse(p.nukeNormal * p.nukeImpulseAcc_Ns, p.nukeHitPoint);
+        p.nukeEnergyAcc_J   = 0.f;
+        p.nukeImpulseAcc_Ns = 0.f;
     }
 }
 
