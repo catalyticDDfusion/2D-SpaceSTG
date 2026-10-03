@@ -48,8 +48,8 @@ const std::vector<LevelDef> &allLevels() {
             "武器操作", // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_target", sf::Vector2f(2000.f, 400.f), sf::Vector2f(0.f, 0.f),
-                 0.f}, // 玩家(800,400) + 旧偏移 (4000,   0)
+                {"enemy_target", sf::Vector2f(1000.f, 400.f), sf::Vector2f(0.f, 0.f),
+                 0.f}, // 玩家(800,400) + 旧偏移 (200,   0)
             },
             {
                 // track 1：教学步骤（占位内容，按需增删）

@@ -85,6 +85,7 @@ struct BlockInfo {
     float frontErosion_m = 0.f;
     float backErosion_m  = 0.f;
     bool  destroyed = false;
+    float temperature = 293.f;   // 块级温度 (K)
 
     // 剩余厚度 = 原始板厚 − 两面累计扣除 (总厚度 − 两侧)
     float remaining_m(float originalThickness) const {
@@ -124,6 +125,7 @@ struct ArmorPlate {
     float        nukeImpulseAcc_Ns = 0.f;   // 本 tick 累计冲量 (N·s，标量，方向 = 受照面法向)
     sf::Vector2f nukeNormal{1.f, 0.f};      // 冲量方向 = 背离爆心（沿射线传播方向；推船方向）
     sf::Vector2f nukeHitPoint{};            // 作用点（最新命中点，世界系；角冲量力臂）
+    float        maxTemperature = 293.f;    // 甲片最高块温（渲染黑体色用，UpdateThermal 维护）
 
     // ── destroyed 块占比 (0..1): 提取供 IsDestroyed / GetPlateColor / 模块阈值共用 ──
     //   O(1)：读缓存计数，不再遍历 blocks（见 destroyedBlocks 注释）
@@ -136,6 +138,21 @@ struct ArmorPlate {
     //   (与旧 `n > blocks*3/4` 逐位等价)
     bool IsDestroyed() const {
         return DestroyedRatio() > 0.75f;
+    }
+
+    // 命中点 → 甲块索引（供块级温度/剥蚀定位）
+    int GetBlockIndexAt(sf::Vector2f localPoint) const {
+        if (blocks.empty()) return -1;
+        sf::Vector2f segDir = localB - localA;
+        float segLen2 = segDir.x * segDir.x + segDir.y * segDir.y;
+        if (segLen2 < 1e-12f) return 0;
+        float tHit = ((localPoint.x - localA.x) * segDir.x +
+                      (localPoint.y - localA.y) * segDir.y) / segLen2;
+        float hitDist = std::clamp(tHit, 0.f, 1.f) * length;
+        int idx = static_cast<int>(std::floor(hitDist / blockWidth_m));
+        if (idx < 0) idx = 0;
+        if (idx >= static_cast<int>(blocks.size())) idx = static_cast<int>(blocks.size()) - 1;
+        return idx;
     }
 
     // ── 查询命中点处甲块当前剩余厚度 = 原始板厚 − 正/背面扣除 (来自 addon/new.cpp 的 getBlockThickness) ──

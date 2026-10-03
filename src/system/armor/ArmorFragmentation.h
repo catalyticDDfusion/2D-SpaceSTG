@@ -52,6 +52,9 @@ struct Output {
     // 等离子体
     float plasmaEnergy_J   = 0.f;
     float plasmaImpulse_Ns = 0.f;
+
+    // 撞击沉积热 (进甲片块级温度)
+    float heat_J = 0.f;
 };
 
 /// 从撞击参数计算完整的破片/崩落/等离子体产出

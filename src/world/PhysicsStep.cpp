@@ -119,6 +119,11 @@ void PhysicsStep::step(BattleWorld& world,
         for (const auto& d : impingement.data())
             m_exhaustOccluders.push_back(ExhaustOccluder{d.enemyCenter, d.sigma_enemy});
     }
+
+    // 块级温度散热 + 气化冲量帧末统一结算（核爆射线 + 撞击积累的一起）。
+    for (auto& e : world.enemies) { e.armor.UpdateThermal(dt); e.armor.FlushNukeImpulse(); }
+    if (world.player) { world.player->armor.UpdateThermal(dt); world.player->armor.FlushNukeImpulse(); }
+    for (auto& m : world.missiles) { m.getArmor().UpdateThermal(dt); m.getArmor().FlushNukeImpulse(); }
 }
 
 // ============================================================

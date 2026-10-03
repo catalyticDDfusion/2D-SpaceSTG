@@ -104,43 +104,47 @@ static void computeSpall(const Input& in, float craterRadius,
 static void computeEjecta(const Input& in, float craterDepth, float craterRadius,
                           bool penetrated, Output& out) {
     const auto* s = in.material;
-    if (!s) return;
+    if (!s || s->density <= 0.f || s->soundSpeed_mps <= 0.f) return;
 
-    // 1. 挖去抛物线状体积 (截断于板厚)
+    // 弹坑体积（截断于板厚）与质量
     float tEff = std::min(craterDepth, in.plateThickness_m);
     float vCrater = Const::PI * craterRadius * craterRadius
                   * (tEff - tEff * tEff / (2.f * craterDepth));
     float mCrater = vCrater * s->density;
 
-    // 2. 撞击放能, 扣除 crater 形成功
+    // 撞击能 − 成坑功 = 可用能
     float eImpact = 0.5f * in.projDensity_kgpm3 * Const::PI
                   * in.projRadius_m * in.projRadius_m
                   * in.projLength_m * in.impactSpeed_mps * in.impactSpeed_mps;
-    float eCrater = s->hardness_Pa * vCrater;
-    float eAvail  = eImpact - eCrater;
-    if (eAvail < 0.f) eAvail = 0.f;
+    float eAvail = std::max(0.f, eImpact - s->hardness_Pa * vCrater);
 
-    // 3. 蒸发量 (最多 50% 可用能, 且80% 等离子质量上限)
-    float eVaporRatio = std::clamp(in.impactSpeed_mps / s->soundSpeed_mps - 0.5f, 0.f, 0.5f);
-    float mVapor = (s->eVapor > 0.f)
-        ? std::min(eVaporRatio * eAvail / s->eVapor, 0.8f * mCrater) : 0.f;
+    // 份额随归一速度 u ∈ [0,1]（0.5c→0，2c→1）：气体 0→80%，热(占剩余) 50%→20%
+    float u = std::clamp((in.impactSpeed_mps / s->soundSpeed_mps - 0.5f) / 1.5f, 0.f, 1.f);
+    float fGas  = 0.8f * u;
+    float fHeat = (0.5f - 0.3f * u) * (1.f - fGas);
+    float fFrag = 1.f - fGas - fHeat;
 
-    // 4. 固体剩余质量
-    float mSolid = mCrater - mVapor;
-    float mEff   = (mCrater > 0.f) ? mCrater : 1.f;
+    float eGas  = fGas  * eAvail;
+    float eHeat = fHeat * eAvail;
+    float eFrag = fFrag * eAvail;
 
-    // 5. 平均喷射速度
-    float vAvg = std::sqrt(2.f * eVaporRatio * eAvail / mEff);
+    // 气化质量：能量能气化的量，上限 80% 坑料；多余能量升温（进速度）
+    float eVapor = (s->eVapor > 0.f) ? s->eVapor : 1.f;
+    float mGas  = std::min(eGas / eVapor, 0.8f * mCrater);
+    float mFrag = std::max(0.f, mCrater - mGas);
 
-    // 6. 破片中位质量 (Grady-Kipp)
+    float vBoil = (s->vaporSpeed_mps > 0.f) ? s->vaporSpeed_mps : 1000.f;
+    float vGas  = (mGas > 0.f)
+        ? std::sqrt(vBoil * vBoil + 2.f * std::max(0.f, eGas - mGas * eVapor) / mGas) : 0.f;
+    float vFrag = (mFrag > 0.f) ? std::sqrt(2.f * eFrag / mFrag) : 0.f;
+
+    // 宏观破片（Grady-Kipp）
     float lChar = craterRadius * (1.f - s->brittleness);
     lChar = std::clamp(lChar, 0.001f, craterRadius);
     float mMedian = s->density * lChar * lChar * lChar;
-    // ★ 特征碎片质量 < MIN_FRAG_MASS_KG(0.5g)、或可用质量不足一枚 → 不喷破片
-    int   nFrag   = (mMedian >= MIN_FRAG_MASS_KG && mSolid > mMedian)
-                  ? static_cast<int>(std::round(mSolid / mMedian)) : 0;
+    int nFrag = (mMedian >= MIN_FRAG_MASS_KG && mFrag > mMedian)
+              ? static_cast<int>(std::round(mFrag / mMedian)) : 0;
 
-    // 7. 前向 / 后向分配 (穿透才有后向)
     if (penetrated) {
         out.ejectaCountForward  = nFrag / 4;
         out.ejectaCountBackward = nFrag - nFrag / 4;
@@ -150,17 +154,17 @@ static void computeEjecta(const Input& in, float craterDepth, float craterRadius
     }
 
     out.ejectaMedianMass_kg   = mMedian;
-    out.ejectaVelocity_mps    = vAvg;
+    out.ejectaVelocity_mps    = vFrag;
     out.ejectaAngleForward_rad = std::atan2(craterRadius, craterDepth);
     out.ejectaAngleBackward_rad = std::min(Const::PI / 3.f,
-        vAvg / std::max(s->soundSpeed_mps, 1.f));
-    out.totalEjectaMass_kg    = mSolid;
+        vFrag / std::max(s->soundSpeed_mps, 1.f));
+    out.totalEjectaMass_kg    = mFrag;
 
-    // 8. 等离子体
-    out.plasmaEnergy_J   = mVapor * s->eVapor;
-    out.plasmaImpulse_Ns = mVapor * vAvg;
+    out.plasmaEnergy_J   = mGas * eVapor;   // 气化潜热
+    out.plasmaImpulse_Ns = mGas * vGas;     // 气化冲量（沸点均速 + 多余能量升温）
+    out.heat_J           = eHeat;
 
-    // 9. 弹丸残余出射长度 (面密度对消 + 速度修正)
+    // 弹丸残余出射长度（面密度对消 + 速度修正）
     {
         float velCorr   = std::max(1.0f, 2.0f * in.impactSpeed_mps / s->soundSpeed_mps);
         float arealProj = in.projLength_m * in.projDensity_kgpm3;

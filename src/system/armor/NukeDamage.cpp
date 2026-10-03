@@ -163,8 +163,6 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
 
         // 甲片损伤结算：模块失能判定（幂等）
         armor->FlushFrameImpulse();
-        // 核爆冲量传出到船体（每甲片一次）+ 清零累计器
-        armor->FlushNukeImpulse();
     }
 }
 

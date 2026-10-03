@@ -89,6 +89,13 @@ public:
     //   ★ 反射舰(IsReflective)：不沉积能量（无气化），只吃自带冲量。
     void DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
                      sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint);
+    // 撞击：气化冲量(已算好) + 沉积热直接累计，不重算气化。
+    void AddNukeImpulse(int plateIdx, float impulse_Ns, float heat_J,
+                        sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint);
+    // 沉积热 → 命中块升温（块级温度）
+    void AddImpactHeat(int plateIdx, sf::Vector2f worldHitPoint, float heat_J);
+    // 每帧：块级辐射散热(单面) + 熔点失效
+    void UpdateThermal(float dt);
     // 结算：遍历甲片传出累计冲量(每甲片一次) + 清零；核爆末尾每目标调一次。
     void FlushNukeImpulse();
     bool IsReflective() const { return m_reflective; }
@@ -149,6 +156,8 @@ private:
     sf::Transform getInverseTransform() const;
     sf::Color GetPlateColor(const ArmorPlate& plate) const;
     void OnPlateDestroyed(int plateId);
+    sf::Vector2f NukeNormal(const ArmorPlate& p, sf::Vector2f rayDir) const;
+    bool NukeOverThreshold(int plateIdx, float extraImpulse) const;
 
     // 通用: 构造甲片物理参数
     void InitPlate(ArmorPlate& p, const Material* mat, float thickness);

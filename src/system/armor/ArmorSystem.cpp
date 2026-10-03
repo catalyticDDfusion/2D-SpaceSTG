@@ -12,6 +12,12 @@
 //   适用范围 = 所有走 AccumulateDamage 的热辐射伤害（核弹射线 / 尾焰射线）。
 static constexpr float kReflectiveTransmit = 0.0f;   // 反射舰 = 100% 辐射免疫（原 1% 透过）
 
+// 块级温度
+static constexpr float kAmbientTemp      = 293.f;    // 环境温度 (K)
+static constexpr float kAmbientTemp4     = kAmbientTemp * kAmbientTemp * kAmbientTemp * kAmbientTemp;
+static constexpr float kStefanBoltzmann  = 5.67e-8f; // σ (W/(m²·K⁴))
+static constexpr float kEmissivity       = 1.0f;     // 黑体
+
 // ── 核爆气化冲量（X 射线烧蚀）──
 static constexpr float kNukeLambda_m = 0.02f;   // 硬 X 沉积层厚（半衰减距离，20 mm）
 static constexpr float kNukeImpulseK = 1.0f;    // 冲量阈值单旋钮：i_cr = k·h·√(ρσ)（待标定）
@@ -546,44 +552,76 @@ void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
     if (p.IsDestroyed() || p.blocks.empty()) return;
-
     const Material* s = p.material;
     if (!s || s->density <= 0.f) return;
 
-    // 受照面法向（朝爆心一侧）：垂线取号与 ApplyImpact 同约定 (ey,-ex)，+n = front 侧。
-    sf::Vector2f edge = p.localB - p.localA;
-    sf::Vector2f nl(edge.y, -edge.x);
-    float nlLen = std::sqrt(nl.x * nl.x + nl.y * nl.y);
-    if (!(nlLen > 1e-6f)) return;
-    nl /= nlLen;
-    sf::Vector2f worldN = LocalToWorld(nl) - LocalToWorld(sf::Vector2f(0.f, 0.f));
-    // ★ 冲量方向 = 气化反冲 = 【背离爆心】（沿射线传播方向）：
-    //   烧蚀面朝爆心、喷发朝爆心 → 剩余甲片被推向背离爆心一侧。
-    //   取与射线方向【同侧】的那支法向（弹头自带冲量也是向外推，同向）。
-    if (worldN.x * rayDirWorld.x + worldN.y * rayDirWorld.y < 0.f) worldN = -worldN;
-
-    p.nukeNormal   = worldN;
+    p.nukeNormal   = NukeNormal(p, rayDirWorld);
     p.nukeHitPoint = worldHitPoint;
-    // ★ 反射舰 = 100% 辐射免疫：不沉积能量（无气化），只吃自带冲量。
-    if (!m_reflective) p.nukeEnergyAcc_J += energy_J;
+    if (!m_reflective) p.nukeEnergyAcc_J += energy_J;   // 反射舰 100% 辐射免疫
     p.nukeImpulseAcc_Ns += impulse_Ns;
 
-    // 沉积层厚 = min(λ, 甲片厚)；气化质量 = min(可气化上限, 能量能气化的量)
-    const float A     = std::max(p.length * 1.f, 1e-6f);   // 甲片受照面积 = 长 × 1m
+    // 气化冲量（由累计能量现算，不累进）
+    const float A     = std::max(p.length * 1.f, 1e-6f);
     const float d     = std::min(kNukeLambda_m, p.originalThickness_m);
     const float e_vap = (s->eVapor > 0.f) ? s->eVapor : 1.f;
-    const float mMax  = s->density * A * d;
-    const float m     = std::min(mMax, p.nukeEnergyAcc_J / e_vap);
-    const float eKin  = std::max(0.f, p.nukeEnergyAcc_J - m * e_vap);
-    const float v     = (m > 0.f) ? std::sqrt(2.f * eKin / m) : 0.f;
-    const float I_tot = m * v + p.nukeImpulseAcc_Ns;
+    const float m     = std::min(s->density * A * d, p.nukeEnergyAcc_J / e_vap);
+    const float v     = (m > 0.f)
+        ? std::sqrt(2.f * std::max(0.f, p.nukeEnergyAcc_J - m * e_vap) / m) : 0.f;
 
-    // 阈值：单位面积冲量 i ≥ k·h_eff·√(ρσ) → 整片粉碎
-    const float i     = I_tot / A;
+    if (NukeOverThreshold(plateIdx, m * v)) CrumplePlate(plateIdx);
+}
+
+void ArmorSystem::AddNukeImpulse(int plateIdx, float impulse_Ns, float heat_J,
+                                 sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint) {
+    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
+    auto& p = m_plates[plateIdx];
+    if (p.IsDestroyed() || p.blocks.empty()) return;
+
+    p.nukeNormal   = NukeNormal(p, rayDirWorld);
+    p.nukeHitPoint = worldHitPoint;
+    p.nukeImpulseAcc_Ns += impulse_Ns;
+
+    AddImpactHeat(plateIdx, worldHitPoint, heat_J);
+
+    if (NukeOverThreshold(plateIdx, 0.f)) CrumplePlate(plateIdx);
+}
+
+void ArmorSystem::AddImpactHeat(int plateIdx, sf::Vector2f worldHitPoint, float heat_J) {
+    if (heat_J <= 0.f || plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
+    auto& p = m_plates[plateIdx];
+    if (p.blocks.empty()) return;
+    const Material* s = p.material;
+    if (!s || s->density <= 0.f) return;
+    int bi = p.GetBlockIndexAt(WorldToLocal(worldHitPoint));
+    if (bi < 0 || bi >= static_cast<int>(p.blocks.size())) return;
+    auto& blk = p.blocks[bi];
+    if (blk.destroyed) return;
+    float c = (s->specificHeat > 0.f) ? s->specificHeat : 450.f;
+    float mBlk = s->density * (p.blockWidth_m * 1.f) * p.originalThickness_m;
+    blk.temperature += heat_J / (mBlk * c);
+}
+
+sf::Vector2f ArmorSystem::NukeNormal(const ArmorPlate& p, sf::Vector2f rayDir) const {
+    sf::Vector2f edge = p.localB - p.localA;
+    sf::Vector2f nl(edge.y, -edge.x);
+    float len = std::sqrt(nl.x * nl.x + nl.y * nl.y);
+    if (!(len > 1e-6f)) return -rayDir;
+    nl /= len;
+    sf::Vector2f wn = LocalToWorld(nl) - LocalToWorld(sf::Vector2f(0.f, 0.f));
+    if (wn.x * rayDir.x + wn.y * rayDir.y < 0.f) wn = -wn;
+    return wn;
+}
+
+bool ArmorSystem::NukeOverThreshold(int plateIdx, float extraImpulse) const {
+    const auto& p = m_plates[plateIdx];
+    if (p.IsDestroyed()) return false;
+    const Material* s = p.material;
+    if (!s || s->density <= 0.f) return false;
+    const float A     = std::max(p.length * 1.f, 1e-6f);
+    const float i     = (p.nukeImpulseAcc_Ns + extraImpulse) / A;
     const float h_eff = p.originalThickness_m * (1.f - p.DestroyedRatio());
     const float sigma = (s->hardness_Pa > 0.f) ? s->hardness_Pa : 1.f;
-    const float i_cr  = kNukeImpulseK * h_eff * std::sqrt(s->density * sigma);
-    if (i >= i_cr) CrumplePlate(plateIdx);
+    return i >= kNukeImpulseK * h_eff * std::sqrt(s->density * sigma);
 }
 
 void ArmorSystem::FlushNukeImpulse() {
@@ -592,6 +630,44 @@ void ArmorSystem::FlushNukeImpulse() {
             onImpulse(p.nukeNormal * p.nukeImpulseAcc_Ns, p.nukeHitPoint);
         p.nukeEnergyAcc_J   = 0.f;
         p.nukeImpulseAcc_Ns = 0.f;
+    }
+}
+
+void ArmorSystem::UpdateThermal(float dt) {
+    if (dt <= 0.f) return;
+    for (int pi = 0; pi < static_cast<int>(m_plates.size()); ++pi) {
+        auto& p = m_plates[pi];
+        if (p.blocks.empty()) continue;
+        const Material* s = p.material;
+        if (!s || s->density <= 0.f) continue;
+        const float c     = (s->specificHeat > 0.f) ? s->specificHeat : 450.f;
+        const float meltT = (s->meltTemp > 0.f) ? s->meltTemp : 1e9f;
+        const float mBlk  = s->density * (p.blockWidth_m * 1.f) * p.originalThickness_m;
+        const float A     = p.blockWidth_m * 1.f;   // 单面散热面积
+
+        float maxT = kAmbientTemp;
+        bool  melted = false;
+        for (auto& blk : p.blocks) {
+            if (blk.destroyed) continue;
+            if (blk.temperature > kAmbientTemp) {
+                float T2 = blk.temperature * blk.temperature;
+                float T4 = T2 * T2;
+                blk.temperature -= kEmissivity * kStefanBoltzmann * (T4 - kAmbientTemp4)
+                                 * A * dt / (mBlk * c);
+                if (blk.temperature < kAmbientTemp) blk.temperature = kAmbientTemp;
+            } else {
+                blk.temperature = kAmbientTemp;
+            }
+            if (blk.temperature >= meltT) {
+                blk.destroyed = true;
+                ++p.destroyedBlocks;
+                melted = true;
+            }
+            if (blk.temperature > maxT) maxT = blk.temperature;
+        }
+        p.maxTemperature = maxT;
+        if (melted && p.moduleId >= 0 && IsPlateFatalToModule(pi))
+            OnPlateDestroyed(pi);
     }
 }
 
@@ -608,29 +684,36 @@ sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
 
     // ── 甲块损伤率着色 (blockRatio 0→1: 亮色→暗色) ──
     float blockRatio = plate.DestroyedRatio();
-
     float f = 1.0f - 0.65f * blockRatio;
+
+    sf::Color c;
     if (blockRatio > 0.5f) {
-        return sf::Color(
-            static_cast<uint8_t>(255.f * f),
-            static_cast<uint8_t>(60.f * f),
-            static_cast<uint8_t>(60.f * f));
+        c = sf::Color(static_cast<uint8_t>(255.f * f),
+                      static_cast<uint8_t>(60.f * f),
+                      static_cast<uint8_t>(60.f * f));
     } else if (blockRatio > 0.f) {
-        return sf::Color(
-            static_cast<uint8_t>(255.f * f),
-            static_cast<uint8_t>(220.f * f),
-            static_cast<uint8_t>(60.f * f));
+        c = sf::Color(static_cast<uint8_t>(255.f * f),
+                      static_cast<uint8_t>(220.f * f),
+                      static_cast<uint8_t>(60.f * f));
+    } else if (plate.moduleId >= 0) {
+        c = sf::Color(static_cast<uint8_t>(base.r * f),
+                      static_cast<uint8_t>(base.g * f),
+                      static_cast<uint8_t>(base.b * f), base.a);
+    } else {
+        c = sf::Color(200, 200, 200);
     }
 
-    if (plate.moduleId >= 0) {
-        return sf::Color(
-            static_cast<uint8_t>(base.r * f),
-            static_cast<uint8_t>(base.g * f),
-            static_cast<uint8_t>(base.b * f), base.a);
+    // ── 黑体色叠加（强度 alpha = 温度/15 线性；色相 700K 起红 → 1800K 近白）──
+    float a = std::clamp(plate.maxTemperature / 15.f, 0.f, 255.f) / 255.f;
+    if (a > 0.f) {
+        float ht  = std::clamp((plate.maxTemperature - 700.f) / 1100.f, 0.f, 1.f);
+        float bbG = 255.f * ht;
+        float bbB = 255.f * std::max(0.f, ht - 0.5f) * 2.f;
+        c.r = static_cast<uint8_t>(c.r * (1.f - a) + 255.f * a);
+        c.g = static_cast<uint8_t>(c.g * (1.f - a) + bbG * a);
+        c.b = static_cast<uint8_t>(c.b * (1.f - a) + bbB * a);
     }
-    if (blockRatio < 0.33f)          return sf::Color(200, 200, 200);
-    else if (blockRatio < 0.66f)     return sf::Color::Yellow;
-    else                              return sf::Color::Red;
+    return c;
 }
 
 void ArmorSystem::Draw(sf::RenderWindow& window) const {

@@ -20,6 +20,9 @@ struct Material {
     float soundSpeed_mps;    // 材料声速 (m/s)
     float SF;                // crater 形状因子 depth/radius
     float eVapor;            // 蒸发能 (J/kg), 0=不蒸发
+    float vaporSpeed_mps;    // 气化热均速 (沸点理想气体, 气化冲量用)
+    float specificHeat;      // 比热容 (J/(kg·K), 块级温度用)
+    float meltTemp;          // 熔点/失效温度 (K)
 
     // ── 热属性 (伤害结算) ──
     float eFail;             // 结构失效能 (MJ/kg), 用于热剥蚀
@@ -40,6 +43,7 @@ namespace Materials {
     inline constexpr Material STEEL{
         "Steel",
         7800.f, 1.5e9f, 0.5f, 0.2f, 5100.f, 0.60f, 8.0e6f,
+        1000.f, 450.f, 1700.f,
         1.2f
     };
 
@@ -47,6 +51,7 @@ namespace Materials {
     inline constexpr Material TUNGSTEN{
         "Tungsten",
         19300.f, 1.2e9f, 0.3f, 0.2f, 5220.f, 0.60f, 4.2e6f,
+        800.f, 134.f, 3695.f,
         0.9f
     };
 
@@ -54,6 +59,7 @@ namespace Materials {
     inline constexpr Material ALUMINUM{
         "Aluminum",
         2700.f, 0.5e9f, 0.6f, 0.2f, 5100.f, 0.60f, 1.1e7f,
+        1500.f, 900.f, 933.f,
         1.5f
     };
 
@@ -61,6 +67,7 @@ namespace Materials {
     inline constexpr Material TITANIUM{
         "Titanium",
         4500.f, 0.9e9f, 0.4f, 0.2f, 6100.f, 0.60f, 7.0e6f,
+        1250.f, 520.f, 1941.f,
         1.8f
     };
 

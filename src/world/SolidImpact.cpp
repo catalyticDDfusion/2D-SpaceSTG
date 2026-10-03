@@ -153,6 +153,11 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
                        result.spallAngle_rad,
                        hi.incomingDir, FRAG_NEUTRAL_OWNER);
         }
+
+        // 撞击气化冲量（帧末与核爆一起结算）+ 沉积热（进块级温度）
+        float iAcc = result.plasmaImpulse_Ns * (result.penetrated ? 0.1f : 0.5f);
+        hi.armor->AddNukeImpulse(hi.plateIndex, iAcc, result.heat_J,
+                                 hi.incomingDir, hi.worldPoint);
     }
 }
 
