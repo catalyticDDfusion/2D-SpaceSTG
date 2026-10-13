@@ -18,27 +18,27 @@ forceNoRadar = false
 forceNoECM = false
 reflective = REF_on
 [layer]
-material = Steel
+material = Aluminum
 thickness = 0.02
 [layer.section]
 yStart = -25
 yEnd = -25
 wStart = 0
-wEnd = 7
+wEnd = 6.5
 [layer.section]
 yStart = -25
 yEnd = -10
-wStart = 7
-wEnd = 10
+wStart = 6.5
+wEnd = 10.5
 [layer.section]
 yStart = -10
 yEnd = 12
-wStart = 10
-wEnd = 10
+wStart = 10.5
+wEnd = 10.5
 [layer.section]
 yStart = 12
 yEnd = 17
-wStart = 10
+wStart = 10.5
 wEnd = 13
 [layer.section]
 yStart = 17
@@ -51,8 +51,8 @@ yEnd = 34
 wStart = 13
 wEnd = 9
 [layer]
-material = Steel
-thickness = 0.1
+material = CC_composite
+thickness = 0.25
 [layer.section]
 yStart = -24
 yEnd = -24
@@ -62,40 +62,55 @@ wEnd = 5.5
 yStart = -24
 yEnd = -9
 wStart = 5.5
-wEnd = 8
+wEnd = 9
 [layer.section]
 yStart = -9
-yEnd = 11
-wStart = 8
-wEnd = 8
+yEnd = 12
+wStart = 9
+wEnd = 9
 [layer.section]
-yStart = 11
+yStart = 12
 yEnd = 17
-wStart = 8
-wEnd = 11
+wStart = 9
+wEnd = 11.5
 [layer.section]
 yStart = 17
-yEnd = 26
-wStart = 11
-wEnd = 11
+yEnd = 27
+wStart = 11.5
+wEnd = 11.5
 [layer.section]
-yStart = 26
-yEnd = 33
-wStart = 11
+yStart = 27
+yEnd = 34
+wStart = 11.5
 wEnd = 7
 [layer]
-material = Steel
-thickness = 0.05
+material = UHMWPE
+thickness = 0.1
 [layer.section]
-yStart = -12
+yStart = -18
+yEnd = -18
+wStart = 6
+wEnd = 6
+[layer.section]
+yStart = -18
 yEnd = -10
 wStart = 6
-wEnd = 7.2
+wEnd = 7.6
 [layer.section]
 yStart = -10
-yEnd = 20
-wStart = 7.2
-wEnd = 7.2
+yEnd = 12
+wStart = 7.6
+wEnd = 7.6
+[layer.section]
+yStart = 12
+yEnd = 17
+wStart = 7.6
+wEnd = 10
+[layer.section]
+yStart = 17
+yEnd = 27
+wStart = 10
+wEnd = 10
 [mount]
 module = "gun_main_nuke_pPR"
 cx = 0
@@ -128,12 +143,12 @@ ammo = -1
 [mount]
 module = "hull_crew_pPR"
 cx = 0
-cy = -16
+cy = -14.5
 rotation = 0
 [mount]
 module = "tank_deut_pPR"
 cx = 0
-cy = 16
+cy = 14.5
 rotation = 0
 hw = 1
 hh = 3
@@ -149,12 +164,12 @@ rack = 3
 [mount]
 module = "engine_fusion_pPR"
 cx = 0
-cy = 25
+cy = 24
 rotation = 0
 [mount]
 module = "nozzle_pPR"
 cx = 0
-cy = 32
+cy = 31
 rotation = 0
 [mount]
 module = "mag_interceptor_pPR"

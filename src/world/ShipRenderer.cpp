@@ -32,6 +32,8 @@ sf::Color materialColor(const Material* m) {
     if (m == &Materials::TUNGSTEN) return ShipPalette::tungsten;
     if (m == &Materials::ALUMINUM) return ShipPalette::aluminum;
     if (m == &Materials::TITANIUM) return ShipPalette::titanium;
+    if (m == &Materials::CC_COMPOSITE) return ShipPalette::ccComposite;
+    if (m == &Materials::UHMWPE)   return ShipPalette::uhmwpe;
     return ShipPalette::materialFallback;
 }
 

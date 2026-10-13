@@ -106,6 +106,42 @@ private:
     bool hovered = false;
 };
 
+// 通用下拉：按钮 + 弹出选项菜单（打开态吃掉输入；菜单需最后绘制）。
+//   选项由外部在打开前 setOptions() 刷新，静态/运行时来源均可。
+class Dropdown {
+public:
+    void setPosition(const sf::Vector2f& pos);      // 按钮左上角
+    void setSize(const sf::Vector2f& size);
+    void setOptions(std::vector<std::string> opts);
+    void setIndex(int i);                           // 当前选中下标
+    int  index() const { return m_index; }
+    void setOnPick(std::function<void(int)> cb) { m_onPick = std::move(cb); }
+
+    bool isOpen() const { return m_open; }
+    void close() { m_open = false; }
+
+    bool handleEvent(const sf::Event& event, const sf::RenderWindow& window);  // true = 消费
+    void render(sf::RenderWindow& window);       // 按钮（随行绘制）
+    void renderMenu(sf::RenderWindow& window);   // 菜单（置顶，最后调用）
+
+private:
+    sf::FloatRect btnRect() const;
+    sf::FloatRect menuRect() const;
+    int  itemAt(sf::Vector2f p) const;
+    void refreshLabel();
+
+    std::vector<std::string> m_opts;
+    int          m_index = 0;
+    bool         m_open  = false;
+    int          m_hover = -1;
+    sf::Vector2f m_pos{0.f, 0.f};
+    sf::Vector2f m_size{120.f, 20.f};
+    sf::RectangleShape m_bg;
+    TextRender   m_label;
+    TextRender   m_itemLabel;
+    std::function<void(int)> m_onPick;
+};
+
 class slider {
 private:
     float minValue;

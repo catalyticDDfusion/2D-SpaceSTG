@@ -50,7 +50,7 @@ static void computeCraterFluid(const Input& in, float& depth, float& radius) {
 static void computeSpall(const Input& in, float craterRadius,
                          float remainingThickness_m, Output& out) {
     const auto* s = in.material;
-    if (!s || remainingThickness_m <= 0.f) return;
+    if (!s || s->noSpall || remainingThickness_m <= 0.f) return;
 
     // 1. 背板质点速度: 冲击波指数衰减
     float decayLen = (in.projLength_m > 1e-6f) ? in.projLength_m : 1e-6f;

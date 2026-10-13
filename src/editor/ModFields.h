@@ -56,11 +56,9 @@ struct ModFieldKey {
     int      extra  = -1;   // 弹药槽下标等
 };
 
-// ── 枚举序表（单一来源：editor 下拉 + 显示共用；与 ShipConfigIO 枚举值序一致）──
-namespace ModEnumTables {
-// 材料（顺序须与 ShipConfigIO / Material.h 一致）
-inline constexpr const char* kMaterialNames[] = { "Steel", "Tungsten", "Aluminum", "Titanium" };
-}
+// ── 材料表访问（单一来源 = ModFields.cpp 的 kMaterials[]）──
+int materialCount();
+const Material* materialAt(int idx);
 
 // ── 文档访问 / 字符串池 ──
 ShipModule* modAt(ShipConfigIO::ShipDocument& doc, int mi);

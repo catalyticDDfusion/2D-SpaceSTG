@@ -21,6 +21,8 @@ namespace ShipPalette {
     inline constexpr sf::Color tungsten(96, 100, 118);         // 深蓝灰
     inline constexpr sf::Color aluminum(186, 192, 204);        // 亮银
     inline constexpr sf::Color titanium(176, 166, 150);        // 暖钛灰
+    inline constexpr sf::Color ccComposite(74, 76, 80);        // 深碳灰
+    inline constexpr sf::Color uhmwpe(206, 208, 202);          // 浅米白
     inline constexpr sf::Color materialFallback(150, 150, 160);
 
     // ── 高亮（编辑器选中层/模块）— ShipRenderer::highlightColor 唯一真源 ──

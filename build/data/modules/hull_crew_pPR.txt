@@ -1,12 +1,12 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 6
+version = 8
 [module]
 id = "hull_crew_pPR"
 name = "hull_crew_pPR"
 role = Hull
 shape = Rect
-hw = 3
-hh = 4
+hw = 2.5
+hh = 3
 bottomHW = 0
 material = Titanium
 thickness = 0.08

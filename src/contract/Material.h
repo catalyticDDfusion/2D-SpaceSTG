@@ -26,6 +26,8 @@ struct Material {
 
     // ── 热属性 (伤害结算) ──
     float eFail;             // 结构失效能 (MJ/kg), 用于热剥蚀
+
+    bool  noSpall = false;   // true = 完全不崩落 (不产生 spall)
 };
 
 // ============================================================
@@ -69,6 +71,24 @@ namespace Materials {
         4500.f, 0.9e9f, 0.4f, 0.2f, 6100.f, 0.60f, 7.0e6f,
         1250.f, 520.f, 1941.f,
         1.8f
+    };
+
+    // 增强碳碳 (Carbon-Carbon composite)：耐高温、升华能大
+    // 2026-10-13 改良为 CC-UHMWPE 复合：掺聚乙烯韧性基体 ⇒ 脆度大降、压缩强度与比热提高，
+    // 不再是"一碰就成粉尘"；代价是熔点随基体下调（仍远高于金属）。
+    inline constexpr Material CC_COMPOSITE{
+        "CC_composite",
+        1800.f, 4.0e8f, 0.20f, 0.2f, 4800.f, 0.60f, 2.4e7f,
+        2600.f, 1300.f, 3400.f,
+        5.0f, false
+    };
+
+    // 超高分子量聚乙烯纤维：韧性极高、完全不崩落
+    inline constexpr Material UHMWPE{
+        "UHMWPE",
+        970.f, 3.0e8f, 0.05f, 0.2f, 2500.f, 0.60f, 2.0e6f,
+        700.f, 1900.f, 600.f,
+        0.5f, true
     };
 
 } // namespace Materials

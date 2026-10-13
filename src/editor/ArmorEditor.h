@@ -28,6 +28,8 @@ struct FieldKey {
 };
 struct RowInput {
     TextInput box;
+    Dropdown  drop;          // 仅 FieldKind::LayerMaterial 行使用
+    bool      useDrop = false;
     FieldKey  key;
 };
 

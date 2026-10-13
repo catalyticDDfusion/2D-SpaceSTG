@@ -1,5 +1,6 @@
 #include "ArmorEditor.h"
 #include "EditorLayout.h"
+#include "ModFields.h"   // materialCount / materialAt（材料下拉单选项）
 #include "../core/Utility.h"
 #include "../shipyard/ValueParse.h"
 #include "../world/ShipRenderer.h"
@@ -12,7 +13,7 @@ namespace {
 
 // 层行列位（相对 kPanelX）：[删层][材料][厚度]
 constexpr float kLDelW = 50.f;
-constexpr float kLMatX = kPanelX + kLDelW + 6.f;  constexpr float kLMatW = 60.f;
+constexpr float kLMatX = kPanelX + kLDelW + 6.f;  constexpr float kLMatW = 80.f;
 constexpr float kLThkX = kLMatX + kLMatW + 6.f;   constexpr float kLThkW = 60.f;
 
 // 段行列位（缩进）：[删点][yStart][yEnd][wStart][wEnd]  （段数程序推导，不编辑）
@@ -183,14 +184,29 @@ void ArmorEditor::refreshReflectBtn() {
 void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
     RowInput r;
     r.key = key;
-    r.box.setBorderThickness(1.f);
-    r.box.setBorderColor(sf::Color(100, 120, 150, 0));   // 透明：不画边框
-    r.box.setFillColor(sf::Color(14, 18, 28, 0));        // 透明：不画填充
-    r.box.setTextColor(sf::Color(225, 230, 240, 255));
-    r.box.setText(text);
-    r.box.setSize(sf::Vector2f(48.f, kBoxH));   // 实际尺寸/位置在 layoutArmorEditor 按 key 覆盖
-    r.box.setOnConfirm([this, key]() { commitField(key); });
-    r.box.setOnBlur([this, key]() { commitField(key); });
+    if (key.kind == FieldKind::LayerMaterial) {
+        // 材料行 → 下拉单（选项单一来源 = ModFields 材料表）
+        r.useDrop = true;
+        std::vector<std::string> opts;
+        opts.reserve(materialCount());
+        for (int i = 0; i < materialCount(); ++i) opts.push_back(materialAt(i)->name);
+        r.drop.setOptions(std::move(opts));
+        for (int i = 0; i < materialCount(); ++i)
+            if (text == materialAt(i)->name) { r.drop.setIndex(i); break; }
+        r.drop.setOnPick([this, key](int idx) {
+            const Material* m = materialAt(idx);
+            if (m_doc && m) { m_doc->cfg.layers[key.layer].material = m; m_needsPreview = true; }
+        });
+    } else {
+        r.box.setBorderThickness(1.f);
+        r.box.setBorderColor(sf::Color(100, 120, 150, 0));   // 透明：不画边框
+        r.box.setFillColor(sf::Color(14, 18, 28, 0));        // 透明：不画填充
+        r.box.setTextColor(sf::Color(225, 230, 240, 255));
+        r.box.setText(text);
+        r.box.setSize(sf::Vector2f(48.f, kBoxH));   // 实际尺寸/位置在 layoutArmorEditor 按 key 覆盖
+        r.box.setOnConfirm([this, key]() { commitField(key); });
+        r.box.setOnBlur([this, key]() { commitField(key); });
+    }
     m_armorRows.push_back(std::move(r));
 }
 
@@ -212,8 +228,13 @@ void ArmorEditor::layoutArmorEditor() {
     auto placeBox = [&](size_t ri, sf::Vector2f geom) {
         if (ri >= m_armorRows.size()) return;
         RowInput& r = m_armorRows[ri];
-        r.box.setSize(sf::Vector2f(geom.y, kBoxH));
-        r.box.setCenter(sf::Vector2f(geom.x + geom.y * 0.5f, y + kBoxH * 0.5f));
+        if (r.useDrop) {
+            r.drop.setSize(sf::Vector2f(geom.y, kBoxH));
+            r.drop.setPosition(sf::Vector2f(geom.x, y));
+        } else {
+            r.box.setSize(sf::Vector2f(geom.y, kBoxH));
+            r.box.setCenter(sf::Vector2f(geom.x + geom.y * 0.5f, y + kBoxH * 0.5f));
+        }
     };
 
     for (int li = 0; li < static_cast<int>(layers.size()); ++li) {
@@ -283,14 +304,24 @@ void ArmorEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) 
     for (auto& b : m_addSectionBtns)  b.handleEvent(event, window);
     for (auto& b : m_delSectionBtns)  b.handleEvent(event, window);
     m_addLayerBtn.handleEvent(event, window);
-    for (auto& r : m_armorRows)       r.box.handleEvent(event, window);
-    // 点选层行 → 预览高亮该层（行内按钮/输入框各自先消费自己的点击）
-    if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-        if (mb->button == sf::Mouse::Button::Left) {
-            const sf::Vector2f p(static_cast<float>(mb->position.x),
-                                 static_cast<float>(mb->position.y));
-            for (int li = 0; li < static_cast<int>(m_layerRowRects.size()); ++li)
-                if (m_layerRowRects[li].contains(p)) { toggleSelLayer(li); break; }
+    bool dropOpen = false;
+    for (auto& r : m_armorRows) {
+        if (r.useDrop) {
+            r.drop.handleEvent(event, window);
+            if (r.drop.isOpen()) dropOpen = true;
+        } else {
+            r.box.handleEvent(event, window);
+        }
+    }
+    // 点选层行 → 预览高亮该层（下拉菜单打开时让位给菜单，避免穿透）
+    if (!dropOpen) {
+        if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
+            if (mb->button == sf::Mouse::Button::Left) {
+                const sf::Vector2f p(static_cast<float>(mb->position.x),
+                                     static_cast<float>(mb->position.y));
+                for (int li = 0; li < static_cast<int>(m_layerRowRects.size()); ++li)
+                    if (m_layerRowRects[li].contains(p)) { toggleSelLayer(li); break; }
+            }
         }
     }
     applyPendingOp();
@@ -322,7 +353,13 @@ void ArmorEditor::render(sf::RenderWindow& window) {
     for (auto& b : m_addSectionBtns) b.render(window);
     for (auto& b : m_delSectionBtns) b.render(window);
     m_addLayerBtn.render(window);
-    for (auto& r : m_armorRows)      r.box.render(window);
+    for (auto& r : m_armorRows) {
+        if (r.useDrop) r.drop.render(window);
+        else           r.box.render(window);
+    }
+    // 下拉菜单最后绘制（置顶）
+    for (auto& r : m_armorRows)
+        if (r.useDrop) r.drop.renderMenu(window);
 }
 
 void ArmorEditor::layout(sf::Vector2f winSize) {
@@ -378,13 +415,6 @@ void ArmorEditor::commitField(const FieldKey& key) {
 
     if (key.section < 0) {
         switch (key.kind) {
-        case FieldKind::LayerMaterial: {
-            const std::string t = ValueParse::trim(text);
-            const Material* m = ShipConfigIO::materialByName(t.c_str());
-            if (!m) { ok = false; err = "unknown material: '" + t + "' (Steel/Tungsten/Aluminum/Titanium)"; }
-            else L.material = m;
-            break;
-        }
         case FieldKind::LayerThickness: {
             float v;
             if (!ValueParse::parseFloat(text, v)) { ok = false; err = "invalid thickness"; }

@@ -42,8 +42,18 @@ constexpr const char* kFluidNames[] = { "Deut", "H2O" };
 constexpr const char* kRcsNozzleCountNames[] = { "1", "2", "3" };
 constexpr const Material* kMaterials[] = {
     &Materials::STEEL, &Materials::TUNGSTEN, &Materials::ALUMINUM, &Materials::TITANIUM,
+    &Materials::CC_COMPOSITE, &Materials::UHMWPE,
 };
 constexpr size_t kMatCount = sizeof(kMaterials) / sizeof(kMaterials[0]);
+
+}  // namespace
+
+int materialCount() { return static_cast<int>(kMatCount); }
+const Material* materialAt(int idx) {
+    return (idx >= 0 && idx < static_cast<int>(kMatCount)) ? kMaterials[idx] : nullptr;
+}
+
+namespace {
 
 // 枚举 → 显示名（不在表内回退到首项）
 template <typename E, size_t N>
@@ -189,7 +199,7 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     case ModField::Role:       return kRoleNames[idx];
     case ModField::Shape:      return kShapeNames[idx];
     case ModField::Type:       return kTypeNames[idx];
-    case ModField::Material:   return ModEnumTables::kMaterialNames[idx];
+    case ModField::Material:   return materialAt(idx)->name;
     case ModField::EngineType: return kEngineTypeNames[idx];
     case ModField::TankFluid:  return kFluidNames[idx];
     case ModField::RcsFluid:       return kFluidNames[idx];
@@ -204,7 +214,7 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     // 下拉显示显示名（可重复）；选中/赋值一律走 id
     case ModField::MountDef:   return ModuleRegistry::displayName(static_cast<size_t>(idx));
     case ModField::GunSlotMaterial:
-    case ModField::CiwsMat:    return ModEnumTables::kMaterialNames[idx];
+    case ModField::CiwsMat:    return materialAt(idx)->name;
     default: return "";
     }
 }

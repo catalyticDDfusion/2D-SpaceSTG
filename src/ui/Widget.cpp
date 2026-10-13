@@ -192,6 +192,119 @@ void Button::render(sf::RenderWindow& window) {
     label.draw(window);
 }
 
+//------------------- Dropdown -------------------
+namespace {
+constexpr float kDropItemH = 20.f;
+}
+
+void Dropdown::setPosition(const sf::Vector2f& pos) {
+    m_pos = pos;
+    m_bg.setPosition(pos);
+    refreshLabel();
+}
+
+void Dropdown::setSize(const sf::Vector2f& size) {
+    m_size = size;
+    m_bg.setSize(size);
+    refreshLabel();
+}
+
+void Dropdown::setOptions(std::vector<std::string> opts) {
+    m_opts = std::move(opts);
+    if (m_index < 0 || m_index >= static_cast<int>(m_opts.size()))
+        m_index = m_opts.empty() ? -1 : 0;
+    refreshLabel();
+}
+
+void Dropdown::setIndex(int i) {
+    m_index = i;
+    refreshLabel();
+}
+
+void Dropdown::refreshLabel() {
+    const std::string cur = (m_index >= 0 && m_index < static_cast<int>(m_opts.size()))
+                          ? m_opts[m_index] : std::string();
+    m_label.setText(cur + "  v");
+    m_label.setLeftCentered({m_pos.x + 6.f, m_pos.y + m_size.y * 0.5f});
+}
+
+sf::FloatRect Dropdown::btnRect() const {
+    return sf::FloatRect(m_pos, m_size);
+}
+
+sf::FloatRect Dropdown::menuRect() const {
+    return sf::FloatRect({m_pos.x, m_pos.y + m_size.y},
+                         {m_size.x, kDropItemH * static_cast<float>(m_opts.size())});
+}
+
+int Dropdown::itemAt(sf::Vector2f p) const {
+    const sf::FloatRect m = menuRect();
+    if (!m.contains(p)) return -1;
+    const int i = static_cast<int>((p.y - m.position.y) / kDropItemH);
+    return (i >= 0 && i < static_cast<int>(m_opts.size())) ? i : -1;
+}
+
+bool Dropdown::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
+    const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+
+    if (event.is<sf::Event::MouseMoved>()) {
+        if (m_open) m_hover = itemAt(mouse);
+        return m_open;
+    }
+    if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
+        if (mb->button != sf::Mouse::Button::Left) return m_open;
+        if (m_open) {
+            const int it = itemAt(mouse);
+            if (it >= 0) {
+                m_index = it;
+                refreshLabel();
+                if (m_onPick) m_onPick(it);
+            }
+            m_open = false;
+            return true;
+        }
+        if (btnRect().contains(mouse)) { m_open = true; m_hover = -1; return true; }
+        return false;
+    }
+    if (event.is<sf::Event::KeyPressed>()) {
+        if (m_open && event.getIf<sf::Event::KeyPressed>()->code == sf::Keyboard::Key::Escape) {
+            m_open = false;
+            return true;
+        }
+    }
+    return m_open;
+}
+
+void Dropdown::render(sf::RenderWindow& window) {
+    m_bg.setFillColor(m_open ? sf::Color(60, 72, 94, 230) : sf::Color(28, 34, 46, 200));
+    window.draw(m_bg);
+    m_label.draw(window);
+}
+
+void Dropdown::renderMenu(sf::RenderWindow& window) {
+    if (!m_open || m_opts.empty()) return;
+    const sf::FloatRect m = menuRect();
+
+    sf::RectangleShape bg({m.size.x, m.size.y});
+    bg.setPosition(m.position);
+    bg.setFillColor(sf::Color(18, 22, 32, 245));
+    window.draw(bg);
+
+    for (int i = 0; i < static_cast<int>(m_opts.size()); ++i) {
+        const float iy = m.position.y + static_cast<float>(i) * kDropItemH;
+        sf::RectangleShape row({m.size.x, kDropItemH});
+        row.setPosition({m.position.x, iy});
+        if (i == m_hover)      row.setFillColor(sf::Color(70, 92, 124, 235));
+        else if (i == m_index) row.setFillColor(sf::Color(44, 54, 70, 210));
+        else                   row.setFillColor(sf::Color::Transparent);
+        window.draw(row);
+
+        m_itemLabel.setText(m_opts[i]);
+        m_itemLabel.setLeftCentered({m.position.x + 6.f, iy + kDropItemH * 0.5f});
+        m_itemLabel.draw(window);
+    }
+}
+
 //------------------- slider -------------------
 slider::slider()
     : minValue(0.f), maxValue(100.f), barWidth(200.f), barHeight(14.f),

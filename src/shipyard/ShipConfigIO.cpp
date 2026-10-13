@@ -667,6 +667,8 @@ const Material* materialByName(const char* name) {
     if (std::strcmp(name, "Tungsten") == 0)  return &Materials::TUNGSTEN;
     if (std::strcmp(name, "Aluminum") == 0)  return &Materials::ALUMINUM;
     if (std::strcmp(name, "Titanium") == 0)  return &Materials::TITANIUM;
+    if (std::strcmp(name, "CC_composite") == 0) return &Materials::CC_COMPOSITE;
+    if (std::strcmp(name, "UHMWPE") == 0)   return &Materials::UHMWPE;
     return nullptr;
 }
 
