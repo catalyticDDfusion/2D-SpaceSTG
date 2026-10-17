@@ -18,40 +18,7 @@ forceNoRadar = false
 forceNoECM = false
 reflective = REF_on
 [layer]
-material = Aluminum
-thickness = 0.02
-[layer.section]
-yStart = -40
-yEnd = -25
-wStart = 0
-wEnd = 20
-[layer.section]
-yStart = -25
-yEnd = -10
-wStart = 20
-wEnd = 20
-[layer.section]
-yStart = -10
-yEnd = 12
-wStart = 20
-wEnd = 20
-[layer.section]
-yStart = 12
-yEnd = 17
-wStart = 20
-wEnd = 20
-[layer.section]
-yStart = 17
-yEnd = 27
-wStart = 20
-wEnd = 20
-[layer.section]
-yStart = 27
-yEnd = 34
-wStart = 20
-wEnd = 20
-[layer]
-material = Titanium
+material = CC_composite
 thickness = 0.25
 [layer.section]
 yStart = -24
@@ -85,7 +52,7 @@ wStart = 11.5
 wEnd = 7
 [layer]
 material = UHMWPE
-thickness = 0
+thickness = 0.1
 [layer.section]
 yStart = -18
 yEnd = -18

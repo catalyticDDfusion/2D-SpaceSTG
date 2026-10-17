@@ -133,6 +133,17 @@ private:
     bool  m_debugNav = false;
     float m_debugNavTimer = 0.f;
 
+    // ── 单步调试（F 冻结 + 逐 tick 步进，Enter 解冻；纯运行时，不存盘）──
+    //   ★ m_stepApply 由 update 每帧算一次、同一 tick 的 updateKinematics 读它 ——
+    //     两处必须同帧一致，否则“冻结”时物理停了但位姿仍在漂。
+    bool m_stepMode    = false;   // 已进入单步模式（世界停摆）
+    bool m_stepPending = false;   // 本帧收到一次步进请求
+    bool m_stepApply   = false;   // 本帧放行（update 算 → updateKinematics 读）
+
+    // ── 中键测试炮（甲弹对抗调试）──
+    bool         m_testShot    = false;   // 本帧请求发射一枚测试弹
+    sf::Vector2f m_testShotPos;           // 发射点（鼠标世界坐标，按下当帧换算）
+
     // ── 内部方法 ──
     void initWorld();
     void spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖

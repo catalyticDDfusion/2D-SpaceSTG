@@ -37,6 +37,23 @@ bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
     return false;
 }
 
+// ── 中键测试炮（甲弹对抗调试）：从鼠标位置朝玩家当前位置直射一枚纯动能弹 ──
+// 换尺寸/初速/材料只改这里。
+// ★ owner 必须 ≠ 0：宽相按 owner 分侧（SolidImpact.cpp:302 的 playerBulletFilter），
+//   owner==0 的弹只拿去测敌舰装甲，碰不到玩家自己的甲 —— 会直接穿过去。
+//   所以测试弹算敌方的（1）。
+constexpr int   kTestShotOwner     = 1;
+constexpr float kTestShotRadius_m  = 0.04f;      // 弹芯半径 (Ø8cm)
+constexpr float kTestShotLength_m  = 0.04f;    // 弹芯长度 (m)
+constexpr float kTestShotSpeed_mps = 6000.f;    // 初速 (m/s)
+constexpr float kTestShotLife_s    = 6.f;        // 寿命 (s)
+const Material* kTestShotMaterial  = &Materials::STEEL;
+
+// ── F 单步（调试）的固定步长 ──
+// 单步放行的那一帧强制用这个 dt（而非真实帧 dt）⇒ 每次步进的物理量恒定、可复现。
+// ★ update 与 updateKinematics 必须同值，否则位姿推进步长与物理步长不一致。
+constexpr float kStepDt_s = 1.f / 9600.f;
+
 }  // namespace
 
 // ============================================================
@@ -260,6 +277,18 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         }
         // CapsLock：切换视野随动（屏幕 锁定/非锁定）——运行时覆盖，不改设置
         if (key->scancode == sf::Keyboard::Scancode::CapsLock) m_camera.toggleLookAhead();
+        // F：单步调试。首次按下 = 冻结世界；冻结中每按一次 = 前进一个完整 tick。
+        if (key->code == sf::Keyboard::Key::F) {
+            if (!m_stepMode) m_stepMode = true;
+            else             m_stepPending = true;
+            std::cout << "[Step] " << (m_stepPending ? "step" : "frozen") << "\n";
+        }
+        // Enter：退出单步，恢复正常游戏
+        if (key->code == sf::Keyboard::Key::Enter) {
+            if (m_stepMode) std::cout << "[Step] resume\n";
+            m_stepMode    = false;
+            m_stepPending = false;
+        }
         if (key->code == sf::Keyboard::Key::Escape && m_onPause) {
             MusicPlayer::getInstance().pause();
             if (m_world.player && m_world.player->m_thrustHandle >= 0) {
@@ -315,6 +344,13 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
                     m_world.player->fireControl().lockShip(clicked);
                 }
             }
+            // 中键：调试测试炮 —— 此处就把发射点换算成世界坐标，
+            //   真正的生成在 update 的物理阶段之前（好让它在同一 tick 就参与碰撞）。
+            if (mb->button == sf::Mouse::Button::Middle && m_world.player
+                && !m_world.player->isDead() && m_window) {
+                m_testShot    = true;
+                m_testShotPos = m_window->mapPixelToCoords(mb->position, m_camera.worldView());
+            }
             // 左键：小地图圆内 / 读数区 → 消费（不开火）
             if (mb->button == sf::Mouse::Button::Left) {
                 const sf::Vector2i px(mb->position.x, mb->position.y);
@@ -334,6 +370,15 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
 void PlayingState::update(float deltaTime) {
     if (!m_world.player) return;
+
+    // ── F 单步（调试）：冻结时世界整体停摆 ──
+    //   与 m_level.frozen() 同一套做法：update / updateKinematics 各一处守卫，
+    //   保证“不推进物理”与“不推进位姿”同帧一致（否则只剩位姿在漂）。
+    //   放行的那一帧跑一个完整 tick，步长固定为 kStepDt_s（不看真实帧 dt）。
+    m_stepApply   = !m_stepMode || m_stepPending;
+    m_stepPending = false;
+    if (!m_stepApply) return;
+    if (m_stepMode) deltaTime = kStepDt_s;
 
     // 核爆白屏的观察点 = 玩家位置（峰值在引爆瞬间取用）。
     // 白幕的时间轴在 ScreenFlash 内部走墙上时钟，这里不推进 ——
@@ -406,6 +451,22 @@ void PlayingState::update(float deltaTime) {
         auto fireRes = m_world.player->fireWeapons(
             playerCmd, deltaTime, m_world.bullets, m_world.missiles, m_world.bulletId);
         results.insert(results.end(), fireRes.begin(), fireRes.end());
+    }
+
+    // ── 中键测试炮：从鼠标位置朝玩家【当前位置】直射一枚纯动能弹（不预判）──
+    //   放在玩家开火之后、物理阶段之前 ⇒ 本 tick 就参与碰撞判定。
+    if (m_testShot) {
+        m_testShot = false;
+        const sf::Vector2f toPlayer = m_world.player->getPosition() - m_testShotPos;
+        const float d2 = toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y;
+        if (d2 > 1e-6f) {
+            const sf::Vector2f dir = toPlayer / std::sqrt(d2);
+            m_world.bullets.emplace_back(
+                m_testShotPos, dir * kTestShotSpeed_mps,
+                m_world.bulletId++, kTestShotMaterial,
+                kTestShotRadius_m, kTestShotLength_m,
+                kTestShotOwner, sf::Color::Yellow, kTestShotLife_s);
+        }
     }
 
     // 舰队层：① 职能变更（预留 seam）② 维护(剔除死亡/detach) ③ 决策者下令 → 阵位。
@@ -576,6 +637,8 @@ void PlayingState::captureLevelResult() {
 void PlayingState::updateKinematics(float deltaTime) {
     if (!m_world.player) return;        // 世界未装配（关卡表未命中）
     if (m_level.frozen()) return;
+    if (!m_stepApply) return;           // F 单步冻结：本帧未放行 → 位姿不推进
+    if (m_stepMode) deltaTime = kStepDt_s;   // ★ 必须与 update 的固定步长一致
 
     m_world.player->updateKinematics(deltaTime);      // 船（含装甲世界位姿同步）
     for (auto& enemy : m_world.enemies) enemy.updateKinematics(deltaTime);
