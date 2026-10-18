@@ -122,7 +122,10 @@ struct ArmorPlate {
     // ── 核爆气化冲量（X 射线烧蚀路径）：每 tick 累计器，结算后由
     //   ArmorSystem::FlushNukeImpulse 传出并清零。 ──
     float        nukeEnergyAcc_J   = 0.f;   // 本 tick 累计沉积能量 (J)
-    float        nukeImpulseAcc_Ns = 0.f;   // 本 tick 累计冲量 (N·s，标量，方向 = 受照面法向)
+    float        nukeImpulseAcc_Ns = 0.f;   // 甲片/船体冲量 (N·s；气体按 0.1/0.5 份额，核爆全额)
+    // 核爆超压途径的累计冲量：气体只有全额 ≥100kN·s 才累进（省算力）；
+    //   核爆 DepositNuke 全额累进。与 nukeImpulseAcc 分开，互不截断。
+    float        nukeOverpressureAcc_Ns = 0.f;
     sf::Vector2f nukeNormal{1.f, 0.f};      // 冲量方向 = 背离爆心（沿射线传播方向；推船方向）
     sf::Vector2f nukeHitPoint{};            // 作用点（最新命中点，世界系；角冲量力臂）
     float        maxTemperature = 293.f;    // 甲片最高块温（渲染黑体色用，UpdateThermal 维护）

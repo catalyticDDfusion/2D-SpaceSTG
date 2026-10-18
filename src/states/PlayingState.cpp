@@ -44,8 +44,8 @@ bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
 //   owner==0 的弹只拿去测敌舰装甲，碰不到玩家自己的甲 —— 会直接穿过去。
 //   所以测试弹算敌方的（1）。
 constexpr int   kTestShotOwner     = 1;
-constexpr float kTestShotRadius_m  = 0.04f;      // 弹芯半径 (Ø8cm)
-constexpr float kTestShotLength_m  = 0.04f;    // 弹芯长度 (m)
+constexpr float kTestShotRadius_m  = 0.03f;      // 弹芯半径 (Ø6cm)
+constexpr float kTestShotLength_m  = 0.03f;    // 弹芯长度 (m)
 constexpr float kTestShotSpeed_mps = 6000.f;    // 初速 (m/s)
 constexpr float kTestShotLife_s    = 6.f;        // 寿命 (s)
 const Material* kTestShotMaterial  = &Materials::STEEL;
@@ -53,7 +53,7 @@ const Material* kTestShotMaterial  = &Materials::STEEL;
 // ── F 单步（调试）的固定步长 ──
 // 单步放行的那一帧强制用这个 dt（而非真实帧 dt）⇒ 每次步进的物理量恒定、可复现。
 // ★ update 与 updateKinematics 必须同值，否则位姿推进步长与物理步长不一致。
-constexpr float kStepDt_s = 1.f / 9600.f;
+constexpr float kStepDt_s = 1.f / 96000.f;
 
 }  // namespace
 

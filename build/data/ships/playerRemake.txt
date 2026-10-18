@@ -19,7 +19,7 @@ forceNoECM = false
 reflective = REF_on
 [layer]
 material = Aluminum
-thickness = 0.02
+thickness = 0.025
 [layer.section]
 yStart = -25
 yEnd = -25
@@ -52,7 +52,7 @@ wStart = 13
 wEnd = 9
 [layer]
 material = CC_composite
-thickness = 0.25
+thickness = 0.3
 [layer.section]
 yStart = -24
 yEnd = -24

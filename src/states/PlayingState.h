@@ -74,14 +74,11 @@ private:
     Camera m_camera;
 
     // ── 系统 ──
-    // ★ m_physics 声明在 m_world 【之前】是有意的：它持有尾焰遮挡表，而玩家推进系统
-    //   存的是该表的地址（见 spawnPlayer）。成员按【声明逆序】析构，排在这个位置
-    //   才会 m_world 先析构（玩家先走），指针随玩家一起消失。
+
     PhysicsStep m_physics;
 
     // ── 游戏世界 ──
-    // 实体容器 + 舰船配置文档；含"文档必须比实体活得久"的声明顺序约束，
-    // 见 world/BattleWorld.h。物理 / 渲染 / 回收三个模块都只看它。
+
     BattleWorld m_world;
     GameUI m_ui;
 
@@ -90,8 +87,7 @@ private:
     EnemyCmd  m_enemyCmd;
 
     // ── 舰队层（敌方）──
-    // 平铺舰队集合 + 抽象决策者。成员由关卡编组装配（spawnEnemies）；
-    // 决策者当前为空 → update() 只走 seam，不改变任何行为。
+
     FleetForce m_enemyFleets;
 
     // ── 世界表现系统 ──
@@ -102,8 +98,7 @@ private:
 
     PlayingRenderer m_renderer;
     // 本帧遥测快照：update 里产出、render 里消费（小地图圆缘角度盘读 angle /
-    //   angularVelocity / brakeDist_deg）。update 里那份是局部量，故在此缓存一份
-    //   —— 与 GameUI 内部缓存同理，不参与任何跨帧逻辑。
+
     TelemetrySnapshot m_snap;
 
     // ── 关卡文字 ──
@@ -134,8 +129,7 @@ private:
     float m_debugNavTimer = 0.f;
 
     // ── 单步调试（F 冻结 + 逐 tick 步进，Enter 解冻；纯运行时，不存盘）──
-    //   ★ m_stepApply 由 update 每帧算一次、同一 tick 的 updateKinematics 读它 ——
-    //     两处必须同帧一致，否则“冻结”时物理停了但位姿仍在漂。
+
     bool m_stepMode    = false;   // 已进入单步模式（世界停摆）
     bool m_stepPending = false;   // 本帧收到一次步进请求
     bool m_stepApply   = false;   // 本帧放行（update 算 → updateKinematics 读）

@@ -12,7 +12,6 @@ namespace {
 
 
 // 破片生成参数（ArmorFragmentation 输出 → 弹射物）
-constexpr float MASS_SIGMA_FRAC = 0.5f;      // σ = 平均质量 × 本值；采样截止 2σ
 constexpr float LIFETIME_K   = 0.003f;       // lifetime = k * √E_kinetic
 constexpr float MIN_MASS_KG  = ArmorFrag::MIN_FRAG_MASS_KG;  // 0.5g 下限（与物理侧同口径）
 constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, 避开 t=0 自击
@@ -39,12 +38,9 @@ void detonateShell(const WarheadDef& def, sf::Vector2f boom,
 
 // ── 破片生成器：把一批命中变成破片实体（弹丸的 / 破片的，共用同一套）──
 // ★ 破片命中与弹丸命中走完全相同的机制 —— 级联（n 次破片）由调用方反复喂入新命中自然产生。
-//   本函数不做任何物理判定：每条 HitInfo 的 ArmorFrag::Output 已由碰撞核算好，
-//   这里只按 ejecta/spall 的统计量采样出质量 / 速度 / 方向。
-// 终止（全部在物理侧，本函数不设任何数量闸门）：
-//   ArmorFrag 给出 nFrag = 0（可用质量不足一枚特征碎片）⇒ 三路 spawnFrags 全部早退；
-//   eImpact < 20 J ⇒ 单条命中不生成；medianVel <= 0 ⇒ 单路不生成；
-//   质量截断（< MIN_MASS_KG）⇒ 逐枚丢弃。
+//   本函数不做物理判定：每条 HitInfo 的 ArmorFrag::Output 已由碰撞核算好，
+//   这里只按 5-20 片/源、等质量、速度按总动能归一地生成。
+// 终止：eImpact < 20 J 不生成；源质量/能量为 0 不生成；单片 < MIN_MASS_KG 不生成。
 void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
                         std::vector<Bullet>& fragments,
                         std::mt19937& rng, int& bulletId) {
@@ -60,60 +56,7 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
 
         const auto& result = hi.fragOutput;
 
-        // ── 破片生成辅助 lambda ──
-        auto spawnFrags = [&](int count, float medianMass, float medianVel,
-                              float coneAngle, float maxAngle,
-                              sf::Vector2f baseDir, int ownerType) {
-            if (count <= 0 || medianMass <= 0.f || medianVel <= 0.f) return;
-
-            float sigmaAngle = coneAngle / 2.f;   // 2σ = coneAngle
-            std::normal_distribution<float> angleDist(0.f, sigmaAngle);
-            float sigmaMass = medianMass * MASS_SIGMA_FRAC;   // σ = 平均质量 / 2
-            std::normal_distribution<float> massDist(medianMass, sigmaMass);
-            std::normal_distribution<float> velDist(medianVel, medianVel * 0.35f);
-
-            for (int i = 0; i < count; ++i) {
-                // 截止 2σ：m ∈ [平均质量 − 2σ, 平均质量 + 2σ] = [0, 2·平均质量]
-                float m = massDist(rng);
-                if (m < medianMass - 2.f * sigmaMass
-                 || m > medianMass + 2.f * sigmaMass) continue;
-                if (m < MIN_MASS_KG) continue;   // 质量截断
-
-                float ang = std::clamp(angleDist(rng), -maxAngle, maxAngle);
-                float vel = velDist(rng);
-
-                float c = std::cos(ang), s = std::sin(ang);
-                sf::Vector2f dir(
-                    baseDir.x * c - baseDir.y * s,
-                    baseDir.x * s + baseDir.y * c);
-
-                sf::Vector2f fragVel = dir * vel + hi.armor->GetVelocity();
-
-                float eFrag = 0.5f * m * vel * vel;
-                float lifetime = std::clamp(LIFETIME_K * std::sqrt(eFrag), 0.05f, 3.0f);
-
-                float speedRatio = std::clamp(vel / 3000.f, 0.f, 1.f);
-                sf::Color fragColor(
-                    static_cast<uint8_t>(200 + 55 * speedRatio),
-                    static_cast<uint8_t>(80 + 140 * speedRatio),
-                    static_cast<uint8_t>(20 + 40 * speedRatio));
-
-                // ★ 半径必须反解【圆柱】口径：Bullet::GetMass() = ρ·π·r²·L（Material.h 的唯一公式）。
-                //   原先写 r = ∛(m/ρ) 会让 ρ·π·r²·L = π·m —— 实际质量是设计质量的 π 倍。
-                //   碎片近似球形：L ≈ R。
-                float fragR = std::cbrt(m / (Const::PI * hi.plateMaterial->density));
-                // ★ 生成点沿自身速度方向外移 FRAG_SPAWN_OFFSET_M（避 t=0 自击）
-                sf::Vector2f spawnPos = hi.worldPoint + dir * FRAG_SPAWN_OFFSET_M;
-                fragments.emplace_back(
-                    spawnPos, fragVel, bulletId++,
-                    hi.plateMaterial, fragR, fragR,
-                    ownerType, fragColor, lifetime);
-            }
-        };
-
-        // ── 前向喷射 (超高速撞击≈表面爆炸: 沿甲片法向朝射击者喷出) ──
-        //   法向 = 甲片边线垂线 (与 ApplyImpact 同约定 (ey,-ex)), 转到世界后取
-        //   朝射击者那一支 (与入射方向反向)。
+        // ── 甲片法向（朝射击者）/ 舰内方向 / 相对弹道方向 ──
         const auto& plate = hi.armor->GetPlates()[hi.plateIndex];
         sf::Vector2f edge = plate.localB - plate.localA;
         sf::Vector2f nl(edge.y, -edge.x);
@@ -124,39 +67,119 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
             : -hi.incomingDir;
         if (normal.x * hi.incomingDir.x + normal.y * hi.incomingDir.y > 0.f)
             normal = -normal;                    // 朝外(朝射击者)
-        //   σ = ejectaAngleForward_rad ⇒ 入参 coneAngle = 2σ;
-        //   截止 = min(2σ, 90°: 与甲片平行)。
-        float fwdCone = 2.f * result.ejectaAngleForward_rad;
-        spawnFrags(result.ejectaCountForward,
-                   result.ejectaMedianMass_kg,
-                   result.ejectaVelocity_mps,
-                   fwdCone,
-                   std::min(fwdCone, Const::PI * 0.5f),
-                   normal, FRAG_NEUTRAL_OWNER);
+        const sf::Vector2f intoShip = -normal;
 
-        // ── 后向喷射 (穿透后向内飞) ──
-        if (result.ejectaCountBackward > 0) {
-            spawnFrags(result.ejectaCountBackward,
-                       result.ejectaMedianMass_kg,
-                       result.ejectaVelocity_mps,
-                       result.ejectaAngleBackward_rad,
-                       result.ejectaAngleBackward_rad,
-                       hi.incomingDir, FRAG_NEUTRAL_OWNER);
+        sf::Vector2f relDir = hi.relativeDir;
+        float rl2 = relDir.x * relDir.x + relDir.y * relDir.y;
+        if (rl2 < 1e-8f) relDir = hi.incomingDir;
+        else             relDir /= std::sqrt(rl2);
+        const sf::Vector2f frontDir = -relDir;   // 朝射击者
+        const sf::Vector2f backDir  =  relDir;   // 朝舰内
+
+        // 片数 5-20 随机（每个源独立）
+        auto pickCount = [&]() {
+            const int span = ArmorFrag::Cfg::N_FRAG_MAX - ArmorFrag::Cfg::N_FRAG_MIN + 1;
+            return ArmorFrag::Cfg::N_FRAG_MIN
+                 + static_cast<int>(rng() % static_cast<unsigned>(span));
+        };
+
+        // ── 一组破片：等质量；速度按总动能归一 ──
+        auto spawnGroup = [&](int count, float totalMass, float totalEnergy,
+                              float sigmaAngle, float maxAngle,
+                              sf::Vector2f baseDir, int ownerType) {
+            if (count <= 0 || totalMass <= 0.f || totalEnergy <= 0.f) return;
+            const float mPiece = totalMass / static_cast<float>(count);
+            if (mPiece < MIN_MASS_KG) return;
+
+            float bl = std::sqrt(baseDir.x * baseDir.x + baseDir.y * baseDir.y);
+            if (bl < 1e-6f) return;
+            baseDir /= bl;
+
+            const float vBase = std::sqrt(2.f * totalEnergy / totalMass);
+            std::normal_distribution<float> velDist(vBase, vBase * ArmorFrag::Cfg::VEL_SIGMA);
+            std::normal_distribution<float> angDist(0.f, std::max(sigmaAngle, 1e-4f));
+
+            std::array<float, ArmorFrag::Cfg::N_FRAG_MAX> speeds{};
+            float sum = 0.f;
+            for (int i = 0; i < count; ++i) {
+                const float vv = std::clamp(velDist(rng), 0.05f, 2.f * vBase);
+                speeds[i] = vv;
+                sum += 0.5f * mPiece * vv * vv;
+            }
+            if (sum <= 1e-9f) return;
+            const float scale = std::sqrt(totalEnergy / sum);
+
+            for (int i = 0; i < count; ++i) {
+                const float vel = speeds[i] * scale;
+                const float ang = std::clamp(angDist(rng), -maxAngle, maxAngle);
+                const float c = std::cos(ang), s = std::sin(ang);
+                sf::Vector2f dir(baseDir.x * c - baseDir.y * s,
+                                 baseDir.x * s + baseDir.y * c);
+
+                sf::Vector2f fragVel = dir * vel + hi.armor->GetVelocity();
+                const float eFrag = 0.5f * mPiece * vel * vel;
+                const float lifetime = std::clamp(LIFETIME_K * std::sqrt(eFrag), 0.05f, 3.0f);
+
+                const float speedRatio = std::clamp(vel / 3000.f, 0.f, 1.f);
+                sf::Color fragColor(
+                    static_cast<uint8_t>(200 + 55 * speedRatio),
+                    static_cast<uint8_t>(80 + 140 * speedRatio),
+                    static_cast<uint8_t>(20 + 40 * speedRatio));
+
+                // 圆柱质量口径：m = ρ·π·r²·L，碎片 L≈R
+                const float fragR = std::cbrt(mPiece / (Const::PI * hi.plateMaterial->density));
+                sf::Vector2f spawnPos = hi.worldPoint + dir * FRAG_SPAWN_OFFSET_M;
+                fragments.emplace_back(
+                    spawnPos, fragVel, bulletId++,
+                    hi.plateMaterial, fragR, fragR,
+                    ownerType, fragColor, lifetime);
+            }
+        };
+
+        // ── 破片锥：前/后按面积比，总片数 5-20 ──
+        const float mCone = result.coneMassFront_kg + result.coneMassBack_kg;
+        if (mCone > 0.f && result.coneVelocity_mps > 0.f) {
+            const int n = pickCount();
+            const float fracFront = result.coneMassFront_kg / mCone;
+            int nFront = static_cast<int>(std::lround(static_cast<float>(n) * fracFront));
+            nFront = std::clamp(nFront, 0, n);
+            const int nBack = n - nFront;
+            const float vC = result.coneVelocity_mps;
+            if (nFront > 0)
+                spawnGroup(nFront, result.coneMassFront_kg,
+                           0.5f * result.coneMassFront_kg * vC * vC,
+                           result.coneAngle_rad, 3.f * result.coneAngle_rad,
+                           frontDir, FRAG_NEUTRAL_OWNER);
+            if (nBack > 0)
+                spawnGroup(nBack, result.coneMassBack_kg,
+                           0.5f * result.coneMassBack_kg * vC * vC,
+                           result.coneAngle_rad, 3.f * result.coneAngle_rad,
+                           backDir, FRAG_NEUTRAL_OWNER);
         }
 
-        // ── 崩落 (未穿透时, 背板向内飞) ──
-        if (result.hasSpall && result.spallCount > 0) {
-            spawnFrags(result.spallCount,
-                       result.spallMass_kg / static_cast<float>(result.spallCount),
-                       result.spallVelocity_mps,
-                       result.spallAngle_rad,
-                       result.spallAngle_rad,
-                       hi.incomingDir, FRAG_NEUTRAL_OWNER);
+        // ── 冲塞：穿透分支的后向破片 ──
+        if (result.plugMass_kg > 0.f && result.plugVelocity_mps > 0.f) {
+            const int n = pickCount();
+            spawnGroup(n, result.plugMass_kg,
+                       0.5f * result.plugMass_kg * result.plugVelocity_mps * result.plugVelocity_mps,
+                       result.plugAngle_rad, 3.f * result.plugAngle_rad,
+                       backDir, FRAG_NEUTRAL_OWNER);
         }
 
-        // 撞击气化冲量（帧末与核爆一起结算）+ 沉积热（进块级温度）
-        float iAcc = result.plasmaImpulse_Ns * (result.penetrated ? 0.1f : 0.5f);
-        hi.armor->AddNukeImpulse(hi.plateIndex, iAcc, result.heat_J,
+        // ── 崩落：背面 scab，朝舰内 ──
+        if (result.hasSpall && result.spallMass_kg > 0.f && result.spallVelocity_mps > 0.f) {
+            const int n = pickCount();
+            spawnGroup(n, result.spallMass_kg,
+                       0.5f * result.spallMass_kg * result.spallVelocity_mps * result.spallVelocity_mps,
+                       0.5f * result.spallAngle_rad, result.spallAngle_rad,
+                       intoShip, FRAG_NEUTRAL_OWNER);
+        }
+
+        // 气体冲量：全额 I_gas 只用于核爆超压途径（≥100kN·s 才累进）；
+        //   甲片/船体拿 0.1/0.5 份额，永远施加，不受 100k 门影响。
+        const float iGas   = result.plasmaImpulse_Ns;
+        const float iPlate = iGas * (result.penetrated ? 0.1f : 0.5f);
+        hi.armor->AddNukeImpulse(hi.plateIndex, iPlate, iGas, result.heat_J,
                                  hi.incomingDir, hi.worldPoint);
     }
 }

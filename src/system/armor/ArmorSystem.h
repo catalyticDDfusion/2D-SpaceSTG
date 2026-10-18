@@ -90,7 +90,9 @@ public:
     void DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
                      sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint);
     // 撞击：气化冲量(已算好) + 沉积热直接累计，不重算气化。
-    void AddNukeImpulse(int plateIdx, float impulse_Ns, float heat_J,
+    //   impulse_Ns      = 甲片/船体拿到的份额（未穿透 0.5·I_gas，穿透 0.1·I_gas）
+    //   fullImpulse_Ns  = 气体总冲 I_gas；只有 ≥100kN·s 才累进核爆超压途径
+    void AddNukeImpulse(int plateIdx, float impulse_Ns, float fullImpulse_Ns, float heat_J,
                         sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint);
     // 沉积热 → 命中块升温（块级温度）
     void AddImpactHeat(int plateIdx, sf::Vector2f worldHitPoint, float heat_J);
@@ -103,13 +105,15 @@ public:
     // ---- 船-船撞击塌板: 碰撞韧性耗尽 → 整板塌(毁所有块) → 从碰撞/渲染移除 ----
     void CrumplePlate(int plateIdx);
 
-    // ---- 单次弹丸命中 (crater/spall 参数由 ArmorFrag::Compute 提供) ----
+    // ---- 单次弹丸命中 (孔/圆台/崩落参数由 ArmorFrag::Compute 提供) ----
     // 依据弹丸来向(worldIncomingDir)区分入口/出口面:
-    //   入口面累加 crater(挖坑), 出口面累加 spall(崩落)。
+    //   入口面：梯形孔（核心 R + 圆台套 R2，深度 holeDepthNormal）
+    //   出口面：崩落 spall。
     void ApplyImpact(int plateIdx,
                      sf::Vector2f localHitPoint,
                      sf::Vector2f worldIncomingDir,
-                     float craterRadius_m, float craterDepth_m,
+                     float holeRadius_m, float holeDepthNormal_m,
+                     float sleeveOuterRadius_m,
                      float spallRadius_m, float spallDepth_m);
 
     // ---- 自适应射线数 (尾焰：锥角固定，只求条数) ----

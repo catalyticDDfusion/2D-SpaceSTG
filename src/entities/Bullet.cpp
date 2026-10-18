@@ -26,11 +26,17 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
     for (int i = 0; i < 4; ++i) past[i] = position;
 }
 
-void Bullet::ApplyPenetration(float exitLength_m, float plateDensity) {
+void Bullet::ApplyPenetration(float exitLength_m, float plateDensity, float newSpeed_mps) {
     // exitLength 是装甲材料等效长度，换算回弹丸材料长度
     float newLength = exitLength_m * plateDensity / m_material->density;
     if (newLength >= m_length) return;  // 打到孔, 不变
     m_length = newLength;
+
+    // 冲塞弹性碰撞后的残余速度：方向不变，只改速率（碰撞结果，非外力）
+    if (newSpeed_mps <= 0.f) { velocity = {0.f, 0.f}; return; }
+    float sp = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
+    if (sp > 1e-4f) velocity *= (newSpeed_mps / sp);
+    else            velocity = {newSpeed_mps, 0.f};
 }
 
 // 曳光参考系同步（每 tick 由世界层对着观察者=玩家调用一次）。

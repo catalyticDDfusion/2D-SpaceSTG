@@ -362,14 +362,18 @@ ShipPlayer / ShipEnemy
 
 **统一材料表** — 弹丸和装甲共用同一套均质材料常量。需要复合材料性能 → 定义一种新材料即可。
 
-`Material` = name + density + hardness_Pa + brittleness + Rmax + soundSpeed_mps + SF + eVapor + eFail
+`Material` = name + density + overpressureQ(N·s/m³) + soundSpeed_mps + eVapor + vaporSpeed_mps + specificHeat + meltTemp + eFail + kd + tensile_Pa + spallFactor
 
-| 材料 | ρ kg/m³ | 硬度 Pa | 脆度 | Rmax | 声速 m/s | SF | 蒸发热 J/kg | eFail MJ/kg |
-|------|---------|--------|------|------|---------|-----|------------|-------------|
-| **Steel** | 7800 | 1.5e9 | 0.5 | 0.2 | 5100 | 0.60 | 8.0e6 | 1.2 |
-| **Tungsten** | 19300 | 1.2e9 | 0.3 | 0.2 | 5220 | 0.60 | 4.2e6 | 0.9 |
-| **Aluminum** | 2700 | 0.5e9 | 0.6 | 0.2 | 5100 | 0.60 | 1.1e7 | 1.5 |
-| **Titanium** | 4500 | 0.9e9 | 0.4 | 0.2 | 6100 | 0.60 | 7.0e6 | 1.8 |
+> ★ `overpressureQ` 与 `tensile_Pa` 当前是占位值（q 由旧 hardness 阈值折算、tensile 为典型值），按真实材料手动填。
+
+| 材料 | ρ kg/m³ | q N·s/m³ | v0 m/s | eVapor J/kg | vaporSpeed | tensile Pa | spallFactor |
+|------|---------|---------|--------|-------------|------------|------------|-------------|
+| **Steel** | 7800 | 3.42e6 | 5100 | 8.0e6 | 1000 | 1.0e9 | 1 |
+| **Tungsten** | 19300 | 4.81e6 | 5220 | 4.2e6 | 800 | 0.9e9 | 1 |
+| **Aluminum** | 2700 | 1.16e6 | 5100 | 1.1e7 | 1500 | 0.45e9 | 1 |
+| **Titanium** | 4500 | 2.01e6 | 6100 | 7.0e6 | 1250 | 0.95e9 | 1 |
+| **CC_composite** | 1800 | 0.849e6 | 4800 | 2.4e7 | 2600 | 0.25e9 | 1 |
+| **UHMWPE** | 970 | 0.539e6 | 2500 | 2.0e6 | 700 | 1.0e9 | 0 |
 
 ### 装甲系统（ArmorSystem）
 
@@ -387,18 +391,18 @@ ArmorSystem (一艘船的全部防护)
 **零高段截面**（BuildHull 自动）: `yStart==yEnd` 的 section = 横向截面（平头/平尾/水平切面），生成一条水平甲片, 跨度 ±max(wStart,wEnd)/2, 按装配注入的段长细分; 不再是两根零长侧腿。尖头由侧腿随宽度收敛到 0 自然成形。尾部默认不封口（喷管/排气/尾焰需开口）。
 
 **甲块损伤模型**（韧性/冲量通道已移除，全部走厚度）:
-- **局部厚度** — `blocks[].thickness_m`: 动能 crater（Holsapple π-定理）经 `ApplyImpactCrater` 抛物线轮廓切削, 单块 ≤0 → 死, >75% 块死 → 甲片死 (`IsDestroyed`)
+- **局部厚度** — `blocks[].thickness_m`: 动能孔/圆台经 `ApplyImpact` 梯形轮廓切削（入口面）+ 崩落（出口面），单块 ≤0 → 死, >75% 块死 → 甲片死 (`IsDestroyed`)
 - **命中点厚度** — `GetBlockThicknessAt(localPoint)` 把命中点映射到甲块索引取当前厚度
 - **热剥蚀** — 非动能 (`AccumulateDamage(plateIdx, energy_J, worldIncomingDir)`) 只剥蚀【受照面】: `removed = E/(eFail·ρ·L)`（甲片不透明，背面照不到）; 反射层(惠盾) 减免 99% 热辐射（残余 1% 仍剥蚀，见 `ArmorSystem.cpp` 的 `kReflectiveTransmit`）
 - **塌板→模块摧毁** — `CrumplePlate` 整板塌毁后若甲块损失超阈值则 `DestroyModule` 连带摧毁所属模块（碰撞/弹道/热剥蚀共用同一判定，幂等）
 
-**物理模型** (ArmorFragmentation):
-- 强度crater: Holsapple π-定理 (π₃→π_V→V_crater→r/d)
-- 流体crater: 面密度对消 + 声速限制
-- 混合: vRatio 线性插值
-- Spall: 冲击波指数衰减→反射拉伸→层裂深度→πr²h质量→能量法速度→Grady-Kipp碎片化
-- Ejecta: 抛物体截断体积→crater形成功扣除→蒸发→Grady-Kipp中位质量→前/后向分配
-- exitLength: 弹丸面密度 − 装甲等效面密度(速度修正), 残余侵彻能力
+**物理模型** (ArmorFragmentation, 2026-10 新口径):
+- 穿透: `d = (ρp·L/ρt)·v0/(v0+v)`，`v0 = 材料声速`；`L' = L − t_eff(ρt/ρp)(v0+v)/v0`
+- 能量闭合: `E0 = E_dep + E_res`；`E_dep`（被消耗弹体动能）→ `Eh(0.9)/Ek(0.1)`；`E_res`（残余弹体）→ 冲塞/后向破片
+- 孔: 初始盲孔 `r_p×d` → 深度-半径等量 → 到底后水平；圆台套高=实际孔深，`R2=R+h·tanθ_s`
+- 崩落: `τ=((L+d)/v)kd`；`h=min(τ·v0·spallFactor, 剩余/2)`；`v_spall=min(sqrt(2·kSpallShare·Ek/m), v0)`
+- 破片: 锥前/后按面积比；每源 `N_FRAG_MIN..N_FRAG_MAX` 片等质量；速度按总动能归一
+- 气体: 气化质量按质量加权 `vaporSpeed` + 剩余内能；甲片/船体拿 `0.1/0.5·I_gas` 份额（永远施加），全额 `I_gas` 仅 ≥100kN·s 时累进核爆超压途径
 
 ### 流体系统（FluidSystem）
 
@@ -453,9 +457,9 @@ FluidSystem (全舰流体分配)
 
 ## 战斗模型
 
-- **动能子弹:** 投射物 = Material* + radius + length (mass = ρ·π·r²·L 推导); 穿透后 exitLength 缩短弹芯继续侵彻; 曳光拖尾
-- **弹道-甲片碰撞**（`SolidImpact`）: 导弹近炸(自决)/碰炸判定 + Swept AABB粗筛 → Cramer线段求交 → ArmorFrag::Compute 计算 crater/spall/ejecta/exitLength → 逐板侵彻直到耗尽或打穿
-- **破片生成:** 命中后 `ArmorFrag::Compute` 的 ejecta/spall 输出 → `SolidImpact` 生成碎片 Bullet（lognormal质量分布 + 锥角喷射 + 寿命∝√E），碎片同帧参与碰撞
+- **动能子弹:** 投射物 = Material* + radius + length (mass = ρ·π·r²·L 推导); 穿透后按残余长度/残余速度缩短弹芯继续侵彻; 曳光拖尾
+- **弹道-甲片碰撞**（`SolidImpact`）: 导弹近炸(自决)/碰炸判定 + Swept AABB粗筛 → Cramer线段求交 → ArmorFrag::Compute 计算 孔/圆台/崩落/破片/气体 → 逐板侵彻直到耗尽或打穿
+- **破片生成:** 命中后 `ArmorFrag::Compute` 的锥/冲塞/崩落输出 → `SolidImpact` 每源 5-20 片等质量（速度按总动能归一 + 锥角喷射 + 寿命∝√E），碎片同帧参与碰撞
 - **动能拦截弹:** `KineticWarhead` 命中后蜕皮成钢质杆状投射物（Ø20cm/5kg）直接进 `w.bullets` 子弹管线（此后与导弹无关）→ 走 crater 管线
 - **导弹近炸引信:** `Missile::resolveProximityFuse` — 导弹自读距目标距离，进空爆半径自行引爆（自决，不靠甲片几何）；动能弹头不近炸
 - **制导导弹:** 物理飞行 + PP/PN混合制导 + 核战斗部(扩散白圈，1.5s衰减)
@@ -543,10 +547,10 @@ GetSweptAABB(float dt):
 伤害统一用焦耳(J)计量。旧的 DamagePacket / 冲量(韧性)双轨已移除。
 
 **动能伤害**（子弹/破片/动能战斗部）:
-1. `ArmorFrag::Compute` 按撞击参数算 crater 深度/半径 + exitLength
-2. `ArmorSystem::ApplyImpactCrater` 抛物线轮廓切削命中点附近甲块厚度
-3. `exitLength ≤ 0` → 弹丸耗尽 Kill；否则 `Bullet::ApplyPenetration` 缩短弹芯继续侵彻
-4. ejecta/spall 由 `SolidImpact` 消费生成碎片 Bullet
+1. `ArmorFrag::Compute` 按撞击参数算 孔/圆台/崩落/破片/气体 + 残余长度/残余速度
+2. `ArmorSystem::ApplyImpact` 梯形轮廓切削入口面孔+圆台，崩落切削出口面
+3. `exitLength ≤ 0` 或弹体汽化 → 弹丸耗尽 Kill；否则 `Bullet::ApplyPenetration` 缩短弹芯并按残余速度更新
+4. 锥/冲塞/崩落由 `SolidImpact` 每源 5-20 片生成碎片 Bullet
 
 **热伤害**（核弹 `ProcessNuke` / 尾焰 `ProcessExhaust`）:
 - `AccumulateDamage(plateIdx, energy_J, worldIncomingDir)` 只剥蚀【受照面】: `removed = E/(eFail·ρ·L)`

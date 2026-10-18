@@ -18,8 +18,8 @@ constexpr float CAM_DAMP_TAU = 0.18f;  // 阻尼时间常数（秒，越大越�
 #endif
 
 // 缩放限幅（滚轮累计后的夹取范围）
-constexpr float CAM_ZOOM_MIN = 0.05f;
-constexpr float CAM_ZOOM_MAX = 20.0f;
+constexpr float CAM_ZOOM_MIN = 0.02f;
+constexpr float CAM_ZOOM_MAX = 80.0f;
 
 }  // namespace
 

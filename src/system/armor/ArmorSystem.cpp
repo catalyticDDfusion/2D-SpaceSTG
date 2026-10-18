@@ -20,7 +20,9 @@ static constexpr float kEmissivity       = 1.0f;     // 黑体
 
 // ── 核爆气化冲量（X 射线烧蚀）──
 static constexpr float kNukeLambda_m = 0.02f;   // 硬 X 沉积层厚（半衰减距离，20 mm）
-static constexpr float kNukeImpulseK = 1.0f;    // 冲量阈值单旋钮：i_cr = k·h·√(ρσ)（待标定）
+// 气体→核爆超压途径的算力门：气体总冲 I_gas < 100 kN·s 时不累进
+//   nukeOverpressureAcc（跳过核爆超压计算）；甲片/船体份额（0.1/0.5）不受此门影响。
+static constexpr float kGasNukeOverpressureGate_NS = 100000.f;
 
 // ============================================================
 // 内部: 甲片物理参数初始化
@@ -457,41 +459,80 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J,
 }
 
 // ============================================================
-// 甲块面轮廓切削 — crater/spall 参数由 ArmorFrag::Compute 统一提供
+// 甲块侵蚀 — 孔（梯形核心+圆台套）/ 崩落（背面圆盘）
 // ============================================================
-// 在指定几何面写一个轮廓扣除 (crater 抛物线 / spall 圆盘)。
-// toFront=true → frontErosion_m, false → backErosion_m。
-static void applyFaceProfile(ArmorPlate& plate, sf::Vector2f localHitPoint,
-                             float radius_m, float depth_m, bool toFront) {
+// 命中点映射到甲片上的距离；失败返回 -1。
+static float hitDistance(const ArmorPlate& plate, sf::Vector2f localHitPoint) {
+    sf::Vector2f segDir = plate.localB - plate.localA;
+    float segLen2 = segDir.x * segDir.x + segDir.y * segDir.y;
+    if (segLen2 < 1e-12f) return -1.f;
+    float tHit = ((localHitPoint.x - plate.localA.x) * segDir.x +
+                  (localHitPoint.y - plate.localA.y) * segDir.y) / segLen2;
+    return std::clamp(tHit, 0.f, 1.f) * plate.length;
+}
+
+// 孔在甲片上的水平投影：s≤R 全深，R<s≤R2 线性收到 0。
+// ★ 每块取两端较深的一侧（用户口径："两侧取 max"），再从当前面累加。
+static void applyHoleProfile(ArmorPlate& plate, float hitDist,
+                             float radius_m, float outerRadius_m,
+                             float depth_m, bool toFront) {
     if (plate.blocks.empty()) return;
     if (radius_m <= 0.f || depth_m <= 0.f) return;
 
-    // ── 命中点映射到甲片上的距离 ──
-    sf::Vector2f segDir = plate.localB - plate.localA;
-    float segLen2 = segDir.x * segDir.x + segDir.y * segDir.y;
-    if (segLen2 < 1e-12f) return;
-    float tHit = ((localHitPoint.x - plate.localA.x) * segDir.x +
-                  (localHitPoint.y - plate.localA.y) * segDir.y) / segLen2;
-    float hitDist = std::clamp(tHit, 0.f, 1.f) * plate.length;
-
-    // ── 抛物线轮廓切削指定面的甲块 ──
-    int nBlocks = static_cast<int>(plate.blocks.size());
+    const float R2 = std::max(outerRadius_m, radius_m);
+    const float W  = plate.blockWidth_m;
+    const int nBlocks = static_cast<int>(plate.blocks.size());
     for (int i = 0; i < nBlocks; ++i) {
-        float blockCenter = (static_cast<float>(i) + 0.5f) * plate.blockWidth_m;
-        float dist = std::abs(blockCenter - hitDist);
-        if (dist > radius_m) continue;
+        const float s0 = static_cast<float>(i) * W;
+        const float s1 = s0 + W;
+        const float dist = (hitDist < s0) ? (s0 - hitDist)
+                         : (hitDist > s1) ? (hitDist - s1) : 0.f;
+        if (dist > R2) continue;
 
-        float removal = depth_m * (1.f - dist * dist / (radius_m * radius_m));
+        float removal = depth_m;
+        if (dist > radius_m) {
+            removal = (R2 > radius_m)
+                ? depth_m * (R2 - dist) / (R2 - radius_m)
+                : 0.f;
+        }
         if (removal <= 0.f) continue;
 
         auto& blk = plate.blocks[i];
         if (blk.destroyed) continue;
         float& erosion = toFront ? blk.frontErosion_m : blk.backErosion_m;
         erosion += removal;
-        // 总厚度 − 两侧 ≤ 0 → 甲块归零
         if (blk.remaining_m(plate.originalThickness_m) <= 0.f) {
             blk.destroyed = true;
-            ++plate.destroyedBlocks;   // 同步 O(1) 计数器
+            ++plate.destroyedBlocks;
+        }
+    }
+}
+
+// 崩落：背面圆盘（抛物线），同样取块两端较深的一侧
+static void applySpallProfile(ArmorPlate& plate, float hitDist,
+                              float radius_m, float depth_m, bool toFront) {
+    if (plate.blocks.empty()) return;
+    if (radius_m <= 0.f || depth_m <= 0.f) return;
+
+    const float W  = plate.blockWidth_m;
+    const int nBlocks = static_cast<int>(plate.blocks.size());
+    for (int i = 0; i < nBlocks; ++i) {
+        const float s0 = static_cast<float>(i) * W;
+        const float s1 = s0 + W;
+        const float dist = (hitDist < s0) ? (s0 - hitDist)
+                         : (hitDist > s1) ? (hitDist - s1) : 0.f;
+        if (dist > radius_m) continue;
+
+        const float removal = depth_m * (1.f - dist * dist / (radius_m * radius_m));
+        if (removal <= 0.f) continue;
+
+        auto& blk = plate.blocks[i];
+        if (blk.destroyed) continue;
+        float& erosion = toFront ? blk.frontErosion_m : blk.backErosion_m;
+        erosion += removal;
+        if (blk.remaining_m(plate.originalThickness_m) <= 0.f) {
+            blk.destroyed = true;
+            ++plate.destroyedBlocks;
         }
     }
 }
@@ -499,13 +540,16 @@ static void applyFaceProfile(ArmorPlate& plate, sf::Vector2f localHitPoint,
 void ArmorSystem::ApplyImpact(int plateIdx,
                               sf::Vector2f localHitPoint,
                               sf::Vector2f worldIncomingDir,
-                              float craterRadius_m, float craterDepth_m,
+                              float holeRadius_m, float holeDepthNormal_m,
+                              float sleeveOuterRadius_m,
                               float spallRadius_m, float spallDepth_m) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& plate = m_plates[plateIdx];
     if (plate.IsDestroyed()) return;
     if (plate.blocks.empty()) return;
     if (plate.length <= 1e-6f) return;
+    const float hitDist = hitDistance(plate, localHitPoint);
+    if (hitDist < 0.f) return;
 
     // ── 甲片法线 (+n = front 侧, 与渲染器带宽约定一致) ──
     sf::Vector2f n = plate.localB - plate.localA;
@@ -518,11 +562,12 @@ void ArmorSystem::ApplyImpact(int plateIdx,
     sf::Vector2f localDir = WorldToLocal(GetPosition() + worldIncomingDir)
                           - WorldToLocal(GetPosition());
 
-    // ── 入口面 = 弹丸来向一侧: 入口面挖坑, 出口面崩落 ──
+    // ── 入口面 = 弹丸来向一侧: 入口挖孔, 出口崩落 ──
     bool fromFront = (localDir.x * n.x + localDir.y * n.y) > 0.f;
 
-    applyFaceProfile(plate, localHitPoint, craterRadius_m, craterDepth_m, fromFront);
-    applyFaceProfile(plate, localHitPoint, spallRadius_m,  spallDepth_m,  !fromFront);
+    applyHoleProfile(plate, hitDist, holeRadius_m, sleeveOuterRadius_m,
+                     holeDepthNormal_m, fromFront);
+    applySpallProfile(plate, hitDist, spallRadius_m, spallDepth_m, !fromFront);
 }
 
 // 单甲片击穿是否足以摧毁所属模块 (按模块类型阈值 ModuleBreachThreshold; 非模块甲片 → false)
@@ -559,6 +604,7 @@ void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
     p.nukeHitPoint = worldHitPoint;
     if (!m_reflective) p.nukeEnergyAcc_J += energy_J;   // 反射舰 100% 辐射免疫
     p.nukeImpulseAcc_Ns += impulse_Ns;
+    p.nukeOverpressureAcc_Ns += impulse_Ns;   // 核爆自身冲量：全额进超压途径，无 100k 门
 
     // 气化冲量（由累计能量现算，不累进）
     const float A     = std::max(p.length * 1.f, 1e-6f);
@@ -571,7 +617,8 @@ void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
     if (NukeOverThreshold(plateIdx, m * v)) CrumplePlate(plateIdx);
 }
 
-void ArmorSystem::AddNukeImpulse(int plateIdx, float impulse_Ns, float heat_J,
+void ArmorSystem::AddNukeImpulse(int plateIdx, float impulse_Ns, float fullImpulse_Ns,
+                                 float heat_J,
                                  sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
@@ -579,7 +626,11 @@ void ArmorSystem::AddNukeImpulse(int plateIdx, float impulse_Ns, float heat_J,
 
     p.nukeNormal   = NukeNormal(p, rayDirWorld);
     p.nukeHitPoint = worldHitPoint;
-    p.nukeImpulseAcc_Ns += impulse_Ns;
+    p.nukeImpulseAcc_Ns += impulse_Ns;   // 甲片/船体份额：永远施加
+
+    // 气体全额只在 ≥100 kN·s 时进核爆超压途径（省算力）；份额不受影响
+    if (fullImpulse_Ns >= kGasNukeOverpressureGate_NS)
+        p.nukeOverpressureAcc_Ns += fullImpulse_Ns;
 
     AddImpactHeat(plateIdx, worldHitPoint, heat_J);
 
@@ -616,12 +667,14 @@ bool ArmorSystem::NukeOverThreshold(int plateIdx, float extraImpulse) const {
     const auto& p = m_plates[plateIdx];
     if (p.IsDestroyed()) return false;
     const Material* s = p.material;
-    if (!s || s->density <= 0.f) return false;
-    const float A     = std::max(p.length * 1.f, 1e-6f);
-    const float i     = (p.nukeImpulseAcc_Ns + extraImpulse) / A;
-    const float h_eff = p.originalThickness_m * (1.f - p.DestroyedRatio());
-    const float sigma = (s->hardness_Pa > 0.f) ? s->hardness_Pa : 1.f;
-    return i >= kNukeImpulseK * h_eff * std::sqrt(s->density * sigma);
+    if (!s || s->overpressureQ <= 0.f) return false;
+
+    // 预设超压：q = 单位体积冲量 (N·s/m³)，手动填。
+    // 阈值 = 板长 × 1m × 原始厚度 × q；超过即整板碎裂。
+    const float A = std::max(p.length * 1.f, 1e-6f);
+    const float threshold = A * p.originalThickness_m * s->overpressureQ;
+    const float impulse   = p.nukeOverpressureAcc_Ns + extraImpulse;
+    return impulse >= threshold;
 }
 
 void ArmorSystem::FlushNukeImpulse() {
@@ -630,6 +683,7 @@ void ArmorSystem::FlushNukeImpulse() {
             onImpulse(p.nukeNormal * p.nukeImpulseAcc_Ns, p.nukeHitPoint);
         p.nukeEnergyAcc_J   = 0.f;
         p.nukeImpulseAcc_Ns = 0.f;
+        p.nukeOverpressureAcc_Ns = 0.f;
     }
 }
 

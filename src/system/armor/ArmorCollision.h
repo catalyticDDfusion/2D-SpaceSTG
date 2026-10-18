@@ -59,6 +59,7 @@ struct HitInfo {
     float            plateThickness_m = 0.f;
     int              ownerType       = -1;
     sf::Vector2f     incomingDir;           // 弹丸飞行方向 (世界坐标单位向量；两路径都取【绝对】速度方向)
+    sf::Vector2f     relativeDir;           // 相对速度方向（侵彻路径专用；孔轴/前后向用它）
 
     // ── 带弹头的弹丸：只取命中点、不结算伤害（侵彻/frag 全跳过）──
     // 非空 = 本命中由引信层消费：爆点 = worldPoint − incomingDir × burstHeight_m。
@@ -183,16 +184,33 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
 
             sf::Vector2f rv = bullet.GetVelocity() - rh.armor->GetVelocity();
             float rs = std::sqrt(rv.x * rv.x + rv.y * rv.y);
+            sf::Vector2f relDir = (rs > 1e-4f) ? rv / rs : sf::Vector2f(1.f, 0.f);
+
+            // 甲片世界法向（(-edge.y, edge.x) 的本地→世界方向）
+            const sf::Vector2f edge = plate.localB - plate.localA;
+            sf::Vector2f nl(edge.y, -edge.x);
+            float nlLen = std::sqrt(nl.x * nl.x + nl.y * nl.y);
+            sf::Vector2f wn(1.f, 0.f);
+            if (nlLen > 1e-6f) {
+                nl /= nlLen;
+                wn = rh.armor->LocalToWorld(nl) - rh.armor->LocalToWorld(sf::Vector2f(0.f, 0.f));
+                float wl = std::sqrt(wn.x * wn.x + wn.y * wn.y);
+                if (wl > 1e-6f) wn /= wl;
+            }
+            const float cosA = std::abs(relDir.x * wn.x + relDir.y * wn.y);
 
             // ── 侵彻计算 (ArmorFrag) ──
             ArmorFrag::Input fi;
-            fi.projMass_kg      = bullet.GetMass();
+            fi.projMass_kg       = bullet.GetMass();
             fi.projDensity_kgpm3 = bullet.GetDensity();
-            fi.projLength_m     = bullet.GetLength();
-            fi.projRadius_m     = bullet.GetRadius();
-            fi.impactSpeed_mps  = rs;
-            fi.plateThickness_m = plate.GetBlockThicknessAt(rh.lp);
+            fi.projMaterial      = bullet.GetMaterial();
+            fi.projLength_m      = bullet.GetLength();
+            fi.projRadius_m      = bullet.GetRadius();
+            fi.impactSpeed_mps   = rs;
+            fi.plateThickness_m  = plate.GetBlockThicknessAt(rh.lp);
             if (fi.plateThickness_m <= 0.f) continue;  // 甲块已毁 → 穿弹
+            fi.plateOriginalThickness_m = plate.originalThickness_m;
+            fi.cosAngle          = cosA;
             fi.material          = plate.material;
 
             auto fragResult = ArmorFrag::Compute(fi);
@@ -202,27 +220,27 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             //     （吸收发生在弹丸到达那一刻）。要改成"打爆它的那发不吸收"，把本行
             //     挪到下面 DestroyModule 之后即可。
             //   只对模块甲片生效：外壳层(−1) 与无 moduleId 的导弹装甲不受影响。
-            //   削的是【向内飞】的产量（数量向下取整）：spall 与穿透后的后向 ejecta；
-            //   前向 ejecta（反弹回射击者）不动。
+            //   削的是【向内飞】的产量：锥的后向、冲塞、崩落；前向锥不动。
             const bool intactModule = (plate.moduleId >= 0)
                                    && !rh.armor->IsModuleDestroyed(plate.moduleId);
             if (intactModule) {
                 const float keep = 1.f - IntactModuleAbsorbFrac();
-                fragResult.spallCount = static_cast<int>(fragResult.spallCount * keep);
-                fragResult.ejectaCountBackward =
-                    static_cast<int>(fragResult.ejectaCountBackward * keep);
+                fragResult.coneMassBack_kg *= keep;
+                fragResult.plugMass_kg     *= keep;
+                fragResult.spallMass_kg    *= keep;
             }
 
-            // 弹丸世界来向 (归一化, 用于入口/出口面判定)
+            // 弹丸世界来向 (归一化, 用于 info/生成器；孔轴用相对方向)
             sf::Vector2f inDir = bullet.GetVelocity();
             float inLen2 = inDir.x * inDir.x + inDir.y * inDir.y;
             sf::Vector2f incomingDir = (inLen2 > 0.0001f)
                                      ? inDir / std::sqrt(inLen2)
                                      : sf::Vector2f(1.f, 0.f);
 
-            // ── 弹丸命中: 按来向分入口/出口面, 入口挖坑 + 出口崩落 ──
-            rh.armor->ApplyImpact(rh.idx, rh.lp, incomingDir,
-                fragResult.craterRadius_m, fragResult.craterDepth_m,
+            // ── 孔/圆台/崩落侵蚀 ──
+            rh.armor->ApplyImpact(rh.idx, rh.lp, relDir,
+                fragResult.holeRadius_m, fragResult.holeDepthNormal_m,
+                fragResult.sleeveOuterRadius_m,
                 fragResult.spallRadius_m, fragResult.spallDepth_m);
 
             HitInfo info;
@@ -241,6 +259,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             info.ownerType        = bullet.getOwnerType();
             info.impactSpeed_mps  = rs;
             info.incomingDir      = incomingDir;
+            info.relativeDir      = relDir;
             info.fragOutput = fragResult;
 
             if (plate.moduleId >= 0 && rh.armor->IsPlateFatalToModule(rh.idx)) {
@@ -252,7 +271,8 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             // ── 穿透判定 ──
             //   ★ 完好模块：【弹丸本体不穿透】—— 就地定格，不再处理更靠后的甲片
             //     （剩下的侵彻能力连同后效一起被模块实体吃掉）。
-            if (intactModule || fragResult.exitLength_m <= 0.f) {
+            if (intactModule || fragResult.projectileVaporized
+                || fragResult.exitLength_m <= 0.f || fragResult.exitVelocity_mps <= 0.f) {
                 // 弹丸全消耗：当场定格在命中点
                 bullet.Kill(info.worldPoint);
                 killed = true;
@@ -267,7 +287,8 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 continue;
             }
 
-            bullet.ApplyPenetration(fragResult.exitLength_m, plate.material->density);
+            bullet.ApplyPenetration(fragResult.exitLength_m, plate.material->density,
+                                    fragResult.exitVelocity_mps);
         }
         // 全部命中处理完仍未死 → 命中点取最后一个 worldPoint
         if (!killed && !results.empty()) {

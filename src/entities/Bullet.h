@@ -49,7 +49,9 @@ public:
     // --- 穿透后缩短弹芯 ---
     // exitLength_m: 弹丸残余长度 (装甲材料等效)
     // plateDensity: 被穿透甲板的材料密度
-    void ApplyPenetration(float exitLength_m, float plateDensity);
+    // newSpeed_mps: 冲塞弹性碰撞后的残余速度（<=0 = 停住）
+    //   ★ 这是碰撞结果，不是"魔法改速度"；本类没有受力积分，穿透结算只能在这里落一次。
+    void ApplyPenetration(float exitLength_m, float plateDensity, float newSpeed_mps);
 
     int   getId()        const { return Id; }
     int   getOwnerType() const { return ownerType; }
