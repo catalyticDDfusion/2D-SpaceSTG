@@ -17,31 +17,32 @@ namespace WidgetLayout {
 inline const sf::Color TEXT_COLOR_DEFAULT = Palette::WHITE;
 constexpr unsigned TEXT_SIZE_DEFAULT = 24;
 
-// ── Button 默认三态 + 文本 ──
-inline const sf::Color BUTTON_IDLE    = Palette::alpha(Palette::BTN_IDLE, Palette::A_LABEL);  // 常态
-inline const sf::Color BUTTON_HOVER   = Palette::alpha(Palette::BTN_HOVER, Palette::A_EMPH);  // 悬停
-inline const sf::Color BUTTON_PRESSED = Palette::alpha(Palette::BTN_PRESSED, Palette::A_EMPH); // 按下
-inline const sf::Color BUTTON_TEXT    = sf::Color(255, 255, 255, 255);   // 按钮文字（纯白：Button 只用于非游戏内界面）
-constexpr unsigned BUTTON_TEXT_SIZE = 24;
+// ── Button 默认三态 + 文本（幽灵按钮：透明底 / 纸白描边 / 悬停反白）──
+inline const sf::Color BUTTON_IDLE    = Palette::alpha(Palette::WHITE, Palette::A_TRACE);  // 描边
+inline const sf::Color BUTTON_HOVER   = Palette::WHITE;                                    // 悬停实底
+inline const sf::Color BUTTON_PRESSED = Palette::alpha(Palette::WHITE, Palette::A_EMPH);   // 按下
+inline const sf::Color BUTTON_TEXT        = Palette::WHITE;                 // 常态文字（纸白）
+inline const sf::Color BUTTON_TEXT_ACTIVE = Palette::DARK_BASE;             // 悬停/按下文字（反黑）
+constexpr unsigned BUTTON_TEXT_SIZE = 22;
 
 // ── slider / LogBar 默认条色（参数化构造会传入自己的色覆盖）──
 inline const sf::Color BAR_DEFAULT         = Palette::alpha(Palette::WHITE, Palette::A_LABEL);   // 血条
 inline const sf::Color BAR_BACKING_DEFAULT = Palette::alpha(Palette::WHITE, Palette::A_SURFACE); // 衬底
 
 // ── TextInput 默认样式（边框/填充/文字；填充含 alpha，透明即不显示框）──
-inline const sf::Color INPUT_BORDER = Palette::alpha(Palette::BORDER_BLUE_GRAY, Palette::A_EMPH);
+inline const sf::Color INPUT_BORDER = Palette::alpha(Palette::WHITE, Palette::A_LABEL);
 inline const sf::Color INPUT_FILL   = Palette::INPUT_FILL;
-inline const sf::Color INPUT_TEXT   = Palette::TITLE_GRAY;
-constexpr float    INPUT_BORDER_THICKNESS = 2.f;
+inline const sf::Color INPUT_TEXT   = Palette::WHITE;
+constexpr float    INPUT_BORDER_THICKNESS = 1.f;
 constexpr unsigned INPUT_TEXT_SIZE = 18;
 
-// ── 竖滑条（屏幕下方功率/加力）：基色 = Palette::INSTRUMENT；值变化后 0.2s 内改强调色 ──
+// ── 竖滑条（屏幕下方功率/加力）：基色 = Palette::INSTRUMENT ──
 constexpr float        VSLIDER_FLASH_SECONDS = 0.2f;
-inline const sf::Color VSLIDER_FLASH_COLOR   = Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH);  // 四档
-inline const sf::Color VSLIDER_TEXT          = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL); // 文字（默认三档）
-inline const sf::Color VSLIDER_BAR           = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL); // 条填充
-inline const sf::Color VSLIDER_BACKING       = Palette::alpha(Palette::INSTRUMENT, Palette::A_SURFACE);// 条衬底
-inline const sf::Color VSLIDER_PENDING       = Palette::INSTRUMENT;                                  // 待发/目标条
-inline const sf::Color VSLIDER_LIMIT         = Palette::alpha(Palette::INSTRUMENT, Palette::A_TRACE); // 上下限（默认二档）
+inline const sf::Color VSLIDER_FLASH_COLOR   = Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH);
+inline const sf::Color VSLIDER_TEXT          = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL);
+inline const sf::Color VSLIDER_BAR           = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL);
+inline const sf::Color VSLIDER_BACKING       = Palette::alpha(Palette::INSTRUMENT, Palette::A_SURFACE);
+inline const sf::Color VSLIDER_PENDING       = Palette::INSTRUMENT;
+inline const sf::Color VSLIDER_LIMIT         = Palette::alpha(Palette::INSTRUMENT, Palette::A_TRACE);
 
 } // namespace WidgetLayout

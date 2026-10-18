@@ -628,14 +628,30 @@ void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
     window.draw(arrow);
 }
 
-// 鼠标十字指示器（游戏内和菜单共用）
+// 鼠标十字指示器（游戏内和菜单共用）：细四笔画 + 中心点（2026-10 单色重做）
 void MouseCrosshair::drawAt(sf::RenderWindow& window, float scale) {
-    float thickness = 6.f * scale;
-    float length    = 25.f * scale;
-    float innerGap  = 15.f * scale;
+    const sf::Vector2f p = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+    const float thickness = 1.2f * scale;
+    const float arm       = 9.f * scale;
+    const float gap       = 5.f * scale;
+    const sf::Color col   = Palette::alpha(Palette::PLAYER_BLUE, 205);
 
-    sf::Vector2f worldMousePos = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+    sf::RectangleShape h({arm, thickness});
+    h.setFillColor(col);
+    h.setPosition({p.x - gap - arm, p.y - thickness * 0.5f});
+    window.draw(h);
+    h.setPosition({p.x + gap, p.y - thickness * 0.5f});
+    window.draw(h);
 
-    drawFourStrokes(window, worldMousePos, thickness, length, innerGap, 0.f,
-                    Palette::alpha(Palette::PLAYER_BLUE, static_cast<uint8_t>(255 * 0.5f)));
+    sf::RectangleShape v({thickness, arm});
+    v.setFillColor(col);
+    v.setPosition({p.x - thickness * 0.5f, p.y - gap - arm});
+    window.draw(v);
+    v.setPosition({p.x - thickness * 0.5f, p.y + gap});
+    window.draw(v);
+
+    sf::RectangleShape dot({thickness, thickness});
+    dot.setFillColor(col);
+    dot.setPosition({p.x - thickness * 0.5f, p.y - thickness * 0.5f});
+    window.draw(dot);
 }

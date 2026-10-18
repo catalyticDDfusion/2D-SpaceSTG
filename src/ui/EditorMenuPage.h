@@ -1,5 +1,6 @@
 #pragma once
 #include "Page.h"
+#include "MenuList.h"
 #include "Widget.h"
 #include "../world/aimBox.h"
 #include <functional>
@@ -7,10 +8,9 @@
 // ============================================================
 // EditorMenuPage — 编辑器选择页（舰船编辑 / 模块编辑）
 // ============================================================
-// 结构照抄 LevelSelectPage：半透明背景 + 标题 + 按钮纵排 + 鼠标指示。
+// 与主菜单 / 选关共用同一套单色索引语言：左标题 + 垂直菜单 + 右下角提示。
 // 层级：主页 → 编辑器（本页）→ 舰船 / 模块。
 // ============================================================
-
 class EditorMenuPage : public Page {
 public:
     EditorMenuPage();
@@ -30,12 +30,11 @@ public:
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:
-    TextRender titleText;
-    Button shipButton;
-    Button moduleButton;
-    Button returnButton;
+    MenuList     m_menu;
+    TextRender   m_title;
+    TextRender   m_subtitle;
+    TextRender   m_hint;
     MouseCrosshair mouseCrosshair; // 鼠标指示
-    sf::RectangleShape backgroundDim;
 
     std::function<void()> onShip;
     std::function<void()> onModule;

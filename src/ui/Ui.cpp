@@ -1,4 +1,5 @@
 #include "Ui.h"
+#include "UiTheme.h"
 #include "layout/DefaultLayout.h"
 #include "../core/Palette.h"   // 配色真源
 #include "../core/Constants.h" // Const::E_D_FUSION_Jpkg（聚变放能率）
@@ -77,8 +78,9 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
         CommonLayout::playerBlueAlpha(255), "η", "%");
 
     m_tabText.setCharacterSize(RKP_TAB_FONT);   // 栏位项字号（比滑动条标签大）
-    m_numLabel.setCharacterSize(18);
-    m_numValue.setCharacterSize(18);
+    m_tabText.setLetterSpacing(1.35f);
+    m_numLabel.setCharacterSize(24);
+    m_numValue.setCharacterSize(24);
 
     // ── 平衡温度拖动条（反应堆栏位底部，唯一可拖动的条）──
     //   拖动只更新本地设定值并置脏；由 GameUI 取走转成命令（见 takeEquilTempRequest）。
@@ -169,17 +171,25 @@ bool ReactorKinematicsPanel::handleContentEvent(const sf::Event& event, sf::Vect
 }
 
 void ReactorKinematicsPanel::drawTab(sf::RenderWindow& window, Tab tab, int index) {
-    // 无底色：栏位项就是一行文字，状态用文字颜色表达（常态暗 / 悬浮亮 / 展开高亮）
+    // 无底色：栏位项就是一行文字，状态用文字颜色 + 下划线表达
     sf::Color c = RKP_TAB_IDLE_TEXT;
     if (m_expanded == tab)   c = RKP_TAB_ACTIVE_TEXT;
     else if (m_hover == tab) c = RKP_TAB_HOVER_TEXT;
 
     const float x = m_tabX + static_cast<float>(index) * (RKP_TAB_W + RKP_TAB_GAP_X);
-    m_tabText.setText(tab == Tab::Reactor ? "反应堆" : "运动学");
+    m_tabText.setText(tab == Tab::Reactor ? "REACTOR" : "KINEMATICS");
     m_tabText.setColor(c);
-    // 左对齐（左缘贴合命中区左缘 + 内缩）
     m_tabText.setLeftCentered({x + RKP_TAB_PAD_X, m_topY + RKP_TAB_H * 0.5f});
     m_tabText.draw(window);
+
+    // 展开态下划线；悬浮态画一条更淡的预习线
+    const float labelW = m_tabText.getLocalBounds().size.x;
+    const float lineA = (m_expanded == tab) ? 210.f : (m_hover == tab ? 90.f : 0.f);
+    if (lineA > 0.f) {
+        UiTheme::drawHLine(window, x + RKP_TAB_PAD_X, x + RKP_TAB_PAD_X + labelW,
+                           m_topY + RKP_TAB_H - 6.f,
+                           UiTheme::paper(static_cast<std::uint8_t>(lineA)), 1.f);
+    }
 }
 
 void ReactorKinematicsPanel::drawNumber(sf::RenderWindow& window, float y,
@@ -297,16 +307,16 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
 // ============================================================
 
 GameUI::GameUI()
-    : m_pwrSlider(25.f, 400.f, 100.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "功\n率", "400%", "25%",
+    : m_pwrSlider(25.f, 400.f, 100.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "PWR", "400%", "25%",
                   true, WidgetLayout::VSLIDER_BAR, WidgetLayout::VSLIDER_BACKING,
                   WidgetLayout::VSLIDER_PENDING)
-    , m_abSlider(0.f, 100.f, 0.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "加\n力", "100%", "0%",
+    , m_abSlider(0.f, 100.f, 0.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "AB", "100%", "0%",
                  true, WidgetLayout::VSLIDER_BAR, WidgetLayout::VSLIDER_BACKING,
                  WidgetLayout::VSLIDER_PENDING)
 {
-    // 左上：可拖拽的半透明信息框（只装只读信息）
+    // 左上：可拖拽的信息框（只装只读信息）
     m_reactorKinWin = std::make_unique<HudWindow>(sf::FloatRect());
-    m_reactorKinWin->setTitle("Reactor / Kinematics");
+    m_reactorKinWin->setTitle("REACTOR / KINEMATICS");
 
     // 左上：反应堆 / 运动学 合并栏位面板
     auto tabPanel = std::make_unique<ReactorKinematicsPanel>(RKP_TAB_X, RKP_TOP_Y);
@@ -321,7 +331,10 @@ GameUI::GameUI()
     // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
     m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
 
-    m_fpsText.setText("FPS: --");   // 位置由 layoutForWindow 右下锚定
+    m_fpsText.setText("-- FPS");   // 位置由 layoutForWindow 右上锚定
+    m_fpsText.setCharacterSize(14);
+    m_fpsText.setLetterSpacing(1.3f);
+    m_fpsText.setColor(UiTheme::paper(92));
 }
 
 void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
@@ -440,11 +453,10 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_pwrSlider.setPosition(sf::Vector2f(BCL::pwrX(winW), top));
     m_abSlider .setPosition(sf::Vector2f(BCL::abX(winW),  top));
     refreshWindowBases();
-    // FPS 右下角
+    // FPS：右上角极淡的小字（避开中央战场与左上信息窗）
     const float fpsW = m_fpsText.getLocalBounds().size.x;
-    m_fpsText.setCentered(sf::Vector2f(
-        static_cast<float>(m_winSize.x) - FPS_BOTTOM_MARGIN - fpsW * 0.5f,
-        static_cast<float>(m_winSize.y) - FPS_BOTTOM_MARGIN));
+    m_fpsText.setLeftCentered(sf::Vector2f(
+        static_cast<float>(m_winSize.x) - 48.f - fpsW, 30.f));
 }
 
 // 各窗口内容基区（未拖动时的包围盒）——窗口只负责把它框起来
@@ -464,7 +476,7 @@ void GameUI::refreshWindowBases() {
 
 void GameUI::setFPS(float fps) {
     char buf[16];
-    snprintf(buf, sizeof(buf), "FPS: %d", static_cast<int>(fps));
+    snprintf(buf, sizeof(buf), "%d FPS", static_cast<int>(fps));
     m_fpsText.setText(buf);
 }
 

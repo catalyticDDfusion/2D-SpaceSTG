@@ -66,6 +66,14 @@ void TextRender::setColor(sf::Color color) {
     text.setFillColor(color);
 }
 
+void TextRender::setLetterSpacing(float factor) {
+    text.setLetterSpacing(factor);
+}
+
+void TextRender::setLineSpacing(float factor) {
+    text.setLineSpacing(factor);
+}
+
 void TextRender::setRotation(float degrees) {
     text.setRotation(sf::degrees(degrees));
 }
@@ -148,6 +156,16 @@ void Button::setColors(sf::Color idle, sf::Color hover, sf::Color pressed) {
         background.setFillColor(colorIdle);
 }
 
+void Button::setGhost(bool on) {
+    m_ghost = on;
+    label.setLetterSpacing(1.08f);
+    if (!m_ghost) {
+        background.setOutlineThickness(0.f);
+        label.setColor(WidgetLayout::BUTTON_TEXT);
+        background.setFillColor(colorIdle);
+    }
+}
+
 bool Button::isMouseOver(const sf::RenderWindow& window) const {
     sf::Vector2i mousePos = sf::Mouse::getPosition(window);
     // 用当前 active view 把像素坐标转换为世界坐标（适配 letterbox viewport）
@@ -188,6 +206,15 @@ bool Button::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
 }
 
 void Button::render(sf::RenderWindow& window) {
+    if (m_ghost) {
+        // 透明底 + 发丝描边；悬停 / 按下 → 纸白实底反黑
+        const bool active = hovered || pressed;
+        background.setFillColor(pressed ? colorPressed : (hovered ? colorHover
+                                                                 : sf::Color::Transparent));
+        background.setOutlineThickness(1.f);
+        background.setOutlineColor(active ? colorHover : colorIdle);
+        label.setColor(active ? WidgetLayout::BUTTON_TEXT_ACTIVE : WidgetLayout::BUTTON_TEXT);
+    }
     window.draw(background);
     label.draw(window);
 }
@@ -385,9 +412,8 @@ void slider::initCommon() {
     m_backing.setSize(sf::Vector2f(barWidth, barHeight));
     m_backing.setFillColor(backingColor);
 
-    // 可拖动标记（三角上方的横线）：仅 setDraggable(true) 时绘制
-    m_grip.setSize(sf::Vector2f(14.f, 2.f));
-    m_grip.setFillColor(barColor);
+    // 两端封口 + 当前位置标记：颜色在 render 里取当前条色（跟随条身 alpha/闪烁），
+    // 长度/位置也按当前条高与值算。
 
     // 当前值文本
     m_value.setCharacterSize(VALUE_SIZE);
@@ -477,17 +503,32 @@ void slider::render(sf::RenderWindow& window, float var, float pending,
         window.draw(m_backing);
     }
 
-    // 4. 指示三角（所有量都有；玩家可控=实心，被动=空心）
+    // 两端封口 + 当前位置标记（颜色取当前条色，跟随条身 alpha/闪烁）
+    {
+        const sf::Color markCol = barColor;
+        const float capLen = barHeight * 1.2f;
+        const float capY   = pos.y - (capLen - barHeight) * 0.5f;
+        m_capL.setSize({2.f, capLen});
+        m_capL.setFillColor(markCol);
+        m_capL.setPosition({pos.x - 1.f, capY});
+        window.draw(m_capL);
+        m_capR.setSize({2.f, capLen});
+        m_capR.setFillColor(markCol);
+        m_capR.setPosition({pos.x + barWidth - 1.f, capY});
+        window.draw(m_capR);
+
+        const float markTop = pos.y - 10.f;   // 指示三角高 10px
+        m_current.setSize({2.f, pos.y + barHeight - markTop});
+        m_current.setFillColor(markCol);
+        m_current.setPosition({fillEndX - 1.f, markTop});
+        window.draw(m_current);
+    }
+
+    // 5. 指示三角（所有量都有；玩家可控=实心，被动=空心）
     m_indicator.setPosition(sf::Vector2f(fillEndX, pos.y));
     window.draw(m_indicator);
 
-    // 4b. 可拖动条：三角【上方】多一条横线（与只读条区分）
-    if (m_draggable) {
-        m_grip.setPosition(sf::Vector2f(fillEndX - 7.f, pos.y - 16.f));
-        window.draw(m_grip);
-    }
-
-    // 5. 文本：当前值（固定在血条最右端）+ 0-max 范围
+    // 6. 文本：当前值（固定在血条最右端）+ 0-max 范围
     m_value.setText(valueText(displayVal, var, unit, outputFormat::Style::Prefix));
     m_value.draw(window);
 
@@ -597,6 +638,27 @@ void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
         window.draw(m_backing);
     }
 
+    // 两端封口 + 当前位置标记（颜色取当前条色，与条身 alpha 同步）
+    {
+        const sf::Color markCol = barColor;
+        const float capLen = barHeight * 1.2f;
+        const float capY   = pos.y - (capLen - barHeight) * 0.5f;
+        m_capL.setSize({2.f, capLen});
+        m_capL.setFillColor(markCol);
+        m_capL.setPosition({pos.x - 1.f, capY});
+        window.draw(m_capL);
+        m_capR.setSize({2.f, capLen});
+        m_capR.setFillColor(markCol);
+        m_capR.setPosition({pos.x + barWidth - 1.f, capY});
+        window.draw(m_capR);
+
+        const float markTop = pos.y - 10.f;
+        m_current.setSize({2.f, pos.y + barHeight - markTop});
+        m_current.setFillColor(markCol);
+        m_current.setPosition({pos.x + fillW - 1.f, markTop});
+        window.draw(m_current);
+    }
+
     // 3. 指示三角
     m_indicator.setPosition(sf::Vector2f(pos.x + fillW, pos.y));
     window.draw(m_indicator);
@@ -669,14 +731,18 @@ void VSlider::initCommon() {
     m_backing.setSize(sf::Vector2f(barWidth, barHeight));
     m_backing.setFillColor(backingColor);
 
-    m_value.setCharacterSize(VALUE_SIZE+ 10);
+    m_value.setCharacterSize(20);
+    m_value.setLetterSpacing(1.1f);
     m_value.setColor(WidgetLayout::VSLIDER_TEXT);
-    uppLim.setCharacterSize(LIMIT_SIZE);
-    lowLim.setCharacterSize(LIMIT_SIZE);
+    uppLim.setCharacterSize(13);
+    lowLim.setCharacterSize(13);
     uppLim.setColor(WidgetLayout::VSLIDER_LIMIT);
     lowLim.setColor(WidgetLayout::VSLIDER_LIMIT);
-    label.setCharacterSize(LABEL_SIZE+ 4);
+    label.setCharacterSize(18);
+    label.setLetterSpacing(1.7f);
     label.setColor(WidgetLayout::VSLIDER_TEXT);
+
+    // 两端封口 + 当前位置标记（颜色/长度在 render 里取当前条色与值）
 
     // 指示三角：等腰三角，尖端贴条右缘、指向条内（向左）
     m_indicator.setPointCount(3);
@@ -762,13 +828,36 @@ void VSlider::render(sf::RenderWindow& window, float var, float pending,
         window.draw(m_backing);
     }
 
-    // 4. 指示三角（条右缘，尖端朝内）
+    // 4. 两端封口 + 当前位置标记（颜色取当前条色 barCol，跟随闪烁/alpha）
+    //    封口：垂直于竖条、长度 = 条宽 × 1.2，中心压在上下端点上。
+    {
+        const sf::Color markCol = barCol;
+        const float capLen = barWidth * 1.2f;
+        const float capX   = pos.x - (capLen - barWidth) * 0.5f;
+        m_capT.setSize({capLen, 2.f});
+        m_capT.setFillColor(markCol);
+        m_capT.setPosition({capX, pos.y - 1.f});
+        window.draw(m_capT);
+        m_capB.setSize({capLen, 2.f});
+        m_capB.setFillColor(markCol);
+        m_capB.setPosition({capX, pos.y + barHeight - 1.f});
+        window.draw(m_capB);
+
+        // 从条左缘横穿到三角内部；右端会被随后绘制的三角压住
+        const float markLen = barWidth + TRI_LEN * 0.6f;
+        m_current.setSize({markLen, 2.f});
+        m_current.setFillColor(markCol);
+        m_current.setPosition({pos.x, fillTopY - 1.f});
+        window.draw(m_current);
+    }
+
+    // 5. 指示三角（条右缘，尖端朝内）
     if (hasIndicator) m_indicator.setFillColor(barCol);
     else              m_indicator.setOutlineColor(barCol);
     m_indicator.setPosition(sf::Vector2f(pos.x + barWidth, fillTopY));
     window.draw(m_indicator);
 
-    // 5. 文本
+    // 6. 文本
     m_value.setColor(fl ? WidgetLayout::VSLIDER_FLASH_COLOR : WidgetLayout::VSLIDER_TEXT);
     m_value.setText(valueText(displayVal, var, unit, outputFormat::Style::Prefix));
     m_value.draw(window);

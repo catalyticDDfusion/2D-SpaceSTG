@@ -5,6 +5,7 @@
 #include "../core/Body.h"                 // 右侧读数：读锁定目标的位姿/速度（Body 接口）
 #include "../core/Constants.h"            // Const::PI（小地图圆缘角度盘）
 #include "../ui/outputFormat.h"            // numFormat（小地图比例尺数值）
+#include "../ui/UiTheme.h"                  // 角标 / 发丝线（HUD 边框语言）
 #include "../levels/LevelSession.h"
 #include "../ui/layout/DefaultLayout.h"   // MinimapLayout / DamagePreviewLayout（HUD 常量与配色）
 #include "../system/armor/ArmorSystem.h"   // 损伤示意图：读甲片本地几何
@@ -18,9 +19,6 @@
 #include <unordered_set>                  // 导弹分组：loose/已入组 id 去重
 
 namespace {
-
-// 教学步骤提示的纵向位置（UI 视图像素空间，y 自顶向下；顶部居中，避开 HUD 面板）
-constexpr float kStepTextY = 90.f;
 
 // ── 反舰弹分组阈值（位置为屏幕像素；★ Camera::zoom = 米/像素 → 米 = px × zoom）──
 constexpr float kGroupXYThreshPx = 80.f;    // 位置并入阈值（屏幕像素）
@@ -393,11 +391,15 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     // ★ 画完留在【预览视图】上，紧接着的 setView(uiView) 负责还原（准星要 uiView）。
     drawDamagePreview(window, world);
 
+    // HUD 取景框：四角发丝角标（画在 UI 之上、准星之下）
+    window.setView(camera.uiView());
+    UiTheme::drawCornerMarks(window, 26.f, 24.f, UiTheme::paper(40), 1.f);
+
     // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
     // ★ 必须在 UI/结算面板之后画，指针是交互主体、不能被面板盖住。走 uiView
     //   （窗口像素空间）→ 准星恒为屏幕固定尺寸，且必然盖在同为屏幕坐标的面板之上。
     window.setView(camera.uiView());
-    m_mouseCrosshair.drawAt(window, 1.f);
+    m_mouseCrosshair.drawAt(window, 1.5f);
 
     // ── 核爆白屏：比准星还高一层（连指针一起盖住）──
     //   峰值一次反比(1 km→128，0 km→255)，0.5 s 内 (1−u)² 归零；见 ScreenFlash.h。
@@ -634,7 +636,7 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         m_minimapAuto = !m_minimapAuto;   // 0.2s 内无第二击 → 单击：切模式
         m_minimapLastClickS = -1.f;
     }
-    m_minimapModeText.setText(m_minimapAuto ? "自动" : "手动");
+    m_minimapModeText.setText(m_minimapAuto ? "AUTO" : "MANUAL");
     m_minimapModeText.setCharacterSize(SCALE_TEXT_SIZE);
     m_minimapModeText.setColor(RING_TEXT);
     m_minimapModeText.setLeftCentered({c.x - curR, c.y + curR + MODE_LABEL_DY});
@@ -952,18 +954,38 @@ void PlayingRenderer::drawLevelOverlay(sf::RenderWindow& window,
                                static_cast<float>(window.getSize().y));
 
     if (level.frozen()) {
-        // ★ 门控是 frozen() 而不是"已结束"：结束后先留余韵（世界照跑、面板不出现），
-        //   到点才定格显示。飞入动画由 update 推进。
+        // ★ 结算面板与暂停/菜单同一套逻辑画布：整卡按 1.5× 缩放，避免高 DPI 下缩成一小块。
         fx.endPanel.layoutForWindow(window);
+        const sf::View saved = window.getView();
+        window.setView(UiTheme::canvasView(window));
         fx.endPanel.render(window);
+        window.setView(saved);
         return;
     }
 
-    // 教学步骤：只画当前那一步。该步完成 → 指针前移 → 自动换成下一步。
-    // 全部走完时 currentStep() 返回 nullptr，此时必然已结束。
+    // 教学步骤：小标 OBJECTIVE + 两侧发丝线 + 步骤正文（顶部居中，避开 HUD 面板）
     if (const Levels::Condition* step = level.currentStep()) {
+        const float cx = winSize.x * 0.5f;
+        TextRender label;
+        label.setText("OBJECTIVE");
+        label.setCharacterSize(13);
+        label.setLetterSpacing(2.0f);
+        label.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
+        label.setCentered({cx, 72.f});
+        label.draw(window);
+
+        const float halfW = label.getLocalBounds().size.x * 0.5f;
+        const float wing = 320.f;
+        UiTheme::drawHLine(window, cx - wing, cx - halfW - 18.f, 72.f,
+                           Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
+        UiTheme::drawHLine(window, cx + halfW + 18.f, cx + wing, 72.f,
+                           Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
+
         fx.stepText.setText(step->text);
-        fx.stepText.setCentered(sf::Vector2f(winSize.x * 0.5f, kStepTextY));
+        fx.stepText.setCharacterSize(28);
+        fx.stepText.setLetterSpacing(1.05f);
+        fx.stepText.setColor(Palette::alpha(Palette::WHITE, Palette::A_EMPH));
+        fx.stepText.setCentered(sf::Vector2f(cx, 118.f));
         fx.stepText.draw(window);
     }
 }

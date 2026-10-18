@@ -1,4 +1,5 @@
 #include "EditorMenuState.h"
+#include "UiTheme.h"
 
 EditorMenuState::EditorMenuState() = default;
 
@@ -35,9 +36,7 @@ void EditorMenuState::update(float deltaTime) {
 }
 
 void EditorMenuState::render(sf::RenderWindow& window) {
-    // getDefaultView() 锁定在初始尺寸不会随窗口缩放，需按当前窗口尺寸重建全窗视图
-    sf::Vector2u sz = window.getSize();
-    window.setView(sf::View(sf::FloatRect({0.f, 0.f},
-                                          {static_cast<float>(sz.x), static_cast<float>(sz.y)})));
+    // 与主菜单 / 选关同一套逻辑画布（否则会以 1× 画在窗口左上角）
+    window.setView(UiTheme::canvasView(window));
     m_page.render(window);
 }

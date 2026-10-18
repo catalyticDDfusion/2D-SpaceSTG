@@ -1,102 +1,77 @@
 #include "EditorMenuPage.h"
-#include "Utility.h"
-#include "layout/DefaultLayout.h"
-
-using namespace HUDLayout;
+#include "UiTheme.h"
+#include <algorithm>
 
 EditorMenuPage::EditorMenuPage()
 {
-    titleText.setText("EDITOR");
-    titleText.setCharacterSize(FONT_SIZE_TITLE);
-    titleText.setColor(sf::Color::White);
+    m_menu.addItem("SHIP EDITOR",   [this]() { if (onShip)   onShip(); });
+    m_menu.addItem("MODULE EDITOR", [this]() { if (onModule) onModule(); });
+    m_menu.addItem("RETURN",        [this]() { if (onBack)   onBack(); });
+    m_menu.setTextSizes(30, 12);
 
-    // 舰船编辑器（装甲 + 挂载）
-    shipButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    shipButton.setText("Ship Editor");
-    shipButton.setColors(
-        sf::Color(30, 60, 90, 200),
-        sf::Color(45, 90, 130, 220),
-        sf::Color(18, 36, 55, 240)
-    );
+    m_title.setText("EDITOR");
+    m_title.setCharacterSize(64);
+    m_title.setLetterSpacing(1.06f);
+    m_title.setColor(UiTheme::paper(240));
 
-    // 模块编辑器（data/modules 定义）
-    moduleButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    moduleButton.setText("Module Editor");
-    moduleButton.setColors(
-        sf::Color(40, 70, 50, 200),
-        sf::Color(60, 110, 75, 220),
-        sf::Color(20, 40, 28, 240)
-    );
+    m_subtitle.setText("SHIP  /  MODULE   AUTHORING");
+    m_subtitle.setCharacterSize(12);
+    m_subtitle.setLetterSpacing(1.9f);
+    m_subtitle.setColor(UiTheme::paper(108));
 
-    // 返回主页
-    returnButton.setSize(sf::Vector2f(MENU_BTN_W, MENU_BTN_H));
-    returnButton.setText("Return");
-    returnButton.setColors(
-        sf::Color(80, 40, 40, 200),
-        sf::Color(140, 60, 60, 220),
-        sf::Color(50, 20, 20, 240)
-    );
-
-    backgroundDim.setFillColor(sf::Color(0, 0, 0, 180));
+    m_hint.setText("↑ ↓   SELECT          ENTER   OPEN          ESC   BACK");
+    m_hint.setCharacterSize(12);
+    m_hint.setLetterSpacing(1.25f);
+    m_hint.setColor(UiTheme::paper(92));
 }
 
-void EditorMenuPage::setOnShip(std::function<void()> callback) {
-    onShip = std::move(callback);
-    shipButton.setCallback([this]() {
-        if (onShip) onShip();
-    });
-}
-
-void EditorMenuPage::setOnModule(std::function<void()> callback) {
-    onModule = std::move(callback);
-    moduleButton.setCallback([this]() {
-        if (onModule) onModule();
-    });
-}
-
-void EditorMenuPage::setOnBack(std::function<void()> callback) {
-    onBack = std::move(callback);
-    returnButton.setCallback([this]() {
-        if (onBack) onBack();
-    });
-}
+void EditorMenuPage::setOnShip(std::function<void()> callback) { onShip = std::move(callback); }
+void EditorMenuPage::setOnModule(std::function<void()> callback) { onModule = std::move(callback); }
+void EditorMenuPage::setOnBack(std::function<void()> callback) { onBack = std::move(callback); }
 
 void EditorMenuPage::layoutForWindow(const sf::RenderWindow& window) {
-    sf::Vector2u winSize = window.getSize();
-    float cx = static_cast<float>(winSize.x) / 2.f;
-    float cy = static_cast<float>(winSize.y) / 2.f;
+    const sf::Vector2f ws = UiTheme::canvasSize(window);
+    const float w = ws.x;
+    const float h = ws.y;
 
-    titleText.setCentered(sf::Vector2f(cx, cy + MENU_TITLE_DY));
+    const float leftX = UiTheme::MARGIN_X;
+    const float titleY = h * 0.24f;
+    m_title.setLeftCentered({leftX, titleY});
+    m_subtitle.setLeftCentered({leftX + 2.f, titleY + 58.f});
 
-    backgroundDim.setSize(sf::Vector2f(static_cast<float>(winSize.x),
-                                       static_cast<float>(winSize.y)));
-
-    const float bx = cx - MENU_BTN_W / 2.f;
-    shipButton.setPosition(sf::Vector2f(bx, cy + MENU_FIRST_DY));
-    moduleButton.setPosition(sf::Vector2f(bx, cy + MENU_FIRST_DY + MENU_BTN_DY));
-    returnButton.setPosition(sf::Vector2f(bx, cy + MENU_FIRST_DY + MENU_BTN_DY * 2.f));
+    const float rowH = 66.f;
+    const float firstCenter = h * 0.47f;
+    const float menuW = std::clamp(w * 0.28f, 380.f, 480.f);
+    m_menu.setGeometry({leftX, firstCenter - rowH * 0.5f}, menuW, rowH);
+    m_hint.setLeftCentered({leftX + 2.f, h - 46.f});
 }
 
 void EditorMenuPage::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
-    shipButton.handleEvent(event, window);
-    moduleButton.handleEvent(event, window);
-    returnButton.handleEvent(event, window);
+    m_menu.handleEvent(event, window);
 }
 
 void EditorMenuPage::update(float deltaTime) {
-    (void)deltaTime;
+    m_menu.update(deltaTime);
 }
 
 void EditorMenuPage::render(sf::RenderWindow& window) {
-    window.draw(backgroundDim);
-    titleText.draw(window);
-    shipButton.render(window);
-    moduleButton.render(window);
-    returnButton.render(window);
+    UiTheme::drawBackdrop(window, true);
+    const sf::Vector2f ws = UiTheme::canvasSize(window);
+    const float h = ws.y;
+
+    m_title.draw(window);
+    m_subtitle.draw(window);
+    UiTheme::drawHLine(window, UiTheme::MARGIN_X, UiTheme::MARGIN_X + 420.f,
+                       h * 0.24f + 84.f, UiTheme::paper(42), 1.f);
+
+    m_menu.render(window);
+    m_hint.draw(window);
+    UiTheme::drawCornerMarksIn(window, ws, 28.f, 22.f, UiTheme::paper(42), 1.f);
     mouseCrosshair.drawAt(window, 1.f);
 }
 
 void EditorMenuPage::onEnter() {
+    m_menu.setSelected(0);
 }
 
 void EditorMenuPage::onExit() {

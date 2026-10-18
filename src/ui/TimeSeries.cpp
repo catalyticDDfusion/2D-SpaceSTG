@@ -1,4 +1,5 @@
 #include "TimeSeries.h"
+#include "UiTheme.h"
 #include "layout/ChartLayout.h"
 #include "outputFormat.h"
 #include <algorithm>
@@ -61,6 +62,12 @@ void TimeSeries::render(sf::RenderWindow& window) {
     const sf::FloatRect inner({m_x + BOX_PAD, m_y + BOX_PAD},
                               {BOX_W - 2.f * BOX_PAD, BOX_H - 2.f * BOX_PAD});
     if (inner.size.x > 0.f && inner.size.y > 0.f) {
+        // 三条极淡水平参考线（四分位）：给折线一个可读的纵向坐标，不喧宾夺主
+        for (int i = 1; i <= 3; ++i) {
+            UiTheme::drawHLine(window, inner.position.x, inner.position.x + inner.size.x,
+                               inner.position.y + inner.size.y * static_cast<float>(i) * 0.25f,
+                               Palette::alpha(Palette::WHITE, 13), 1.f);
+        }
         drawPlot(window, inner);
         drawScaleLabels(window, inner);
     }

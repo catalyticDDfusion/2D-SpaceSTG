@@ -127,10 +127,11 @@ private:
     // ★ 列展开态（0 = 防御/左，1 = 进攻/右）。是【交互状态】不是数据 ⇒ setData 里不重置。
     bool  m_colExpanded[2] = {false, false};
 
-    // ★ 数值变化高亮：ammo 变化后 FLASH_SECONDS 内，该条改用强调色。
+    // ★ 数值变化高亮：ammo 变化后 FLASH_SECONDS 内，该【条填充 + 封口 + 文字】一起改用强调色。
     sf::Clock m_clock;                                // 单调计时基准
     std::vector<std::vector<float>> m_flashUntil;     // [组][项] 高亮截止时刻（秒）
 
     sf::RectangleShape m_backing;
     sf::RectangleShape m_fill;
+    sf::RectangleShape m_mark;   // 条两端堵头 / 当前位置封口（颜色跟随当前条色）
 };

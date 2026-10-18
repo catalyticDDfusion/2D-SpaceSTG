@@ -11,6 +11,7 @@
 #include "../fleet/EnemyFleetCommander.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../core/Palette.h"   // 配色真源
+#include "../ui/UiTheme.h"     // 结算面板的逻辑画布坐标
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/ShipHardware.h"
 #include "../levels/LevelDef.h"
@@ -251,7 +252,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
                 return;
             }
         }
+        sf::View prev = window.getView();
+        window.setView(UiTheme::canvasView(window));
         m_endPanel.handleEvent(event, window);
+        window.setView(prev);
         return;
     }
 

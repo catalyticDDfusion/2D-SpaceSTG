@@ -2,50 +2,42 @@
 #include <SFML/Graphics.hpp>
 #include "core/Control.h"
 #include "../contract/TelemetrySnapshot.h"
-#include "Widget.h"   // TextRender（档位名）
+#include "Widget.h"
 
 // ============================================================
-// ReactorTelegraphControl — 反应堆车钟（Engine Order Telegraph）
+// ReactorTelegraphControl — 反应堆档位表（2026-10 由扇弧改为竖表）
 // ============================================================
-// 以窗口右上角为圆心，4 段扇弧向左下展开，每段写一个档位名。
-// 内外两枚朝内的细等腰三角游标（均弹簧缓动）：外 = UI 记下的目标档位、
-//   内 = 遥测实际档位。
-// 点击扇弧 → 向 CommandQueue 发对应档位命令。
-//
-// 与 UIControl 基类的关系：
-//   - 输入：handleEvent 命中扇弧 → push UICommand（Control 职责）
-//   - 显示：bind(snap) 读 reactorMode 得实际档 + render 绘制（Instrument 职责）
-//   因两种职责都要，额外提供 bind，由 GameUI 直接调用（GameUI 持具体类型）。
+// 右上角：REACTOR MODE 小标 + 四行右对齐档位；点击行向 CommandQueue 发命令。
+// 显示实际档（遥测）与目标档（UI 下过的令）的差异：实心方块 = 实际，空心 = 目标。
+// 因同时具备 Control（写命令）与 Instrument（读遥测）职责，额外提供 bind。
 // ============================================================
 class ReactorTelegraphControl : public UIControl {
 public:
     ReactorTelegraphControl();
 
-    /// 读遥测：反应堆实际档位
-    void bind(const TelemetrySnapshot& snap);
-    /// 每帧推进游标弹簧动画
-    void update(float dt);
+    void bind(const TelemetrySnapshot& snap);      // 读遥测实际档位
+    void update(float dt);                          // 悬停/高亮缓动
 
-    // 返回 true = 命中扇弧（事件被消费）
     bool handleEvent(const sf::Event& event, const sf::RenderWindow& window,
                      CommandQueue& cmdQueue) override;
     void render(sf::RenderWindow& window) override;
     void layoutForWindow(const sf::RenderWindow& window) override;
 
 private:
-    // 命中检测：像素点落在哪个扇弧（-1 = 未命中）
     int  slotAtPixel(const sf::Vector2f& pixel) const;
-    // 绘制单个扇弧（active = 当前档位高亮）
-    void drawArc(sf::RenderWindow& window, int slot, bool active) const;
+    void drawRow(sf::RenderWindow& window, int slot);
+    float rowCenterY(int slot) const;
 
-    sf::Vector2f m_pivot{0.f, 0.f};   // 圆心（右上角）
-    int  m_targetSlot = 0;            // 目标档位（UI 自己存：点击扇弧时更新）
-    int  m_actualSlot = 0;            // 实际档位（bind 从遥测读）
-    bool m_targetSet  = false;        // 玩家还没下过令 → 目标跟随实际
-    float m_cursorDeg = 0.f;          // 内箭当前角度（弹簧缓动）
-    float m_cursorVel = 0.f;          // 内箭角速度（度/秒）
-    float m_targetDeg = 0.f;          // 外箭当前角度（弹簧缓动）
-    float m_targetVel = 0.f;          // 外箭角速度（度/秒）
+    sf::Vector2f m_origin{0.f, 0.f};   // 面板左上角（由右上角反推）
+    int  m_targetSlot = 0;
+    int  m_actualSlot = 0;
+    bool m_targetSet  = false;
+    int  m_hover      = -1;
+    float m_pulse     = 0.f;           // 实际档高亮的呼吸量（0..1）
 
-    TextRender m_text;                // 复用：逐段设文字/旋转/颜色
+    TextRender m_title;
+    TextRender m_text;
+    sf::RectangleShape m_mark;
+    sf::RectangleShape m_hoverBg;
+    sf::RectangleShape m_rule;
 };

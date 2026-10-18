@@ -40,13 +40,12 @@ namespace ShipPalette {
         sf::Color moduleOk, moduleDead;           // 模块填充 / 煰管
     };
     inline constexpr SchematicPalette damageSchematic{
-        // plateOk：硬编码 = UI 雷达绿的当前 RGB；刻意不引用 Palette ——
-        //   将来改 UI 配色不会连带改这张示意图的绿。
-        sf::Color( 90, 219, 120),   // plateOk    健康绿
-        sf::Color(245, 235,  60),   // plateMid   正黄（不是金黄）
-        sf::Color(235,  70,  60),   // plateDead   红
-        sf::Color( 60, 150,  90),   // moduleOk   绿 —— 比甲片暗一档，留明度台阶
-        sf::Color(200,  55,  50),   // moduleDead 红 —— 同上下调一档
+        // 2026-10 单色 UI：健康 = 纸白，受损 = 灰，摧毁 = 信号红（唯一的彩色）
+        sf::Color(214, 217, 222),   // plateOk    健康：纸白
+        sf::Color(128, 132, 139),   // plateMid   受损：中灰
+        sf::Color(255,  90,  78),   // plateDead  摧毁：信号红
+        sf::Color(172, 175, 181),   // moduleOk   模块：比甲片暗一档
+        sf::Color(236,  82,  70),   // moduleDead 模块摧毁：红
     };
 
 }  // namespace ShipPalette

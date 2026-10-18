@@ -1,48 +1,33 @@
 #pragma once
 #include <SFML/Graphics.hpp>
-#include "CommonLayout.h"   // 跨页共用色（PLAYER_BLUE）
 
 // ============================================================
-// LevelEndLayout — 关卡结算面板布局 / 配色（右下角大斜切 + 分层文字）
-// ============================================================
-// 与 PauseLayout.h 同构：几何 + 配色都在此，改样式不碰 LevelEndPanel.cpp。
-// 全屏发灰遮罩复用 PauseLayout::OVERLAY（暂停/结算同款）。
+// LevelEndLayout — 关卡结算卡布局（2026-10 单色重做）
 // ============================================================
 namespace LevelEndLayout {
 
-// ── 斜切（大胆：切掉大半屏）──
-constexpr float CUT_X_FRAC = 0.66f;  // 沿底边切长 = 窗口宽 × 此值
-constexpr float CUT_Y_FRAC = 0.78f;  // 沿右边切长 = 窗口高 × 此值
-constexpr float LAYER_INSET = 30.f;  // 内层相对外层的内缩（形成分层描边）
+constexpr float CARD_W_MAX     = 900.f;
+constexpr float CARD_H_MAX     = 560.f;
+constexpr float CARD_MARGIN_X  = 100.f;
+constexpr float CARD_MARGIN_Y  = 90.f;
+constexpr float CARD_PAD       = 46.f;
 
-// ── 飞入动画（双层速度差：底层快、上层慢）──
-constexpr float INTRO_SECONDS_OUTER = 0.1f; // 外层（底层）
-constexpr float INTRO_SECONDS_INNER = 0.4f; // 内层 + 文字
+constexpr unsigned TITLE_SIZE  = 46;
+constexpr unsigned TIME_SIZE   = 16;
+constexpr unsigned LABEL_SIZE  = 10;
+constexpr unsigned COL_SIZE    = 11;
+constexpr unsigned ROW_SIZE    = 16;
 
-// ── Return to Menu 选项（斜切文字，与暂停同款）──
-constexpr unsigned RETURN_SIZE = 34;   // 与暂停选项同字号
-constexpr float    RETURN_INSET = 140.f; // 斜边中点向内部偏移
-constexpr float    RETURN_HIT_R = 120.f; // 点击命中半径
+constexpr float TITLE_DY       = 66.f;    // 标题中心距卡片上缘
+constexpr float TIME_DY        = 70.f;    // 用时中心
+constexpr float RULE_DY        = 108.f;   // 标题下第一条发丝线
+constexpr float COL_DY         = 150.f;   // 两列标题
+constexpr float ROW0_DY        = 200.f;   // 首行数据
+constexpr float ROW_H          = 40.f;    // 行距
+constexpr float MENU_DY        = 486.f;   // 返回菜单行（相对卡片上缘）
+constexpr float MENU_ROW_H     = 54.f;
 
-// ── 文字层级（字号 + 间距 = 排版节奏）──
-constexpr unsigned TITLE_SIZE = 52; // 主标题
-constexpr unsigned TIME_SIZE = 30;  // 用时
-constexpr unsigned GROUP_SIZE = 26; // 分组标题
-constexpr unsigned DATA_SIZE = 20;  // 数据行
-constexpr float TITLE_TO_TIME = 64.f;
-constexpr float TIME_TO_GROUP = 64.f;
-constexpr float GROUP_TO_DATA = 32.f;
-constexpr float DATA_LINE_H = 26.f;
-constexpr float BODY_TO_NEXT_GRP = 28.f;
-
-// ── 配色 ──（★ 非游戏内界面：文字一律纯白，只靠 alpha 分主次）
-inline const sf::Color WEDGE_OUTER(40, 44, 52, 235);   // 楔形外层（描边色）
-inline const sf::Color WEDGE_INNER(66, 72, 82, 235);   // 楔形内层（主体）
-inline const sf::Color TITLE_WIN(120, 255, 160, 255);  // 主标题：通关（★ 语义色，保持绿）
-inline const sf::Color TITLE_LOSE(255, 110, 110, 255); // 主标题：失败（★ 语义色，保持红）
-inline const sf::Color TIME_TEXT(255, 255, 255, 255);  // 用时
-inline const sf::Color GROUP_TEXT(255, 255, 255, 255); // 分组标题（PLAYER / ENEMY）
-inline const sf::Color DATA_TEXT(255, 255, 255, 235);  // 数据行
-inline const sf::Color RETURN_TEXT(255, 255, 255, 220);// Return to Menu 选项
+constexpr float INTRO_SECONDS  = 0.42f;
+constexpr float INTRO_SLIDE_PX = 26.f;
 
 } // namespace LevelEndLayout

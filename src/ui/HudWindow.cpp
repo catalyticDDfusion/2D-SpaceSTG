@@ -1,6 +1,8 @@
 #include "HudWindow.h"
+#include "UiTheme.h"
 #include "layout/DefaultLayout.h"
 #include <algorithm>
+#include <cmath>
 
 using namespace HUDLayout;
 
@@ -12,6 +14,7 @@ HudWindow::HudWindow(const sf::FloatRect& contentBase)
     : m_base(contentBase)
 {
     m_titleText.setCharacterSize(HUD_TITLE_FONT);
+    m_titleText.setLetterSpacing(1.35f);
     m_titleText.setColor(HUD_TITLE_TEXT);
 
     m_arrow.setPointCount(3);
@@ -68,23 +71,34 @@ void HudWindow::update(float dt) {
         m_foldT = std::max(target, m_foldT - step);
 }
 
-// 拖动松手：框边距窗口边缘 < HUD_SNAP_DISTANCE 时吸附到该边（中间不吸附）
+// 拖动松手：外框到【吸附目标】的距离 < HUD_SNAP_DISTANCE 时吸附。
+// ★ 目标不是“屏幕边”本身：顶部留 HUD_SNAP_MARGIN_TOP（= 标题栏高度），
+//   让吸附后的外框仍保持新设计的顶边留白；左右/底部贴屏幕边。
+// ★ 用“到目标的绝对距离”而不是“是否进入边缘区间”：默认位置本身就贴着目标，
+//   松手不会被误判成需要跳一下。
 void HudWindow::snapToEdges(const sf::RenderWindow& window) {
     const sf::FloatRect box = boxRect();
     const sf::Vector2f ws(static_cast<float>(window.getSize().x),
                           static_cast<float>(window.getSize().y));
 
-    // 左 / 右
-    if (box.position.x < HUD_SNAP_DISTANCE) {
-        m_offset.x -= box.position.x;
-    } else if (ws.x - (box.position.x + box.size.x) < HUD_SNAP_DISTANCE) {
-        m_offset.x += ws.x - (box.position.x + box.size.x);
+    // X：左 0 / 右 (窗口宽 − 框宽)，取更近的一侧
+    const float targetXL = 0.f;
+    const float targetXR = ws.x - box.size.x;
+    const float dxL = std::abs(box.position.x - targetXL);
+    const float dxR = std::abs(box.position.x - targetXR);
+    if (std::min(dxL, dxR) < HUD_SNAP_DISTANCE) {
+        const float target = (dxL <= dxR) ? targetXL : targetXR;
+        m_offset.x += target - box.position.x;
     }
-    // 上 / 下
-    if (box.position.y < HUD_SNAP_DISTANCE) {
-        m_offset.y -= box.position.y;
-    } else if (ws.y - (box.position.y + box.size.y) < HUD_SNAP_DISTANCE) {
-        m_offset.y += ws.y - (box.position.y + box.size.y);
+
+    // Y：顶部留白 / 底部贴边，取更近的一侧
+    const float targetYT = HUD_SNAP_MARGIN_TOP;
+    const float targetYB = ws.y - box.size.y;
+    const float dyT = std::abs(box.position.y - targetYT);
+    const float dyB = std::abs(box.position.y - targetYB);
+    if (std::min(dyT, dyB) < HUD_SNAP_DISTANCE) {
+        const float target = (dyT <= dyB) ? targetYT : targetYB;
+        m_offset.y += target - box.position.y;
     }
 }
 
@@ -137,27 +151,34 @@ bool HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
 
 // ── 渲染 ──
 
-// 锁图标：圆环（锁环）+ 矩形（锁体）。锁定亮色、解锁暗色。
+// 锁图标：上方半圆环（锁环）+ 下方锁体。锁定 = 实心，解锁 = 只描边。
 void HudWindow::drawLock(sf::RenderWindow& window) const {
     const sf::FloatRect lr = lockRect();
     const sf::Color col = m_locked ? HUD_LOCK_ON : HUD_LOCK_OFF;
 
-    const float ringR = HUD_LOCK_W * 0.30f;
+    const float ringR = HUD_LOCK_W * 0.26f;
     sf::CircleShape shackle(ringR);
     shackle.setOrigin({ringR, ringR});
     shackle.setPosition({lr.position.x + lr.size.x * 0.5f,
-                         lr.position.y + lr.size.y * 0.42f});
+                         lr.position.y + lr.size.y * 0.40f});
     shackle.setFillColor(sf::Color::Transparent);
-    shackle.setOutlineThickness(1.5f);
+    shackle.setOutlineThickness(1.f);
     shackle.setOutlineColor(col);
     window.draw(shackle);
 
-    const float bodyW = HUD_LOCK_W * 0.72f;
-    const float bodyH = HUD_LOCK_H * 0.52f;
+    const float bodyW = HUD_LOCK_W * 0.62f;
+    const float bodyH = HUD_LOCK_H * 0.42f;
     sf::RectangleShape body({bodyW, bodyH});
     body.setPosition({lr.position.x + (lr.size.x - bodyW) * 0.5f,
-                      lr.position.y + lr.size.y - bodyH});
-    body.setFillColor(col);
+                      lr.position.y + lr.size.y - bodyH - 1.f});
+    if (m_locked) {
+        body.setFillColor(col);
+        body.setOutlineThickness(0.f);
+    } else {
+        body.setFillColor(sf::Color::Transparent);
+        body.setOutlineThickness(1.f);
+        body.setOutlineColor(col);
+    }
     window.draw(body);
 }
 
@@ -186,27 +207,34 @@ void HudWindow::render(sf::RenderWindow& window) {
         window.setView(saved);
     }
 
-    // ── 标题栏：无边框/背景，仅标题文字 + 右侧斜切三角 ──
+    // ── 标题栏：发丝下划线 + 标题 + 右侧 chevron 折叠按钮 ──
     const sf::FloatRect tb = titleBarRect();
     m_titleText.setText(m_title);
     m_titleText.setLeftCentered(
         {tb.position.x + HUD_TITLE_TEXT_DX, tb.position.y + tb.size.y * 0.5f});
     m_titleText.draw(window);
+    UiTheme::drawHLine(window, tb.position.x + HUD_TITLE_TEXT_DX,
+                       tb.position.x + tb.size.x - HUD_TITLE_TEXT_DX * 2.f,
+                       tb.position.y + tb.size.y - 1.f, UiTheme::paper(30), 1.f);
 
-    // 斜切三角：展开朝下，折叠朝右
+    // chevron：展开朝下、折叠朝右（两段 1px 折线，比实心三角轻）
     const sf::FloatRect ar = arrowRect();
     const float cx = ar.position.x + ar.size.x * 0.5f;
     const float cy = ar.position.y + ar.size.y * 0.5f;
+    const float s = 3.6f;
+    sf::VertexArray chevron(sf::PrimitiveType::Lines);
     if (m_foldT < 0.5f) {
-        m_arrow.setPoint(0, {cx - HUD_ARROW_W * 0.5f, cy - HUD_ARROW_H * 0.25f});
-        m_arrow.setPoint(1, {cx + HUD_ARROW_W * 0.5f, cy - HUD_ARROW_H * 0.25f});
-        m_arrow.setPoint(2, {cx, cy + HUD_ARROW_H * 0.5f});
+        chevron.append(sf::Vertex{{cx - s, cy - s * 0.45f}, HUD_ARROW});
+        chevron.append(sf::Vertex{{cx, cy + s * 0.55f}, HUD_ARROW});
+        chevron.append(sf::Vertex{{cx, cy + s * 0.55f}, HUD_ARROW});
+        chevron.append(sf::Vertex{{cx + s, cy - s * 0.45f}, HUD_ARROW});
     } else {
-        m_arrow.setPoint(0, {cx - HUD_ARROW_W * 0.25f, cy - HUD_ARROW_H * 0.5f});
-        m_arrow.setPoint(1, {cx - HUD_ARROW_W * 0.25f, cy + HUD_ARROW_H * 0.5f});
-        m_arrow.setPoint(2, {cx + HUD_ARROW_W * 0.5f, cy});
+        chevron.append(sf::Vertex{{cx - s * 0.45f, cy - s}, HUD_ARROW});
+        chevron.append(sf::Vertex{{cx + s * 0.55f, cy}, HUD_ARROW});
+        chevron.append(sf::Vertex{{cx + s * 0.55f, cy}, HUD_ARROW});
+        chevron.append(sf::Vertex{{cx - s * 0.45f, cy + s}, HUD_ARROW});
     }
-    window.draw(m_arrow);
+    window.draw(chevron);
 
     // 锁定按钮（折叠三角左侧）
     drawLock(window);

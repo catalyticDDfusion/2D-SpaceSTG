@@ -223,6 +223,25 @@ void AmmoSelectWidget::drawBar(sf::RenderWindow& window, float ax, float ay,
         m_backing.setFillColor(backing);
         window.draw(m_backing);
     }
+
+    // ── 两端堵头 + 当前位置封口 ──
+    //   ★ 与竖滑条同一套刻度语言：两端 = 条厚 × 1.5，当前值 = 条厚 × 1.2，
+    //     中心压在条的上/下边缘之外，颜色取【当前条色】⇒ 常态/闪烁/失能都自动跟。
+    const float sideLen = h * BAR_CAP_SIDE;
+    const float midLen  = h * BAR_CAP_VALUE;
+    const float sideY   = ay - (sideLen - h) * 0.5f;
+    const float midY    = ay - (midLen - h) * 0.5f;
+
+    m_mark.setFillColor(fill);
+    m_mark.setSize({BAR_CAP_W, sideLen});
+    m_mark.setPosition({ax - BAR_CAP_W * 0.5f, sideY});
+    window.draw(m_mark);
+    m_mark.setPosition({ax + w - BAR_CAP_W * 0.5f, sideY});
+    window.draw(m_mark);
+
+    m_mark.setSize({BAR_CAP_W, midLen});
+    m_mark.setPosition({ax + fw - BAR_CAP_W * 0.5f, midY});
+    window.draw(m_mark);
 }
 
 void AmmoSelectWidget::render(sf::RenderWindow& window) {
@@ -303,13 +322,13 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
             char buf[64];
             std::snprintf(buf, sizeof(buf), "%.0f/%.0f", sumAmmo, sumCap);
             TextSlot& sNum = m_bigNum[r.group];
-            writeSlot(sNum, NUM_SIZE, it.dead ? DEAD_FG : NUM_TEXT, buf,
+            writeSlot(sNum, NUM_SIZE, it.dead ? DEAD_FG : (fl ? FLASH_COLOR : NUM_TEXT), buf,
                       m_pos.x + r.barX + r.barW, cyHdr, true);
             sNum.r.draw(window);
 
             std::snprintf(buf, sizeof(buf), "%.0f%%", agg * 100.f);
             TextSlot& sPct = m_bigPct[r.group];
-            writeSlot(sPct, NUM_SIZE, it.dead ? DEAD_FG : NUM_TEXT, buf,
+            writeSlot(sPct, NUM_SIZE, it.dead ? DEAD_FG : (fl ? FLASH_COLOR : NUM_TEXT), buf,
                       m_pos.x + r.barX + r.barW,
                       top + r.nameY + TITLE_H + LINE_H * 0.5f, true);
             sPct.r.draw(window);

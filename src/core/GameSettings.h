@@ -64,9 +64,10 @@ private:
     float m_sfxVolume       = 1.f;     // 游戏音效音量（1 = 基准）
     WindowMode m_windowMode = WindowMode::Borderless;   // 启动窗口模式（重启生效）
 
-    // 默认配色 = 用户调好的三原色 + 四档 alpha（settings.txt 缺键时用这些）
-    int   m_uiColor[3][3] = {{ 96, 144, 255 },
-                             { 96, 224, 128 },
-                             { 255,  0,   0 }};   // 0 = 蓝系，1 = 绿系，2 = 红系
-    int   m_uiAlpha[4]    = { 40, 80, 160, 255 }; // 背景级 / 浅色 / 中等 / 强调
+    // 默认配色 = 单色纸白 + 信号红 + 四档 alpha（settings.txt 缺键时用这些）
+    //   0 = 主 ink（纸白），1 = 仪表 ink（同纸白），2 = 信号红
+    int   m_uiColor[3][3] = {{ 237, 239, 242 },
+                             { 237, 239, 242 },
+                             { 255,  90,  78 }};
+    int   m_uiAlpha[4]    = { 26, 66, 148, 238 }; // 背景级 / 浅色 / 中等 / 强调
 };

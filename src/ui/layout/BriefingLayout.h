@@ -2,27 +2,27 @@
 #include <SFML/Graphics.hpp>
 
 // ============================================================
-// BriefingLayout — 出击页专属排版（只服务 BriefingPage）
+// BriefingLayout — 出击页专属排版（2026-10 单色重做）
 // ============================================================
-// 配色复用现成的，不在此重复定义：
-//   背景压暗    → CommonLayout.h（DIM）
-//   关卡名颜色  → LevelSelectLayout.h（BRIEF_TITLE，与选关页右侧标题同色）
-//   按钮三态/文字 → WidgetLayout.h（组件出厂默认值，本页未覆盖）
-// ★ 新增"进游戏前配置"控件时，排版常量继续往这里放。
+// 浮层：全屏压暗 + 居中任务卡（标题 / 简报正文 / Back / Continue）。
+// 配色全部引用 UiTheme / Palette，本文件只放几何与字号。
 // ============================================================
 namespace BriefingLayout {
 
-// ── 关卡名（标题）──
-constexpr unsigned TITLE_SIZE   = 48;    // 字号
-constexpr float    TITLE_Y_FRAC = 0.28f; // 标题 y = 窗口高 × 此值（水平居中于窗口）
+constexpr float CARD_W_MAX     = 820.f;   // 卡片最大宽
+constexpr float CARD_H_MAX     = 520.f;   // 卡片最大高
+constexpr float CARD_MARGIN_X  = 120.f;   // 卡片距窗口左右的最小边距
+constexpr float CARD_MARGIN_Y  = 100.f;   // 卡片距窗口上下的最小边距
+constexpr float CARD_PAD       = 44.f;    // 卡片内边距
+constexpr float CARD_RULE_DY   = 132.f;   // 标题下的发丝线（相对卡片上缘）
+constexpr unsigned TITLE_SIZE  = 46;      // 关卡名
+constexpr unsigned LABEL_SIZE  = 10;      // “MISSION BRIEFING”
+constexpr unsigned BODY_SIZE   = 18;      // 简报正文
+constexpr float BODY_DY        = 172.f;   // 正文相对卡片上缘
+constexpr float SECTION_DY     = 34.f;    // 小标相对卡片上缘
 
-// ── 按钮（角标布局：Back 左下 / Continue 右下）──
-// ★ 数值与游戏既有页面保持一致（照抄现成模式，不另立新数）：
-//   SettingsState::layoutForWindow → m_backButton.setPosition(50.f, h - 80.f)，尺寸 160×50
-//   EditorSession::layoutForWindow  → m_backButton.setPosition(50.f, h - 80.f)，尺寸 160×50
-constexpr float BTN_W        = 160.f;  // 按钮宽（同上两处的 Back）
-constexpr float BTN_H        = 50.f;   // 按钮高（同上两处的 Back）
-constexpr float BTN_MARGIN_X = 50.f;   // 距左右边缘（同上两处的 50.f）
-constexpr float BTN_MARGIN_Y = 80.f;   // 距下边缘（同上两处的 h - 80.f）
+constexpr float BTN_W          = 168.f;   // 底部按钮宽
+constexpr float BTN_H          = 44.f;    // 底部按钮高
+constexpr float BTN_BOTTOM_PAD = 34.f;    // 按钮距卡片下缘
 
 } // namespace BriefingLayout

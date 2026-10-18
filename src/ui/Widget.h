@@ -57,6 +57,8 @@ public:
     void setPosition(const sf::Vector2f& pos);
     void setCharacterSize(unsigned size);   // ★ 单独设置字号（默认 24，覆盖全局）
     void setColor(sf::Color color);         // ★ 单独设置颜色（默认纯白 255）
+    void setLetterSpacing(float factor);    // ★ 字距倍数（1 = 默认；>1 拉开，用于小标题）
+    void setLineSpacing(float factor);      // ★ 行距倍数（1 = 默认；多行正文用 1.3~1.6）
 
     // ── 变换（旋转 / 缩放）──
     // 旋转绕原点 ⇒ 与 setCentered/setLeftCentered 组合时轴心 = 字形盒中心/左缘。
@@ -82,8 +84,13 @@ public:
     void setText(const std::string& str);
     void setPosition(const sf::Vector2f& pos);
     void setSize(const sf::Vector2f& size);
+    sf::Vector2f getPosition() const { return background.getPosition(); }
+    sf::Vector2f getSize() const { return size; }
     void setCallback(std::function<void()> callback);
     void setColors(sf::Color idle, sf::Color hover, sf::Color pressed);
+    /// 幽灵按钮（2026-10 单色页面用）：透明底 + 1px 描边；悬停反白、文字转黑。
+    /// 默认关闭 —— 编辑器等旧页面继续用实底三态，避免被全局改色波及。
+    void setGhost(bool on = true);
 
     // 返回 true 表示事件被消费
     bool handleEvent(const sf::Event& event, const sf::RenderWindow& window);
@@ -104,6 +111,7 @@ private:
 
     bool pressed = false;
     bool hovered = false;
+    bool m_ghost = false;
 };
 
 // 通用下拉：按钮 + 弹出选项菜单（打开态吃掉输入；菜单需最后绘制）。
@@ -167,7 +175,8 @@ private:
     sf::RectangleShape m_fill;      // 血条
     sf::RectangleShape m_pending;   // 待发/目标条
     sf::ConvexShape     m_indicator; // 指示三角
-    sf::RectangleShape  m_grip;      // 可拖动标记（三角上方的横线）
+    sf::RectangleShape  m_capL, m_capR; // 两端封口（垂直于滑条，长度 = 厚度 × 1.2）
+    sf::RectangleShape  m_current;      // 当前位置标记（穿过滑条，一端埋进三角）
 
     bool m_draggable = false;            // 可拖动模式（默认关）
     bool m_dragging  = false;            // 本帧是否正在拖动
@@ -224,6 +233,8 @@ private:
     sf::RectangleShape m_fill;
     sf::RectangleShape m_pending;
     sf::ConvexShape    m_indicator;
+    sf::RectangleShape m_capT, m_capB; // 两端封口（垂直于滑条，长度 = 宽度 × 1.2）
+    sf::RectangleShape m_current;      // 当前位置标记（穿过滑条，一端埋进三角）
 
     void initCommon();
 
@@ -272,6 +283,8 @@ private:
     sf::RectangleShape m_fill;      // 血条
     sf::RectangleShape m_tickLine;  // 刻度线
     sf::ConvexShape     m_indicator; // 指示三角
+    sf::RectangleShape  m_capL, m_capR; // 两端封口
+    sf::RectangleShape  m_current;      // 当前位置标记
     std::vector<TextRender> m_tickTexts;  // 每刻度一个量级标签（1/10/100/1k...，预建避免每帧分配）
 
     void initCommon();  // 构造时初始化静态几何/文本

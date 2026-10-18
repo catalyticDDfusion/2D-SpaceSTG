@@ -186,7 +186,7 @@ private:
     sf::ConvexShape    m_readoutTri;
     sf::RectangleShape m_readoutUnderline;  // 锁定（常驻展开）时三角形下方的横线
     sf::FloatRect      m_readoutHitRect;    // 命中缓存 = 整个悬浮区（drawReadout 每帧建立）
-    bool               m_readoutOpen = false;  // 常驻展开（点击锁定）
+    bool               m_readoutOpen = true;   // 常驻展开（点击可折叠；默认开 → HUD 一进来就有遥测）
 
     // ── 右下角损伤列表（每行两个对齐端，位置随行数变 ⇒ 不能用局部对象）──
     TextRender m_dmgName;    // 模块名（左对齐）
