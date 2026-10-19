@@ -10,7 +10,7 @@
 !.gitignore
 !CMakeLists.txt
 !README.md
-!AGENT.md
+!AGENTS.md
 !build.sh
 !build.bat
 !Makefile
