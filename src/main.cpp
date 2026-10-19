@@ -10,7 +10,7 @@
 #include <cstring>
 #include <ctime>
 
-// Win32 API：用于“附着父进程控制台”（发布版不再 AllocConsole，见 main() 顶部说明）
+// Win32 API：用于“附着父进程控制台”（见 main() 顶部说明）
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -83,7 +83,7 @@ void printHelp(const char *exeName) {
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
-  // ★ 发布：不再 AllocConsole()（那会在玩家双击运行时弹出一个黑色终端窗口）。
+  // ★ 发布版不调用 AllocConsole()（那会在玩家双击运行时弹出一个黑色终端窗口）。
   //   改为【附着到父进程已有的控制台】：
   //     · 从 cmd / PowerShell 启动 → 附着成功，-h/--help 与 printf 诊断正常输出；
   //     · 双击启动（无父控制台）→ 附着失败，什么都不做，只剩游戏窗口。
@@ -96,7 +96,6 @@ int main(int argc, char **argv) {
   }
 #endif
 
-  // CLI: -h / --help → 打印玩法说明后退出（不创建窗口、不初始化音频）
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "-h") == 0 ||
         std::strcmp(argv[i], "--help") == 0) {
@@ -113,7 +112,6 @@ int main(int argc, char **argv) {
   Palette::applyUiColors();
 #endif
 
-  // 初始化随机数种子
   std::srand(static_cast<unsigned>(std::time(nullptr)));
 
   // 预载音效
@@ -123,9 +121,8 @@ int main(int argc, char **argv) {
   sfx.loadSound("launch", "assets/launch.ogg");
   sfx.loadSound("ciws", "assets/ciws.ogg");
   sfx.loadSound("nuke", "assets/nuke.ogg");
-  // ★【暂时】引擎推力音改为程序生成的红噪声（1/f²），不再加载 assets/thrust.ogg。
+  // ★ 引擎推力音使用程序生成的红噪声（1/f²），不加载 assets/thrust.ogg。
   //   算法与全部可调常数见 src/core/RedNoise.h。
-  //   要恢复原采样音效：把本行换回 sfx.loadSound("thrust", "assets/thrust.ogg");
   sfx.registerBuffer("thrust", RedNoise::makeBuffer());
 
   // ★ 窗口模式（设置项 window_mode，重启生效）：先读设置再建窗。
@@ -150,7 +147,7 @@ int main(int argc, char **argv) {
   //   扫描线自由漂移 → 出现水平错位接缝。sleep 限帧只知"距上次显示过了多久", 不知道
   //   扫描到哪一行, 治不了撕裂; 只有把 present 锁到垂直消隐才行。
   //   SFML 文档明确要求 setVerticalSyncEnabled 与 setFramerateLimit 不要同时用
-  //   (两者都限帧, 叠加会让 sleep 和 vsync 互相拖累), 故此处替换掉原来的 120 限帧。
+  //   (两者都限帧, 叠加会让 sleep 和 vsync 互相拖累)，故只启用垂直同步。
   window.setVerticalSyncEnabled(true);
   window.setMouseCursorVisible(false);
 

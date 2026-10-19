@@ -17,12 +17,10 @@ float PropulsionSystem::getAfterburner() const {
     return m_reactorDead ? 0.f : engine.getAfterburner();
 }
 
-// ---- 主更新 ----
 
 EngineConsumption PropulsionSystem::update(float dt, float totalMass,
                                             FluidSystem& fluid,
                                             bool wPressed, bool shiftHeld) {
-    // 反应堆被摧毁: 引擎失去动力, 不消耗燃料, 无推力
     if (m_module.destroyed()) {
         m_reactorDead = true;
         m_telemetry = EngineTelemetry{};
@@ -44,7 +42,6 @@ EngineConsumption PropulsionSystem::update(float dt, float totalMass,
     return consumed;
 }
 
-// ---- 查询 ----
 
 float PropulsionSystem::getThrust() const {
     return m_reactorDead ? 0.f : engine.getThrust();
@@ -62,7 +59,6 @@ void PropulsionSystem::fillExhaustState(ExhaustState& s) const {
     engine.fillExhaustState(s);
 }
 
-// ---- 模式控制 ----
 
 void PropulsionSystem::cmdStartup()  { engine.cmdStartup(); }
 void PropulsionSystem::cmdStandby()  { engine.cmdStandby(); }
@@ -73,13 +69,11 @@ void PropulsionSystem::cmdHotFlank() { engine.cmdHotFlank(); }
 EngineMode PropulsionSystem::getMode() const     { return engine.getMode(); }
 const char* PropulsionSystem::getModeName() const { return engine.getModeName(); }
 
-// ---- 引擎初始化 ----
 
 void PropulsionSystem::init(float vol, float er, float exitDia, float dCap, float hCap) {
     engine.init(vol, er, exitDia, dCap, hCap);
 }
 
-// ---- 尾焰渲染（转发到引擎内部 JetExhaust）----
 
 void PropulsionSystem::setExhaustPosition(sf::Vector2f p, sf::Vector2f d) {
     engine.setExhaustPosition(p, d);

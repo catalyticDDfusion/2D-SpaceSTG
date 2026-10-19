@@ -15,7 +15,7 @@
 // ★★ 【折叠 / 展开】交互：
 //   · 默认【折叠】—— 每列每组只画「当前弹种名 + 当前备弹条 + 模式按钮(手动/自动/关闭)」。
 //   · 鼠标【划过某一列】→ 该列【向上展开】为完整布局（组标题 / 大条(名字+数目+比例) /
-//     模式按钮 / 小条行）；两列（0 防御 / 1 进攻）【独立】展开。展开后 = 旧的常显布局。
+//     模式按钮 / 小条行）；两列（0 防御 / 1 进攻）【独立】展开。展开后 = 常显布局。
 //   · setPosition 传的是组件【左下角】：底部锚定 ⇒ 展开时向上长，底边不动。
 //
 // 每组渲染（展开态）= 【头行：模块类型(组标题) + 当前弹种 + 数目/总数】+ 百分比行
@@ -56,7 +56,6 @@ public:
     void setPosition(const sf::Vector2f& pos);        // 组件【左下角】（屏幕坐标；向上展开）
     void render(sf::RenderWindow& window);
 
-    /// 返回被点击的小条 / 模式按钮；本次事件无点击 → nullopt（MouseMoved 用于刷新悬停高亮）。
     std::optional<Pick> handleEvent(const sf::Event& event,
                                     const sf::RenderWindow& window);
 
@@ -97,7 +96,6 @@ private:
     void layout();               // 依据数据算行位置（组件坐标：原点 = 左下角，y 向上为负）
     void drawBar(sf::RenderWindow& window, float ax, float ay, float w, float h,
                  float ratio, sf::Color fill, sf::Color backing);   // 坐标 =【屏幕绝对】
-    // 写文字槽：有变化才落字；位置每帧按布局重设（只改 transform，不碰几何）
     void writeSlot(TextSlot& s, unsigned size, sf::Color color, const char* str,
                    float x, float cy, bool rightAlign);
     void writeSlotCentered(TextSlot& s, unsigned size, sf::Color color,
@@ -111,7 +109,6 @@ private:
     std::vector<Slot>    m_slots;
     std::vector<ModeBtn> m_btns;
 
-    // ── 文字槽（下标一律 = 组 / 项，与数据同键）──
     std::vector<TextSlot>              m_titleText;   // [组] 头行的【模块类型】（组标题）
     std::vector<TextSlot>              m_bigName;     // [组] 大条名字行（左）
     std::vector<TextSlot>              m_bigNum;      // [组] 大条 "n/cap" 行（右）

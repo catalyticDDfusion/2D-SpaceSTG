@@ -20,14 +20,12 @@ constexpr const char *kPlayerShip = "playerRemake";
 const std::vector<LevelDef> &allLevels() {
     static const std::vector<LevelDef> kLevels = {
 
-        // ── Level 1: 空场（无敌人）—— 管线与操控验证用 ──
         {
             1,
             "Level 01",                   // 占位名，可改
             "基础移动\n熟悉推进、转向。", // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {}, // 不生成敌人
-            // track 1：教学步骤（占位内容，按需增删）
             {
                 {CondType::ReactorStart, "先启动反应堆", {}, {}},
                 // 目标空域：中心 + 长宽（全宽/全高）。600×600 与原 radius=300 的覆盖面相当。
@@ -40,8 +38,6 @@ const std::vector<LevelDef> &allLevels() {
             {}, // track 2：留空 —— 本关无独立结束判定，步骤走完即结束
         },
 
-        // ── Level 2: 关卡数据接管前那段硬编码编队的等价数据 ──
-        // 旧代码 = 玩家出生点(800,400) + 偏移，此处已折算成绝对世界坐标。
         {
             2,
             "Level 02", // 占位名，可改
@@ -49,21 +45,18 @@ const std::vector<LevelDef> &allLevels() {
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
                 {"enemy_target", sf::Vector2f(1000.f, 400.f), sf::Vector2f(0.f, 0.f),
-                 0.f}, // 玩家(800,400) + 旧偏移 (200,   0)
+                 0.f}, // 玩家(800,400) + 偏移 (200, 0)
             },
             {
-                // track 1：教学步骤（占位内容，按需增删）
                 {CondType::FireGun, "左键开火", {}, {}},
                 {CondType::LockTarget, "右键锁定目标", {}, {}},
                 {CondType::LaunchMissile, "c发射导弹\nv发射鼠标制导;空格引爆", {}, {}},
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
-            // track 2：敌方全灭 → 胜利
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
         },
-        // 正常关卡
         {
             3,
             "Level 03", // 占位名，可改
@@ -81,11 +74,9 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
-            // 编组示例：一艘舰队(Flag)，两名成员
             {},
             {{1, FleetRole::Flag}},
         },
-        // 超级高难关卡
         {
             4,
             "Level 04",   // 占位名，可改
@@ -105,7 +96,6 @@ const std::vector<LevelDef> &allLevels() {
             },
             // ★ 初始化选项：反应堆热启 —— 开局即 FLANK(COMBAT) 档 + 预加压到 20 keV/200 MPa
             {true},
-            // 编组示例：两支舰队（Flag / Screen）
             {{1, FleetRole::Flag}, {2, FleetRole::Screen}},
         },
 
@@ -117,10 +107,8 @@ const std::vector<LevelDef> &allLevels() {
             "我们发现了一支敌方编队\n消灭所有敌舰。",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                // 旗舰队（Flag → 同航战）
                 {"enemy_gunship", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
                 {"enemy_gunship", sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                // 支援队（Support → 飞掠）
                 {"enemy_remake", sf::Vector2f(21000.f, 700.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
                 {"enemy_remake", sf::Vector2f(21000.f, 100.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
             },

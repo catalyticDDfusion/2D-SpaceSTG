@@ -17,9 +17,6 @@ namespace SliderText {
     constexpr unsigned TICK_SIZE  = 14;   // 对数条刻度标签
 }
 
-// ============================================================
-// 滑条几何偏移常量（文本锚点相对血条左上角 pos 的像素偏移）
-// ============================================================
 namespace SliderGeom {
     // 标签悬于血条上方，数值在血条右端外
     constexpr float T0_LABEL_DX    = 0.f;     // 标签水平（与血条左缘对齐）
@@ -30,13 +27,8 @@ namespace SliderGeom {
     constexpr float T0_VALUE_DY    = -22.f;   // 数值垂直（略高于血条上缘）
 }
 
-// 滑条文本/刻度颜色已统一至 HUDLayout（layout/DefaultLayout.h），此处不再定义。
 
-// ============================================================
-// 竖版滑条几何偏移常量（相对【竖条左上角】pos；条向下延伸、自下而上填充）
-// ============================================================
 namespace SliderGeomV {
-    constexpr float VALUE_DY   = -6.f;    // 顶部数值：竖条上缘之上（负 = 更上）
     constexpr float LEFT_COL_W = 56.f;    // 左侧一列文字列宽（左对齐；左缘 = 条左缘 − 本值）
     constexpr float TRI_LEN    = 10.f;    // 指示三角：自条右缘向外伸出的长度
     constexpr float TRI_HALF   = 6.f;     // 指示三角：半高
@@ -49,7 +41,6 @@ protected:
 public:
     TextRender();
 
-    // ── 文本内容（三种来源，重载；均按 UTF-8 解释）──
     void setText(const char* str);          // ★ 直达 sf::String，省掉一层 std::string 临时分配
     void setText(const std::string& str);   // std::string
     void setText(const sf::String& str);    // 已是 sf::String（输入框实时串）
@@ -60,15 +51,7 @@ public:
     void setLetterSpacing(float factor);    // ★ 字距倍数（1 = 默认；>1 拉开，用于小标题）
     void setLineSpacing(float factor);      // ★ 行距倍数（1 = 默认；多行正文用 1.3~1.6）
 
-    // ── 变换（旋转 / 缩放）──
-    // 旋转绕原点 ⇒ 与 setCentered/setLeftCentered 组合时轴心 = 字形盒中心/左缘。
-    // 与对齐 API 的调用顺序无关：getLocalBounds 是局部包围盒（不含平移/旋转/缩放）。
-    void setRotation(float degrees);                // ★ 绕原点旋转（度）
-    void setScale(float factor);                    // ★ 等比缩放
-    void setScale(const sf::Vector2f& factors);     // ★ 非等比缩放
-
-    // ── 对齐 / 度量 ──
-    void setCentered(const sf::Vector2f& center);  // ★ 按包围盒中心对齐到 center（取代各处 getLocalBounds+setOrigin 样板）
+    void setCentered(const sf::Vector2f& center);  // ★ 按包围盒中心对齐到 center
     void setLeftCentered(const sf::Vector2f& anchor);  // ★ 左缘贴合 anchor.x、字形盒垂直中心对齐 anchor.y（左对齐标题栏用）
     sf::FloatRect getLocalBounds() const;
     float clusterRightX(std::uint32_t cluster) const;  // 第 cluster 个码点字形的右缘 x（输入框光标定位）
@@ -88,11 +71,8 @@ public:
     sf::Vector2f getSize() const { return size; }
     void setCallback(std::function<void()> callback);
     void setColors(sf::Color idle, sf::Color hover, sf::Color pressed);
-    /// 幽灵按钮（2026-10 单色页面用）：透明底 + 1px 描边；悬停反白、文字转黑。
-    /// 默认关闭 —— 编辑器等旧页面继续用实底三态，避免被全局改色波及。
     void setGhost(bool on = true);
 
-    // 返回 true 表示事件被消费
     bool handleEvent(const sf::Event& event, const sf::RenderWindow& window);
 
     void render(sf::RenderWindow& window);
@@ -310,21 +290,17 @@ class TextInput {
 public:
     TextInput();
 
-    // ── 样式 ──
     void setBorderThickness(float thickness);
     void setBorderColor(sf::Color color);
     void setFillColor(sf::Color color);      // 含 alpha：透明 = 不显示框
     void setTextColor(sf::Color color);
 
-    // ── 几何（中心定位） ──
     void setCenter(const sf::Vector2f& center);
     void setSize(const sf::Vector2f& size);
 
-    // ── 数据 ──
     void setText(const std::string& str);    // 预填，光标移末尾
     std::string getText() const;
 
-    // ── 交互 ──
     void setFocused(bool focused);
     void setOnConfirm(std::function<void()> callback);  // Enter 触发
     void setOnBlur(std::function<void()> callback);     // 失焦时触发（点击外部 / Esc）

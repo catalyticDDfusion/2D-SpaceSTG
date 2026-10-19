@@ -32,8 +32,6 @@ void applyArmorDamage(const std::vector<ArmorSystem*>& targets,
                       float tanH, float jetPower,
                       ParticleSystem* particles, float dt);
 
-// 推进音门控：加力注水工质在流动(waterFlow>0)才有尾焰/推进音；
-// 纯巡航(按 W、无注水)不响。
 bool thrustSoundActive(float waterFlow);
 
 } // namespace exhaust

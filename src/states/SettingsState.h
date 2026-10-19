@@ -6,13 +6,12 @@
 #include <functional>
 
 // ============================================================
-// SettingsState — 设置页面（2026-10 单色重做）
+// SettingsState — 设置页面
 // ============================================================
 // 透明浮层 + 居中设置卡：
 //   DISPLAY  窗口模式 / 视野随动（开关 + 强度）
 //   AUDIO    背景音乐开关 / 音乐音量 / 音效音量
 // 触控即生效并存盘；窗口模式重启生效（行尾有 RESTART 提示）。
-// 旧 UI Palette 调试区块已移除：当前配色是固定的单色设计语言。
 // ============================================================
 class SettingsState : public IGameState {
 public:
@@ -24,7 +23,6 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // 透明状态：覆盖在下层之上，下层继续渲染（back 时 pop 恢复）
     bool isTransparent() const override { return true; }
 
     void setOnBack(std::function<void()> cb) { m_onBack = std::move(cb); }

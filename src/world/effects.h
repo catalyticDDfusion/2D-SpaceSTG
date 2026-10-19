@@ -28,7 +28,6 @@ public:
     void emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color);
 
     void update(float dt);
-    // 帧末：只推进位置（发射/寿命/剔除都在 update）
     void updateKinematics(float dt);
 
     // ★ 形参由 sf::RenderWindow 放宽为 sf::RenderTarget：绘制需要 target 的像素尺寸
@@ -41,5 +40,5 @@ private:
     mutable sf::VertexArray m_quadBuf{sf::PrimitiveType::Triangles};
 };
 
-// ParticleSystem 现在由 Game/PlayingState 持有，通过依赖注入访问。
+// ParticleSystem 由 Game/PlayingState 持有，通过依赖注入访问。
 // 需要发射粒子的类通过构造函数或 setter 接收 ParticleSystem*。

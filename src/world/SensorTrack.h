@@ -1,5 +1,4 @@
 #pragma once
-#include "EntityId.h"
 #include <SFML/System/Vector2.hpp>
 
 class Missile;

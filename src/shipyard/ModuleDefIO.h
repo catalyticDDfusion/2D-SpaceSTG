@@ -17,11 +17,8 @@
 
 namespace ModuleDefIO {
 
-    // 扫描 dir 下所有 *.txt（升序；空目录返回空列表）。返回文件名（含扩展名）。
     std::vector<std::string> scan(const char* dir);
 
-    // 加载单个定义 → m（失败时 err 描述；要求文件恰好含一个 [module] 块）。
-    // 加载后由 fillIdentity 补齐 id/name。
     bool load(ShipModule& m, ShipConfigIO::ShipDocument& keepAlive,
               const std::string& path, std::string* err = nullptr);
 
@@ -30,13 +27,10 @@ namespace ModuleDefIO {
     bool fillIdentity(ShipModule& m, ShipConfigIO::ShipDocument& doc,
                       const std::string& path, std::string* err = nullptr);
 
-    // 读定义文件的显示名（文件列表用）；解析失败或名为空 → 空串（调用方回落文件名主干）
     std::string readName(const std::string& path);
 
-    // 保存定义（覆盖同名文件）
     bool save(const ShipModule& m, const std::string& path, std::string* err = nullptr);
 
-    // 显示名 → 文件路径（"data/modules/<净化后的显示名>.txt"）；净化后不可用返回空串
     std::string pathForName(const std::string& name);
 
 }  // namespace ModuleDefIO

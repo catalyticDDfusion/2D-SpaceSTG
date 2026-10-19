@@ -34,13 +34,11 @@ public:
     // 本帧尾焰（舰船层提交给批量尾焰渲染器）
     struct Plume { sf::Vector2f pos; sf::Vector2f dir; float halfWidth = 0.f; };
 
-    // 装配期绑定一次；三个指针都取自本船成员，与本对象同寿。
     void init(const std::vector<Nozzle>* nozzles, FluidSystem* fluid, ArmorSystem* armor);
 
     // 该方向可用力矩上限 (N·m)：只统计存活 + 力臂达标的喷口（与点火同口径）。
     float torqueMax(float sign, sf::Vector2f com) const;
 
-    // 执行一帧。tauReq_Nm = 0 ⇒ 关阀（控制器已判完，本层不再自判）。
     Result apply(float tauReq_Nm, float dt, sf::Vector2f com);
     const std::vector<Plume>& plumes() const { return m_plumes; }
 

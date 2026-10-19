@@ -21,23 +21,18 @@ public:
     int       id()   const { return m_id; }
     FleetRole role() const { return m_role; }
 
-    // 职能变更入口（预留）：变更规则留待后续，当前仅提供写入口。
     void setRole(FleetRole role) { m_role = role; }
 
-    // 编组：加入一名成员（enemies 稳定下标）。开局装配时调用。
     void addMember(int enemyIndex) { m_members.push_back(enemyIndex); }
     const std::vector<int>& members() const { return m_members; }
 
     // 维护：剔除"死亡/不能机动(detach)"的成员。info 按 enemies 下标索引。
     void prune(const std::vector<FleetMemberInfo>& info);
 
-    // 本帧命令（决策者产出 → FleetForce 写入）。
     void setOrder(const FleetOrder& order) { m_order = order; }
     const FleetOrder& order() const { return m_order; }
 
-    // 由本帧命令（锚点 + 朝向 + 职能）解算每名成员的阵位。
     void updateStations();
-    // 按 enemies 下标取阵位；非本舰队成员 → nullptr。
     const Station* stationOf(int enemyIndex) const;
 
 private:

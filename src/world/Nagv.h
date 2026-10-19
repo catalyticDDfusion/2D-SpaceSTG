@@ -4,9 +4,7 @@
 // ============================================================
 // 导航算法库
 // ============================================================
-// 保留：导弹制导(PP/PN)、炮/CIWS 预瞄(perpPropUnitVector / predictiveIntercept*)。
-// ★ 旧"场导航"enemyAI（径向+旋场+阻尼，追玩家）已删除 —— 由
-//   guidanceAccel + arbitrateNoseDir 的"追阵位"体系取代。
+// 导弹制导(PP/PN)、炮/CIWS 预瞄(perpPropUnitVector / predictiveIntercept*)。
 // ============================================================
 
 // ── 单舰 AI 持久状态（跨帧；EnemyCmd 单例多舰复用时防串扰）──
@@ -15,7 +13,6 @@ struct ShipAiState {
     float asmBatchTimer   = 0.f;     // ASM 投送冷却计时
     bool  maneuvering     = false;   // 机动中（迟滞）：防"对准/对敌"在死区边界反复横跳
 
-    // ── 调试（只读；每帧由 EnemyCmd 写入，供可视化）──
     sf::Vector2f dbgAimDir{1.f, 0.f};     // 对敌瞄准方向（指向目标）
     sf::Vector2f dbgThrustDir{1.f, 0.f};  // 目标速度/推力方向（期望加速度方向）
 };
@@ -45,25 +42,15 @@ struct NavTuning {
     float coneCos   = 0.7071f; // 前向锥半角余弦（0.7071 = 45°），见 Station::forwardCone
 };
 
-// ============================================================
-// 函数声明
-// ============================================================
-//PP纯追逐
 sf::Vector2f chaseUnitVector(sf::Vector2f fromP, sf::Vector2f toP);
-// 朝世界坐标点追逐（无目标实体）
 sf::Vector2f mouseChase(sf::Vector2f fromP, sf::Vector2f toP);
-//PN纯比例导航
 sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV);
 
-//导弹ai（PP+PN 混合）
 sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float nagvProp);
 
-//预瞄狙击
 sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float projV);
-// 真实预测拦截向量 (fromP → 拦截点); 无正解 → (0,0)
 sf::Vector2f predictiveInterceptVector(sf::Vector2f fromP, sf::Vector2f fromV,
                                        sf::Vector2f toP, sf::Vector2f toV, float projV);
-// 真实预测命中点 (世界坐标); 无正解 → (0,0)
 sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
                                       sf::Vector2f toP, sf::Vector2f toV, float projV);
 

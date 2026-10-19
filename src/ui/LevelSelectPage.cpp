@@ -105,7 +105,6 @@ LevelSelectPage::LevelSelectPage() {
 }
 
 namespace {
-// 步骤文字可能自带换行（操作说明），一行条目里把换行压成空格，并按码点截断。
 std::string oneLine(const char* s) {
     std::string out = s ? s : "";
     for (char& c : out)

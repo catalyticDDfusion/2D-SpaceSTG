@@ -68,13 +68,11 @@ struct MissileAmmoType {
     const char* id          = "hv_ar";  // ★ 全局唯一导弹类型 id（独立文件 data/missiles/*.txt）
     const char* name        = "HVAR";
 
-    // ---- 弹体 ----
     float dryMass_kg          = 10.f;
     float propellantMass_kg   = 20.f;
     float thrust_N            = 10000.f;
     float exhaustVelocity_mps = 5000.f;
 
-    // ---- 弹头（按名字引用 Warheads；nullptr = 无弹头）----
     const char* warheadId = nullptr;
     const WarheadDef* warhead() const { return Warheads::byName(warheadId); }
 
@@ -82,7 +80,6 @@ struct MissileAmmoType {
     // ★ 不声明某 Mission = 该任务选不到这枚弹（硬过滤，见 ShipHardware::pickSlot）。
     std::vector<MissileRole> roles;
 
-    // ---- 弹体表现（自我描述；发射后由弹自己读，船不覆盖）----
     float    navGain  = 2.f;                 // 导引率（PN 增益；0 = 纯追踪）
     FuzeMode fuze     = FuzeMode::Contact;   // 引信模式：只有 Proximity 才近炸
     float    proxDist = 200.f;               // 近炸距离 (m)（仅 fuze==Proximity 生效）
@@ -93,13 +90,11 @@ struct MissileAmmoType {
         return 0;   // 0 = 未声明 = 不可选（约定 priority ≥ 1）
     }
 
-    // ---- 弹体装甲 (等腰三角形甲片) ----
     const Material* bodyScheme    = &Materials::ALUMINUM;
     float              bodyThickness = 0.005f;  // 5mm 铝壳
     float              bodyLength    = 2.0f;    // 弹长 (m)
     float              bodyWidth     = 0.2f;    // 弹宽 (m)
 
-    // ---- 弹药库 ----
     int        ammoPerShot = 1;
     sf::Color  color       = sf::Color::Yellow;
 };

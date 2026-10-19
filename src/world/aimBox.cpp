@@ -12,7 +12,7 @@
 #include <SFML/Graphics.hpp>
 
 // 配色：一律走 core/Palette.h（唯一真源）—— 阵营 / 威胁处置 / 中性色都在那里，
-//   本文件不再写字面量（也不在此列色值，避免与真源脱节）。
+//   本文件不写字面量（也不在此列色值，避免与真源脱节）。
 // ============================================================
 
 bool AimBox::getOffScreenEdge(const sf::View& view, sf::Vector2f& edgePos, sf::Vector2f& dir, float paddingTarget) const {
@@ -50,9 +50,6 @@ bool AimBox::getOffScreenEdge(const sf::View& view, sf::Vector2f& edgePos, sf::V
     return true;
 }
 
-// ============================================================
-// hitTest — 屏幕空间命中检测（30px 固定半径，与缩放无关）
-// ============================================================
 
 Body* AimBox::hitTest(sf::Vector2i screenPos) const {
     for (const auto& [body, sp] : m_hitCache) {
@@ -63,14 +60,9 @@ Body* AimBox::hitTest(sf::Vector2i screenPos) const {
     return nullptr;
 }
 
-// ============================================================
-// 共享绘制工具（匿名命名空间）—— 一次实现，各框复用，去重
-// ============================================================
 
 namespace {
 
-// ── 关卡目标空域的显示常量（全部是【屏幕像素】，绘制时乘 zoom 折算成世界尺寸）──
-// 角标臂长另设比例上限：缩到很小时矩形只有几十像素，等长臂会让四角糊成一团。
 constexpr float kRegionArmPx       = 26.f;   // ∟ 臂长
 constexpr float kRegionArmMaxRatio = 0.5f;   // 臂长上限 = 矩形半边长 × 此值
 constexpr float kRegionThickPx     = 4.f;    // ∟ 笔画粗
@@ -89,14 +81,8 @@ sf::Color fade(const sf::Color& c, float t) {
 // ★ 长度只影响箭头视觉，不影响预瞄框位置——框取的是直线交点。调箭头长短只改这个数。
 constexpr float kRelVelArrowTime = 0.2f;
 
-// ── 预瞄标记的显示范围 ──
-// 鼠标到目标框 AABB 的距离（屏幕像素）超过此值 → 不画提前量标记。
-// 避免弹多时满屏预瞄三角；鼠标靠近哪个目标就看哪个的预瞄。
 constexpr float kLeadNearAabbPx = 60.f;
 
-// ── 非威胁敌弹的弱化 ──
-// 不在玩家威胁名单（ThreatMark::None）的敌方导弹：主三角缩到一半、线宽 75% —— 降噪，
-// 让"被火控盯上"的那些弹更跳出来。（基准 = enemyMissileAimBox 的 host 半径 10px / 线宽 2px）
 constexpr float kNonThreatScale      = 0.5f;
 constexpr float kNonThreatThickScale = 0.75f;
 
@@ -147,8 +133,6 @@ Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel)
     return L;
 }
 
-// ── 空心正多边形连续描边（sides=4 菱形 ◆, sides=3 等边三角）──
-// rotDeg 控制首顶点朝向（-90=顶点朝上）。radius=质心到顶点(屏内、缩放开前单位)。
 void drawHollowPoly(sf::RenderTarget& w, sf::Vector2f center, int sides,
                     float radius, float rotDeg, sf::Color color, float zoom, float thickness,
                     const sf::RenderStates& rs = {}) {
@@ -165,7 +149,6 @@ void drawHollowPoly(sf::RenderTarget& w, sf::Vector2f center, int sides,
     w.draw(p, rs);
 }
 
-// ── 空心 120° Y（三撇 90/210/330）：玩家导弹 ──
 void drawHollowY(sf::RenderTarget& w, sf::Vector2f center, sf::Color color, float zoom,
                  float thickness, float length, float innerGap) {
     float angles[3] = {90.f, 210.f, 330.f};
@@ -180,7 +163,6 @@ void drawHollowY(sf::RenderTarget& w, sf::Vector2f center, sf::Color color, floa
     }
 }
 
-// ── 屏外边缘标记（小矩形箭头，指向屏外目标方向）──
 void drawEdgeMarker(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
                     sf::Color color, float zoom, const sf::RenderStates& rs = {}) {
     sf::RectangleShape r(sf::Vector2f(18.f * zoom, 9.f * zoom));
@@ -191,8 +173,6 @@ void drawEdgeMarker(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
     w.draw(r, rs);
 }
 
-// ── ∟ 角标矩形（四角各两条互相垂直的短线，由角点【朝内】延伸）──
-// 只画角、不画完整边
 void drawRegionCorners(sf::RenderTarget& w, sf::Vector2f center,
                        float halfW, float halfH, float len, float thickness,
                        sf::Color color) {
@@ -209,9 +189,6 @@ void drawRegionCorners(sf::RenderTarget& w, sf::Vector2f center,
             const float inX = -static_cast<float>(sx);
             const float inY = -static_cast<float>(sy);
 
-            // ── 横臂：x 覆盖 [角点, 角点 + armLen]，y 覆盖 [角点, 角点 + thickness] ──
-            // 角上的方块归横臂所有；min/max 用来收拾 inX/inY 的符号，
-            // 免得四个象限各写一遍（正好压在角点上的那侧是 0 宽，无需特判）。
             const float hx0 = std::min(cx, cx + inX * armLen);
             const float hx1 = std::max(cx, cx + inX * armLen);
             const float hy0 = std::min(cy, cy + inY * thickness);
@@ -221,7 +198,6 @@ void drawRegionCorners(sf::RenderTarget& w, sf::Vector2f center,
             hArm.setFillColor(color);
             w.draw(hArm);
 
-            // ── 竖臂余段：x 仍只占 thickness 宽，y 从 thickness 之后才开始 ──
             const float vx0 = std::min(cx, cx + inX * thickness);
             const float vx1 = std::max(cx, cx + inX * thickness);
             const float vy0 = std::min(cy + inY * thickness, cy + inY * armLen);
@@ -298,7 +274,6 @@ void drawHostAndLead(sf::RenderTarget& w, float zoom, const ShipEntity& player,
 
     Lead L = computeLead(player, targetPos, targetVel);
     if (L.valid && leadNear) {
-        // 三角提前量指向逼近方向；菱形(旋转对称)不转，纯标点
         drawHollowPoly(w, L.pos, leadSides, leadRadius,
                        (leadSides == 3) ? L.angleDeg : 0.f, col, zoom, leadThick, rs);
     }
@@ -325,9 +300,6 @@ void drawFourStrokes(sf::RenderTarget& w, sf::Vector2f center,
 
 }  // namespace
 
-// ============================================================
-// enemyAimBox — 敌舰：空心菱形(红) + 提前量(小菱形)
-// ============================================================
 
 void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
                         const ShipEntity& player, sf::Vector2f mouseWorldPos) {
@@ -345,9 +317,6 @@ void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
     }
 }
 
-// ============================================================
-// enemyMissileAimBox — 敌导弹：空心等边三角(黄) + 提前量(小三角, 指向逼近)
-// ============================================================
 
 void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
                           const ShipEntity& player, sf::Vector2f mouseWorldPos) {
@@ -374,9 +343,6 @@ void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
     }
 }
 
-// ============================================================
-// missileGroupBox — 导弹分组框：中性色空心矩形 + 组中心相对速度箭头
-// ============================================================
 
 void missileGroupBox::draw(sf::RenderTarget& window, float zoom,
                            const ShipEntity& player, sf::Vector2f) {
@@ -403,11 +369,6 @@ void missileGroupBox::draw(sf::RenderTarget& window, float zoom,
     }
 }
 
-// ============================================================
-// debrisBox — 残骸：空心白色菱形(白)。敌舰死亡→残骸(ownerType −1)仍留在
-//   m_enemies 永久渲染; 用白菱形替代敌红菱形 → 标识"可继续击毁的中立残骸"。
-//   rotDeg=0 令顶点落在 0/90/180/270° → 白色菱形(方块旋转 45°)。
-// ============================================================
 
 void debrisBox::draw(sf::RenderTarget& window, float zoom,
                      const ShipEntity& player, sf::Vector2f) {
@@ -422,10 +383,6 @@ void debrisBox::draw(sf::RenderTarget& window, float zoom,
     }
 }
 
-// ============================================================
-// playerMissileBox — 玩家自己的导弹：空心 120° Y(绿)
-//   （友方弹无提前量）
-// ============================================================
 
 namespace {
 constexpr float kPlayerMissileScale      = 0.5f;   // 玩家导弹 Y 框：臂长 / 内隙
@@ -448,7 +405,6 @@ void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
 }
 
 namespace {
-// ── 预测刹车可视化（playerBox 专用）──
 constexpr int   kSectorSegs       = 24;      // 扇形角度分段数
 constexpr float kSectorNarrowDeg  = 4.f;     // 窄扇形宽度（指向指示 / 终点棒共用），alpha 不衰减
 constexpr float kSectorInnerScale = 1.f;     // 内径 = 指向线起点(radius)
@@ -457,9 +413,6 @@ constexpr int   kSectorAlphaStart = 255;     // 渐变起点 alpha（满）
 constexpr int   kSectorAlphaEnd   = 64;      // 渐变终点 alpha（≈25%）
 }  // namespace
 
-// ============================================================
-// playerBox — 玩家本体：空心十字 + 鼠标指向线 + 预测刹车扇形（维持现色）
-// ============================================================
 
 void playerBox::draw(sf::RenderTarget& window, float zoom,
                   const ShipEntity& player, sf::Vector2f mouseWorldPos) {
@@ -468,7 +421,6 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
     float thickness = 5.f * zoom;
     float length = 20.f * zoom;
 
-    // 空心X框（四撇 45°/135°/225°/315°，十字风格）
     drawFourStrokes(window, targetPos, thickness, length, 15.f * zoom, 45.f, col);
 
     // 指向鼠标方向（世界坐标下的方向向量）
@@ -493,7 +445,7 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
     //   ★ 终点棒也是同一根 4° 窄扇形（恒定 255），落在真实刹车角。
     //   角度约定与 getAngle() 一致：0° = +x，顺时针（屏幕 y 向下），故直接用，不翻转 y。
     const float heading = player.getAngle();
-    // 方向 = 有符号张开角的符号（渲染侧从 ω 推出）。不再用 brakeAngle−heading 反推：
+    // 方向 = 有符号张开角的符号（渲染侧从 ω 推出）。不用 brakeAngle−heading 反推：
     //   那个差里混了"快照角度 vs 本帧角度"的 ω·dt 偏移，会反向。
     const float dirSign = (m_brakeSweepDeg < 0.f) ? -1.f : 1.f;
     const float spanAbs = (m_brakeSweepDeg < 0.f) ? -m_brakeSweepDeg : m_brakeSweepDeg;
@@ -542,14 +494,10 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
     else
         drawSector(startDeg, spanAbs, kSectorAlphaStart, kSectorAlphaEnd);             // 渐变近程扇形
 
-    // 终点棒：仅当 1 s 内转不到终点时才画（转得到 → 扇形已覆盖终点，再画是重复）
     if (m_showEndLine)
         drawSector(m_brakeAngleDeg, kSectorNarrowDeg, kSectorAlphaStart, kSectorAlphaStart);
 }
 
-// ============================================================
-// drawLockMarker — 锁定目标标记（静态倒三角，无动画）
-// ============================================================
 
 void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
     float size      = 16.f * zoom;
@@ -558,8 +506,6 @@ void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
     float alpha     = 0.5f;
     sf::Color color = Palette::alpha(Palette::LOCK_MARKER, static_cast<uint8_t>(255 * alpha));
 
-    // 倒三角 ▼: 尖端在下，开口在上
-    // 左翼
     {
         float angle = -60.f;
         float len   = size;
@@ -570,7 +516,6 @@ void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
         line.setFillColor(color);
         window.draw(line);
     }
-    // 右翼
     {
         float angle = 60.f;
         float len   = size;
@@ -583,9 +528,6 @@ void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
     }
 }
 
-// ============================================================
-// levelTargetBox — 关卡目标空域：∟ 角标矩形 + 固定屏幕尺寸的 ↓ 指示箭头
-// ============================================================
 
 void levelTargetBox::setRegion(sf::Vector2f center, sf::Vector2f size) {
     // 不走 AimBox::update：目标空域没有速度、没有 owner，也不需要进命中缓存。
@@ -598,8 +540,6 @@ void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
                           const ShipEntity&, sf::Vector2f) {
     const sf::Color col = fade(Palette::LEVEL_TARGET, transparency);
 
-    // 空域中心在屏外 → 退回家族通用的边缘标记。
-    // （矩形可能有个角还露在屏内，但不值得为这点精度再写一路判定。）
     sf::Vector2f edgePos, dir;
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
@@ -616,8 +556,6 @@ void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
     drawRegionCorners(window, targetPos, m_halfSize.x, m_halfSize.y,
                       armPx * zoom, kRegionThickPx * zoom, col);
 
-    // ── ↓ 指示箭头：悬在矩形上边之上，尖端朝下指着空域 ──
-    // 位置同样按屏幕像素折算：从矩形上边再往上让 kArrowGapPx 个像素。
     const sf::Vector2f tip(targetPos.x, targetPos.y - m_halfSize.y - kArrowGapPx * zoom);
     sf::ConvexShape arrow(3);
     arrow.setPoint(0, sf::Vector2f(-kArrowHalfWPx * zoom, -kArrowHeightPx * zoom));  // 左上
@@ -628,7 +566,6 @@ void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
     window.draw(arrow);
 }
 
-// 鼠标十字指示器（游戏内和菜单共用）：细四笔画 + 中心点（2026-10 单色重做）
 void MouseCrosshair::drawAt(sf::RenderWindow& window, float scale) {
     const sf::Vector2f p = window.mapPixelToCoords(sf::Mouse::getPosition(window));
     const float thickness = 1.2f * scale;

@@ -8,8 +8,8 @@ class ParticleSystem;
 // ============================================================
 // AreaDamage — 尾焰喷射 (表现侧入口)
 // ============================================================
-// ★ 本文件现在只剩 ProcessExhaust。
-//   核爆 / 射线那部分（Ray、ApplyRay、ProcessNuke）已拆到
+// ★ 本文件只包含 ProcessExhaust。
+//   核爆 / 射线那部分（Ray、ApplyRay、ProcessNuke）在
 //   system/armor/NukeDamage.* —— 那半边是纯 sim，不认识粒子。
 //   分工：射线打在哪片甲、吸收多少能量由 NukeDamage::ApplyRay 算（sim），
 //         打中之后发不发烧蚀粒子、发多少由这里决定（表现）。

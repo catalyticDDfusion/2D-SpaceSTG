@@ -25,8 +25,6 @@ namespace Levels {
 
 class LevelSession {
 public:
-    // 开局：绑定关卡并清空上一局的运行状态（本对象可复用重开）。
-    // level 须比本对象活得久（关卡表是进程级 static，满足）。
     void begin(const LevelDef& level);
 
     // 每帧推进一次。返回值 = 本帧该做的事（一局内各只出现一次）。
@@ -36,18 +34,12 @@ public:
     };
     Tick tick(float dt, const TelemetrySnapshot& snap, bool playerDown);
 
-    // 结束帧（Tick::justFinished）由调用方采好双方样本后交回。
-    // levelId 由调用方给（它才知道开的是哪一关）；elapsed_s 本类自己补。
     void finish(int levelId, const SideStats& player, const SideStats& enemy);
 
-    // ── 查询 ──
     bool  frozen()     const { return m_frozen; }        // 已定格：世界停摆，只走 render
     bool  playerLost() const { return m_playerLost; }    // 阵亡即败，与关卡条件无关
     const LevelResult& result() const { return m_result; }
-    // 注：不另开 ended() / elapsed_s() —— 前者当前无消费者，
-    //     后者与 result().elapsed_s 同值；要用时再各加一行。
 
-    // 当前显示中的步骤（步骤文字 + 目标空域框读它）；无步骤 / 已走完 → nullptr。
     const Condition* currentStep() const { return m_director.currentStep(); }
 
 private:

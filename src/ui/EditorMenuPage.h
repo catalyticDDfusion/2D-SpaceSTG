@@ -21,12 +21,10 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // 回调设置接口：进入舰船编辑器 / 模块编辑器 / 返回主页
     void setOnShip(std::function<void()> callback);
     void setOnModule(std::function<void()> callback);
     void setOnBack(std::function<void()> callback);
 
-    // 根据窗口大小重新布局元素
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:

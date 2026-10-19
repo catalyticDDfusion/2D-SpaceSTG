@@ -16,30 +16,23 @@
 
 class FleetForce {
 public:
-    // 清空舰队集合（决策者保留）。世界重建时调用。
     void clear();
 
-    // 装配一支舰队（关卡编组用）。返回引用便于追加成员。
     Fleet& addFleet(int id, FleetRole role);
 
-    // 按 id 查找；找不到返回 nullptr。
     Fleet* findFleet(int id);
 
     std::vector<Fleet>&       fleets()       { return m_fleets; }
     const std::vector<Fleet>& fleets() const { return m_fleets; }
 
-    // 设置决策者（抽象对象）。传 nullptr 表示暂无决策者（不解算阵位）。
     void setCommander(std::unique_ptr<FleetCommander> commander);
 
-    // 每帧推进。members 按 enemies 下标索引（与舰队成员下标一致）。
     void update(const std::vector<FleetMemberInfo>& members,
                 const FleetWorld& world, float dt);
 
-    // 按 enemies 下标取阵位；不属于任何舰队 / 无决策者 → nullptr。
     const Station* stationOf(int enemyIndex) const;
 
 private:
-    // 职能变更 seam：规则待定，当前空实现（调用点已在 update 内）。
     void updateRoles(float dt);
 
     std::vector<Fleet>              m_fleets;

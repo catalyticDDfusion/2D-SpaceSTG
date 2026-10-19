@@ -17,13 +17,9 @@ class EnemyCmd {
 public:
     EnemyCmd();
 
-    // 换船/初始化时调用
     void bindCapabilities(const ShipCapabilities& caps);
     const ShipCapabilities& caps() const { return m_defaultCaps; }
 
-    // 每帧主接口: 自身遥测 + 本舰阵位 + 战场状态 → ShipCommand
-    //   station   : 舰队层解算的阵位；不属于舰队时上层传"原地保持"阵位
-    //   aiState   : 每舰持久状态（跨帧节流/计时；防多舰串扰）
     ShipCommand build(const TelemetrySnapshot& self,
                       const Station& station,
                       sf::Vector2f playerPos, sf::Vector2f playerVel,
@@ -42,10 +38,8 @@ private:
 
     ShipCapabilities m_defaultCaps;
 
-    // ── 导航调参（常数集中处）──
     NavTuning m_tuning;
 
-    // ── ASM 投送节奏（冷却计时器在每舰 ShipAiState.asmBatchTimer）──
     int   m_asmBatchSize = 6;      // 单轮投送量 (发)
     float m_asmBatchCd   = 3.0f;    // 投送冷却 (s)
     // 发射门控（两层）：
@@ -54,6 +48,5 @@ private:
     float m_launchRange_m = 10000.f;
     float m_asmFlightTimeFactor = 1.5f;   // 拦截耗时 > 动力段×此系数 → 够不着
 
-    // ── 节流速率限幅 ──
     float m_throttleRate  = 0.5f;    // 节流速率 (1/s)
 };

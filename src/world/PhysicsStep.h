@@ -42,9 +42,6 @@ public:
     std::vector<ExhaustOccluder>& exhaustOccluders() { return m_exhaustOccluders; }
 
 private:
-    // 空格：引爆己方驾束核弹（当前位置空爆）。
-    // 收 sim 而非自己重建：调用点已在本帧装配好目标装甲，重建会与"哪些导弹还活着"
-    // 不一致（见 .cpp）。
     void detonateBeamNukes(BattleWorld& world, solidImpact::World& sim);
 
     std::vector<ExhaustOccluder> m_exhaustOccluders;

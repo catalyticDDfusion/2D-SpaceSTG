@@ -24,13 +24,10 @@ class ScreenFlash {
 public:
     static ScreenFlash& getInstance();
 
-    // 观察点 = 承受闪光的那个点（本作 = 玩家舰船位置）。每帧设一次即可。
     void setObserver(sf::Vector2f p) { m_observer = p; }
 
-    // 核弹引爆：位置用于算距离峰值；连续爆炸取更亮者并重新计时。
     void trigger(sf::Vector2f nukePos);
 
-    // 当前应叠加的白幕 alpha（0 = 不画）。
     float alpha() const;
 
 private:

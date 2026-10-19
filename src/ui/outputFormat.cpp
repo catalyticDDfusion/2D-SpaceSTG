@@ -22,8 +22,6 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
     }
     const double av = std::fabs(value);
 
-    // ── 范围兜底 ──
-    // 精确零
     if (value == 0.0) {
         std::string s = specialUnit ? "0" : "0";
         if (!specialUnit && unit && unit[0]) s += unit;
@@ -40,13 +38,11 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
         else if (unit && unit[0] && !isMass) s += unit;
         return s;
     }
-    // |值| < 1e-6 显示 0（abs 判断；专用单位保留最小档 ug/ug/s，不套用 0 兜底）
     if (!specialUnit && av < 1e-6) {
         std::string s = "0";
         if (unit && unit[0]) s += unit;
         return s;
     }
-    // ── 专用单位：低于最小档(ug=1e-9 / ug/s=1e-9 / us=1e-6) → 归零，防浮点残差(e-14)以科学计数外泄 ──
     if (specialUnit && av < (isTime ? 1e-6 : 1e-9)) {
         if (isTime) return "0 s";
         return isMass ? "0 kg" : "0 kg/s";
@@ -80,7 +76,6 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
     // 前缀记法：mantissa ∈ [1,1000)
     int sig = (digits < 0) ? 4 : digits;
 
-    // ── 专用阶梯：质量 (kg) 与质量流率 (kg/s)，标签自带单位后缀，不再附加单位串 ──
     if (specialUnit) {
         auto ladder = [&](double scale, const char* label) {
             const double m = value / scale;

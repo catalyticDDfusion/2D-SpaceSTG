@@ -31,14 +31,12 @@ float FluidSystem::draw(FluidType type, float amount_kg) {
             candBuf[n++] = i;
     }
 
-    // 排序: priority 升序, 同 priority fillRatio 降序 (满罐先抽)
     std::sort(candBuf.begin(), candBuf.begin() + n, [this](int a, int b) {
         return compareForDraw(m_tanks[a], m_tanks[b]);
     });
 
     float remaining = amount_kg;
 
-    // ---- 第一轮: 正常消耗，保留 reserve ----
     for (int k = 0; k < n; ++k) {
         int idx = candBuf[k];
         float avail = m_tanks[idx].available();
@@ -49,7 +47,6 @@ float FluidSystem::draw(FluidType type, float amount_kg) {
         if (remaining <= 0.f) break;
     }
 
-    // ---- 第二轮: 保命兜底，突破 reserve ----
     if (remaining > 0.f) {
         for (int k = 0; k < n; ++k) {
             int idx = candBuf[k];
@@ -65,9 +62,6 @@ float FluidSystem::draw(FluidType type, float amount_kg) {
     return amount_kg - remaining;
 }
 
-// ============================================================
-// 查询
-// ============================================================
 float FluidSystem::getTotal(FluidType type) const {
     float sum = 0.f;
     for (const auto& t : m_tanks)
@@ -85,7 +79,6 @@ float FluidSystem::getCapacity(FluidType type) const {
     return sum;
 }
 
-// 存活罐两遍求和：质量 + 一阶矩 → 质心，再二阶矩绕质心。
 FluidSystem::MassAggregate FluidSystem::getMassAggregate() const {
     MassAggregate agg;
     for (const auto& t : m_tanks) {

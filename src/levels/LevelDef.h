@@ -44,13 +44,11 @@ struct LevelSpawn {
 //   参数只留给真正的几何量（坐标、长宽），扁平参数表才够用。
 //   枚举底层是 int，后续追加取值零代价（不影响已有数据）。
 enum class CondType {
-    // —— track 1（教学步骤）——
     FireGun,          // 开过火
     LockTarget,       // 锁定过目标
     LaunchMissile,    // 发射过导弹
     ReactorStart,     // 反应堆启动
     MoveTo,           // 进入 point 为中心、size 为长宽的矩形内
-    // —— track 2（结束判定）——
     Annihilate,       // 敌方全灭
     OutOfArea,        // 离开 point 为中心、size 为长宽的矩形
 };
@@ -108,7 +106,6 @@ struct LevelDef {
 // 返回引用指向进程级存活对象，其元素指针可安全持有。
 const std::vector<LevelDef>& allLevels();
 
-// 按 id 线性查找；找不到返回 nullptr。
 const LevelDef* findLevel(int id);
 
 }  // namespace Levels

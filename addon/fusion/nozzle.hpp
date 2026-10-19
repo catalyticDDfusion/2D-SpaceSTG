@@ -23,9 +23,6 @@ inline constexpr double E_ion_strip   = 1.11e10;   // 解离原子 → 完全电
 inline constexpr double ETA_ION       = 0.3;       // 电离功率分配系数
 inline constexpr double m_e_kg        = 9.1093837e-31;  // 电子质量 (kg)
 
-// ============================================================
-// 推进参数
-// ============================================================
 inline constexpr double g0              = 9.80665;   // 标准重力加速度 (m/s²)
 inline constexpr double sigma_collision = 1.0e-18;   // 碰撞截面 (m²)
 inline constexpr double Kn_crit         = 0.1;       // 连续流→过渡流 临界 Kn
@@ -48,15 +45,10 @@ public:
     // 非法值 (d <= 0) 忽略, 保持原值。
     void setExitDiameter(double exit_diameter_m);
 
-    // --- 输入 ---
-    // 从 Reacter 快照读取等离子体逃逸状态
     void setReactorState(const Reacter& r);
 
-    // --- 计算 ---
-    // 执行完整物理计算 (能量级联 → 两极限 → 桥函数 → 出口参数)
     void compute();
 
-    // --- 结果查询 (compute 后有效) ---
     double getExhaustVelocity()     const;  // m/s
     double getExhaustVelocityKms()  const;  // km/s
     double getSpecificImpulse()     const;  // s
@@ -69,24 +61,19 @@ public:
     double getKnudsenNumber()       const;  // Kn at exit
     double getFrozenness()          const;  // 0=continuum, 1=frozen (Kn bridging)
 
-    // 两极限参考值
     double getContinuumVelocity()   const;  // m/s
     double getFrozenVelocity()      const;  // m/s
 
-    // 质量流率分解
     double getMassFlowPlasma()      const;  // kg/s
     double getMassFlowWater()       const;  // kg/s
     double getMassFlowTotal()       const;  // kg/s
 
-    // 出口质量分数 (D/H/O)
     double getMassFractionD()       const;
     double getMassFractionH()       const;
     double getMassFractionO()       const;
 
-    // 出口温度 (eV)
     double getExitTemperature_eV()  const;
 
-    // 喷口几何
     double getExitRadius()          const;  // m
 
     // 出口各组分粒子数密度 (m⁻³)
@@ -95,7 +82,6 @@ public:
     double getNumberDensity_H()     const;
     double getNumberDensity_O()     const;
 
-    // 能量审计 (W)
     double getPowerPlasmaIn()           const;
     double getPowerWaterHeating()       const;
     double getPowerWaterVaporization()  const;
@@ -103,58 +89,47 @@ public:
     double getPowerKinetic()            const;
     double getPowerResidualThermal()    const;
 
-    // 混合气平均温度 (K)
     double getMixtureTemperature()  const;
 
-    // 打印完整报告
     void logState() const;
 
 private:
-    // --- 物理子步骤 ---
     void computeEscapeFractions();
     void computeWaterProcessing();
     void computeMixture();
     void computeVelocity();
     void computeExitPlane();
 
-    // --- 几何 ---
     double exit_diameter_;
     double exit_area_;
     double nozzle_efficiency_;
 
-    // --- 等离子体输入 (从 Reacter 快照) ---
     double m_dot_plasma_;
     double P_plasma_in_;
     double T_plasma_keV_;
     double T_plasma_K_;
-    // 各组分密度 (m⁻³)
     double nD_, nT_, nHe3_, nHe4_, np_, nn_;
     // 反应堆喷管参数
     double expansion_ratio_;
     double m_dot_water_;
 
-    // --- 逃逸质量分数 (按 1/√m 加权, 与 Reacter::reacterForward 一致) ---
     double w_D_, w_T_, w_He3_, w_He4_, w_p_, w_n_;
 
-    // --- 水处理能量 ---
     double P_water_heat_;
     double P_water_vaporize_;
     double P_water_dissociate_;
     double P_water_total_;
 
-    // --- 混合气 ---
     double m_dot_total_;
     double m_avg_;
     double T_mix_;
 
-    // --- 速度 ---
     double P_avail_;
     double v_cont_;
     double v_frozen_;
     double Kn_cont_;
     double v_exhaust_;
 
-    // --- 出口平面 ---
     double F_thrust_;
     double I_sp_;
     double T_exit_K_;
@@ -164,10 +139,8 @@ private:
     double lambda_mfp_;
     double Kn_exit_;
 
-    // --- 出口质量分数 ---
     double mf_D_, mf_H_, mf_O_;
 
-    // --- 守卫 ---
     bool computed_;
 };
 

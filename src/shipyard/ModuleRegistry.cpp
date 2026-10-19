@@ -57,7 +57,6 @@ int ModuleRegistry::ensureLoaded() {
         if (!idv || !*idv) continue;
         const std::string key = idv;
 
-        // name 缺省 → 回落 id（name 只是显示标签；文件名不参与身份）。
         if (!def.module.geom.name || !*def.module.geom.name)
             def.module.geom.name = def.doc.strings.emplace_back(key).c_str();
 
@@ -137,7 +136,6 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
     m.geom.cy           = mt.cy;
     m.geom.rotation_deg = mt.rotation_deg;
 
-    // 储罐：长宽是实例参数（容量随几何推导）
     if (mt.hasSize) { m.geom.hw = mt.hw; m.geom.hh = mt.hh; }
 
     switch (m.role) {
@@ -146,7 +144,6 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
             m.gun.firingArcStart_deg = mt.arcStart_deg;
             m.gun.firingArcEnd_deg   = mt.arcEnd_deg;
         }
-        // 初始备弹：-1 = 满弹（保留定义 capacity）
         for (size_t k = 0; k < mt.ammo.size() && k < m.gun.slots.size(); ++k)
             if (mt.ammo[k] >= 0) m.gun.slots[k].capacity = mt.ammo[k];
         break;
@@ -189,7 +186,6 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
         break;
     }
     case ModuleRole::Tank:
-        // 并排个数（实例参数）—— 展开成 rack 个独立罐见 ShipHardware::ExpandRackModules
         m.tank.rack = mt.rack;
         break;
     default:

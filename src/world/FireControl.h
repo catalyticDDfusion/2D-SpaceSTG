@@ -25,17 +25,14 @@ struct ShipHardware;
 
 class FireControl {
 public:
-    // ── 交战规则配置（来自 ShipConfig）──
     CombatDef combat;
 
     explicit FireControl(int ownerType, const CombatDef& combat = CombatDef{});
 
     ~FireControl();
 
-    /// 清空全局批次计数（新一局开始时调用，防跨会话泄漏压制拦截）
     static void resetGlobalBatches();
 
-    // ── 手动设定（由 PlayingState/EnemyCmd 调用）──
     void lockShip(Body* ship);
     void unlockShip();
     Body* lockedShip() const { return m_lockedShip; }
@@ -44,8 +41,6 @@ public:
     sf::Vector2f nukeAim() const { return m_nukeAim; }
     const sf::Vector2f* nukeAimSource() const { return &m_nukeAim; }
 
-    // ── 发射触发 ──
-    // count <= 0 → 用配置 combat.asmSalvoCount；> 0 → 覆盖（AI 投送节奏，玩家传 0）
     void triggerASM(int count = 0);
     void triggerNuke();
 
@@ -76,7 +71,6 @@ public:
     /// 更新所有批次状态（扫导弹列表）。必须在 erase 死导弹前调用。
     void updateBatches(const std::list<Missile>& allMissiles);
 
-    /// 清理 TrackStore 中已死亡导弹的航迹
     void cleanupDeadTracks() { m_trackStore.removeDead(); }
 
     // ── 只读查询（渲染侧）：本舰对某来袭弹的处置结论 ──
@@ -84,9 +78,6 @@ public:
     //   不往外传指针 —— 防悬空/ABA（全 tick 的销毁点都在 render 之前）。
     // ★ 现调现用：数据由本帧 evaluate 产出，render 在同 tick 读，不跨帧存活。
 
-    /// 本舰对某来袭弹的威胁航迹；不在威胁名单 → nullptr。
-    /// 航迹上的 ciwsCandidate / ciwsTarget 即本帧的近防炮处置（见 SensorTrack.h）。
-    /// 代价：线性查（威胁数是个位数），每帧每枚来袭弹一次。
     const SensorTrack* trackFor(unsigned long long missileId) const;
 
     /// 本舰已派给某来袭弹的拦截弹发数（0 = 未分配）。
@@ -109,11 +100,9 @@ private:
 
     bool m_nukePending = false;
 
-    // ── 批次管理（键 = 目标导弹稳定 ID，防 ABA 悬空指针）──
     std::unordered_map<unsigned long long, FireBatch> m_batches;
     static int s_nextBatchId;
 
-    // ── 内部分配逻辑 ──
     Missile* assignCIWS(const std::vector<SensorTrack*>& threats,
                         sf::Vector2f hostPos);
     void assignBatches(const std::vector<SensorTrack*>& threats,

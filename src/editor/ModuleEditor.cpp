@@ -27,7 +27,6 @@ ModuleEditor::ModuleEditor()
     m_modTitle.setCharacterSize(18);
     m_modTitle.setColor(sf::Color(210, 225, 245, 255));
 
-    // ── 模块导航按钮（上一个 / 下一个 / 删 / 加）──
     auto makeNav = [this](const char* text, float w, sf::Color idle) {
         Button b;
         b.setText(text);
@@ -65,7 +64,7 @@ void ModuleEditor::clear() {
 }
 
 // cfg → 重建当前模块全部行控件 + 布局。
-// 只重建行控件，不置 needsPreview（与旧行为一致：模块结构变更不重建预览）。
+// 只重建行控件，不置 needsPreview（模块结构变更不重建预览）。
 // ★ 重建前暂存 m_selModule：导航(< / >)与结构操作(AddModule/DelModule)会在
 //   回调里改 m_selModule 再置 m_modRebuildPending，若被 clear() 抹掉就会回跳
 //   到第 1 个模块（左右按钮失灵）。外部要重置选中时先调用 clear()（选中=-1），
@@ -115,13 +114,7 @@ const std::vector<const char*>* ModuleEditor::magCand() const {
                ? &m_def->magazine.candidates : nullptr;
 }
 
-// ── 定义行集合（模块库）：固有属性，不含实例参数 ──
-// 实例参数（cx/cy/rotation、射界、初始备弹、储罐长宽、弹药架槽）归挂载实例，
-// 由 buildMountRows 编辑。
 void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
-    // ── 通用字段 ──
-    // name = 显示标签，可自由改（允许重复、允许留空；留空时各显示处回落 id）。
-    // 引用键是 id，所以改名不会断开任何舰船的 [mount]；文件也会跟着 name 挪（保存时）。
     addModInput ("name",  mi, ModField::Name, -1);
     addModEnum ("role",  mi, ModField::Role, -1);
     addModEnum ("shape", mi, ModField::Shape, -1);
@@ -139,7 +132,6 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
     addModEnum ("type", mi, ModField::Type, -1);
     addModBool ("canCookoff", mi, ModField::CanCookoff, -1);
 
-    // ── 角色载荷 ──
     switch (M.role) {
     case ModuleRole::Gun: {
         addModInput("cooldown",  mi, ModField::GunCooldown, -1);
@@ -170,7 +162,6 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         break;
     case ModuleRole::Magazine: {
         addModBool ("beamRiding", mi, ModField::MagCanBeamRiding, -1);
-        // 候选弹种清单（挂载实例只能从这里选）；槽本身是实例数据，定义里不编辑
         for (int i = 0; i < static_cast<int>(M.magazine.candidates.size()); ++i) {
             const std::string p = "cand" + std::to_string(i);
             addModReadOnly(p.c_str(), M.magazine.candidates[static_cast<size_t>(i)]
@@ -209,7 +200,6 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModInput("exhaustVelocity", mi, ModField::EngineVe, -1);
         addModInput("gimbalRate",    mi, ModField::EngineGimbalRate, -1);
         addModInput("gimbalLimit",   mi, ModField::EngineGimbalLimit, -1);
-        // 容积为推导量：只读
         addModReadOnly("reactorVol",
                        ValueParse::formatFloat(ReactorVolumeM3(M.geom.hw)) + " m3");
         break;
@@ -224,7 +214,6 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
     }
 }
 
-// ── 挂载行集合（舰船）：只有实例参数 ──
 void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
     const ShipModule* def = m_def;
 
@@ -251,7 +240,6 @@ void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
         addModInput("ammo",     mi, ModField::CiwsCapacity, -1);
         break;
     case ModuleRole::Magazine:
-        // 每槽 = 弹种下拉（限定定义的候选清单）+ 数量
         for (int s = 0; s < static_cast<int>(M.magazine.slots.size()); ++s) {
             const std::string p = "s" + std::to_string(s);
             addModEnum ((p + " missile").c_str(), mi, ModField::MagSlotMissile, s);
@@ -263,7 +251,6 @@ void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
     case ModuleRole::Tank: {
         addModInput("hw", mi, ModField::Hw, -1);
         addModInput("hh", mi, ModField::Hh, -1);
-        // 并排个数：1..4（>1 = 整排 rack 个独立罐，虚空容积系数 = RackVoidFactor(rack)）
         addModInput("rack", mi, ModField::TankRack, -1);
         // 容量为推导量：只读（单罐几何容量 × 虚空容积系数）
         const int   n   = std::clamp(M.tank.rack, 1, kTankRackMax);
@@ -281,7 +268,6 @@ void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
     }
 }
 
-// 换挂载定义：以定义重建该模块，保留位置/朝向（其余实例参数回到定义默认）
 void ModuleEditor::applyMountDef(int mi, int idx) {
     ShipModule* M = modAt(*m_doc, mi);
     const auto& ids = ModuleRegistry::ids();
@@ -414,14 +400,9 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
          (key.field == ModField::Hw || key.field == ModField::Hh));
     if (derivedChanged) m_modRebuildPending = true;
     else                m_needsPreview = true;
-    // 罐数变了 → 预览里的整排几何也要重建（只读容量行已随重建刷新）
     if (rackChanged)    m_needsPreview = true;
 }
 
-// ── 枚举字段下拉菜单 ──
-// 点击枚举按钮 → 打开选项列表；点选选项应用，点菜单外 / Esc 关闭。
-// 菜单打开期间为模态（handleDropdownEvent 吞掉其它输入），防菜单覆盖到的
-// 下方行控件被误触发。
 void ModuleEditor::toggleDropdown(int rowIdx) {
     if (m_openDropdown == rowIdx) { m_openDropdown = -1; return; }
     if (rowIdx >= 0 && rowIdx < static_cast<int>(m_modRows.size()))
@@ -434,7 +415,6 @@ sf::FloatRect ModuleEditor::dropdownRect(int rowIdx) const {
                       ? enumOptionCount(m_modRows[rowIdx].key.field, magCand()) : 0;
     float top = rowY + kModRowH;
     const float h = static_cast<float>(n) * kModRowH;
-    // 选项多（如模块定义名清单）可能超出窗口底部 → 上移，保证全部选项可点
     if (m_winSize.y > 100.f && top + h > m_winSize.y - 8.f)
         top = std::max(8.f, m_winSize.y - 8.f - h);
     return sf::FloatRect(sf::Vector2f(kModWidgetX, top),
@@ -468,7 +448,6 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
     if (!M) { m_openDropdown = -1; return true; }
     m_openDropdown = -1;
 
-    // 换挂载定义：整块按新定义重新解析（角色/载荷/槽全变）→ 重建行
     if (key.field == ModField::MountDef) {
         applyMountDef(key.module, item);
         m_modRebuildPending = true;
@@ -551,7 +530,6 @@ void ModuleEditor::applyModOps() {
     auto& mods = m_doc->cfg.modules;
     switch (op) {
     case ModOp::AddModule: {
-        // 挂载模式：新增挂载（默认第一个定义，随后用 module 下拉改）
         if (m_editMode == ModEditMode::Mount) {
             const auto& ids = ModuleRegistry::ids();
             if (ids.empty()) {
@@ -676,7 +654,6 @@ void ModuleEditor::layoutModEditor() {
         }
         y += kModRowH + kModRowGap;
     }
-    // 状态行不越过 Back 按钮（字段多的模块触底时钳制）
     if (m_winSize.y > 100.f) {
         const float maxY = m_winSize.y - 96.f;
         if (y > maxY) y = maxY;
@@ -697,7 +674,6 @@ void ModuleEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_modDelBtn.handleEvent(event, window);
             m_modAddBtn.handleEvent(event, window);
         }
-        // 按钮先（EnumBtn/BoolBtn/OpBtn），输入框后（失焦提交）
         for (auto& r : m_modRows)
             if (r.widget == ModWidget::EnumBtn || r.widget == ModWidget::BoolBtn ||
                 r.widget == ModWidget::OpBtn)

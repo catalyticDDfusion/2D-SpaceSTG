@@ -18,20 +18,17 @@
 // ============================================================
 
 struct TelemetrySnapshot {
-    // ── 推进剂 ──
     float propellant_kg    = 0.f;   // H2O / 单一推进剂当前量
     float maxPropellant_kg = 0.f;
     float fusionFuel_kg    = 0.f;   // 氘 / 聚变燃料当前量
     float maxFusionFuel_kg = 0.f;
 
-    // ── 推力参数 ──
     float throttle       = 0.f;     // 0..1 (或 >1 表示过载)
     float afterburner    = 0.f;     // 0..1 水喷射比例
     float thrust_N       = 0.f;
     float exhaustVel_mps = 0.f;     // Ve
     float massFlow_kgs   = 0.f;     // 总质量流率
 
-    // ── 运动 ──
     float accel_gees = 0.f;
     float speed_mps  = 0.f;
     float totalMass_kg = 0.f;      // 船总质量 = 结构 + 全部存活罐（Δv 计算用）
@@ -46,7 +43,6 @@ struct TelemetrySnapshot {
     //   实现见 ShipPlayer::brakeDistDeg()（α 取 1 s 滑动窗实测最大值）。
     float brakeDist_deg    = 0.f;
 
-    // ── 反应堆 ──
     const char* reactorMode     = "OFF";
     float reactorTemp_keV       = 0.f;
     float reactorPressure_MPa   = 0.f;
@@ -59,7 +55,6 @@ struct TelemetrySnapshot {
     float deutFlow_kgs          = 0.f;   // 氘流率
     bool  overloading           = false;
 
-    // ── 弹药 ──
     int missileCount = 0;                 // 全弹架导弹总数（保留兼容）
     float bulletSpeed_mps = 0.f;
     // 导弹发射能力：发射管【任一存活】即可发（多管互为备份）⇒ 全毁才为 false。
@@ -93,11 +88,9 @@ struct TelemetrySnapshot {
     };
     std::vector<MissileTypeStatus> missiles;   // 每弹型一槽
 
-    // ── 武器组交战模式（UI 三态按钮的显示真源；顺序同 WeaponGroup）──
     EngageMode weaponMode[kWeaponGroupCount] = {
         EngageMode::Auto, EngageMode::Auto, EngageMode::Auto, EngageMode::Auto };
 
-    // ── 乘员 ──
     float crewHP    = 100.f;
     float maxCrewHP = 100.f;
 
@@ -117,11 +110,9 @@ struct TelemetrySnapshot {
     //   LevelDirector 按轨道决定（教学步骤锁存 / 结束判定每帧重算），与 lastFeedbacks 同理。
     bool hasLockTarget = false;
 
-    // ── 燃料低告警 ──
     bool fuelLow    = false;
     bool fusionLow  = false;
 
-    // ── 未来扩展 ──
     const char* radarMode = "OFF";
     float thermalTemp_C   = 35.f;
     bool  thermalWarning  = false;

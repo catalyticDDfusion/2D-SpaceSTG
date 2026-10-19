@@ -108,7 +108,6 @@ void LevelEndPanel::show(const Levels::LevelResult& result, bool playerLost) {
     m_menu.update(0.f);
 }
 
-// 四行统计：数值在这里一次算好；渲染只负责画。
 void LevelEndPanel::fillStats(const Levels::LevelResult& result) {
     const std::string values[2][4] = {
         {

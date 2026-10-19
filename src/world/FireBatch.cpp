@@ -24,7 +24,6 @@ void FireBatch::update(const std::list<Missile>& allMissiles) {
     //   （防弹药耗尽导致批次永不死亡，该目标被永久放弃拦截）
     if (!targetAlive) { m_dead = true; return; }
 
-    // 全部发射完毕 && 没有存活拦截弹 → 批次死亡
     if (found >= totalCount && alive == 0)
         m_dead = true;
 }

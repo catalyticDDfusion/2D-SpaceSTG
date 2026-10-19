@@ -24,9 +24,6 @@ Game::Game(sf::RenderWindow& window)
 
 Game::~Game() = default;
 
-// ============================================================
-// 状态机初始化
-// ============================================================
 
 // 创建主菜单状态并接好全部回调（静态：主菜单启动与"暂停→回到主菜单"共用这份装配，
 // 避免两处各自手写接线导致遗漏（如 Ship Editor 按钮）。回调引用捕获常驻的
@@ -75,7 +72,6 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
             fsm.push(std::move(playing));
         };
 
-        // 关卡选择：选关 → 压入出击简报页（浮层；选关页留在栈里，Back/Esc pop 后原样恢复）
         levelSelect->setOnSelectLevel([&fsm, &window, enterLevel](int levelId) {
             auto briefing = std::make_unique<BriefingState>();
             briefing->setWindow(&window);
@@ -93,8 +89,8 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
         fsm.push(std::move(settings));
     });
     mainMenu->setOnEditor([&fsm, &window]() {
-        // ★ 主菜单入口的开关在 MainMenuPage.cpp 的 ENABLE_SHIP_EDITOR_UI（发布版 = 0，
-        //   该项不出现在转盘里）。此处接线保留：改回 1 即恢复入口，无需重写这段。
+        // ★ 主菜单入口的开关在 MainMenuPage.cpp 的 ENABLE_SHIP_EDITOR_UI；
+        //   为 0 时该入口不出现。此处接线在入口启用时使用。
         // Editor → 编辑器选择页(压栈) → Ship/Module → 编辑器(压栈)。
         // 返回：编辑器的 Back / Esc pop 回选择页；选择页的 Return / Esc pop 回主菜单。
         auto editorMenu = std::make_unique<EditorMenuState>();
@@ -120,7 +116,6 @@ void Game::buildMainMenu() {
 }
 
 void Game::initStateMachine() {
-    // 载入持久化设置（运行时 cwd = build/，故路径为 data/settings.txt）
     GameSettings::getInstance().load("data/settings.txt");
 
     buildMainMenu();
@@ -134,13 +129,9 @@ void Game::initStateMachine() {
     applyAudioVolumes();   // BGM / SFX 音量（用户设置）
 }
 
-// ============================================================
-// 主循环
-// ============================================================
 
 void Game::run() {
     while (m_window.isOpen()) {
-        // ---- 事件 ----
         while (const std::optional event = m_window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) {
                 m_window.close();
@@ -153,7 +144,6 @@ void Game::run() {
             m_fsm.handleEvent(*event, m_window);
         }
 
-        // ---- 更新 ----
         float deltaTime = m_clock.getElapsedTime().asSeconds();
         if (deltaTime > 0.1f) deltaTime = 0.1f;  // 失焦保护
         m_clock.restart();
@@ -166,7 +156,6 @@ void Game::run() {
         if (steps <= 1) {
             m_fsm.update(deltaTime);
 
-            // ---- 渲染 ----
             m_window.clear();
             m_fsm.render(m_window);
             m_window.display();
@@ -176,7 +165,6 @@ void Game::run() {
             //   于是本帧的物理与绘制读的是同一份状态，不存在“有的读本帧、有的读上帧”。
             m_fsm.updateKinematics(deltaTime);
         } else {
-            // 快进：连续跑 steps 个完整 tick（不逐帧渲染），最后渲染一次。
             for (int i = 0; i < steps; ++i) {
                 m_fsm.update(deltaTime);
                 m_fsm.updateKinematics(deltaTime);

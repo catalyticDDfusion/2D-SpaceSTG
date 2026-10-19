@@ -17,23 +17,16 @@ public:
     // 预加载音效，name 是调用 play 时使用的标识名
     bool loadSound(const std::string& name, const std::string& filepath);
 
-    // 注册一个【程序生成】的缓冲（不走文件）。
-    // name 与 loadSound 的标识名同义；注册后即可被 play / playLooped 使用。
     void registerBuffer(const std::string& name, sf::SoundBuffer&& buffer);
 
-    // 播放音效（非阻塞，允许多个同时播放）
     void play(const std::string& name, float volume = 100.f, float pitch = 1.f);
 
-    // 每帧调用一次，清理已播放完毕的音效
     void update();
 
-    // 设置所有音效的主音量 (0-100)
     void setMasterVolume(float volume);
 
-    // 循环音效：返回句柄（>=0），失败返回 -1
     int playLooped(const std::string& name, float volume = 100.f, float pitch = 1.f);
 
-    // 停止指定循环音效
     void stopLooped(int handle);
 
     void stopAllEffect();
@@ -89,6 +82,4 @@ private:
     bool m_loop    = true;   // 记住最近一次 play() 的循环标志（重新启用时用）
 };
 
-// 用户音量 → 播放器（唯一入口）：BGM 基准 10、SFX 基准 100，各乘 GameSettings 里的 [0,1] 音量。
-// 启动时与设置页拖动音量滑条时调用。
 void applyAudioVolumes();

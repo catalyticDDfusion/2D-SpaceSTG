@@ -27,11 +27,9 @@ void SoundEffectPlayer::play(const std::string& name, float volume, float pitch)
     if (it == buffers_.end())
         return;
 
-    // 清理已停止的音效
     activeSounds_.remove_if(
         [](const sf::Sound& s) { return s.getStatus() == sf::SoundSource::Status::Stopped; });
 
-    // list 上 emplace_back 不会令已有元素的引用失效
     activeSounds_.emplace_back(it->second);
     sf::Sound& sound = activeSounds_.back();
     sound.setVolume(volume * masterVolume_ / 100.f);
@@ -94,7 +92,6 @@ void SoundEffectPlayer::stopAllEffect() {
     loopedSounds_.clear();
 }
 
-// ==================== MusicPlayer ====================
 
 MusicPlayer& MusicPlayer::getInstance() {
     static MusicPlayer instance;
@@ -113,7 +110,6 @@ void MusicPlayer::play(const std::string& filename, bool loop) {
         return;
     }
 
-    // 如果已在播放同一文件，直接返回
     if (currentFile_ == filename && !isStopped() && !isPaused())
         return;
 
@@ -188,7 +184,6 @@ void MusicPlayer::setEnabled(bool on) {
     play(currentFile_, m_loop);
 }
 
-// ==================== 用户音量应用 ====================
 
 namespace {
 constexpr float kMusicBaseVolume = 10.f;    // 未调音量时的现状基准

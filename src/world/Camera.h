@@ -16,14 +16,12 @@ class Camera {
 public:
     Camera();
 
-    // 每帧一次：按窗口/鼠标推进 look-ahead 偏移，并把世界视图对准 targetPos
     void update(sf::Vector2f targetPos, float dt,
                 sf::Vector2u windowSize, sf::Vector2i mousePixel);
 
     // 窗口尺寸变化：世界视图尺寸 = 窗口 × zoom，顺带对齐 UI 视图
     void onWindowResized(sf::Vector2u windowSize);
 
-    // 只对齐 UI 视图（UI 坐标 = 窗口像素，不缩放）；每帧绘制 UI 前调用
     void syncUiView(sf::Vector2u windowSize);
 
     void zoomBy(float factor);          // 滚轮：>1 缩小视野（限幅在实现内）

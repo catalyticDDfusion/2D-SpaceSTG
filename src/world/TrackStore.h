@@ -15,7 +15,6 @@ class Body;
 
 class TrackStore {
 public:
-    // 增量刷新：清理死亡 → 更新存量 → 追加新威胁
     void refresh(const std::list<Missile>& allMissiles,
                  int selfOwnerType,
                  sf::Vector2f hostPos, sf::Vector2f hostVel,
@@ -30,11 +29,9 @@ public:
     //   后者非 const（要清并重填 m_threatBuf），不能给渲染用。
     const std::list<SensorTrack>& tracks() const { return m_tracks; }
 
-    // 移除指定航迹（导弹死亡时由 FireControl 调用）
     void removeDead();
 
 private:
     std::list<SensorTrack> m_tracks;
-    int m_selfOwnerType = 0;
     std::vector<SensorTrack*> m_threatBuf;  // 复用输出缓冲
 };

@@ -13,10 +13,9 @@ namespace {
 // 核弹固定参数（未走配置序列化）。
 constexpr float kNukeEtaKinetic    = 0.05f;
 // 杀伤截断 = 能量通量阈值 (J/m²)：爆心处通量 E_thermal/(4πr²) 低于它 → 该目标不收。
-// （替代原 2000 m 固定半径：改由当量现算，默认 10 kt 时约 17.8 km。）
+// 等效半径由当量现算（默认 10 kt 时约 17.8 km）。
 constexpr float kNukeMinFluence_Jpm2 = 10.f * 1000.f;
 
-// ── 核：音效 + 全屏白屏 + 面积杀伤 ──
 void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
     SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
 
@@ -47,7 +46,6 @@ void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
     //   （见 SolidImpact.cpp），上面这轮射线扇区已覆盖它们。
 }
 
-// ── 动能：弹体蜕皮成"等宽铁柱"，交给弹丸管线 ──
 void detonateKinetic(const WarheadDef& def, const DetonationContext& ctx) {
     if (!ctx.projectiles || !def.material) return;
 
@@ -69,8 +67,6 @@ void detonateKinetic(const WarheadDef& def, const DetonationContext& ctx) {
     ctx.projectiles->spawn(s);
 }
 
-// ── 破片：撒 N 枚等宽高圆柱片（弹体自身质量/几何不参与，只借弹体速度）──
-//   炸药的化学能部分暂忽略：均速/速度σ/扩散角σ 都是直接参数。
 void detonateFragmentation(const WarheadDef& def, const DetonationContext& ctx) {
     if (!ctx.projectiles || !def.material) return;
     if (def.fragmentCount <= 0 || def.mass_kg <= 0.f) return;

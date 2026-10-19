@@ -4,9 +4,8 @@
 // ============================================================
 // FluidType — 流体种类（内容词汇）
 // ============================================================
-// ★ 从 system/fluid/Tank.h 拆出：本枚举是【配置里写的东西】
-//   （ShipConfig → TankDef.fluid 存它、ModFields 编辑它），而 Tank 是运行时的
-//   流体容器。二者同处一头会让 content 层被迫依赖 system/fluid/。
+// ★ 本枚举是【配置层词汇】：ShipConfig → TankDef.fluid 存它、ModFields 编辑它，
+//   而 Tank 是运行时的流体容器。二者同处一头会让 content 层被迫依赖 system/fluid/。
 // ============================================================
 enum class FluidType : uint8_t {
     Deut,     // 氘 (聚变燃料)

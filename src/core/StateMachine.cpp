@@ -43,9 +43,6 @@ void StateMachine::clear() {
     m_pending.push_back(std::move(a));
 }
 
-// ============================================================
-// 立即执行（内部使用）
-// ============================================================
 
 void StateMachine::replaceImmediate(std::unique_ptr<IGameState> state,
                                     TransitionType transition, float duration) {
@@ -91,9 +88,6 @@ void StateMachine::popImmediate() {
         m_stack.back()->onResume();
 }
 
-// ============================================================
-// 处理待执行动作
-// ============================================================
 
 void StateMachine::flushPending() {
     // 防止递归：flushPending 期间产生的新动作会在下一轮处理
@@ -121,9 +115,6 @@ void StateMachine::flushPending() {
     }
 }
 
-// ============================================================
-// 每帧分发 — 分发前后各 flush 一次
-// ============================================================
 
 void StateMachine::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     flushPending();  // 处理上一帧遗留的动作

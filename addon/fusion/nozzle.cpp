@@ -12,27 +12,19 @@ FusionNozzle::FusionNozzle(double exit_diameter_m, double nozzle_efficiency)
     : exit_diameter_(0.0)      // 由下方 setExitDiameter 统一设定
     , exit_area_(0.0)
     , nozzle_efficiency_(nozzle_efficiency)
-    // 等离子体输入
     , m_dot_plasma_(0), P_plasma_in_(0)
     , T_plasma_keV_(0), T_plasma_K_(0)
     , nD_(0), nT_(0), nHe3_(0), nHe4_(0), np_(0), nn_(0)
     , expansion_ratio_(50.0), m_dot_water_(0)
-    // 逃逸分数
     , w_D_(0), w_T_(0), w_He3_(0), w_He4_(0), w_p_(0), w_n_(0)
-    // 水处理
     , P_water_heat_(0), P_water_vaporize_(0)
     , P_water_dissociate_(0), P_water_total_(0)
-    // 混合气
     , m_dot_total_(0), m_avg_(0), T_mix_(0)
-    // 速度
     , P_avail_(0), v_cont_(0), v_frozen_(0), Kn_cont_(0), v_exhaust_(0)
-    // 出口
     , F_thrust_(0), I_sp_(0), T_exit_K_(0)
     , rho_exit_(0), n_exit_(0), mach_(0)
     , lambda_mfp_(0), Kn_exit_(0)
-    // 组分
     , mf_D_(0), mf_H_(0), mf_O_(0)
-    // 守卫
     , computed_(false)
 {
     setExitDiameter(exit_diameter_m);
@@ -41,9 +33,6 @@ FusionNozzle::FusionNozzle(double exit_diameter_m, double nozzle_efficiency)
     if (nozzle_efficiency_ > 1.0)  nozzle_efficiency_ = 1.0;
 }
 
-// ============================================================
-// 几何配置
-// ============================================================
 
 // 喷口出口直径 (m)。直径与出口面积为不变量: 面积参与连续流密度与 Kn_cont_
 // (computeVelocity), 直径参与 Kn_cont_/Kn_exit_ 的分母与 getExitRadius
@@ -54,9 +43,6 @@ void FusionNozzle::setExitDiameter(double exit_diameter_m) {
     exit_area_     = 3.141592653589793 * exit_diameter_m * exit_diameter_m * 0.25;
 }
 
-// ============================================================
-// 输入: 从 Reacter 快照
-// ============================================================
 void FusionNozzle::setReactorState(const Reacter& r) {
     m_dot_plasma_   = r.mass_flow_esc;
     P_plasma_in_    = r.P_esc;
@@ -110,9 +96,6 @@ void FusionNozzle::computeEscapeFractions() {
     w_n_   = (f_n   * mn_kg)   / sum_w;
 }
 
-// ============================================================
-// Step 2: 水解离能耗 (100% 解离, 电离在 Step 3 用调和分区处理)
-// ============================================================
 void FusionNozzle::computeWaterProcessing() {
     if (m_dot_water_ <= 0) {
         P_water_heat_        = 0;
@@ -121,7 +104,6 @@ void FusionNozzle::computeWaterProcessing() {
         P_water_total_       = 0;
         return;
     }
-    // 液态→沸点→汽化 能耗可忽略
     P_water_heat_       = 0;
     P_water_vaporize_   = 0;
     // 100% 解离 (E_diss ≈ 5.15e7 J/kg, 相对排气动能 1.25e9 差 25 倍, 必然发生)
@@ -129,18 +111,13 @@ void FusionNozzle::computeWaterProcessing() {
     P_water_total_      = P_water_dissociate_;  // 电离部分在 computeMixture 中累加
 }
 
-// ============================================================
-// Step 3: 混合气参数 (调和分区 — 部分电离模型)
-// ============================================================
 void FusionNozzle::computeMixture() {
     m_dot_total_ = m_dot_plasma_ + m_dot_water_;
     if (m_dot_total_ <= 0) return;
 
-    // --- A. 扣解离能后的净功率 ---
     double P_net = P_plasma_in_ - P_water_dissociate_;
     if (P_net <= 0) { P_avail_ = 0; return; }
 
-    // --- B. 调和分区计算电离功率 ---
     double alpha = 0.0;
     double P_ion_loss = 0.0;
     if (m_dot_water_ > 0) {
@@ -150,14 +127,11 @@ void FusionNozzle::computeMixture() {
         alpha = P_ion_loss / P_loss_ideal;  // 等效电离度 [0,1]
     }
 
-    // --- C. 可用功率 (不再硬钳归零) ---
     P_avail_ = nozzle_efficiency_ * (P_net - P_ion_loss);
     if (P_avail_ < 1e-3) P_avail_ = 0;
 
-    // 更新水处理总功率 (能量审计)
     P_water_total_ = P_water_dissociate_ + P_ion_loss;
 
-    // --- D. 等离子体各组分质量流率 ---
     double m_dot_D   = w_D_   * m_dot_plasma_;
     double m_dot_T   = w_T_   * m_dot_plasma_;
     double m_dot_He3 = w_He3_ * m_dot_plasma_;
@@ -165,16 +139,13 @@ void FusionNozzle::computeMixture() {
     double m_dot_p   = w_p_   * m_dot_plasma_;
     double m_dot_n   = w_n_   * m_dot_plasma_;
 
-    // --- E. 水产物质量流率 (与电离度无关, 电子质量可忽略) ---
     double m_dot_H_water = (2.0 * m_H_kg / m_H2O_kg) * m_dot_water_;
     double m_dot_O_water = (m_O_kg / m_H2O_kg) * m_dot_water_;
 
-    // 质量分数 (忽略聚变产物杂质T/He3/He4/p/n, 归入D)
     mf_D_ = (m_dot_D + m_dot_T + m_dot_He3 + m_dot_He4 + m_dot_p + m_dot_n) / m_dot_total_;
     mf_H_ = m_dot_H_water / m_dot_total_;
     mf_O_ = m_dot_O_water / m_dot_total_;  // 仅水中的氧, 零加力=0
 
-    // --- F. 粒子数流率 (水电离度 α 决定粒子数) ---
     double N_dot_D   = m_dot_D   / mD_kg;
     double N_dot_T   = m_dot_T   / mT_kg;
     double N_dot_He3 = m_dot_He3 / mHe3_kg;
@@ -196,13 +167,9 @@ void FusionNozzle::computeMixture() {
 
     if (P_avail_ <= 0) return;
 
-    // 混合气滞止温度
     T_mix_ = 0.4 * (P_avail_ / m_dot_total_) * (m_avg_ / k_B);
 }
 
-// ============================================================
-// Step 4: 两极限速度 + 跨区桥函数
-// ============================================================
 void FusionNozzle::computeVelocity() {
     if (m_dot_total_ <= 0 || P_avail_ <= 0 || m_avg_ <= 0) {
         v_cont_ = v_frozen_ = v_exhaust_ = 0;
@@ -210,7 +177,6 @@ void FusionNozzle::computeVelocity() {
         return;
     }
 
-    // 连续流极限 (全部滞止焓 → 动能)
     v_cont_ = std::sqrt(2.0 * P_avail_ / m_dot_total_);
 
     // 冻结流极限 (喉部冻结, T* = 0.75 T_mix for γ=5/3)
@@ -218,20 +184,14 @@ void FusionNozzle::computeVelocity() {
     double T_star = T_mix_ * 2.0 / (gamma_gas + 1.0);  // T* = 0.75 T_mix
     v_frozen_ = std::sqrt(gamma_gas * k_B * T_star / m_avg_);
 
-    // --- Knudsen 数 (基于连续流假设估算) ---
     double rho_cont = m_dot_total_ / (exit_area_ * v_cont_);
     double n_cont   = rho_cont / m_avg_;
     double lambda_cont = (n_cont > 0) ? 1.0 / (n_cont * sigma_collision) : 1e99;
     Kn_cont_ = lambda_cont / exit_diameter_;
 
-    // --- 桥函数: 平滑连接连续流和冻结流 ---
-    // v_ex = v_frozen + (v_cont - v_frozen) / (1 + Kn/Kn_crit)
     v_exhaust_ = v_frozen_ + (v_cont_ - v_frozen_) / (1.0 + Kn_cont_ / Kn_crit);
 }
 
-// ============================================================
-// Step 5: 出口平面参数
-// ============================================================
 void FusionNozzle::computeExitPlane() {
     if (m_dot_total_ <= 0 || v_exhaust_ <= 0) {
         F_thrust_ = I_sp_ = 0;
@@ -240,11 +200,9 @@ void FusionNozzle::computeExitPlane() {
         return;
     }
 
-    // 推力 & 比冲
     F_thrust_ = m_dot_total_ * v_exhaust_;
     I_sp_     = v_exhaust_ / g0;
 
-    // 出口密度 (连续性方程)
     rho_exit_ = m_dot_total_ / (exit_area_ * v_exhaust_);
     n_exit_   = rho_exit_ / m_avg_;
 
@@ -259,14 +217,10 @@ void FusionNozzle::computeExitPlane() {
     double c_s = std::sqrt(gamma_gas * k_B * T_exit_K_ / m_avg_);
     mach_ = (c_s > 0) ? v_exhaust_ / c_s : 0;
 
-    // 自由程 & Knudsen 数
     lambda_mfp_ = (n_exit_ > 0) ? 1.0 / (n_exit_ * sigma_collision) : 1e99;
     Kn_exit_    = lambda_mfp_ / exit_diameter_;
 }
 
-// ============================================================
-// 主计算入口
-// ============================================================
 void FusionNozzle::compute() {
     computeEscapeFractions();
     computeWaterProcessing();
@@ -276,9 +230,6 @@ void FusionNozzle::compute() {
     computed_ = true;
 }
 
-// ============================================================
-// 查询接口
-// ============================================================
 double FusionNozzle::getExhaustVelocity()     const { return v_exhaust_; }
 double FusionNozzle::getExhaustVelocityKms()  const { return v_exhaust_ * 1e-3; }
 double FusionNozzle::getSpecificImpulse()     const { return I_sp_; }
@@ -333,9 +284,6 @@ double FusionNozzle::getNumberDensity_O() const {
     return n_exit_ * (mf_O_ * m_avg_ / m_O_kg);
 }
 
-// ============================================================
-// 格式化输出
-// ============================================================
 void FusionNozzle::logState() const {
     if (!computed_) {
         std::cout << "Nozzle: 尚未计算. 请先调用 setReactorState() 和 compute().\n";
@@ -347,7 +295,6 @@ void FusionNozzle::logState() const {
     std::cout << "  聚变推进喷管 — 排气分析\n";
     std::cout << "========================================\n";
 
-    // 工况标识
     std::cout << "\n--- 流态诊断 ---\n";
     std::cout << "  Kn_cont (连续流假设): " << std::scientific << std::setprecision(3)
               << Kn_cont_ << std::fixed << "\n";
@@ -360,7 +307,6 @@ void FusionNozzle::logState() const {
     if (Kn_exit_ > 0.1) std::cout << "  ⚠ 连续流假设不适用, 已启用冻结修正";
     std::cout << "\n";
 
-    // 排气速度
     std::cout << "\n--- 排气速度 ---\n";
     std::cout << "  v_cont   (连续流极限): " << std::setw(10) << std::setprecision(2)
               << v_cont_ * 1e-3 << " km/s\n";
@@ -369,7 +315,6 @@ void FusionNozzle::logState() const {
     std::cout << "  v_ex     (实际排气):   " << std::setw(10) << std::setprecision(2)
               << v_exhaust_ * 1e-3 << " km/s\n";
 
-    // 推进性能
     std::cout << "\n--- 推进性能 ---\n";
     std::cout << "  推力:       " << std::setw(10) << std::setprecision(2);
     if (F_thrust_ > 1e6)      std::cout << F_thrust_ * 1e-6 << " MN\n";
@@ -379,13 +324,11 @@ void FusionNozzle::logState() const {
     std::cout << "  比冲 I_sp:  " << std::setw(10) << std::setprecision(1)
               << I_sp_ << " s";
 
-    // 比冲分类
     if (I_sp_ > 10000)       std::cout << "  (聚变推进级)";
     else if (I_sp_ > 1000)   std::cout << "  (电推进级)";
     else if (I_sp_ > 300)    std::cout << "  (化学推进上限)";
     std::cout << "\n";
 
-    // 质量流率
     std::cout << "\n--- 质量流率 ---\n";
     std::cout << "  等离子体逃逸: " << std::setw(10) << std::setprecision(3)
               << m_dot_plasma_ * 1e6 << " mg/s\n";
@@ -394,7 +337,6 @@ void FusionNozzle::logState() const {
     std::cout << "  总质量流率:   " << std::setw(10) << std::setprecision(3)
               << m_dot_total_ * 1e3 << " g/s\n";
 
-    // 出口平面
     std::cout << "\n--- 出口平面 (D=" << std::setprecision(1) << exit_diameter_ << " m, A="
               << std::setprecision(2) << exit_area_ << " m²) ---\n";
     std::cout << "  温度:     " << std::scientific << std::setprecision(2)
@@ -409,13 +351,11 @@ void FusionNozzle::logState() const {
     if (lambda_mfp_ > exit_diameter_) std::cout << "  ⚠ λ > D_exit";
     std::cout << "\n";
 
-    // 组分
     std::cout << "\n--- 出口组分 (质量分数) ---\n";
     std::cout << "  D: " << std::setw(8) << std::setprecision(4) << mf_D_ * 100 << " %\n";
     std::cout << "  H: " << std::setw(8) << std::setprecision(4) << mf_H_ * 100 << " %\n";
     std::cout << "  O: " << std::setw(8) << std::setprecision(4) << mf_O_ * 100 << " %\n";
 
-    // 能量审计
     std::cout << "\n--- 能量审计 ---\n";
     double scale = (P_plasma_in_ > 1e6) ? 1e-6 : 1e-3;
     const char* unit = (P_plasma_in_ > 1e6) ? "MW" : "kW";

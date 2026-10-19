@@ -16,14 +16,10 @@ class Bullet;
 // ============================================================
 class Gun {
 public:
-    // cooldown: 冷却时间(s), ownerType: 0=player 1=enemy
-    // 炮口偏移 = 炮管长度 barrel.length_m（弹丸从炮口尖端出膛）
     Gun(float cooldown, int ownerType);
-    // 带弹药槽的构造：初始化时自动装填 slots
     Gun(float cooldown, int ownerType,
         const std::vector<AmmoSlot>& slots);
 
-    // ── 弹药槽管理 ──
     int  addAmmoSlot(const AmmoType& type, int capacity);  // 返回 slot 索引
     void selectSlot(int slot);        // 切换当前槽位（HUD 备弹点名入口）
     // 当前槽打不出（弹尽 / 槽死）→ 按槽序【循环】切到下一个可发的槽；返回是否切换。
@@ -35,21 +31,14 @@ public:
     const AmmoType& getAmmoType(int slot) const;
     int  getAmmoCount(int slot)    const;
     int  getAmmoCapacity(int slot) const;
-    bool isSlotAlive(int slot)     const;
-    void setSlotAlive(int slot, bool alive);
     void reload(int slot, int n);
 
-    // ── 尝试开火（使用当前选中槽位）──
-    // aimDir: 单位向量。返回 true = 本帧成功开火。
-    // fuseTime_s: 定时引信装订时间 (s)，由火控现算（预瞄命中时间 / 炮口→鼠标点距离÷弹速）。
-    //             只对带战斗部的弹种有效；无弹头弹种一律为空值。
     bool tryFire(float dt,
                  sf::Vector2f hostPos, sf::Vector2f hostVel,
                  sf::Vector2f aimDir,
                  std::vector<Bullet>& bullets, int& bulletId,
                  float fuseTime_s = 0.f);
 
-    // ── 当前槽位查询 ──
     float getBulletSpeed()  const;
     const AmmoType* getAmmoTypePtr() const;
     int   getAmmoCount()    const;
@@ -57,17 +46,12 @@ public:
     float getTimer()        const { return timer; }
     float getCooldown()     const { return cooldown; }
 
-    // ── 模块存活 ──
-    // 绑定模块后存活 = 自带开关 && 模块未摧毁 (模块是单一事实源)
     bool isAlive() const { return m_alive && !m_module.destroyed(); }
     void setAlive(bool a) { m_alive = a; }
 
-    // ── 模块绑定 (所属挂架: 坐标 + 健康) ──
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
     bool isModuleBound() const { return m_module.bound(); }
 
-    // ── 挂架世界坐标 (未绑定 → 回退 fallback) ──
-    // 瞄准方向应从炮台原点计算，而不是舰船中心。
     sf::Vector2f mountPoint(sf::Vector2f fallback) const {
         return m_module.bound() ? m_module.center() : fallback;
     }
@@ -94,8 +78,6 @@ public:
     bool isAligned() const { return m_aligned; }
     float localBearing() const { return m_localBearing; }   // rad, 相对炮台朝向
     const BarrelDef& barrel() const { return m_barrel; }
-    // 炮口实际世界指向 (单位向量) = shipWorldAngle + mountRotation + localBearing
-    // 开火沿此方向 (与炮管视觉一致)。
     sf::Vector2f barrelWorldDir(float shipWorldAngleRad) const {
         const float rad = shipWorldAngleRad
                         + m_barrel.mountRotation_deg * Const::PI / 180.f
@@ -118,15 +100,11 @@ private:
     int   ownerType;
     float timer = 0.f;
 
-    // ── 炮塔状态 ──
     BarrelDef m_barrel;
     float m_localBearing = 0.f;   // rad, 相对炮台朝向; 每帧 clamp 到射界
     bool  m_aligned = false;      // 上帧 trackTurret 判定是否对准
 };
 
-// ============================================================
-// 内联实现 — 弹药槽管理 (轻量逻辑)
-// ============================================================
 
 inline int Gun::addAmmoSlot(const AmmoType& type, int capacity) {
     Slot s;
@@ -171,16 +149,6 @@ inline int Gun::getAmmoCount(int slot) const {
 inline int Gun::getAmmoCapacity(int slot) const {
     if (slot < 0 || slot >= static_cast<int>(m_slots.size())) return 0;
     return m_slots[slot].capacity;
-}
-
-inline bool Gun::isSlotAlive(int slot) const {
-    if (slot < 0 || slot >= static_cast<int>(m_slots.size())) return false;
-    return m_slots[slot].isAlive;
-}
-
-inline void Gun::setSlotAlive(int slot, bool alive) {
-    if (slot < 0 || slot >= static_cast<int>(m_slots.size())) return;
-    m_slots[slot].isAlive = alive;
 }
 
 inline void Gun::reload(int slot, int n) {

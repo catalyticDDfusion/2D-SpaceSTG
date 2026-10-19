@@ -114,7 +114,6 @@ void ReactorTelegraphControl::drawRow(sf::RenderWindow& window, int slot) {
     m_text.setLeftCentered({right - labelW, cy});
     m_text.draw(window);
 
-    // 实际档 = 实心方块；目标档 = 空心方块（未到档时看得见“正在去”）
     if (active || pending) {
         m_mark.setSize({MARK_SIZE, MARK_SIZE});
         m_mark.setPosition({right - labelW - MARK_GAP - MARK_SIZE, cy - MARK_SIZE * 0.5f});

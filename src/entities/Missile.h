@@ -43,7 +43,6 @@ public:
     sf::Vector2f        m_aimPoint;         // 静态飞行方向点
     const sf::Vector2f* m_aimSource = nullptr; // ★ 动态指向源（驾束制导）
 
-    // 构造：弹种 + 发射指令
     Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
             Body* target,
             const MissileAmmoType& ammo, const LaunchCommand& cmd);
@@ -60,17 +59,13 @@ public:
     unsigned long long getId() const { return m_id; }
     bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }
 
-    /// 引爆（就近：近炸 / 手动空爆）。爆心 = 当前位置，弹柱朝向 = 速度方向。
     void detonate(const std::vector<ArmorSystem*>& armorTargets,
                   IProjectileSink* projectiles);
 
-    /// 引爆（碰炸）。hitPoint = 真实命中点（弹柱生于此，不退接触提前量）。
     void detonate(sf::Vector2f hitPoint, sf::Vector2f flightDir,
                   const std::vector<ArmorSystem*>& armorTargets,
                   IProjectileSink* projectiles);
 
-    /// 近炸引信（自决）：进空爆半径即自行引爆。是否近炸只看 m_fuze（配置数据）。
-    /// dt 用于外推本 tick 末将要执行的那一步位移。
     bool resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
                               IProjectileSink* projectiles, float dt);
 

@@ -17,23 +17,18 @@ class PropulsionSystem {
 public:
     PropulsionSystem();
 
-    // ---- 控制输入 ----
     void setThrottle(float t);
     void setAfterburner(float ab);
     float getAfterburner() const;
 
-    // ---- 主更新 ----
-    // 返回推力 (N)。内部处理燃料查询+消耗。
     EngineConsumption update(float dt, float totalMass,
                               FluidSystem& fluid,
                               bool wPressed, bool shiftHeld);
 
-    // ---- 查询 ----
     float getThrust() const;
     const EngineTelemetry& getTelemetry() const;
     void  fillExhaustState(ExhaustState& s) const;
 
-    // ---- 模式控制 ----
     void cmdStartup();
     void cmdStandby();
     void cmdCombat();
@@ -43,20 +38,14 @@ public:
     EngineMode getMode() const;
     const char* getModeName() const;
 
-    // ---- 平衡温度（反应堆栏位可拖动条；转发到内部 FusionEngine）----
     void setReactorEquilTemp(double keV) { engine.setEquilTemp(keV); }
 
-    // ---- 引擎初始化 ----
-    // exitDiameter_m: 喷口出口直径, 来自 Nozzle 模块的装配期几何推导
     void init(float reactorVolume, float expansionRatio, float exitDiameter_m,
               float deutCapacity_kg, float h2oCapacity_kg);
 
-    // ---- 模块绑定 (所属反应堆: 被摧毁 → 引擎失去动力) ----
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
 
-    // ---- 尾焰渲染（转发到引擎内部 JetExhaust）----
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
-    // 尾焰遮挡(阴影): 转发到引擎内部 JetExhaust
     void setExhaustOccluders(const std::vector<ExhaustOccluder>* occluders) { engine.setExhaustOccluders(occluders); }
     void drawExhaust(sf::RenderTarget& target);
     void setBloom(BloomRenderer* b);

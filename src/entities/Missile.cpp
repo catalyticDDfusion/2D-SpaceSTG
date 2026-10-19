@@ -11,9 +11,6 @@
 // 稳定唯一 ID 计数器
 unsigned long long Missile::s_nextId = 1;
 
-// ============================================================
-// 构造：弹种 + 发射指令
-// ============================================================
 Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
                  Body* target,
                  const MissileAmmoType& ammo, const LaunchCommand& cmd)
@@ -45,7 +42,6 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
 
     m_navGain = 0.95f * ammo.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
 
-    // ── 装甲：等腰三角形甲片 (尺寸来自弹种配置) ──
     float hl = ammo.bodyLength * 0.5f;  // 半长
     float hw = ammo.bodyWidth  * 0.5f;  // 半宽
     m_armor.AddLayer(ammo.bodyScheme, ammo.bodyThickness);
@@ -56,11 +52,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     m_armor.SetVelocity(velocity);
 }
 
-// ============================================================
-// 更新
-// ============================================================
 void Missile::update(float deltaTime) {
-    // 已引爆/已毁：不再推进（粒子由 destroy 发出，独立存活，与此帧无关）
     if (m_destroyed) return;
     sf::Vector2f targetPos(0.f, 0.f);
     sf::Vector2f targetVel(0.f, 0.f);
@@ -99,7 +91,7 @@ void Missile::update(float deltaTime) {
                 es.length       = 3.f + 8.f * (result.thrustForce_N / getMaxThrust());
                 es.halfAngleDeg = 45.f;               // 斜边与轴向 45°
                 es.opacity      = 0.8f;
-                es.color        = sf::Color::White;   // 白色（不再按阵营分色）
+                es.color        = sf::Color::White;   // 白色（统一颜色）
                 es.active       = true;
                 m_exhaust->submit(es);
             }
@@ -110,14 +102,12 @@ void Missile::update(float deltaTime) {
         selfDestructTimer += deltaTime;
     }
 
-    // ── 拦截弹：目标已死 → 自毁倒计时 ──
     if (m_targetDied) {
         m_noTargetTimer += deltaTime;
         if (m_noTargetTimer > 3.f)
             m_destroyed = true;  // 目标死后 3s 自毁（不放粒子）
     }
 
-    // ── 拦截弹飞越目标判定（任务 = 拦截，不是弹的能力标签）──
     if (hasTarget && isInterceptor()) {
         sf::Vector2f toTarget = targetPos - position;
         sf::Vector2f relVel   = velocity - targetVel;
@@ -131,15 +121,8 @@ void Missile::update(float deltaTime) {
         }
     }
 
-    // ── 导弹指向 ──
-    // 鼻尖只由制导方向(推力方向)驱动。无推进(滑翔)时保持上一帧指向(angle 为持久成员，
-    // 本帧不改自然保留上次值)。不沿世界/以太速度矢量——绝对速度与机体朝向无关，做兜底无意义。
 }
 
-// ============================================================
-// 运动学推进（每 tick 末由 PlayingState::updateKinematics 调用）
-// ============================================================
-// 只做“用已累积的力推进一步 + 同步派生位姿”；制导/推力/计时都在 update（物理阶段）。
 void Missile::updateKinematics(float deltaTime) {
     Rocket::commitStep(deltaTime);
     shape.setPosition(position);
@@ -153,9 +136,6 @@ void Missile::draw(sf::RenderWindow& window) const {
     else ShipRenderer::draw(window, m_armor);
 }
 
-// ============================================================
-// destroy — 摧毁导弹（破片云）
-// ============================================================
 void Missile::destroy() {
     m_destroyed = true;
     if (m_particles) {
@@ -176,13 +156,8 @@ void Missile::destroy() {
     }
 }
 
-// ============================================================
-// 近炸引信 — 导弹自决（读距离，进空爆半径即引爆）
-// 导弹不是弹射物：近炸只读距目标距离，不走板级几何。
-// ============================================================
 bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
                                   IProjectileSink* projectiles, float dt) {
-    // 是否近炸只看弹种配置（FuzeMode）："动能弹不近炸"由弹种给 Contact 表达。
     if (m_fuze != FuzeMode::Proximity) return false;
     if (!m_target || m_target->isDead()) return false;
     ArmorSystem* tgtArmor = m_target->getArmorSystem();
@@ -194,7 +169,7 @@ bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
     float triggerR = targetSize + m_proxFuseDist;
 
     // 外推“本 tick 末运动学更新将要执行的那一步”的落点 = position + v·dt
-    //（与弹道扫掠窗口同一口径；不再用“上一帧实际位移”外推）
+    //（与弹道扫掠窗口同一口径，不用“上一帧实际位移”外推）
     const sf::Vector2f nextPos = position + velocity * dt;
     float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
               + (nextPos.y - tc.y) * (nextPos.y - tc.y);
@@ -205,10 +180,6 @@ bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
     return false;
 }
 
-// ============================================================
-// 引爆 — 触发层 → 战斗部（唯一桥梁）
-// ============================================================
-// 只把弹体数据填进 context；炸什么 / 生成什么弹丸由 detonateWarhead 按 kind 决定。
 void Missile::detonate(const std::vector<ArmorSystem*>& armorTargets,
                        IProjectileSink* projectiles) {
     // 就近引爆：爆心 = 当前位置，弹柱朝向 = 速度方向
@@ -238,10 +209,9 @@ void Missile::detonate(sf::Vector2f hitPoint, sf::Vector2f flightDir,
 
 bool Missile::isDead() const {
     if (m_destroyed) return true;
-    // 燃料耗尽后 5 秒自毁
     if (getPropellantMass() <= 0.f && selfDestructTimer >= 5.0f) return true;
     // 任意一片甲片破甲超过脆弱阈值(5%, 与储罐同源) → 命中即失效。
-    // 导弹很脆弱: 局部击穿即引爆, 不再按 75% 甲片级阈值耐活。
+    // 导弹很脆弱：局部击穿即引爆（脆弱阈值 5%）。
     for (const auto& plate : m_armor.GetPlates()) {
         if (plate.DestroyedRatio() > FragileBreachThreshold()) return true;
     }

@@ -48,7 +48,6 @@ inline bool parseBool(const std::string& s, bool& out) {
     return false;
 }
 
-// 裸 token 或 "带引号字符串"（支持 \" \\ 转义）→ 解码为普通字符串
 inline bool parseString(const std::string& in, std::string& out) {
     std::string s = trim(in);
     if (s.size() >= 2 && s.front() == '"') {
@@ -84,7 +83,6 @@ inline std::string formatFloat(float v) {
     return std::string(buf);
 }
 
-// 定点小数：p 位小数（编辑器显示用，如厚度显示到 3 位）
 inline std::string formatFixed(float v, int p) {
     char buf[48];
     std::snprintf(buf, sizeof buf, "%.*f", p, static_cast<double>(v));

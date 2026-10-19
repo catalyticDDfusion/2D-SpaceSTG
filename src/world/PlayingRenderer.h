@@ -55,7 +55,7 @@ struct RenderSystems {
 //   给 hitTest 返回 Body*，再牵到 FireControl::lockShip）。要 const 化得改这两条链。
 //   故这里仍是【约定】：除自有的瞄准框/准星/白幕外，本类不得写 world 的任何字段。
 //
-// 层序契约见 RenderLayer.h；两个坐标系的分界见 draw()。
+// 层序见 drawWorldLayers / drawOverlay 的分块注释；两个坐标系的分界见 draw()。
 //
 // ★ 自带状态（瞄准框 / 准星 / 白幕矩形）只有绘制会碰，故归它私有。唯一的例外是
 //   右键命中检测 —— 缓存由 drawWorldLayers 建立、必须由 handleEvent 消费，
@@ -72,19 +72,13 @@ public:
               const Levels::LevelSession& level,
               const RenderSystems& fx);
 
-    // 右键锁定：命中上一帧 drawWorldLayers 建立的屏幕坐标缓存。
-    // 返回 nullptr 表示没点中任何敌舰。
     Body* hitTest(sf::Vector2i screenPos) { return m_enemyAimBox.hitTest(screenPos); }
-    /// 左键点读数区（与悬浮范围同一块）→ 切换常驻展开/关闭。返回 true = 命中（已消费）。
     bool toggleReadout(sf::Vector2i screenPos);
 
-    /// 像素是否落在小地图圆内（缓存由 drawMinimap 建立）
     bool capturesMinimap(const sf::Vector2i& pixel) const;
 
-    /// 像素是否点在小地图上的敌舰标记上 → 返回 world.enemies 序号（-1 = 无）
     int minimapHitTest(const sf::Vector2i& pixel) const;
 
-    /// 左键点在小地图圆内 → 处理并返回 true（单击切模式 / 双击放大，见 .cpp）
     bool minimapClick(const sf::Vector2i& pixel);
 
 private:
@@ -132,7 +126,6 @@ private:
     std::unordered_map<unsigned long long, int> m_missileGroupOf;  // id → 组下标
     float m_lastGroupZoom = -1.f;   // 上次分组时的 zoom：拉远(zoom 变大) → 清空重建
 
-    // ── 渲染器自有状态 ──
     enemyAimBox        m_enemyAimBox;
     enemyMissileAimBox m_enemyMissileAimBox;
     missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形 + 组中心箭头）
@@ -143,9 +136,6 @@ private:
     MouseCrosshair     m_mouseCrosshair;
     sf::RectangleShape m_flashRect;          // 核爆白屏：全屏白幕
 
-    // ── 小地图（屏幕空间常驻资源，沿准星/白幕那条"自有状态"线）──
-    //   符号对齐 aimBox：舰船/自己/残骸 = 实心菱形，导弹 = 实心三角，
-    //   相对速度 = 无箭头线段。形状每帧重设（顶点随尺寸），靠位置+颜色复用。
     sf::CircleShape    m_minimapCircle;    // 圆缘（只描边，不填充）
     sf::CircleShape    m_minimapRing;      // 比例尺同心环（只描边；逐环重设半径）
     sf::RectangleShape m_minimapCross;     // 十字准线（同一条复用：水平原样、垂直转 90°）
@@ -188,7 +178,6 @@ private:
     sf::FloatRect      m_readoutHitRect;    // 命中缓存 = 整个悬浮区（drawReadout 每帧建立）
     bool               m_readoutOpen = true;   // 常驻展开（点击可折叠；默认开 → HUD 一进来就有遥测）
 
-    // ── 右下角损伤列表（每行两个对齐端，位置随行数变 ⇒ 不能用局部对象）──
     TextRender m_dmgName;    // 模块名（左对齐）
     TextRender m_dmgState;   // 状态词（右对齐）
     // ★ 不叠色层：黄(None)/青(Intercepted)两组敌弹框各画一次到此 RT（max 混合），

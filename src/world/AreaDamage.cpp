@@ -64,9 +64,6 @@ void emitAblationParticles(ParticleSystem& ps, const NukeDamage::AbsorbEvent* ev
 }
 } // namespace
 
-// ============================================================
-// 公开: 尾焰
-// ============================================================
 
 void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
                     float halfRadH,
@@ -127,7 +124,6 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
         sf::Vector2f enemyVel = (ti < targetVelocities.size())
             ? targetVelocities[ti] : sf::Vector2f(0.f, 0.f);
 
-        // ══ 角区间扫描线：把「每射线 × 全部甲片」换成「每射线 × 活跃甲片」（见 AngleSweep.h）══
         static angleSweep::Sweep s_sweep;   // 单线程；每目标重建，热路径零分配
         angleSweep::Sweep& sw = s_sweep;
         {
@@ -145,9 +141,8 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
             // 中点采样；rel = 该射线相对【尾焰轴】的夹角（与扫描线同一口径）
             const float rel = wLo + dTheta * (static_cast<float>(i) + 0.5f);
 
-            // 推进扫描线到本射线角度：进入/离开活跃集
             angleSweep::advance(sw, rel);
-            if (sw.active.empty()) continue;   // 该角度无任何可命中甲片（能量无归属，与旧行为一致）
+            if (sw.active.empty()) continue;   // 该角度无任何可命中甲片 → 跳过（能量无归属）
 
             // 单射线能量 = 总能 × 角向形状 × 单射线占比 × 沿程
             const float E_ray = E_total * exhaustShape(rel, halfRadH) * shareK * alongK;
@@ -165,7 +160,6 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
                 emitAblationParticles(*particles, evs, nEv, origin, enemyVel);
         }
 
-        // 甲片损伤结算：模块失能判定（幂等）
         armor->FlushFrameImpulse();
     }
 }

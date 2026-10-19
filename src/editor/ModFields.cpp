@@ -13,7 +13,6 @@
 
 namespace {
 
-// ── 枚举序表（序 == 显示名数组序；值对应各 enum class 默认序）──
 constexpr ModuleRole kRoles[] = {
     ModuleRole::Hull, ModuleRole::Gun, ModuleRole::Launcher, ModuleRole::Magazine,
     ModuleRole::Ciws, ModuleRole::Tank, ModuleRole::Engine, ModuleRole::Nozzle,
@@ -55,7 +54,6 @@ const Material* materialAt(int idx) {
 
 namespace {
 
-// 枚举 → 显示名（不在表内回退到首项）
 template <typename E, size_t N>
 const char* eName(const E& val, const E(&order)[N], const char* const(&names)[N]) {
     for (size_t i = 0; i < N; ++i)
@@ -74,7 +72,6 @@ int idxOfMat(const Material* m) {
     return 0;
 }
 
-// 槽访问
 const AmmoSlot* gunSlot(const ShipModule& M, int extra) {
     return (extra >= 0 && extra < static_cast<int>(M.gun.slots.size()))
                ? &M.gun.slots[extra] : nullptr;
@@ -84,8 +81,6 @@ AmmoSlot* gunSlot(ShipModule& M, int extra) {
                ? &M.gun.slots[extra] : nullptr;
 }
 
-// ── 弹种候选清单（挂载编辑器限定为定义里的 candidates）──
-// cand 为空 → 回退全局注册表（定义编辑器里选候选弹种时用）。
 const std::vector<const char*>* candList(const std::vector<const char*>* c) {
     return (c && !c->empty()) ? c : nullptr;
 }
@@ -111,7 +106,6 @@ int missileIndexOf(const char* id, const std::vector<const char*>* cand) {
     return 0;
 }
 
-// 格式化
 std::string colorStr(const sf::Color& c) {
     return std::to_string(static_cast<int>(c.r)) + "," +
            std::to_string(static_cast<int>(c.g)) + "," +
@@ -151,9 +145,6 @@ struct FieldParser {
 
 }  // namespace
 
-// ════════════════════════════════════════════════════════════
-// 文档访问 / 字符串池
-// ════════════════════════════════════════════════════════════
 ShipModule* modAt(ShipConfigIO::ShipDocument& doc, int mi) {
     return (mi >= 0 && mi < static_cast<int>(doc.cfg.modules.size()))
                ? &doc.cfg.modules[mi] : nullptr;
@@ -167,9 +158,6 @@ const char* dupString(ShipConfigIO::ShipDocument& doc, const std::string& s) {
     return doc.strings.back().c_str();
 }
 
-// ════════════════════════════════════════════════════════════
-// 下拉菜单选项表
-// ════════════════════════════════════════════════════════════
 int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
     switch (f) {
     case ModField::Role:           return static_cast<int>(sizeof(kRoles) / sizeof(kRoles[0]));
@@ -186,7 +174,6 @@ int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
             return static_cast<int>(c->size());
         return static_cast<int>(MissileRegistry::ids().size());
     }
-    // 弹头：下拉索引 0 = "(none)"（无弹头 = 纯穿甲弹），其余 = 可挂炮弹的弹头表项
     case ModField::GunSlotWarhead: return 1 + Warheads::shellPickableCount();
     case ModField::MountDef:       return static_cast<int>(ModuleRegistry::ids().size());
     case ModField::GunSlotMaterial:
@@ -211,7 +198,6 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
         const WarheadDef* w = Warheads::shellPickableAt(idx - 1);
         return w ? w->name : "";
     }
-    // 下拉显示显示名（可重复）；选中/赋值一律走 id
     case ModField::MountDef:   return ModuleRegistry::displayName(static_cast<size_t>(idx));
     case ModField::GunSlotMaterial:
     case ModField::CiwsMat:    return materialAt(idx)->name;
@@ -307,9 +293,6 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
     }
 }
 
-// ════════════════════════════════════════════════════════════
-// 推导量同步（与 ShipHardware::Build 装配一致）
-// ════════════════════════════════════════════════════════════
 void syncDerivedModule(ShipModule& M) {
     if (M.role == ModuleRole::Tank) {
         M.tank.voidFactor  = RackVoidFactor(M.tank.rack);   // 虚空容积系数（并排罐组补偿）
@@ -322,15 +305,11 @@ void syncDerivedModule(ShipModule& M) {
     }
 }
 
-// ════════════════════════════════════════════════════════════
-// cfg 当前值 → 规范字符串
-// ════════════════════════════════════════════════════════════
 std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
                            ModField f, int extra) {
     const ShipModule* M = modAt(doc, mi);
     if (!M) return "";
     switch (f) {
-    // ── 通用 ──
     case ModField::Name:      return M->geom.name ? M->geom.name : "";
     case ModField::MountDef:  return M->geom.name ? M->geom.name : "";
     case ModField::Role:      return eName(M->role, kRoles, kRoleNames);
@@ -346,7 +325,6 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::Color:     return colorStr(M->geom.color);
     case ModField::Type:      return eName(M->geom.type, kTypes, kTypeNames);
     case ModField::CanCookoff: return M->canCookoff ? "true" : "false";
-    // ── Gun ──
     case ModField::GunCooldown:   return ValueParse::formatFloat(M->gun.cooldown_s);
     case ModField::GunRotSpeed:       return ValueParse::formatFloat(M->gun.rotSpeed_dps);
     case ModField::GunBarrelLength:   return ValueParse::formatFloat(M->gun.barrelLength_m);
@@ -383,9 +361,7 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
         default: return "";
         }
     }
-    // ── Launcher ──
     case ModField::LauncherCooldown: return ValueParse::formatFloat(M->launcher.cooldown_s);
-    // ── Magazine ──
     case ModField::MagCandidateAdd: return "(+ add candidate)";
     case ModField::MagCanBeamRiding: return M->magazine.canBeamRiding ? "true" : "false";
     case ModField::MagSlotMissile:
@@ -398,7 +374,6 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
         default: return "";
         }
     }
-    // ── Ciws ──
     case ModField::CiwsCooldown:   return ValueParse::formatFloat(M->ciws.cooldown_s);
     case ModField::CiwsClosingTime: return ValueParse::formatFloat(M->ciws.closingTime_s);
     case ModField::CiwsCapacity:   return std::to_string(M->ciws.capacity);
@@ -416,19 +391,16 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::CiwsBarrelRadius:   return ValueParse::formatFloat(M->ciws.barrelRadius_m);
     case ModField::CiwsFiringArcStart: return ValueParse::formatFloat(M->ciws.firingArcStart_deg);
     case ModField::CiwsFiringArcEnd:   return ValueParse::formatFloat(M->ciws.firingArcEnd_deg);
-    // ── Tank ──
     case ModField::TankFluid:          return eName(M->tank.fluid, kFluids, kFluidNames);
     case ModField::TankPriority:       return std::to_string(M->tank.priority);
     case ModField::TankReserveFraction: return ValueParse::formatFloat(M->tank.reserveFraction);
     case ModField::TankRack:           return std::to_string(M->tank.rack);
-    // ── Engine ──
     case ModField::EngineType:         return eName(M->engine.type, kEngineTypes, kEngineTypeNames);
     case ModField::EngineExpansionRatio: return ValueParse::formatFloat(M->engine.expansionRatio);
     case ModField::EngineMaxThrust:    return ValueParse::formatFloat(M->engine.maxThrust_N);
     case ModField::EngineVe:           return ValueParse::formatFloat(M->engine.exhaustVelocity_mps);
     case ModField::EngineGimbalRate:   return ValueParse::formatFloat(M->engine.gimbalRate_dps);
     case ModField::EngineGimbalLimit:  return ValueParse::formatFloat(M->engine.gimbalLimit_deg);
-    // ── Rcs ──
     case ModField::RcsThrust:      return ValueParse::formatFloat(M->rcs.thrustPerNozzle_N);
     case ModField::RcsVe:          return ValueParse::formatFloat(M->rcs.exhaustVelocity_mps);
     case ModField::RcsFluid:       return eName(M->rcs.fluid, kFluids, kFluidNames);
@@ -437,9 +409,6 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     return "";
 }
 
-// ════════════════════════════════════════════════════════════
-// 提交文本 → 写回 cfg
-// ════════════════════════════════════════════════════════════
 bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extra,
                    const std::string& text, std::string& err) {
     ShipModule* M = modAt(doc, mi);
@@ -447,7 +416,6 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     FieldParser P{ text, err };
 
     switch (f) {
-    // ── 通用（枚举/材料/布尔走按钮，不到这里）──
     case ModField::Name:      return P.s(doc, M->geom.name);
     case ModField::Cx:        return P.f(M->geom.cx, "cx", false);
     case ModField::Cy:        return P.f(M->geom.cy, "cy", false);
@@ -457,7 +425,6 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::BottomHW:  return P.f(M->geom.bottomHW, "bottomHW", true);
     case ModField::Thickness: return P.f(M->geom.thickness, "thickness", true);
     case ModField::Color:     return P.c(M->geom.color);
-    // ── Gun ──
     case ModField::GunCooldown:   return P.f(M->gun.cooldown_s, "cooldown", true);
     case ModField::GunRotSpeed:       return P.f(M->gun.rotSpeed_dps, "rotSpeed", true);
     case ModField::GunBarrelLength:   return P.f(M->gun.barrelLength_m, "barrelLength", true);
@@ -490,14 +457,11 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
         default: err = "unsupported"; return false;
         }
     }
-    // ── Launcher ──
     case ModField::LauncherCooldown: return P.f(M->launcher.cooldown_s, "cooldown", true);
-    // ── Magazine ──
     case ModField::MagSlotCount: {
         if (extra < 0 || extra >= static_cast<int>(M->magazine.slots.size())) return false;
         return P.i(M->magazine.slots[static_cast<size_t>(extra)].count, "count", 0);
     }
-    // ── Ciws ──
     case ModField::CiwsCooldown:   return P.f(M->ciws.cooldown_s, "cooldown", true);
     case ModField::CiwsClosingTime: return P.f(M->ciws.closingTime_s, "closingTime", true);
     case ModField::CiwsCapacity:   return P.i(M->ciws.capacity, "capacity", 0);
@@ -514,7 +478,6 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::CiwsBarrelRadius:   return P.f(M->ciws.barrelRadius_m, "barrelRadius", true);
     case ModField::CiwsFiringArcStart: return P.f(M->ciws.firingArcStart_deg, "firingArcStart", false);
     case ModField::CiwsFiringArcEnd:   return P.f(M->ciws.firingArcEnd_deg, "firingArcEnd", false);
-    // ── Tank ──
     case ModField::TankPriority:       return P.i(M->tank.priority, "priority", 0);
     case ModField::TankReserveFraction: return P.f(M->tank.reserveFraction, "reserveFraction", false);
     case ModField::TankRack: {
@@ -525,16 +488,13 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
         }
         return true;
     }
-    // ── Engine ──
     case ModField::EngineExpansionRatio: return P.f(M->engine.expansionRatio, "expansionRatio", true);
     case ModField::EngineMaxThrust:    return P.f(M->engine.maxThrust_N, "maxThrust", true);
     case ModField::EngineVe:           return P.f(M->engine.exhaustVelocity_mps, "exhaustVelocity", true);
     case ModField::EngineGimbalRate:   return P.f(M->engine.gimbalRate_dps, "gimbalRate", true);
     case ModField::EngineGimbalLimit:  return P.f(M->engine.gimbalLimit_deg, "gimbalLimit", true);
-    // ── Rcs ──
     case ModField::RcsThrust: return P.f(M->rcs.thrustPerNozzle_N, "thrustPerNozzle", true);
     case ModField::RcsVe:     return P.f(M->rcs.exhaustVelocity_mps, "exhaustVelocity", true);
-    // 枚举/材料/布尔：由 cycle/toggle 按钮处理
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:
     case ModField::RcsFluid: case ModField::RcsNozzleCount:

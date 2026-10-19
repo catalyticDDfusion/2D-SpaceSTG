@@ -26,11 +26,9 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // 回调设置接口：进入某关（传关卡 id）／返回上一层
     void setOnSelectLevel(std::function<void(int)> callback);
     void setOnBack(std::function<void()> callback);
 
-    // 根据窗口大小重新布局元素
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:

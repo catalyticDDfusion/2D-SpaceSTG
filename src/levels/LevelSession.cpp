@@ -10,7 +10,6 @@ constexpr float kEndFreezeDelay_s = 1.f;
 
 namespace Levels {
 
-// ── 开局 ──
 void LevelSession::begin(const LevelDef& level) {
     m_director.reset(level);
 
@@ -23,7 +22,6 @@ void LevelSession::begin(const LevelDef& level) {
     m_playerLost     = false;
 }
 
-// ── 每帧 ──
 LevelSession::Tick LevelSession::tick(float dt, const TelemetrySnapshot& snap,
                                       bool playerDown) {
     Tick t;
@@ -48,7 +46,6 @@ LevelSession::Tick LevelSession::tick(float dt, const TelemetrySnapshot& snap,
     if (!m_endTriggered)
         m_elapsed_s += dt;
 
-    // ── 定格倒计时 ──
     if (m_endDelay_s > 0.f) {
         m_endDelay_s -= dt;
         if (m_endDelay_s <= 0.f) {
@@ -61,7 +58,6 @@ LevelSession::Tick LevelSession::tick(float dt, const TelemetrySnapshot& snap,
     return t;
 }
 
-// ── 结束采样回填 ──
 void LevelSession::finish(int levelId, const SideStats& player, const SideStats& enemy) {
     m_result.levelId   = levelId;
     m_result.elapsed_s = m_elapsed_s;

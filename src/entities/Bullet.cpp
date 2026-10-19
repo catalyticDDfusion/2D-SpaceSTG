@@ -50,7 +50,6 @@ void Bullet::setTrailOrigin(sf::Vector2f ref) {
     m_trailRef = ref;
 }
 
-// 命中定格：位置当场写入（物理阶段）—— 命中帧就能画在命中点上。
 void Bullet::Kill(sf::Vector2f deathWorldPos) {
     m_dying = true;
     pushPast(position);              // 最后一个实弹位置进历史
@@ -89,7 +88,6 @@ void Bullet::addBloom(BloomRenderer& bloom, const sf::FloatRect& viewRect) const
         alpha[i] = static_cast<std::uint8_t>(255.f * headLevel * w[i]);
     }
 
-    // ── 视锥剔除：整条曳光（5 点包围盒）全在视口外 → 不生成顶点 ──
     float minX = pts[0].x, maxX = pts[0].x, minY = pts[0].y, maxY = pts[0].y;
     for (int i = 1; i < 5; ++i) {
         minX = std::min(minX, pts[i].x); maxX = std::max(maxX, pts[i].x);

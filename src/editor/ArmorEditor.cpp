@@ -24,14 +24,12 @@ constexpr float kS1X    = kS0X + kSW + 6.f;
 constexpr float kS2X    = kS1X + kSW + 6.f;
 constexpr float kS3X    = kS2X + kSW + 6.f;
 
-// 层字段几何（k=0 材料 / 1 厚度）→ (左x, 宽)
 sf::Vector2f layerFieldGeom(int k) {
     switch (k) {
     case 0:  return {kLMatX, kLMatW};
     default: return {kLThkX, kLThkW};
     }
 }
-// 段字段几何（k=0..3 yStart/yEnd/wStart/wEnd）→ (左x, 宽)
 sf::Vector2f sectionFieldGeom(int k) {
     switch (k) {
     case 0:  return {kS0X, kSW};
@@ -48,7 +46,6 @@ constexpr HullSection kDefaultSection{ -10.f, 10.f, 8.f, 8.f };
 
 ArmorEditor::ArmorEditor()
 {
-    // 护甲编辑器提示（面板顶部：反射开关定义 + 层/段行格式说明）
     m_armorHint.setCharacterSize(15);
     m_armorHint.setColor(sf::Color(130, 145, 170, 255));
     m_armorHint.setText(
@@ -86,7 +83,6 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
 
     auto& layers = m_doc->cfg.layers;
 
-    // ── 整船反射开关（REF_on/REF_off；对所有层生效，点击取反 → 预览重建生效）──
     m_reflectiveBtn.setSize(sf::Vector2f(kPanelW, kBoxH));
     m_reflectiveBtn.setColors(sf::Color(28, 78, 84, 220), sf::Color(44, 116, 124, 240),
                               sf::Color(18, 52, 56, 255));
@@ -100,7 +96,6 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
     for (int li = 0; li < static_cast<int>(layers.size()); ++li) {
         const auto& L = layers[li];
 
-        // ── 删层按钮 ──
         Button del;
         del.setText("Del");
         del.setSize(sf::Vector2f(kLDelW, kBoxH));
@@ -109,21 +104,16 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
         del.setCallback([this, li]() { setPending(PendingOp::DeleteLayer, li, -1); });
         m_delLayerBtns.push_back(std::move(del));
 
-        // ── 层字段：材料 / 厚度（初始值统一走 fieldString，保证与提交后规范化一致）──
         addRow(FieldKey{li, -1, FieldKind::LayerMaterial},
                fieldString({li, -1, FieldKind::LayerMaterial}));
         addRow(FieldKey{li, -1, FieldKind::LayerThickness},
                fieldString({li, -1, FieldKind::LayerThickness}));
 
-        // ── 重量标签（会话 rebuildPreview 后刷新数值）──
         m_weightLabels.emplace_back();
         m_weightLabels.back().setCharacterSize(18);
         m_weightLabels.back().setColor(sf::Color(190, 210, 235, 255));
 
-        // ── 段行：删点按钮 + 4 字段 ──
         for (int si = 0; si < static_cast<int>(L.hullSections.size()); ++si) {
-            const auto& s = L.hullSections[si];
-
             Button ds;
             ds.setText("Del");
             ds.setSize(sf::Vector2f(kSDelW, kBoxH));
@@ -136,10 +126,8 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
             addRow(FieldKey{li, si, FieldKind::SecYEnd},     fieldString({li, si, FieldKind::SecYEnd}));
             addRow(FieldKey{li, si, FieldKind::SecWStart},   fieldString({li, si, FieldKind::SecWStart}));
             addRow(FieldKey{li, si, FieldKind::SecWEnd},     fieldString({li, si, FieldKind::SecWEnd}));
-            // 段数不编辑：BuildHull 按装配时注入的段长程序推导（已不是配置项）
         }
 
-        // ── 加顶点按钮（该层段列表末尾）──
         Button as;
         as.setText("+Vert");
         as.setSize(sf::Vector2f(84.f, kBoxH));
@@ -149,7 +137,6 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
         m_addSectionBtns.push_back(std::move(as));
     }
 
-    // ── 底部：加层按钮 ──
     m_addLayerBtn.setText("+Layer");
     m_addLayerBtn.setSize(sf::Vector2f(120.f, kBoxH));
     m_addLayerBtn.setColors(sf::Color(50, 80, 110, 220), sf::Color(70, 110, 150, 240),
@@ -159,8 +146,6 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
     layoutArmorEditor();
     m_needsPreview = true;
 
-    // 恢复高亮：删层后下标重排（=deletedLayer 移除，>deletedLayer 减一）；
-    // 其余按新层数钳制（加段/加层层序不变，选中原样保留）。
     m_selLayers.clear();
     const int n = static_cast<int>(layers.size());
     for (int s : prevSel) {
@@ -173,7 +158,6 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
     }
 }
 
-// 整船反射开关按钮文字：跟随 cfg.isReflective（REF_on / REF_off）
 void ArmorEditor::refreshReflectBtn() {
     if (!m_doc) return;
     m_reflectiveBtn.setText(m_doc->cfg.isReflective
@@ -185,7 +169,6 @@ void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
     RowInput r;
     r.key = key;
     if (key.kind == FieldKind::LayerMaterial) {
-        // 材料行 → 下拉单（选项单一来源 = ModFields 材料表）
         r.useDrop = true;
         std::vector<std::string> opts;
         opts.reserve(materialCount());
@@ -217,8 +200,6 @@ void ArmorEditor::layoutArmorEditor() {
     const auto& layers = m_doc->cfg.layers;
     m_layerRowRects.clear();
 
-    // ── 整船反射开关（固定面板顶部），下方空出提示文字区说明开关与列格式，
-    //    层内容从提示块之后排起 ──
     m_reflectiveBtn.setPosition({kPanelX, kEditorTop});
     m_armorHint.setPosition({kPanelX + 4.f, kEditorTop + kBoxH + kRowGap});
     const float hintH = m_armorHint.getLocalBounds().size.y + 4.f;
@@ -240,7 +221,6 @@ void ArmorEditor::layoutArmorEditor() {
     for (int li = 0; li < static_cast<int>(layers.size()); ++li) {
         const auto& L = layers[li];
 
-        // ── 层行（y 固定本行）──
         m_layerRowRects.push_back(sf::FloatRect(sf::Vector2f(kPanelX, y),
                                                 sf::Vector2f(kPanelW, kBoxH)));
         if (delBtn  < m_delLayerBtns.size())  m_delLayerBtns[delBtn].setPosition({kPanelX, y});
@@ -248,13 +228,11 @@ void ArmorEditor::layoutArmorEditor() {
         for (int k = 0; k < 2; ++k) placeBox(rowIdx++, layerFieldGeom(k));
         y += kBoxH + kRowGap;
 
-        // ── 重量标签 ──
         if (wgtIdx < m_weightLabels.size())
             m_weightLabels[wgtIdx].setPosition({kPanelX + 4.f, y});
         ++wgtIdx;
         y += kWeightH;
 
-        // ── 段行 ──
         for (int si = 0; si < static_cast<int>(L.hullSections.size()); ++si) {
             if (secBtn < m_delSectionBtns.size())
                 m_delSectionBtns[secBtn].setPosition({kSDelX, y});
@@ -263,17 +241,14 @@ void ArmorEditor::layoutArmorEditor() {
             y += kBoxH + kRowGap;
         }
 
-        // ── 加顶点按钮 ──
         if (addSecBtn < m_addSectionBtns.size())
             m_addSectionBtns[addSecBtn].setPosition({kSDelX, y});
         ++addSecBtn;
         y += kBoxH + 10.f;
     }
 
-    // ── 底部：加层按钮 + 状态 ──
     m_addLayerBtn.setPosition({kPanelX, y});
     y += kBoxH + 8.f;
-    // 状态行不越过 Back 按钮（长舰列表触底时钳制）
     if (m_winSize.y > 100.f) {
         const float maxY = m_winSize.y - 96.f;
         if (y > maxY) y = maxY;
@@ -284,8 +259,6 @@ void ArmorEditor::layoutArmorEditor() {
 void ArmorEditor::updateWeightLabels(const ShipConfigIO::ShipDocument& doc,
                                      const std::vector<ArmorPlate>& plates) {
     const auto& layers = doc.cfg.layers;
-    // 每层质量 = 该层船壳甲片质量之和（唯一实现见 ArmorPlateMassKg）——
-    // 模块甲片不计（运行时也不计），层 id = cfg.layers 下标（= 甲片 layerId 不变量）。
     std::vector<float> layerMass(layers.size(), 0.f);
     for (const auto& p : plates) {
         if (p.moduleId >= 0) continue;
@@ -313,7 +286,6 @@ void ArmorEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) 
             r.box.handleEvent(event, window);
         }
     }
-    // 点选层行 → 预览高亮该层（下拉菜单打开时让位给菜单，避免穿透）
     if (!dropOpen) {
         if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
             if (mb->button == sf::Mouse::Button::Left) {
@@ -334,10 +306,8 @@ bool ArmorEditor::consumeNeedsPreview() {
 }
 
 void ArmorEditor::render(sf::RenderWindow& window) {
-    // 整船反射开关 + 说明文字（面板顶部，先于层内容绘制）
     m_reflectiveBtn.render(window);
     m_armorHint.draw(window);
-    // 选中层行高亮底（可多层；先于行控件绘制，输入框透明底透出底色）
     for (int li : m_selLayers) {
         if (li < 0 || li >= static_cast<int>(m_layerRowRects.size())) continue;
         const sf::FloatRect& r = m_layerRowRects[li];
@@ -357,7 +327,6 @@ void ArmorEditor::render(sf::RenderWindow& window) {
         if (r.useDrop) r.drop.render(window);
         else           r.box.render(window);
     }
-    // 下拉菜单最后绘制（置顶）
     for (auto& r : m_armorRows)
         if (r.useDrop) r.drop.renderMenu(window);
 }
@@ -367,7 +336,6 @@ void ArmorEditor::layout(sf::Vector2f winSize) {
     layoutArmorEditor();
 }
 
-// cfg 当前值 → 规范字符串（提交成功后回写输入框 / 失败后还原用）
 std::string ArmorEditor::fieldString(const FieldKey& key) const {
     if (!m_doc) return "";
     const auto& layers = m_doc->cfg.layers;
@@ -393,7 +361,6 @@ std::string ArmorEditor::fieldString(const FieldKey& key) const {
     }
 }
 
-// 校验输入 → 写回 cfg → 置 needsPreview；失败则提示并把框还原为 cfg 当前值
 void ArmorEditor::commitField(const FieldKey& key) {
     if (!m_doc) return;
     const auto& layers = m_doc->cfg.layers;

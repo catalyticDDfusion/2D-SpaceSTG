@@ -6,7 +6,7 @@
 #include "Widget.h"
 
 // ============================================================
-// MenuList — 垂直索引菜单（2026-10 UI 重做的共享菜单控件）
+// MenuList — 垂直索引菜单（共享菜单控件）
 // ============================================================
 // 主菜单 / 选关 / 编辑器入口共用：
 //   · 左列两位序号，右列菜单名，选中行 = 纸白实底 + 近黑反白文字；
@@ -25,7 +25,6 @@ public:
     void setSelected(int index);
     void step(int delta);
 
-    // origin = 首行左上角；width = 整行宽；rowHeight = 行高（含行间距）
     void setGeometry(const sf::Vector2f& origin, float width, float rowHeight);
     void setTextSizes(unsigned labelSize, unsigned indexSize);
     void setShowIndex(bool show) { m_showIndex = show; }
@@ -59,7 +58,7 @@ private:
     bool         m_showIndex = false;   // 默认无序号：只有真正有顺序的列表才显式打开
 
     sf::RectangleShape m_highlight;
-    sf::RectangleShape m_arrow;   // 选中行右侧的小方块（替代文字箭头，避免字体差异）
+    sf::RectangleShape m_arrow;   // 选中行右侧的小方块（避免字体差异）
 
     bool m_upHeld = false, m_downHeld = false, m_enterHeld = false;
 };

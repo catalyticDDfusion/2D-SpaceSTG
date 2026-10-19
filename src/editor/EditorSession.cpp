@@ -91,14 +91,11 @@ EditorSession::EditorSession()
     m_promptLabel.setColor(sf::Color(200, 210, 230, 255));
     m_confirmText.setColor(sf::Color(240, 215, 205, 255));
 
-    // 状态（校验错误）
     m_statusText.setColor(sf::Color(255, 120, 120, 255));
 
-    // ── 子编辑器错误提示 → 共享状态行 ──
     m_armor.setStatus([this](const std::string& s) { m_statusText.setText(s); });
     m_module.setStatus([this](const std::string& s) { m_statusText.setText(s); });
 
-    // ── 模式切换按钮（舰船编辑器：护甲 / 挂载）──
     auto setupModeBtn = [](Button& b, const char* text) {
         b.setText(text);
         b.setSize(sf::Vector2f(120.f, 34.f));
@@ -119,7 +116,6 @@ EditorSession::EditorSession()
     m_saveButton = makeNavButton("Save", [this]() {
         if (!hasDoc()) return;
         if (m_mode == EditorMode::Library) {
-            // 保存目标按显示名推导 → 改了 name 就在此把文件挪到新名字（引用键 id 不变）
             if (m_libDoc.cfg.modules.empty()) return;
             const char* nm = m_libDoc.cfg.modules.front().geom.name;
             saveCurrent(uniqueModulePath(nm ? nm : "", m_libPath));
@@ -138,7 +134,6 @@ EditorSession::EditorSession()
     m_delModButton.setColors(sf::Color(90, 40, 40, 220), sf::Color(140, 55, 55, 240),
                              sf::Color(60, 26, 26, 255));
 
-    // Save As 弹窗：OK / Cancel
     m_okButton.setText("OK");
     m_okButton.setSize(sf::Vector2f(130.f, 44.f));
     m_okButton.setColors(
@@ -160,7 +155,6 @@ EditorSession::EditorSession()
 
     m_promptPanel.setFillColor(sf::Color(30, 36, 50, 245));
 
-    // Save As 输入框：通用 TextInput 组件（样式与原手写框一致），Enter 提交
     m_inputBox.setSize(sf::Vector2f(420.f, 42.f));  // 实际尺寸在 layoutForWindow 覆盖
     m_inputBox.setBorderThickness(2.f);
     m_inputBox.setBorderColor(sf::Color(120, 140, 170, 220));
@@ -173,9 +167,6 @@ EditorSession::EditorSession()
     m_background.setFillColor(sf::Color(16, 20, 28, 255));  // 深蓝灰，区分设置页
 }
 
-// ============================================================
-// 文件列表
-// ============================================================
 
 void EditorSession::openFileList() {
     m_listMode = m_mode;
@@ -198,8 +189,6 @@ void EditorSession::openFileList() {
 
     m_shipFiles = lib ? ModuleDefIO::scan(kModuleDir) : ShipFileIO::scanShips(kShipDir);
 
-    // 重建文本行。模块库显示定义里的显示名（name），改了名列表立刻跟着变；
-    // 解析失败 / 名为空 → 回落文件名（= id）。舰船列表仍显示文件名。
     m_fileRows.clear();
     for (const auto& f : m_shipFiles) {
         std::string label = f;
@@ -236,7 +225,7 @@ void EditorSession::loadFromList(size_t idx) {
             m_statusText.setText("definition must contain exactly one [module]");
             return;
         }
-        // ★ 补齐 id/name：旧文件没有 id → 回落文件名主干。
+        // ★ 补齐 id/name：缺 id 时回落到文件名主干。
         //   不补的话 geom.id 是 nullptr，保存会失败、挂载解析也查不到这个定义。
         if (!ModuleDefIO::fillIdentity(m_libDoc.cfg.modules.front(), m_libDoc, path, &err)) {
             std::cerr << "[Editor] definition identity failed: " << path << " : " << err << "\n";
@@ -283,17 +272,12 @@ int EditorSession::hitTestFileList(sf::Vector2i pixel) const {
     return (row >= 0 && row < static_cast<int>(m_shipFiles.size())) ? row : -1;
 }
 
-// ============================================================
-// 事件 / 更新
-// ============================================================
 
 void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
-    // 模态弹窗（Save As 输入 / 删除确认）：活动时吞掉其余所有事件
     if (modalOpen()) {
         m_okButton.handleEvent(event, window);
         m_cancelButton.handleEvent(event, window);
         if (m_modalKind == ModalKind::SaveAs) m_inputBox.handleEvent(event, window);
-        // Esc 关闭整个弹窗（输入框自身的 Esc 只负责失焦）
         if (const auto* kp = event.getIf<sf::Event::KeyPressed>())
             if (kp->code == sf::Keyboard::Key::Escape)
                 m_modalKind = ModalKind::None;
@@ -322,7 +306,6 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
         m_delModButton.handleEvent(event, window);
     }
 
-    // 滚轮缩放（编辑器预览：放大上限放宽 5 倍，m_zoom 下限 0.2→0.04，等效 5x→25x 放大）
     if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
         if (mw->wheel == sf::Mouse::Wheel::Vertical) {
             m_zoom *= (mw->delta > 0) ? 0.9f : 1.1f;
@@ -331,7 +314,6 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
         }
     }
 
-    // 文件列表点击 → 选择加载舰船
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left && m_listVisible) {
             sf::Vector2i pixel(mb->position.x, mb->position.y);
@@ -340,7 +322,6 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
         }
     }
 
-    // 窗口大小变化 → 重新布局（预览 viewport 依赖窗口尺寸）
     if (event.is<sf::Event::Resized>()) layoutForWindow(window);
 
     // ★ 子编辑器变更 → 预览重建（所有路径统一在此；未加载时 rebuildPreview 空转）
@@ -352,9 +333,6 @@ void EditorSession::update(float deltaTime) {
     (void)deltaTime;
 }
 
-// ============================================================
-// 保存
-// ============================================================
 
 void EditorSession::saveCurrent(const std::string& path) {
     std::string err;
@@ -367,7 +345,6 @@ void EditorSession::saveCurrent(const std::string& path) {
             m_statusText.setText(err);
             return;
         }
-        // 文件路径由显示名决定 → 显示名变了就把旧文件挪走（= 重命名，引用键 id 不变）
         if (!m_libPath.empty() && m_libPath != path) {
             std::error_code ec;
             std::filesystem::remove(m_libPath, ec);
@@ -377,7 +354,6 @@ void EditorSession::saveCurrent(const std::string& path) {
         return;
     }
 
-    // 保存前同步推导量（储罐容量 / 反应堆容积 / 反应堆 hh=hw），保证 txt 与几何一致
     for (auto& M : m_shipDoc.cfg.modules) syncDerivedModule(M);
 
     if (!ShipFileIO::save(m_shipDoc.cfg, path, &err)) {
@@ -402,7 +378,6 @@ void EditorSession::beginSaveAs() {
     if (base.empty() && !cur.empty()) {
         size_t slash = cur.find_last_of("/\\");
         base = cur.substr(slash == std::string::npos ? 0 : slash + 1);
-        // 模块库兜底：name 为空 → 取当前文件名主干
         if (m_mode == EditorMode::Library && base.size() > 4 &&
             base.compare(base.size() - 4, 4, ".txt") == 0)
             base.erase(base.size() - 4);
@@ -420,7 +395,6 @@ void EditorSession::confirmSaveAs() {
         return;  // 保持弹窗打开，让用户改正
     }
     if (m_mode == EditorMode::Library) {
-        // 弹窗输入的是【显示名】：id（引用键）不变 → 引用不断；只把文件挪到按显示名算出的新路径。
         if (!m_libDoc.cfg.modules.empty()) {
             m_libDoc.cfg.modules.front().geom.name = dupString(m_libDoc, name);
             saveCurrent(uniqueModulePath(name, m_libPath));
@@ -431,11 +405,7 @@ void EditorSession::confirmSaveAs() {
     m_modalKind = ModalKind::None;  // 保存完成（含失败）都关弹窗
 }
 
-// ============================================================
-// 模块库：新建 / 删除定义文件
-// ============================================================
 
-// 全部舰船文件引用到的模块 id（文本扫描，见 mountRefsIn）
 std::vector<std::string> EditorSession::referencedModuleIds() const {
     std::vector<std::string> out;
     for (const auto& f : ShipFileIO::scanShips(kShipDir)) {
@@ -470,8 +440,6 @@ std::string EditorSession::genModuleId(const std::string& baseSlug) const {
     while (!slug.empty() && slug.back() == '_') slug.pop_back();
     if (slug.empty()) slug = "module";
 
-    // 占用 = 现存定义的 id ∪ 仍被任何舰船引用的 id。
-    // 后半条兜住"删光整个 slug 家族后 anew 会捡回旧 id"的路径。
     ModuleRegistry::reload();   // 目录可能被外部改过 → 重扫拿最新 id（文件名不再参与身份）
     std::vector<std::string> taken;
     for (const auto& id : ModuleRegistry::ids()) taken.push_back(lowerCopy(id));
@@ -572,14 +540,10 @@ void EditorSession::confirmDeleteModule() {
     m_statusText.setText("Deleted " + fname);
 }
 
-// ============================================================
-// 预览 / 模式
-// ============================================================
 
 void EditorSession::rebuildPreview() {
     if (!m_shipLoaded || m_mode == EditorMode::Library) return;   // 模块库无舰船几何
     m_armorPreview.ClearGeometry();
-    // 预览与运行时同规格（全船统一 1m 段 / 0.01m 块）——形状/甲片数与实船逐位一致。
     ShipHardware::BuildArmorGeometry(m_armorPreview, m_shipDoc.cfg);
 
     // 刷新每层重量标签（用预览甲片表，与运行时质量同口径）
@@ -608,7 +572,6 @@ void EditorSession::setKind(EditorKind k) {
 
 void EditorSession::switchMode(EditorMode mode) {
     if (m_mode == mode) return;
-    // 页签只在舰船编辑器内切换；模块库模式由 setKind 设定
     if (m_kind != EditorKind::Ship || mode == EditorMode::Library) return;
     m_mode = mode;
     m_statusText.setText("");
@@ -617,9 +580,6 @@ void EditorSession::switchMode(EditorMode mode) {
     if (m_shipLoaded && mode != EditorMode::Library) rebuildPreview();
 }
 
-// ============================================================
-// 渲染
-// ============================================================
 
 void EditorSession::render(sf::RenderWindow& window) {
     sf::Vector2u vs = window.getSize();
@@ -628,13 +588,11 @@ void EditorSession::render(sf::RenderWindow& window) {
     window.draw(m_background);
     m_titleText.draw(window);
 
-    // ── 右侧舰船预览区 ──
     if (m_shipLoaded && m_mode != EditorMode::Library) {
         sf::Vector2u win = window.getSize();
         float w = static_cast<float>(win.x);
         float h = static_cast<float>(win.y);
 
-        // 预览区背景（略亮于编辑器底色，让深色舰体填充可见）
         sf::RectangleShape pbg(m_previewArea.size);
         pbg.setPosition(m_previewArea.position);
         pbg.setFillColor(sf::Color(38, 42, 56, 255));
@@ -666,7 +624,6 @@ void EditorSession::render(sf::RenderWindow& window) {
         window.setView(sf::View(sf::FloatRect({0.f, 0.f},
                                               {static_cast<float>(vs.x), static_cast<float>(vs.y)})));
 
-        // 预览区边框
         sf::RectangleShape border(m_previewArea.size);
         border.setPosition(m_previewArea.position);
         border.setFillColor(sf::Color::Transparent);
@@ -675,7 +632,6 @@ void EditorSession::render(sf::RenderWindow& window) {
         window.draw(border);
     }
 
-    // ── 文件列表 ──
     if (m_listVisible) {
         sf::RectangleShape lbg(m_listArea.size);
         lbg.setPosition(m_listArea.position);
@@ -700,7 +656,6 @@ void EditorSession::render(sf::RenderWindow& window) {
         }
     }
 
-    // ── 左面板编辑器（非列表态）──
     if (!m_listVisible) {
         if (m_kind == EditorKind::Ship) {
             m_modeArmorBtn.render(window);
@@ -717,7 +672,6 @@ void EditorSession::render(sf::RenderWindow& window) {
         m_statusText.setPosition({kPanelX + 4.f, sy});
         m_statusText.draw(window);
 
-        // 模块库模式：右侧预览区无舰船可画 → 提示文案
         if (m_mode == EditorMode::Library) {
             m_libHintText.setPosition({m_previewArea.position.x + 24.f,
                                        m_previewArea.position.y + 24.f});
@@ -734,7 +688,6 @@ void EditorSession::render(sf::RenderWindow& window) {
     }
     m_backButton.render(window);
 
-    // ── 模态弹窗（Save As 输入 / 删除确认）──
     if (modalOpen()) {
         window.draw(m_promptPanel);
         if (m_modalKind == ModalKind::SaveAs) {
@@ -750,9 +703,6 @@ void EditorSession::render(sf::RenderWindow& window) {
     m_mouseCrosshair.drawAt(window, 1.f);  // 最后画，置顶
 }
 
-// ============================================================
-// 布局
-// ============================================================
 
 void EditorSession::layoutForWindow(const sf::RenderWindow& window) {
     sf::Vector2u sz = window.getSize();
@@ -761,28 +711,23 @@ void EditorSession::layoutForWindow(const sf::RenderWindow& window) {
     m_winSize = sf::Vector2f(w, h);
     m_background.setSize(sf::Vector2f(w, h));
 
-    // 标题：左上
     m_titleText.setPosition(sf::Vector2f(50.f, 24.f));
 
-    // 右上角按钮自右向左排（New/Del 仅模块库绘制，但一并占位以免切模式时跳位）
     m_openButton.setPosition(sf::Vector2f(w - 210.f, 24.f));
     m_saveButton.setPosition(sf::Vector2f(w - 380.f, 24.f));
     m_saveAsButton.setPosition(sf::Vector2f(w - 550.f, 24.f));
     m_newModButton.setPosition(sf::Vector2f(w - 720.f, 24.f));
     m_delModButton.setPosition(sf::Vector2f(w - 890.f, 24.f));
 
-    // 返回按钮：左下
     m_backButton.setPosition(sf::Vector2f(50.f, h - 80.f));
 
     // 右侧预览区：从 kPreviewLeft 到窗口右缘
     m_previewArea = sf::FloatRect(sf::Vector2f(kPreviewLeft, 0.f),
                                   sf::Vector2f(std::max(w - kPreviewLeft, 10.f), h));
 
-    // ── 模式切换按钮（左面板顶部，舰船编辑器两个页签）──
     m_modeArmorBtn.setPosition({kPanelX, kModeTop});
     m_modeMountBtn.setPosition({kPanelX + 126.f, kModeTop});
 
-    // ── 模态弹窗：居中（删除确认文案长 → 面板加宽）──
     const bool  wide = (m_modalKind == ModalKind::ConfirmDelete);
     const float pw = wide ? 660.f : 460.f, ph = 210.f;
     const float px = (w - pw) * 0.5f, py = (h - ph) * 0.5f;
@@ -797,7 +742,6 @@ void EditorSession::layoutForWindow(const sf::RenderWindow& window) {
     m_okButton.setPosition(sf::Vector2f(px + 20.f, py + ph - 66.f));
     m_cancelButton.setPosition(sf::Vector2f(px + pw - 150.f, py + ph - 66.f));
 
-    // ── 左面板子编辑器重排（resize 后行控件跟随窗口，未加载时为空操作）──
     m_armor.layout(sf::Vector2f(w, h));
     m_module.layout(sf::Vector2f(w, h));
 }

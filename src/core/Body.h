@@ -18,7 +18,6 @@ enum class AngularMode {
 // ============================================================
 class Body {
 public:
-    // --- 构造 ---
     Body(sf::Vector2f pos = {0.f, 0.f}, sf::Vector2f vel = {0.f, 0.f},
          float dryMass = 1.f, float fuelMass = 0.f);
 
@@ -38,20 +37,16 @@ public:
     // ★ AngularMode::None 的刚体（导弹）会【静默丢弃】力矩 —— 给它加力矩不会有任何
     //   反应也不报错；要让它转必须先切 Simulated。
     void applyTorque(float torque);
-    // 设置角运动模式（切换时清零角速度/角加速度累积）
     void setAngularMode(AngularMode mode);
     // 质心相对船体原点偏移（本地坐标，在装甲本地系，船头=-y）。★ position 即质心（世界坐标），
     // 船体原点（渲染/装甲枢轴）= position + rotate(−m_comLocal, angle+90)。由质量模型喂入。
     void setComLocal(sf::Vector2f com) { m_comLocal = com; }
-    // 读出质心偏移（本地系），供装甲等"需要知道质心在哪"的子系统同步
     sf::Vector2f getComLocal() const { return m_comLocal; }
-    // 船体原点（渲染/装甲/武器挂架枢轴）世界坐标；当调用方需要"船体"而非"质心"时用此。
     sf::Vector2f hullOrigin() const;
     // 绕质心的转动惯量 (kg·m²)，由质量模型喂入（随燃料消耗变化）
     void setMomentOfInertia(float I)   { m_inertia = (I > 1e-9f) ? I : 1.0f; }
     float getMomentOfInertia() const   { return m_inertia; }
 
-    // --- 质量接口 ---
     void setFuelMass(float m);
     float getTotalMass() const;
 
@@ -60,19 +55,15 @@ public:
     // ★ 非虚：已无子类重写（原 Missile::update 是唯一重写者，已拆成“制导 + 本函数”）。
     void commitStep(float deltaTime);
 
-    // --- 状态查询 ---
     sf::Vector2f getPosition() const;
     sf::Vector2f getVelocity() const;
     float getAngle() const;
     float getAngularVelocity() const { return angularVelocity; }  // 度/秒（碰撞接触点速度 ω×r 用）
 
-    // --- 存活状态 (子类重写) ---
     virtual bool isDead() const { return false; }
 
-    // --- 碰撞边界 (子类重写) ---
     virtual sf::FloatRect getBounds() const { return sf::FloatRect(); }
 
-    // --- 装甲系统 (子类重写，用于碰撞检测；无装甲返回 nullptr) ---
     virtual ArmorSystem* getArmorSystem() { return nullptr; }
     virtual const ArmorSystem* getArmorSystem() const { return nullptr; }
 
@@ -81,9 +72,6 @@ public:
     // ShipEntity 用 m_ownerType: 0=玩家 / 1=敌 / -1=残骸(停活动但保留碰撞)。无装甲体(默认)=0。子类重写。
     virtual int getCollisionType() const { return 0; }
 
-    // --- 直接访问（子类/友元可读写，避免大量 getter/setter 模板） ---
-    // 这些是运动状态的核心变量，设置为 public 以简化子类操作
-    // 外部应通过 applyForce/applyImpulse/applyTorque 接口操作力/力矩
     sf::Vector2f position;
     sf::Vector2f velocity;
     float angle;           // 度

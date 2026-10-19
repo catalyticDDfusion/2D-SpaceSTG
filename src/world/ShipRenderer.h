@@ -13,9 +13,9 @@
 // 不认层名、不认模块类型 —— 与护甲模型的物理责任完全解耦。
 // 甲带是每块板自身的带: 外缘=甲板线段本身 (全带宽压向船内), 带宽=厚度×缩放
 // (物理真实, 1px 下限); 毁块处断开成缺口。损伤用颜色表达: 剩余越薄越红橙。
-// 不再分组建链/转角均值 —— 块与块独立渲染, 无邻居可配错。
+// 块与块独立渲染，不做分组链/转角均值，无邻居可配错。
 //
-// F9 可在"舰船渲染 / 旧线框(armor.Draw)"之间切换(开关存于 .cpp 匿名命名空间,
+// F9 可在"舰船渲染 / 线框(armor.Draw)"之间切换(开关存于 .cpp 匿名命名空间,
 // 避免头文件 inline/static 导致的每 TU 一份)。
 // ============================================================
 
@@ -69,11 +69,8 @@ namespace ShipRenderer {
               bool wreck = false,
               ShipRenderStyle style = ShipRenderStyle::Realistic);
 
-    // 选中层高亮黄绿基色。唯一的颜色真源：甲带提亮(highlightTint)与编辑器行底色
-    // 都从它派生，调色只改这一处。
     sf::Color highlightColor();
 
-    // 线框调试开关(F9)。
     bool isWireframe();
     void toggleWireframe();
 }

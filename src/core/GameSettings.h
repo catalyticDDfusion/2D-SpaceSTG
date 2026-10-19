@@ -4,7 +4,7 @@
 // ============================================================
 // GameSettings — 全局可配置项（单例，运行时读写 + 存盘）
 // ============================================================
-// 目前只有「视野随动偏移（相机 look-ahead）」一组；后续设置项在此扩展。
+// 保存相机视野随动、音频、窗口模式与 UI 配色。
 // 设置页负责编辑，游戏侧（PlayingState）只读。
 // 存储格式：data/settings.txt，每行 key=value。
 // ============================================================
@@ -15,19 +15,14 @@ public:
     GameSettings(const GameSettings&) = delete;
     GameSettings& operator=(const GameSettings&) = delete;
 
-    // ── 视野随动（相机 look-ahead）──
     bool  cameraLookAheadEnabled()  const { return m_camLookEnabled; }
     float cameraLookAheadStrength() const { return m_camLookStrength; }   // 0..1
     void  setCameraLookAheadEnabled(bool on) { m_camLookEnabled = on; }
     void  setCameraLookAheadStrength(float s);   // 内部 clamp 到 [0,1]
 
-    // ── 背景音乐总开关（默认开；关闭后重启仍保持关闭）──
-    //   生效方式：设置页点击时立即写入 MusicPlayer::setEnabled()，存盘后开局再应用。
     bool  musicEnabled() const { return m_musicEnabled; }
     void  setMusicEnabled(bool on) { m_musicEnabled = on; }
 
-    // ── 音量（0..1；1 = 现状基准音量）──
-    //   生效方式：设置页拖动时立即调 applyAudioVolumes()（world/music.h），存盘后开局再应用。
     float musicVolume() const { return m_musicVolume; }
     float sfxVolume()   const { return m_sfxVolume; }
     void  setMusicVolume(float v);   // 内部 clamp 到 [0,1]
@@ -48,7 +43,6 @@ public:
     void setUiColor(int i, int c, int v);   // 内部 clamp 到 [0,255]
     void setUiAlpha(int i, int v);
 
-    // ── 存盘 / 读盘 ──
     void load(const std::string& path);   // 记下路径并读取；文件不存在则保持默认
     void save() const;                    // 写回 m_path
 

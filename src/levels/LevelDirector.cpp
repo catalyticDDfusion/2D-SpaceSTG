@@ -25,12 +25,10 @@ bool LevelDirector::update(const TelemetrySnapshot& snap) {
             m_stepDone[i] = 1;
         }
     }
-    // 显示指针前移：跳过已完成的步（本帧刚完成的，或先前抢跑记账的）
     while (m_stepIndex < m_stepDone.size() && m_stepDone[m_stepIndex]) {
         ++m_stepIndex;
     }
 
-    // ── track 2：每帧重算，任一成立即结束 ──
     for (const Condition& c : m_level->endConds) {
         if (evalCondition(c, snap)) {
             m_finished = true;

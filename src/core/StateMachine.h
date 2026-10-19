@@ -35,24 +35,18 @@ public:
     StateMachine() = default;
     ~StateMachine();
 
-    // 禁止拷贝
     StateMachine(const StateMachine&) = delete;
     StateMachine& operator=(const StateMachine&) = delete;
 
-    // ---- 状态操作（延迟执行）----
 
-    /// 替换栈顶状态
     void replace(std::unique_ptr<IGameState> state,
                  TransitionType transition = TransitionType::None,
                  float duration = 0.3f);
 
-    /// 压入透明状态
     void push(std::unique_ptr<IGameState> state);
 
-    /// 弹出当前状态
     void pop();
 
-    /// 弹出所有状态
     void clear();
 
     // ---- 每帧分发 ----
@@ -73,13 +67,11 @@ private:
         float duration = 0.3f;
     };
 
-    // 立即执行（内部使用，不排队）
     void replaceImmediate(std::unique_ptr<IGameState> state,
                           TransitionType transition, float duration);
     void pushImmediate(std::unique_ptr<IGameState> state);
     void popImmediate();
 
-    // 执行所有待处理动作
     void flushPending();
 
     std::vector<std::unique_ptr<IGameState>> m_stack;

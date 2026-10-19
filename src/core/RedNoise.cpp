@@ -26,7 +26,6 @@ std::vector<std::int16_t> makeSamples() {
     //   下面的 total - xfade 会下溢并越界写 looped[]。此处直接拒绝退化参数（返回空 → 静音）。
     if (total <= xfade * 2) return {};
 
-    // ── 1) 白噪声过一阶泄漏积分器 → 功率谱 ∝ 1/f²（红噪声）──
     std::vector<float> raw(total, 0.f);
     float y = 0.f;
     for (std::size_t i = 0; i < total; ++i) {
@@ -34,14 +33,11 @@ std::vector<std::int16_t> makeSamples() {
         raw[i] = y;
     }
 
-    // ── 2) 按峰值归一化到满量程，再乘 AMPLITUDE（留余量，避免压过其它音效）──
     float peak = 0.f;
     for (const float v : raw) peak = std::max(peak, std::fabs(v));
     const float gain = (peak > 0.f) ? (AMPLITUDE / peak) : 0.f;
     for (float& v : raw) v *= gain;
 
-    // ── 3) 首尾交叉淡化：把尾部 xfade 段淡入头部，尾部丢弃 ──
-    //    结果长度 = total - xfade。循环回卷时 looped[末尾] → looped[0] 波形连续，无爆音。
     const std::size_t len = total - xfade;
     std::vector<float> looped(len, 0.f);
     for (std::size_t k = 0; k < xfade; ++k) {
@@ -50,7 +46,6 @@ std::vector<std::int16_t> makeSamples() {
     }
     for (std::size_t k = xfade; k < len; ++k) looped[k] = raw[k];
 
-    // ── 4) 转 16bit 定点（钳位后缩放，SFML 缓冲要求 int16）──
     std::vector<std::int16_t> out(len, 0);
     for (std::size_t k = 0; k < len; ++k)
         out[k] = static_cast<std::int16_t>(std::clamp(looped[k], -1.f, 1.f) * 32767.f);

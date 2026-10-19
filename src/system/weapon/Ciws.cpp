@@ -23,11 +23,9 @@ Ciws::Ciws(const AmmoType& ammo, int capacity, float cooldown,
 void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
                   float shipWorldAngleRad, Missile* target,
                   std::vector<Bullet>& bullets, int& bulletId) {
-    // —— 目标由 FireControl 指定 ——
     if (!target || target->isDead()) return;
     if (!isAlive()) return;   // 绑定模块后含模块摧毁检查
 
-    // 绑定模块后从炮台挂架位置射击（炮台实际位置）
     if (m_module.bound()) hostPos = m_module.center();
 
     float bulletSpeed = gun.getBulletSpeed();
@@ -35,7 +33,6 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
     sf::Vector2f relPos = target->getPosition() - hostPos;
     sf::Vector2f relVel = target->getVelocity() - hostVel;
 
-    // 点乘: 正值=远离, 负值=靠近
     if (relPos.x * relVel.x + relPos.y * relVel.y >= 0) return;
 
     float dist = std::sqrt(relPos.x * relPos.x + relPos.y * relPos.y);

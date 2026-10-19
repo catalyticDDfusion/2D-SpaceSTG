@@ -19,7 +19,7 @@ forceNoECM = false
 reflective = REF_off
 [layer]
 material = Steel
-thickness = 0.02
+thickness = 0.05
 [layer.section]
 yStart = -100
 yEnd = -75
@@ -37,7 +37,7 @@ wStart = 30
 wEnd = 30
 [layer]
 material = Steel
-thickness = 0.25
+thickness = 0.5
 [layer.section]
 yStart = -95
 yEnd = -75
@@ -54,8 +54,8 @@ yEnd = 100
 wStart = 25
 wEnd = 25
 [layer]
-material = Steel
-thickness = 0.05
+material = UHMWPE
+thickness = 0.2
 [layer.section]
 yStart = -93
 yEnd = -75

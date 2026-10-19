@@ -35,9 +35,6 @@ void SimpleExhaustRenderer::init(const sf::RenderTarget& target) {
     m_inited = true;
 }
 
-// ============================================================
-// drawBatch — RT 绘制 → blur → 合成
-// ============================================================
 
 void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
     if (m_exhausts.empty()) return;
@@ -50,7 +47,6 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
     sf::Vector2f vs = target.getView().getSize();
     sf::Vector2f vc = target.getView().getCenter();
 
-    // ---- Pass 1: 世界坐标画入 RT ----
     sf::View rtView = target.getView();
     rtView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
     m_rt.setView(rtView);
@@ -100,7 +96,6 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
     m_rt.draw(tris, st);
     m_rt.display();
 
-    // ---- Pass 2+3: 模糊 + 合成 ----
     m_blurShader.setUniform("texture", m_rt.getTexture());
     m_blurShader.setUniform("texSize",
         sf::Vector2f(1.f / bSize.x, 1.f / bSize.y));

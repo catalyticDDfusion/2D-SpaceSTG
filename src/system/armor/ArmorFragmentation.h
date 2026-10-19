@@ -4,12 +4,12 @@
 // ============================================================
 // ArmorFragmentation — 动能命中：穿深/扩孔/崩落/破片锥/气体
 // ============================================================
-// 2026-10 新口径（用户定）：
+// 口径：
 //   ① 能量闭合：E0 = E_dep + E_res
 //        E_dep = 被消耗弹体质量的动能 → Eh(0.9)/Ek(0.1)
 //        E_res = 残余弹体动能 → 冲塞/后向破片
 //      v0 直接用材料声速。
-//   ② 未穿透分支只气化“初始盲孔 r_p×d”，不再预垫贯穿全板的通道。
+//   ② 未穿透分支只气化“初始盲孔 r_p×d”，不留贯穿全板的通道。
 //   ③ 圆台套高度 = 实际孔深 h；小端 R、大端 R + h·tanθ_s；盲孔就套盲孔。
 //   ④ 破片数 5-20 随机；每片等质量；速度分布按总动能归一。
 //   ⑤ 崩落双重 clamp：能量比例 kSpallShare·Ek + v0（声速），取小者。
@@ -52,7 +52,6 @@ struct Input {
 };
 
 struct Output {
-    // ── 孔 / 圆台 ──
     bool  penetrated       = false;  // d ≥ t_eff（分支）
     bool  holeThrough      = false;  // 孔是否打穿甲块
     float holeRadius_m     = 0.f;    // R
@@ -60,18 +59,15 @@ struct Output {
     float holeDepthNormal_m = 0.f;   // h·cos（沿甲片法向，供侵蚀）
     float sleeveOuterRadius_m = 0.f; // R2 = R + h·tanθ_s
 
-    // ── 冲塞（穿透）──
     float plugMass_kg      = 0.f;
     float plugVelocity_mps = 0.f;
     float plugAngle_rad    = 0.f;
 
-    // ── 破片锥（前/后）──
     float coneMassFront_kg = 0.f;
     float coneMassBack_kg  = 0.f;
     float coneVelocity_mps = 0.f;
     float coneAngle_rad    = 0.f;    // θ_c (1σ)
 
-    // ── 崩落（未穿透盲孔）──
     bool  hasSpall         = false;
     float spallRadius_m    = 0.f;
     float spallDepth_m     = 0.f;
@@ -79,19 +75,16 @@ struct Output {
     float spallVelocity_mps = 0.f;
     float spallAngle_rad   = 0.f;
 
-    // ── 气体 / 热 ──
     float gasMass_kg       = 0.f;
     float plasmaImpulse_Ns = 0.f;    // 原始 m·v；调用方再乘 0.1/0.5 阻尼
     float heat_J           = 0.f;
 
-    // ── 残余弹体 ──
     float exitLength_m     = 0.f;    // 装甲材料等效长度（沿用 Bullet::ApplyPenetration）
     float residualLength_m = 0.f;    // 弹体材料长度 L'
     float exitVelocity_mps = 0.f;    // v_res'
     bool  projectileVaporized = false;
 };
 
-/// 从撞击参数计算完整的穿深/扩孔/崩落/破片/气体
 Output Compute(const Input& in);
 
 } // namespace ArmorFrag

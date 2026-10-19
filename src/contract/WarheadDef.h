@@ -18,8 +18,6 @@ struct WarheadDef {
     enum class Kind { Kinetic, Nuclear, Fragmentation };
     Kind kind = Kind::Kinetic;           // 零占位 = 首枚举项
 
-    // ── 引信推荐值（与引爆无关）──
-    // 碰炸爆点 = 命中点沿飞行方向后退该距离；0 = 碰炸。
     float burstHeight_m = 0.f;
 
     // ── 弹头质量 (kg)：三种弹头共用一个数 —— 导弹干质量记账取它（见 Missile 构造），
@@ -28,7 +26,6 @@ struct WarheadDef {
     const Material* material = nullptr;   // 动能弹柱 / 破片片材
     float mass_kg = 0.f;
 
-    // ── Nuclear：总当量 (J)（等离子体质量见上 mass_kg）──
     float yield_J = 0.f;
 
     // ── Fragmentation：片数 + 均速/速度σ/扩散角σ
@@ -67,7 +64,7 @@ inline const WarheadDef NUKE_10KT = {
 };
 
 // 轻破片弹头（炮弹）：撒 N 枚等宽高圆柱片
-// ★ 数值 = 原先 FRG_ASV 在 data/missiles 里写的那一套（硬编码后以本表为唯一真源）
+// ★ 数值来自 FRG_ASV 参数；硬编码后以本表为唯一真源。
 inline const WarheadDef FRAG_TUNGSTEN = {
     .name = "0.12kg*60破片", .kind = WarheadDef::Kind::Fragmentation,
     .burstHeight_m = 100.f,
@@ -90,7 +87,6 @@ inline const WarheadDef FRAG_HEAVY = {
 // 全表（顺序 = 编辑器下拉顺序）
 inline const WarheadDef* const kAll[] = { &NUKE_10KT, &FRAG_TUNGSTEN, &FRAG_HEAVY, &KINETIC_5KG };
 
-// 名字 → 表项；nullptr / 空串 / 未知名 → nullptr（= 无弹头）
 inline const WarheadDef* byName(const char* name) {
     if (!name || !*name) return nullptr;
     for (const WarheadDef* w : kAll)
@@ -98,7 +94,6 @@ inline const WarheadDef* byName(const char* name) {
     return nullptr;
 }
 
-// ── 炮弹弹种可选的弹头（usableOnShell；编辑器下拉用）──
 inline int shellPickableCount() {
     int n = 0;
     for (const WarheadDef* w : kAll) if (w->usableOnShell) ++n;

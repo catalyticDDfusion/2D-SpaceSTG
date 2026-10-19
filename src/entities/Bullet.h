@@ -17,18 +17,12 @@ public:
            const WarheadDef* warhead = nullptr,
            float burstHeight_m = 0.f, float fuseTime_s = 0.f);
 
-    // 帧末运动学推进：曳光历史 + 位置 + 寿命（本类唯一的位姿写点）
     void updateKinematics(float deltaTime);
 
-    // 曳光参考原点 = 观察者（玩家）位姿：曳光是相机曝光效果，不是弹丸的世界系划痕。
-    // 每 tick 由世界层同步一次；本帧的 Kill / render / updateKinematics 共用同一原点。
     void setTrailOrigin(sf::Vector2f ref);
 
-    // --- 光晕 ---
-    // viewRect = 相机世界视口；整条曳光的包围盒全在视口外则直接跳过（视锥剔除）。
     void addBloom(BloomRenderer& bloom, const sf::FloatRect& viewRect) const;
 
-    // --- 碰撞系统接口 ---
     sf::Vector2f   GetPosition()         const { return position; }
     sf::Vector2f   GetVelocity()         const { return velocity; }
     bool           IsAlive()             const { return active && !m_dying; }
@@ -39,7 +33,7 @@ public:
     void Kill(sf::Vector2f deathWorldPos);
 
     // --- 投射物几何 (供碰撞系统 crater 计算) ---
-    // ★ 每米质量构造时定一次（材料/半径不变，穿透只改长度）→ 命中结算不再重算 ρ·π·r²。
+    // ★ 每米质量构造时定一次（材料/半径不变，穿透只改长度）→ 命中结算不重算 ρ·π·r²。
     float GetMass()        const { return m_massPerLength * m_length; }
     float GetDensity()     const { return m_material->density; }
     float GetLength()      const { return m_length; }
@@ -56,7 +50,6 @@ public:
     int   getId()        const { return Id; }
     int   getOwnerType() const { return ownerType; }
 
-    // ── 战斗部 / 引信（nullptr = 纯动能弹 ⇒ 下面两个引信量都是死值）──
     bool  hasWarhead()  const { return m_warhead != nullptr; }
     const WarheadDef* warhead() const { return m_warhead; }
     float burstHeight() const { return m_burstHeight; }   // 碰炸后退量 (m)，0 = 碰炸
@@ -90,7 +83,6 @@ private:
     int   ownerType;
     float mTime = 6.f;
 
-    // ── 战斗部 / 引信（发射时从弹种 + 火控快照，此后不再变）──
     const WarheadDef* m_warhead     = nullptr;   // 指向硬编码表项 Warheads（进程级稳定）
     float             m_burstHeight = 0.f;       // 炸高 (m)，仅碰炸引信读
     float             m_fuseTimer   = 0.f;       // 定时引信剩余秒数，0 = 无定时引信

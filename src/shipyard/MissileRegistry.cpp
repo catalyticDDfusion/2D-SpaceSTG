@@ -27,8 +27,6 @@ const char* const kMissileDirs[] = {
     "../assets/missiles/",
 };
 
-// role = Mission:priority [, Mission:priority]*
-// 同一 Mission 重复声明 → 后者覆盖（可预测，避免静默取首项）。
 bool applyRole(MissileAmmoType& a, const std::string& v) {
     using namespace ValueParse;
     size_t pos = 0;
@@ -74,10 +72,8 @@ bool applyBody(MissileAmmoType& a, const std::string& k, const std::string& v) {
     if (k == "ammoPerShot")     { int i; if (!parseInt(v, i)) return false; a.ammoPerShot = i; return true; }
     if (k == "color")           { sf::Color c; if (!parseColor(v, c)) return false; a.color = c; return true; }
 
-    // 使用建议（选弹依据）
     if (k == "role")            return applyRole(a, v);
 
-    // 弹体表现（自我描述）
     if (k == "navGain")         { float f; if (!parseFloat(v, f)) return false; a.navGain = f; return true; }
     if (k == "proxDist")        { float f; if (!parseFloat(v, f)) return false; a.proxDist = f; return true; }
     if (k == "fuze") {
@@ -97,7 +93,6 @@ MissileRegistry& MissileRegistry::instance() {
     return inst;
 }
 
-// 驻留字符串 → 稳定 const char*（池进程级存活）
 const char* MissileRegistry::intern(const std::string& s) {
     m_strings.emplace_back(s);
     return m_strings.back().c_str();

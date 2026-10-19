@@ -78,7 +78,6 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
         // 无穿透：命中第一片甲即止（E_remain 递减为将来留白）
         float absorbed = E_remain;
 
-        // 记录吸收事件（吸收量可忽略的不记，避免调用方为噪声做无用功）
         if (outEvents && E_deposit > 1.f && nOut < kMaxRayHits) {
             sf::Vector2f localCenter = (plate.localA + plate.localB) * 0.5f;
             outEvents[nOut++] = {armor.LocalToWorld(localCenter), E_deposit, plate.length};
@@ -86,7 +85,6 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
 
         if (plate.IsDestroyed()) {
             E_remain -= absorbed;
-            // 模块摧毁统一入口（幂等：已毁模块直接返回）
             if (plate.moduleId >= 0)
                 armor.DestroyModule(plate.moduleId);
         } else {
@@ -99,9 +97,6 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
     return nOut;
 }
 
-// ============================================================
-// 公开: 核弹
-// ============================================================
 
 // 传播衰减系数：命中距离 r 处能量 = 携带能量 × kPropK / r。0.5 → 1/(2r)。
 //   与扇区分配（E×Δθ/2π，Δθ 带一个 1/r）合起来 = 全向 1/r² 能流 E/(4πr²)（推导见 .h）。
@@ -157,11 +152,9 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
                 nCand = static_cast<int>(sweep.active.size());
             }
             Ray r{origin, d, fan.maxDist, E_per_ray, I_per_ray, kPropK};
-            // 核爆不看吸收事件（无烧蚀粒子），只算伤害
             ApplyRay(*armor, r, cand, nCand, nullptr);
         }
 
-        // 甲片损伤结算：模块失能判定（幂等）
         armor->FlushFrameImpulse();
     }
 }

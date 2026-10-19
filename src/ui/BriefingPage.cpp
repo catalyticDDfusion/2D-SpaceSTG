@@ -44,7 +44,6 @@ BriefingPage::BriefingPage()
     m_hint.setLetterSpacing(1.4f);
     m_hint.setColor(UiTheme::paper(88));
 
-    // 两个按钮：点击 → 走与键盘同一条回调路径（requestContinue / requestBack）
     m_continueButton.setText("Continue");
     m_continueButton.setSize(sf::Vector2f(BTN_W, BTN_H));
     m_continueButton.setGhost(true);
@@ -82,7 +81,6 @@ void BriefingPage::onEnter() {
 
 void BriefingPage::onExit() {}
 
-// 标题 = 关卡名；正文 = 简报（与选关页右栏同一数据源）
 void BriefingPage::refreshTitle() {
     const Levels::LevelDef* lv = Levels::findLevel(m_levelId);
     m_title.setText(lv ? lv->name : "");
@@ -99,9 +97,6 @@ void BriefingPage::refreshTitle() {
     }
 }
 
-// ============================================================
-// 布局
-// ============================================================
 
 void BriefingPage::layoutForWindow(const sf::RenderWindow& window) {
     const sf::Vector2f ws = UiTheme::canvasSize(window);
@@ -135,9 +130,6 @@ void BriefingPage::layoutForWindow(const sf::RenderWindow& window) {
     m_hint.setLeftCentered({cx + CARD_PAD, cy + ch - 14.f});
 }
 
-// ============================================================
-// 事件 / 每帧
-// ============================================================
 
 void BriefingPage::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     m_continueButton.handleEvent(event, window);

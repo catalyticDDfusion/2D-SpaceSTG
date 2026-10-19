@@ -22,7 +22,6 @@ struct ModuleLink {
     bool damaged()   const { return bound() && armor->IsModuleDamaged(moduleId); }
     bool alive()     const { return bound() ? !destroyed() : true; }
 
-    // 挂架世界坐标 (未绑定时返回原点, 调用方应回退到 hostPos)
     sf::Vector2f center() const {
         return bound() ? armor->GetModuleWorldCenter(moduleId) : sf::Vector2f{};
     }

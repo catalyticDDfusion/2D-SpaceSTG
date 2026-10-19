@@ -20,9 +20,7 @@ public:
     Panel& panel() { return m_panel; }
     void setBase(const sf::FloatRect& base) { m_base = base; }   // 内容基区（未拖动）
     void setTitle(const std::string& title) { m_title = title; } // 标题栏文字
-    /// 预设折叠态（初始化用：直接到位，不播放动画）
     void setCollapsed(bool collapsed);
-    /// 预设锁定态（默认构造即锁定）
     void setLocked(bool locked) { m_locked = locked; }
 
     /// 内容区事件转发：展开态下把鼠标事件换算到【内容坐标】（= 屏幕 − 拖动位移）交给它；
@@ -30,7 +28,6 @@ public:
     using ContentEventSink = std::function<bool(const sf::Event&, sf::Vector2f)>;
     void setContentEventSink(ContentEventSink sink) { m_contentSink = std::move(sink); }
 
-    /// 返回 true = 窗口消费了该事件（内容 / 折叠 / 锁定 / 拖动）
     bool handleEvent(const sf::Event& event, const sf::RenderWindow& window);
     void update(float dt);   // 推进折叠动画
     void render(sf::RenderWindow& window);

@@ -17,10 +17,8 @@ public:
         return s;
     }
 
-    // 本帧模拟子步数（= 倍率）。1 = 正常速度。
     int steps() const { return m_steps; }
 
-    // 依次 1→2→4→8→1
     void cycle() {
         m_steps = (m_steps >= kMaxSteps) ? 1 : m_steps * 2;
     }

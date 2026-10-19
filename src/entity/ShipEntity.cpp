@@ -19,7 +19,6 @@ ShipEntity::ShipEntity(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
     m_fireAlignDeg = cfg.combat.gunAlignTolerance_deg;
 }
 
-// ── 装配器：装甲几何 + 子系统模块 + 能力 + 交战规则（ownerType 决定装甲形态/侧向）──
 void ShipEntity::buildHardware(const ShipConfig& cfg, int ownerType) {
     ShipHardware::Build(m_hardware, armor, cfg, ownerType);
     m_rcs.init(&m_hardware.rcsNozzles, &m_fluid, &armor);
@@ -28,8 +27,6 @@ void ShipEntity::buildHardware(const ShipConfig& cfg, int ownerType) {
     armor.onImpulse = [this](sf::Vector2f J, sf::Vector2f p) { applyImpulseAt(J, p); };
 }
 
-// ── 流体系统：从 Tank 模块装配（推进反应质量 H2O 从储罐抽取）──
-// fuelMass 不在此赋初值 —— 由构造后期 initMassModel → recomputeMassFromFuel 统一推导。
 void ShipEntity::assembleFluidTanks() {
     for (const auto& ts : m_hardware.tankSlots) {
         int id = m_fluid.addTank(ts.def.fluid, ts.def.capacity_kg,
@@ -77,8 +74,6 @@ void ShipEntity::syncVisuals() {
     armor.SetPosition(hullOrigin());
     armor.SetVelocity(velocity);
     armor.SetRotation(angle + 90.f);
-    // 装甲枢轴是船体原点，核弹的距离衰减要用质心 → 把质量模型算出的质心偏移一并喂进去。
-    // （comLocal 与 armor 同系：Body.h 注明"在装甲本地系，船头=-y"，本帧必需同步）
     armor.SetCenterOfMassLocal(getComLocal());
 }
 
@@ -96,15 +91,6 @@ void ShipEntity::updateKinematics(float dt) {
     syncVisuals();
 }
 
-// ============================================================
-// fireWeapons — 开火（物理阶段）[两舰统一共享]
-// ============================================================
-// 用本帧渲染用的同一份 position/angle 计算炮口 —— 位姿在 tick 末才推进，故出生点自带与画面上的船体对齐。
-// 帧序无阵营分支：
-//   炮管常开预转 → 主炮(门控=cfg 容差) → 火控触发 → 评估 →
-//   CIWS(ENGAGED 反馈) → 导弹入列(无备弹自动丢弃批次, 防 pending 泄漏) → 发射管自取。
-// 仅差异: 开火音(真空不传声, ownerType 0 玩家才播)与门控容差(m_fireAlignDeg 由 cfg 注入)。
-// 敌舰导弹共用同路径——"无可用备弹"时 pickSlot 返回 -1 → 走丢弃分支, 不用注释掉发射代码。
 
 std::vector<TelemetrySnapshot::Feedback>
 ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
@@ -116,23 +102,14 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     const float shipAng = angle * Const::PI / 180.f;   // 船头世界角 (与 armor 约定一致)
     const float tolRad  = m_fireAlignDeg * (Const::PI / 180.f);
 
-    // ── 0. 弹种切换（意图 → 状态）：全舰主炮统一切到点名槽 ──
-    // 与火控开关无关：可以在待机时先把弹种选好。
     if (cmd.gun.selectSlot >= 0) {
         for (auto& g : m_hardware.guns) g.selectSlot(cmd.gun.selectSlot);
     }
-    // 导弹选型：点名切到指定弹种（由 ShipHardware 校验是否反舰/拦截候选、是否还有弹）。
     if (cmd.missile.selectAmmoId)        m_hardware.selectAsmAmmo(cmd.missile.selectAmmoId);
     if (cmd.missile.selectInterceptorId) m_hardware.selectInterceptorAmmo(cmd.missile.selectInterceptorId);
-    // 武器组交战模式（UI 三态按钮）
     if (cmd.weaponMode.group >= 0 && cmd.weaponMode.group < kWeaponGroupCount)
         m_hardware.setMode(static_cast<WeaponGroup>(cmd.weaponMode.group), cmd.weaponMode.mode);
 
-    // ── 1+2. 主炮瞄准/开火：火控开关关 → 待机(不 track, 炮保持相对静止) ──
-    // 逐门炮各自解指向 → 多主炮(挂架偏移/弹速不同)提前量各自正确，无"只对中心那门对"偏差。
-    //   mode0 = 直指 aimPos(鼠标/直射, 无提前量)
-    //   mode1 = 追踪目标: 以本炮口 + 本炮弹速现调 Nagv 算提前量 (无正解 → (0,0) → 本帧不动炮)
-    // 武器组模式：主炮 / CIWS 各一个（Off = 整组不开火；Auto = 打空按槽序循环切）
     const EngageMode gunMode  = m_hardware.modeOf(WeaponGroup::Gun);
     const EngageMode ciwsMode = m_hardware.modeOf(WeaponGroup::Ciws);
 
@@ -183,25 +160,19 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
                 if (g.tryFire(dt, hullOrigin(), velocity, fireDir, bullets, bulletId, fuseT))
                     mainFired = true;
             }
-            // 反馈与实际击发对齐：无炮对准/无弹 → 不谎报 FIRED
             if (mainFired)
                 results.push_back({"GUN", "FIRED"});
         }
     }
-    // 开火音: 真空不传声 → 仅玩家(ownerType 0)可闻
     if (mainFired && m_ownerType == 0) {
         SoundEffectPlayer::getInstance().play("shoot", 20.f, 4.f);
     }
 
-    // ── 3. 火控触发（读取 ShipCommand 的发射意图 → FireControl）──
     if (cmd.launchASM.active)  m_fireControl.triggerASM(cmd.launchASM.count);
     if (cmd.launchNuke.active) m_fireControl.triggerNuke();
 
-    // ── 4. 火控评估：每帧一次，拦截批次直接入 hw.interceptorQueue ──
-    // FireControl 不持有配置：拦截请求只带任务主张 + 选中弹种 id。
     auto fcOrders = m_fireControl.evaluate(dt, missiles, position, velocity, m_hardware);
 
-    // ── 5. CIWS（目标由 FireControl 分配, 所有存活炮台共享同一目标）──
     {
         bool anyEngaged = false;
         for (auto& ciws : m_hardware.ciws) {
@@ -216,7 +187,6 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
             results.push_back({"CIWS", "ENGAGED"});
     }
 
-    // ── 6. 导弹发射（ASM 齐射 / 驾束核弹 → 共享 asmQueue；发射管自取，互为备份）──
     {
         int totalQueued = 0;
 
@@ -236,7 +206,6 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
                 totalQueued += fcOrders.asmCount;
             } else {
-                // 本舰无可用对舰备弹 → 丢弃批次（防 pending 泄漏）——敌舰 ammo=0 也走此丢弃
                 m_fireControl.reportASMLaunched(fcOrders.asmCount);
             }
         }
@@ -261,7 +230,6 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
             results.push_back({"MISSILE", "LAUNCHED"});
     }
 
-    // ── 7. 发射管自取双队列（拦截优先；本帧评估入队的批次立即可发）──
     m_hardware.updateLaunchers(dt, hullOrigin(), velocity, missiles);
 
     return results;
@@ -274,18 +242,12 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
 void ShipEntity::draw(sf::RenderWindow& window, ShipRenderStyle style) {
     if (ShipRenderer::isWireframe()) { armor.Draw(window); return; }
 
-    // ── 炮管: 主炮 + CIWS ──
-    // 组装逻辑与主菜单预览逐字共享 (ShipHardware::collectBarrels)。
-    // shipWorldAngle 传 angle(度)：与 syncVisuals 的 armor 旋转 (angle+90) 同约定。
     std::vector<BarrelRenderInfo> barrels;
     m_hardware.collectBarrels(barrels, hullOrigin(), angle);
 
     ShipRenderer::draw(window, armor, {}, {}, barrels, isWreck(), style);
 }
 
-// ============================================================
-// 共享查询
-// ============================================================
 
 float ShipEntity::getBulletSpeed() const {
     const Gun* gun = m_hardware.primaryGun();
@@ -315,7 +277,6 @@ bool ShipEntity::computeNozzleAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir)
     return true;
 }
 
-// 尾焰/施力点锚点: 无喷管模块 → 船体原点 + 船尾向（与 angle 约定一致：船头朝 +x）
 void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const {
     if (computeNozzleAnchor(outPos, outDir)) return;
     const float rad = angle * Const::PI / 180.f;
@@ -328,7 +289,7 @@ void ShipEntity::exhaustAnchor(sf::Vector2f& outPos, sf::Vector2f& outDir) const
 // ============================================================
 
 float ShipEntity::attitudeTorqueMax(float sign) const {
-    if (!m_hardware.hasRcs) return m_wheelTorque;   // 未装 RCS → 旧固定扭矩源
+    if (!m_hardware.hasRcs) return m_wheelTorque;   // 未装 RCS → 固定扭矩源
     return m_rcs.torqueMax(sign, getComLocal());
 }
 
@@ -336,7 +297,6 @@ void ShipEntity::applyAttitudeTorque(float alphaDeg, float dt) {
     const float tauReq = alphaDeg * (Const::PI / 180.f) * getMomentOfInertia();
 
     if (!m_hardware.hasRcs) {
-        // 未装 RCS：固定扭矩源 + 上限 clamp
         applyTorque(std::clamp(tauReq, -m_wheelTorque, m_wheelTorque));
         return;
     }
@@ -350,9 +310,6 @@ void ShipEntity::applyAttitudeTorque(float alphaDeg, float dt) {
             m_exhaustFx->submit(MakeTrapezoidPlume(p.pos, p.dir, p.halfWidth));
 }
 
-// ============================================================
-// 主发矢量（喷管绕顶边中点摆动；真几何 = 就地重建甲片）
-// ============================================================
 
 // 采集喷管甲片顶点（相对枢轴）。顺序 = AddModulePlates 的边顺序，ShipRenderer 重建多边形依赖此。
 void ShipEntity::initNozzleGimbal() {

@@ -19,9 +19,6 @@
 
 using namespace MainMenuLayout;
 
-// ============================================================
-// 构造
-// ============================================================
 MainMenuPage::MainMenuPage()
     : m_previewHardware(std::make_unique<ShipHardware>())
 {
@@ -86,9 +83,6 @@ void MainMenuPage::setOnExitGame(std::function<void()> callback)  { onExitGame  
 void MainMenuPage::setOnSettings(std::function<void()> callback)  { onSettings  = std::move(callback); }
 void MainMenuPage::setOnEditor(std::function<void()> callback)    { onEditor    = std::move(callback); }
 
-// ============================================================
-// 右侧舰船展示：随机挑模板
-// ============================================================
 void MainMenuPage::loadRandomPreviewShip() {
     namespace fs = std::filesystem;
 
@@ -114,7 +108,6 @@ void MainMenuPage::loadRandomPreviewShip() {
         std::string err;
         if (!ShipConfigIO::load(m_previewDoc, path, &err)) continue;
 
-        // 全量装配（Build 内含 BuildArmorGeometry）：预览与游戏共用同一个装配器。
         m_previewArmor.ClearGeometry();
         ShipHardware::Build(*m_previewHardware, m_previewArmor, m_previewDoc.cfg, /*ownerType=*/0);
         m_previewArmor.SetPosition({0.f, 0.f});
@@ -148,9 +141,6 @@ void MainMenuPage::loadRandomPreviewShip() {
     }
 }
 
-// ============================================================
-// 布局
-// ============================================================
 
 void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
     const sf::Vector2f ws = UiTheme::canvasSize(window);
@@ -181,9 +171,6 @@ void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
     if (!m_previewName.empty()) m_shipName.setText(m_previewName);
 }
 
-// ============================================================
-// 每帧
-// ============================================================
 
 void MainMenuPage::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     m_menu.handleEvent(event, window);
@@ -198,9 +185,6 @@ void MainMenuPage::update(float deltaTime) {
     }
 }
 
-// ============================================================
-// 右侧转台：柔光 + 双圈 + 刻度 + 十字基准 + 舰船
-// ============================================================
 void MainMenuPage::drawPreview(sf::RenderWindow& window) {
     const sf::Vector2f c = m_retCenter;
 
@@ -208,7 +192,6 @@ void MainMenuPage::drawPreview(sf::RenderWindow& window) {
     UiTheme::drawRing(window, c, RETICLE_R, UiTheme::paper(54), 1.f);
     UiTheme::drawRing(window, c, RETICLE_R2, UiTheme::paper(26), 1.f);
 
-    // 圆周刻度：每 30° 一道短划线，转台感（比整圈虚线更轻）
     for (int i = 0; i < 12; ++i) {
         const float a = (static_cast<float>(i) * 30.f - 90.f) * 3.14159265f / 180.f;
         const sf::Vector2f d(std::cos(a), std::sin(a));
@@ -220,7 +203,6 @@ void MainMenuPage::drawPreview(sf::RenderWindow& window) {
         window.draw(tick);
     }
 
-    // 十字基准线（只到外圈，不到处乱伸）
     UiTheme::drawHLine(window, c.x - RETICLE_R2 - 26.f, c.x + RETICLE_R2 + 26.f, c.y,
                        UiTheme::paper(22), 1.f);
     UiTheme::drawVLine(window, c.x, c.y - RETICLE_R2 - 26.f, c.y + RETICLE_R2 + 26.f,
@@ -272,7 +254,6 @@ void MainMenuPage::render(sf::RenderWindow& window) {
 
     drawPreview(window);
 
-    // 品牌 + 发丝线
     m_brand.draw(window);
     m_subtitle.draw(window);
     const float ruleY = h * BRAND_Y_FRAC + RULE_DY;
@@ -282,7 +263,6 @@ void MainMenuPage::render(sf::RenderWindow& window) {
     m_menu.render(window);
     m_hint.draw(window);
 
-    // 页面角标
     UiTheme::drawCornerMarksIn(window, ws, 28.f, 22.f, UiTheme::paper(42), 1.f);
 
     mouseCrosshair.drawAt(window, 1.f);

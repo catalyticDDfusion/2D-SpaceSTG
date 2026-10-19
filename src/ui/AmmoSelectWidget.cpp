@@ -13,10 +13,8 @@ float fillRatio(const AmmoSelectWidget::Item& it) {
 }
 }  // namespace
 
-// ── 数据 ──
 
 void AmmoSelectWidget::setData(std::vector<Group> groups) {
-    // ── 数值变化高亮：ammo 与上一帧不同 → 该 (组,项) 高亮 FLASH_SECONDS 秒 ──
     const float now = m_clock.getElapsedTime().asSeconds();
     m_flashUntil.resize(groups.size());
     for (size_t g = 0; g < groups.size(); ++g) {
@@ -50,7 +48,6 @@ const AmmoSelectWidget::Item* AmmoSelectWidget::itemAt(int group, int item) cons
     return &items[item];
 }
 
-// ── 布局（组件坐标：左上角 = 原点；setPosition 时整体平移）──
 
 void AmmoSelectWidget::layout() {
     m_rows.clear();
@@ -75,7 +72,6 @@ void AmmoSelectWidget::layout() {
     // 两列【独立】堆叠：列 0 在左、列 1 在右；列内组序 = m_groups 里 column 匹配的顺序。
     const float bigW = WIDTH - MODE_BTN_W - MODE_BTN_GAP;   // 大条宽（右侧让位给模式按钮）
 
-    // ── 各列内容总高（折叠组矮、展开组高）──
     float colH[2] = {0.f, 0.f};
     for (int col = 0; col < 2; ++col) {
         const float gh = m_colExpanded[col] ? GROUP_H : GROUP_H_COLLAPSED;
@@ -100,7 +96,6 @@ void AmmoSelectWidget::layout() {
             if (big < 0 || big >= n) big = 0;
 
             if (!exp) {
-                // ── 折叠态：头行(模块类型 + 当前弹种) + 当前备弹条 + 模式按钮 ──
                 if (n > 0) {
                     Row b;
                     b.group = g; b.item = big; b.isBig = true; b.collapsed = true;
@@ -120,7 +115,6 @@ void AmmoSelectWidget::layout() {
                 continue;
             }
 
-            // ── 展开态：头行(模块类型+当前弹种+数目/总数) / 百分比 / 条 / 小条行 / 模式按钮 ──
             if (n > 0) {
                 Row b;
                 b.group = g; b.item = big; b.isBig = true;
@@ -160,7 +154,6 @@ void AmmoSelectWidget::layout() {
                     }
                 }
             }
-            // 无项（CIWS）：本组只画头行 + 模式按钮，其余高度照样占位 → 下方留空。
             m_btns.push_back({g, sf::FloatRect(
                 {colX + bigW + MODE_BTN_GAP,
                  gy + TITLE_H + LINE_H + (BIG_H - MODE_BTN_H) * 0.5f},
@@ -170,7 +163,6 @@ void AmmoSelectWidget::layout() {
     }
 }
 
-// ── 绘制 ──
 
 void AmmoSelectWidget::growSlots(std::vector<TextSlot>& v, int n) {
     if (n > 0 && static_cast<int>(v.size()) < n) v.resize(static_cast<size_t>(n));
@@ -287,7 +279,6 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
                     dead = dead || items[static_cast<size_t>(i)].dead;
                 }
 
-            // ── 头行左半：【模块类型】+【当前弹种】= 两个独立 TextRender、固定 x 槽（上下对齐）──
             TextSlot& sTitle = m_titleText[r.group];
             writeSlot(sTitle, TITLE_SIZE, dead ? DEAD_FG : (fl ? FLASH_COLOR : TITLE_TEXT),
                       m_groups[r.group].title.c_str(), m_pos.x + r.barX, cyHdr, false);
@@ -299,7 +290,6 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
                 sName.r.draw(window);
             }
 
-            // ── 折叠态：头行 + 条 ──
             if (r.collapsed) {
                 if (r.segmented && !items.empty())
                     drawSegs(r, m_pos.x + r.barX, top + r.barY);
@@ -310,8 +300,6 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
                 continue;
             }
 
-            // ── 展开态：头行右侧 = 数目/总数；下一行右侧 = 百分比 ──
-            // 数字取【合计】（分段组）或选中项自身
             float sumAmmo = it.ammo, sumCap = it.cap;
             if (r.segmented) {
                 sumAmmo = 0.f; sumCap = 0.f;
@@ -354,7 +342,6 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
         }
     }
 
-    // 模式按钮（仅展开态存在）：无边框；背景 = 状态色低 alpha，文字 = 状态色实色。
     for (int i = 0; i < static_cast<int>(m_btns.size()); ++i) {
         const ModeBtn& b = m_btns[i];
         const int   mode = groupMode(b.group);
@@ -374,7 +361,6 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
     }
 }
 
-// ── 交互 ──
 
 int AmmoSelectWidget::slotAt(const sf::Vector2f& mouse) const {
     const sf::Vector2f local(mouse.x - m_pos.x, mouse.y - (m_pos.y - m_height));  // 命中区存于【顶部】坐标系
@@ -390,7 +376,6 @@ int AmmoSelectWidget::btnAt(const sf::Vector2f& mouse) const {
     return -1;
 }
 
-// 鼠标是否在某列上（列矩形 = 整列竖向范围；用【当前高度】⇒ 展开后向上移动仍算在列内）
 int AmmoSelectWidget::colAt(const sf::Vector2f& mouse) const {
     const float lx = mouse.x - m_pos.x;
     const float ly = mouse.y - (m_pos.y - m_height);

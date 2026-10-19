@@ -24,17 +24,14 @@ constexpr float CAM_ZOOM_MAX = 80.0f;
 }  // namespace
 
 Camera::Camera() {
-    // UI 视图固定全窗 viewport（UI 坐标 = 窗口像素，固定大小不缩放）
     m_uiView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
 }
 
-// ── CapsLock：运行时切换 look-ahead（只覆盖本次运行，不读写 GameSettings）──
 void Camera::toggleLookAhead() {
     const GameSettings& gs = GameSettings::getInstance();
     m_lookOverride = !m_lookOverride.value_or(gs.cameraLookAheadEnabled());
 }
 
-// ── 每帧一次：推进 look-ahead 偏移 → 对准 ──
 void Camera::update(sf::Vector2f targetPos, float dt,
                     sf::Vector2u windowSize, sf::Vector2i mousePixel) {
     const sf::Vector2f win(static_cast<float>(windowSize.x),
@@ -66,12 +63,10 @@ void Camera::update(sf::Vector2f targetPos, float dt,
 
     // 世界视图尺寸 = 窗口像素 × zoom（视野随窗口变大）
     m_worldView.setSize(viewSize);
-    // UI 视图显式对齐窗口像素（不随 zoom 缩放）
     syncUiView(windowSize);
     m_worldView.setCenter(targetPos + m_offset);
 }
 
-// ── 窗口尺寸变化 ──
 void Camera::onWindowResized(sf::Vector2u windowSize) {
     const sf::Vector2f win(static_cast<float>(windowSize.x),
                            static_cast<float>(windowSize.y));
@@ -80,7 +75,6 @@ void Camera::onWindowResized(sf::Vector2u windowSize) {
     syncUiView(windowSize);
 }
 
-// ── UI 视图对齐窗口像素 ──
 void Camera::syncUiView(sf::Vector2u windowSize) {
     const sf::Vector2f win(static_cast<float>(windowSize.x),
                            static_cast<float>(windowSize.y));
@@ -97,7 +91,6 @@ void Camera::zoomBy(float factor) {
     if (m_zoom > CAM_ZOOM_MAX) m_zoom = CAM_ZOOM_MAX;
 }
 
-// ── 开局 ──
 void Camera::reset(sf::Vector2f targetPos) {
     m_zoom   = 1.0f;
     m_offset = sf::Vector2f(0.f, 0.f);

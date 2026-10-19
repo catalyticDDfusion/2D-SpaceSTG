@@ -59,7 +59,6 @@ void MenuList::setTextSizes(unsigned labelSize, unsigned indexSize) {
     layoutItems();
 }
 
-// 只在增删项 / 改字号时跑一次：把每行文字的内容、字号、字距定下来。
 void MenuList::layoutItems() {
     for (int i = 0; i < static_cast<int>(m_items.size()); ++i) {
         Item& it = m_items[static_cast<std::size_t>(i)];
@@ -161,7 +160,6 @@ void MenuList::handleEvent(const sf::Event& event, const sf::RenderWindow& windo
 void MenuList::render(sf::RenderWindow& window) {
     if (m_items.empty()) return;
 
-    // ── 高亮块（纸白实底）：先画底，文字叠在上面 ──
     const sf::Vector2f hlTop(m_origin.x, m_hlY + kRowGap * 0.5f);
     m_highlight.setPosition(hlTop);
     m_highlight.setFillColor(UiTheme::paper(236));

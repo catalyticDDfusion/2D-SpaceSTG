@@ -19,8 +19,6 @@ public:
 
     FireBatch(int id, unsigned long long tgtId, int count);
 
-    /// 扫描 allMissiles，统计本批次存活导弹（!isDoomed() && !isDead()）
-    /// 全部发射完毕 && 全部失效 → dead = true
     void update(const std::list<Missile>& allMissiles);
 
     bool isDead()  const { return m_dead; }

@@ -32,29 +32,19 @@ public:
         executeCommand(const ShipCommand& cmd, float dt) override;
     TelemetrySnapshot snapshot() const override;
 
-    // ── 物理阶段准备：引擎/推力/注水/音效 + 尾焰几何喂出 ──
     void prepareStep(float dt) override;
 
-    // ── 渲染 ──
-    // 船体 draw 在 ShipEntity（含尾焰渲染器由引擎内部接管）；本类不再有 draw。
 
-    // ── 查询 ──
-    // getCollisionType 在 ShipEntity(返回 m_ownerType: 0玩家/1敌/-1残骸)
     bool  isDead() const override;
 
-    // ── 推进器音效句柄 ──
     int m_thrustHandle = -1;
 
-    // ── 光晕 / 尾焰 ──
     void setBloom(BloomRenderer* b) { m_propulsion.setBloom(b); }
 
-    // ── 子系统公开 ──
     PropulsionSystem m_propulsion;
 
-    // 引擎衰减/限幅后的当前加力 k，供 PlayingState 回读同步（读函数，字段为 private）
     float cmdAfterburner() const { return m_cmdAfterburner; }
 
-    // ── 核弹引爆请求（空格 → PlayingState 执行引爆）──
     bool consumeDetonateNuke();         // 返回并清除请求
 
     // ── 姿态：刹车角距（小地图圆缘"预测停止位置"的数据源）──
@@ -67,27 +57,20 @@ public:
     float brakeDistDeg() const;
 
 private:
-    // ── 内部执行方法（控制核：玩家推进/反应堆专用）──
     void executeThrust();                          // 仅副作用：把已设好的油门/加力目标喂给引擎
     TelemetrySnapshot::Feedback executeRotation(const ShipCommand& cmd, float dt);
     TelemetrySnapshot::Feedback executeReactor(const ShipCommand::ReactorCmd& rc);
 
-    // ── 控制状态 (硬件侧，直接使用命令值，无 ramp) ──
     float m_cmdThrottle    = 1.0f;
     float m_cmdAfterburner = 0.f;   // 引擎回写衰减值，PlayingState 经 cmdAfterburner() 读
     bool  m_thrustActive = false;
     bool  m_shiftHeld    = false;
 
-    // ── 乘员 ──
     float m_crewHP    = 100.f;
     float m_maxCrewHP = 100.f;
 
-    // ── 核弹引爆请求（空格边沿置位，PlayingState 消费）──
     bool m_detonateNukeRequest = false;
 
-    // ── 角加速度滑动窗（刹车角距用）──
-    //   每 kAngAccelSampleSec 采一个 |Δω| / Δt（该区间头尾角速度之差）；
-    //   共 kAngAccelSamples 个 = 1 s 窗，取窗内最大值为"可用刹车角加速度"。
     static constexpr int   kAngAccelSamples   = 10;     // 样本数（1 s / 0.1 s）
     static constexpr float kAngAccelSampleSec = 0.1f;   // 采样间隔 (s)
     static constexpr float kAngAccelMin_dps2  = 1.f;    // 低于此值视为无有效样本 → 不预测

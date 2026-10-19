@@ -41,7 +41,6 @@ class ModuleEditor {
 public:
     ModuleEditor();
 
-    // 错误提示回调（会话注入：写到共享状态行）
     void setStatus(std::function<void(const std::string&)> cb);
 
     // 编辑模式（切换后必须由会话调用 rebuild 重建行控件）

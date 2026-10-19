@@ -5,7 +5,7 @@
 #include <cmath>
 #include <algorithm>
 
-// ★ 原来的 T_OPT（恒定平衡温度）已改为可调成员 m_equilTemp
+// ★ 平衡温度由可调成员 m_equilTemp 提供
 //   （反应堆栏位的可拖动条调的就是它；范围见 FusionEngine.h 的 EQUIL_TEMP_*）。
 static constexpr double T_STANDBY = 20.0;
 static constexpr double P_STANDBY = 10e6;
@@ -18,9 +18,6 @@ static constexpr double EXPANSION = 50.0;
 //   要改物理口径得动 ShipPlayer 传给 init() 的 exitDiameter。
 static constexpr float kPlumeRadiusScale = 2.f;
 
-// ============================================================
-// 构造 & 析构
-// ============================================================
 
 FusionEngine::FusionEngine()
     : reactor(new Reacter(1000.0))
@@ -44,14 +41,10 @@ void FusionEngine::init(float vol, float expR, float exitDia,
     deutRemain = deutCap;  h2oRemain  = h2oCap;
 
     igniteReactor();
-    // 初始: SHUTDOWN (冷堆) —— 只预置好点火初值, 等待 STARTUP
     mode = EngineMode::SHUTDOWN;
     cachedThrust = 0.f;
 }
 
-// ============================================================
-// 点火配方 (init 冷启动 / cmdStartup 复燃共用同一份, 避免两处不同步)
-// ============================================================
 void FusionEngine::igniteReactor() {
     // 以预热线 T_PREHEAT 点火, 目标是待机工况 P_STANDBY
     double Tk = T_STANDBY * keV_to_J / k_B;
@@ -64,9 +57,6 @@ void FusionEngine::igniteReactor() {
     reactor->reacterSetNozzle(static_cast<double>(expansionRatio), 0.0);
 }
 
-// ============================================================
-// 控制输入
-// ============================================================
 
 void FusionEngine::setThrottle(float t)    { throttle = std::clamp(t, 0.25f, 4.0f); }
 void FusionEngine::setAfterburner(float ab) { afterburner = std::clamp(ab, 0.f, 1.f); }
@@ -77,9 +67,6 @@ void FusionEngine::setEquilTemp(double keV) {
     m_equilTemp = std::clamp(keV, EQUIL_TEMP_MIN_KEV, EQUIL_TEMP_MAX_KEV);
 }
 
-// ============================================================
-// 内部映射
-// ============================================================
 
 float FusionEngine::throttleToGoalP(float t) const {
     t = std::clamp(t, 0.25f, 4.0f);
@@ -92,9 +79,6 @@ float FusionEngine::computeWaterW() const {
     return static_cast<float>(4.0 * Pesc / E_process_H2O);
 }
 
-// ============================================================
-// 反应堆子步
-// ============================================================
 
 static float runReactorSteps(Reacter* r, float dt) {
     int steps = static_cast<int>(std::ceil(dt / 0.002));
@@ -108,9 +92,6 @@ static float runReactorSteps(Reacter* r, float dt) {
     return dTot;
 }
 
-// ============================================================
-// 主更新
-// ============================================================
 
 EngineConsumption FusionEngine::update(float dt, float totalMass,
                                         float dRem, float hRem,
@@ -119,7 +100,6 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     deutRemain = dRem;
     h2oRemain  = hRem;
 
-    // --- 0. 死状态不做任何事 ---
     if (mode == EngineMode::SHUTDOWN) {
         cachedThrust = 0.f;
         telemetry = {};
@@ -182,7 +162,6 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     }
     reactor->reacterSetGoal(m_goalTemp, goalP);
 
-    // --- 2. 注水: w = P_esc / E_H2O, flow = afterburner² × w ---
     float waterFlow = 0.f;
     if (wPressed) {
         float w = computeWaterW();
@@ -192,7 +171,6 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     reactor->reacterSetNozzle(static_cast<double>(expansionRatio),
                               static_cast<double>(waterFlow));
 
-    // --- 3. 反应堆子步 ---
     float dUsed = 0.f;
     if (deutRemain > 0.f) {
         dUsed = runReactorSteps(reactor, dt);
@@ -209,30 +187,25 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     deutRemain -= dUsed;
     c.deut_kg = dUsed;
 
-    // --- 4. 水消耗 ---
     float hUsed = waterFlow * dt;
     if (hUsed > h2oRemain) hUsed = h2oRemain;
     h2oRemain -= hUsed;
     c.h2o_kg = hUsed;
 
-    // --- 5. STARTUP → 起堆完成, 落到请求的档 (默认 STANDBY/IDLE) ---
     if (mode == EngineMode::STARTUP && reactor->mode == ReactorMode::STEADY) {
         mode = m_startupTarget;
     }
 
-    // --- 5b. DEPRESS 泄压完成 → 自动回归 SHUTDOWN（反应堆已自动关机）---
     if (mode == EngineMode::DEPRESS && reactor->mode == ReactorMode::SHUTDOWN) {
         mode = EngineMode::SHUTDOWN;
         cachedThrust = 0.f;
     }
 
-    // --- 6. 喷管 (每帧) ---
     nozzle->setReactorState(*reactor);
     nozzle->compute();
     float rawThrust = static_cast<float>(nozzle->getThrust());
     float rawAccel  = (totalMass > 0.1f) ? rawThrust / totalMass : 0.f;
 
-    // --- 7. afterburner 衰减 (加速度 > 10g) ---
     c.crew_dmg = 0.f;
     telemetry.overloading = false;
     if (rawAccel > 98.f) {
@@ -248,7 +221,6 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
 
     cachedThrust = rawThrust;
 
-    // --- 8. 遥测 ---
     telemetry.exhaustVelocity = static_cast<float>(nozzle->getExhaustVelocity());
     telemetry.thrustForce     = rawThrust;
     telemetry.massFlowRate    = static_cast<float>(nozzle->getMassFlowTotal());
@@ -264,15 +236,11 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     telemetry.waterFlow       = waterFlow;
     telemetry.startupDone     = (mode == EngineMode::STANDBY || mode == EngineMode::COMBAT);
 
-    // --- 9. 自动填 exhaust state（物理数据）---
     fillExhaustState(m_exhaustState);
 
     return c;
 }
 
-// ============================================================
-// 模式控制
-// ============================================================
 
 void FusionEngine::beginStartup(EngineMode target) {
     if (deutRemain <= 0.f) return;   // 无氘不能起堆（防空堆白烧 / 枯竭后未补料复燃）
@@ -354,18 +322,12 @@ const char* FusionEngine::getModeName() const {
     }
 }
 
-// ============================================================
-// 燃料
-// ============================================================
 
 void FusionEngine::resetFuel() {
     deutRemain = deutCapacity;
     h2oRemain  = h2oCapacity;
 }
 
-// ============================================================
-// 尾焰渲染数据
-// ============================================================
 void FusionEngine::fillExhaustState(ExhaustState& s) const {
     // ★ DEPRESS 不再特判：泄压初期有真实推力（残余等离子体排空），
     //   尾焰按 cachedThrust 统一判断
@@ -377,7 +339,6 @@ void FusionEngine::fillExhaustState(ExhaustState& s) const {
     s.ve         = static_cast<float>(nozzle->getExhaustVelocity());
     s.frozenness = static_cast<float>(nozzle->getFrozenness());
 
-    // 独立质量流率: 氘 & 水, 不互相绑定
     s.plasmaFlow = static_cast<float>(nozzle->getMassFlowPlasma());
     s.waterFlow  = static_cast<float>(nozzle->getMassFlowWater());
     s.R_exit     = static_cast<float>(nozzle->getExitRadius()) * kPlumeRadiusScale;
@@ -386,9 +347,6 @@ void FusionEngine::fillExhaustState(ExhaustState& s) const {
     s.active = (cachedThrust > 0.01f);
 }
 
-// ============================================================
-// 尾焰渲染（附属 JetExhaust）
-// ============================================================
 
 void FusionEngine::setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction) {
     m_exhaustState.nozzlePos = nozzlePos;

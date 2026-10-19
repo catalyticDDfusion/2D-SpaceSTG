@@ -7,7 +7,7 @@
 #include <functional>
 
 // ============================================================
-// PausePage — 暂停浮层（2026-10 单色重做）
+// PausePage — 暂停浮层
 // ============================================================
 // 全屏压暗 + 居中暂停卡（PAUSED / Resume / Return to Menu）。
 // 进入：遮罩淡入 + 卡片下沉 24px 缓出；退出：反向播放，动画结束后才执行回调
@@ -26,7 +26,6 @@ public:
     void setOnResume(std::function<void()> callback);
     void setOnReturnToMenu(std::function<void()> callback);
 
-    // 外部触发"恢复"（如 Esc）：走与点击 Resume 相同的平滑退出流程
     void requestResume();
 
     void layoutForWindow(const sf::RenderWindow& window);
@@ -43,7 +42,6 @@ private:
 
     sf::RectangleShape m_overlay;
     sf::FloatRect m_panelRect;
-    std::uint8_t m_overlayAlpha = 0;
 
     float m_introT = 0.f;            // 0→1 进入动画
     bool  m_outro = false;           // 正在退出

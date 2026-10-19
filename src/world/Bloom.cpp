@@ -11,9 +11,6 @@ float BloomRenderer::computeViewZoom(const sf::RenderTarget& target) {
     return 1600.f / w;
 }
 
-// ============================================================
-// add / addBatchedRibbon / clear
-// ============================================================
 void BloomRenderer::add(const BloomSource& src) {
     if (src.brightness > 0.001f && src.radius > 0.f)
         m_sources.push_back(src);
@@ -26,7 +23,6 @@ void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[5],
     for (int i = 0; i < 5; ++i) { r.pts[i] = pts[i]; r.alpha[i] = alpha[i]; }
     r.color = color;
     r.width = width;
-    // 整条已全透明 → 跳过
     if (r.alpha[0] == 0) return;
     m_ribbons.push_back(r);
 }
@@ -36,9 +32,6 @@ void BloomRenderer::clear() {
     m_ribbons.clear();
 }
 
-// ============================================================
-// draw — 逐源 Cauchy quad
-// ============================================================
 void BloomRenderer::draw(sf::RenderTarget& target) {
     if (m_sources.empty()) return;
 
@@ -90,13 +83,9 @@ void BloomRenderer::draw(sf::RenderTarget& target) {
     }
 }
 
-// ============================================================
-// drawBatched — 世界坐标 RT (viewport 重置, 与其他 shader 一致)
-// ============================================================
 void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     if (m_ribbons.empty()) return;
 
-    // ---- lazy-init RT & blur shader ----
     if (!m_batchInited) {
         sf::Vector2u sz = target.getSize();
         float viewAR = target.getView().getSize().x / target.getView().getSize().y;
@@ -108,10 +97,10 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
         m_blurTex.setSmooth(true);
 
         // 方向性可分离高斯（水平/垂直趟由 direction uniform 切换），R=6。
-        // 归一化保留能量 → 不会像旧 Cauchy 那样平均变淡；sigma 在 RT 像素里。
+        // 归一化保留能量 → 平均亮度不衰减；sigma 在 RT 像素里。
         // ★ 权重 weights[i] = exp(-i²/2σ²) 由 CPU 预计算后按数组传入（[0]=中心点）。
-        //   原实现在片元循环内逐轮调用 exp()，全窗口趟约 1150 万次/帧；σ 是常量，
-        //   提到 per-draw 后片元侧只剩查表与乘法，数学结果逐位不变。
+        //   避免在片元循环内逐轮调用 exp()（全窗口趟约 1150 万次/帧）；σ 是常量，
+        //   查表后片元侧只剩乘法，数学结果逐位不变。
         static const char* gaussFrag =
             "uniform sampler2D texture;\n"
             "uniform vec2  direction;\n"    // (1/宽,0) 或 (0,1/高)
@@ -141,13 +130,11 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     float viewZoom = computeViewZoom(target);
     float zoomScale = std::pow(viewZoom, zoomPower);
 
-    // ---- Pass 1: 世界坐标画入 RT (viewport 重置→全 RT) ----
     sf::View rtView = target.getView();
     rtView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
     m_batchTex.setView(rtView);
     m_batchTex.clear(sf::Color::Transparent);
 
-    // 1: 渐变曳光条带（历史多点，段内线性 alpha）— 批量通道唯一的几何源
     if (!m_ribbons.empty()) {
         sf::VertexArray ribbons(sf::PrimitiveType::Triangles);
         ribbons.resize(m_ribbons.size() * 2 * 6);  // 每根 2 段（顶点数为原 4 段的一半）
@@ -183,10 +170,9 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     m_batchTex.display();
 
     // ---- Pass 2: 可分离高斯模糊 (水平 → 垂直)，两趟都留在 RT 分辨率 ----
-    //   ★ 垂直趟原本是"先放大到窗口再模糊"，在 1600×1200 全窗口跑 13 tap（约 2500 万次
-    //     取样/帧）。现在两趟都在 800×600 上做，最后只做一次双线性放大合成（无 shader、
-    //     1 次采样）。重的那趟 2500 万 → 190 万取样，且片元侧不再有 exp()。
-    //   代价: 模糊在放大前发生，垂直方向的等效模糊半径相对旧实现变大（见 batchGaussSigma）。
+    //   ★ 垂直趟在低分辨率 RT 上完成，最后只做一次双线性放大合成（无 shader、1 次采样）；
+    //     片元侧不做 exp()。代价：模糊在放大前发生，垂直方向的等效模糊半径相应变大
+    //     （见 batchGaussSigma）。
     float gaussW[7];
     {
         const float twoSigma2 = 2.f * batchGaussSigma * batchGaussSigma;
@@ -197,7 +183,6 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
 
     sf::View fullView(sf::FloatRect({0.f, 0.f}, {float(bSize.x), float(bSize.y)}));
 
-    //   水平趟: m_batchTex -> m_blurTex (identity view, 1:1)
     m_blurTex.setView(fullView);
     m_blurTex.clear(sf::Color::Transparent);
 
@@ -234,8 +219,6 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     m_batchTex.draw(vSprite, vStates);
     m_batchTex.display();
 
-    // ---- 合成: 模糊图双线性放大上屏 (additive) ----
-    //   gain 已在垂直趟内乘入，故此处只是一次采样 + 放大，不需要 shader。
     sf::Sprite sprite(m_batchTex.getTexture());
     sprite.setPosition(vc - vs * 0.5f);
     sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});

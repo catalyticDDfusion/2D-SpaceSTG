@@ -7,20 +7,11 @@
 #include <filesystem>
 
 // ════════════════════════════════════════════════════════════
-// 格式版本（D3）：save 写出 version = N，load 接受任意 ≤ 当前版本。
-// 字段改名/新增需要旧文件迁移时，在此递增并按版本分支处理。
+// 格式版本：save 写出 version = N，load 接受任意 ≤ 当前版本。
+// 修改字段/格式时递增版本号，并在对应键解析处兼容旧文件。
 // ════════════════════════════════════════════════════════════
 namespace {
 constexpr int kFormatVersion = 8;
-// v8: 弹头改硬编码表 + 名字引用 —— [module.gun.slot] 新增 warhead = "名字"；
-//     删 [module.gun.slot.warhead] 子节、burstHeight 键、[missile.warhead] 子节
-//     （弹头参数不再落盘，见 contract/WarheadDef.h 的 Warheads 表）。
-// v7: [module] 新增 id —— 稳定挂载引用键 / 定义文件名主干；name 退化为可自由编辑的显示标签。
-//     旧文件缺 id 时由 ModuleRegistry 回填文件名主干（挂载引用一字不改）。
-// v6: 舰船文件模块改挂载格式 —— [mount] = 模块名 + 实例参数（位置/朝向/射界/初始备弹/长宽），
-//     固有属性来自 data/modules/*.txt 的 [module] 定义（ModuleRegistry::resolve）。
-// v5: 模块新增 rotation(安装朝向, 0=舰首/顺时针); 旧文件缺省 0 兼容
-// v4: 段数改为程序推导(armorSegmentLen), 移除逐段 segments
 }
 
 // ============================================================
@@ -112,7 +103,6 @@ struct ParseCtx {
     int  line = 0;
     std::string err;
 
-    // 字符串驻留：deque 保证 push 后元素地址稳定，c_str() 有效
     const char* intern(const std::string& s) { return doc->strings.emplace_back(s).c_str(); }
 
     bool fail(const std::string& msg) {
@@ -121,7 +111,6 @@ struct ParseCtx {
     }
 };
 
-// 字段写入辅助（解析失败 → ctx.fail 记录行号）
 bool setF(ParseCtx& c, float& dst, const std::string& v) {
     float f; if (!parseFloat(v, f)) return c.fail("bad number: '" + v + "'");
     dst = f; return true;
@@ -154,9 +143,6 @@ bool setM(ParseCtx& c, const Material*& dst, const std::string& v) {
     dst = m; return true;
 }
 
-// ════════════════════════════════════════════════════════════
-// 各节字段分发
-// ════════════════════════════════════════════════════════════
 
 bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     ShipConfig& s = c.doc->cfg;
@@ -184,7 +170,6 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "canRepair")      return setB(c, s.canRepair, v);
     if (k == "forceNoRadar")   return setB(c, s.forceNoRadar, v);
     if (k == "forceNoECM")     return setB(c, s.forceNoECM, v);
-    // 反射层整船开关（对所有船壳层生效）：REF_on / REF_off
     if (k == "reflective") {
         if (v == "REF_on") { s.isReflective = true;  return true; }
         if (v == "REF_off") { s.isReflective = false; return true; }
@@ -197,7 +182,7 @@ bool applyLayer(ParseCtx& c, const std::string& k, const std::string& v) {
     HullLayerDef& L = *c.layer;
     if (k == "material")   return setM(c, L.material, v);
     if (k == "thickness")  return setF(c, L.thickness_m, v);
-    if (k == "reflective") return true;  // 兼容 v2 旧文件：逐层 reflective 已废弃，忽略（现为整船开关）
+    if (k == "reflective") return true;  // 逐层 reflective 键（旧文件）：忽略；反射由整船开关控制
     return c.fail("unknown [layer] key: '" + k + "'");
 }
 
@@ -207,7 +192,7 @@ bool applySection(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "yEnd")     return setF(c, s.yEnd, v);
     if (k == "wStart")   return setF(c, s.wStart, v);
     if (k == "wEnd")     return setF(c, s.wEnd, v);
-    if (k == "segments") return true;  // 兼容 v3 旧文件：segments 已废弃（BuildHull 程序推导），忽略
+    if (k == "segments") return true;  // segments 键（旧文件）：忽略；段数由 BuildHull 推导
     return c.fail("unknown [layer.section] key: '" + k + "'");
 }
 
@@ -232,9 +217,6 @@ bool applyModule(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [module] key: '" + k + "'");
 }
 
-// ── [mount] — 舰船文件里的模块挂载实例（固有属性来自模块定义）──
-// 允许的实例参数按角色不同：位置/朝向恒有；射界(Gun/Ciws)、长宽(Tank)；
-// 初始备弹与弹种+数量在 [mount.slot]。
 bool applyMount(ParseCtx& c, const std::string& k, const std::string& v) {
     ModuleMount& mt = *c.mount;
     if (k == "module") {
@@ -253,7 +235,6 @@ bool applyMount(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "arcEnd")   { if (!setF(c, mt.arcEnd_deg, v))   return false; mt.hasArc = true; return true; }
     if (k == "hw")       { if (!setF(c, mt.hw, v)) return false; mt.hasSize = true; return true; }
     if (k == "hh")       { if (!setF(c, mt.hh, v)) return false; mt.hasSize = true; return true; }
-    // 储罐并排个数（1 = 单罐；>1 = 一整排，装配期展开成 rack 个独立罐）
     if (k == "rack") {
         int n;
         if (!parseInt(v, n)) return c.fail("bad rack count: '" + v + "'");
@@ -265,7 +246,6 @@ bool applyMount(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [mount] key: '" + k + "'");
 }
 
-// ── [mount.slot] — 按角色分发：弹架 = 弹种+数量(+槽级参数)；炮/近防 = 初始备弹 ──
 bool applyMountSlot(ParseCtx& c, const std::string& k, const std::string& v) {
     ModuleMount& mt = *c.mount;
     if (mt.role == ModuleRole::Magazine) {
@@ -280,7 +260,6 @@ bool applyMountSlot(ParseCtx& c, const std::string& k, const std::string& v) {
         if (k == "count")           { int n; if (!parseInt(v, n)) return c.fail("bad count: '" + v + "'"); s.count = n; return true; }
         return c.fail("unknown [mount.slot] key: '" + k + "'");
     }
-    // Gun / Ciws：每个 [mount.slot] = 定义里对应序号的弹种槽，值 = 初始备弹（-1 = 满弹）
     if (k == "ammo") {
         int n; if (!parseInt(v, n)) return c.fail("bad ammo: '" + v + "'");
         mt.ammo.push_back(n);
@@ -313,7 +292,6 @@ bool applyModuleGunSlot(ParseCtx& c, const std::string& k, const std::string& v)
     if (k == "color")      return setC(c, a.color, v);
     if (k == "ammoPerShot")return setI(c, a.ammoPerShot, v);
     if (k == "tracerWidth")return setF(c, a.tracerWidth, v);
-    // 弹头：按【名字】引用硬编码表（Warheads）。不写此键 = 无弹头（纯穿甲弹）。
     if (k == "warhead") {
         std::string nm;
         if (!parseString(v, nm)) return c.fail("bad warhead name: '" + v + "'");
@@ -335,7 +313,6 @@ bool applyModuleLauncher(ParseCtx& c, const std::string& k, const std::string& v
 bool applyModuleMagazine(ParseCtx& c, const std::string& k, const std::string& v) {
     MagazineDef& m = c.mod->magazine;
     if (k == "canBeamRiding")   return setB(c, m.canBeamRiding, v);
-    // 候选弹种清单（逗号分隔的引号 id 列表）：挂载实例的弹种只能从中选
     if (k == "candidates") {
         size_t pos = 0;
         while (pos <= v.size()) {
@@ -357,8 +334,6 @@ bool applyModuleMagazine(ParseCtx& c, const std::string& k, const std::string& v
     return c.fail("unknown [module.magazine] key: '" + k + "'");
 }
 
-// [module.magazine.slot] — 弹架槽：引用全局导弹 id + 装 n 枚
-// 解析时从 MissileRegistry 解析出可选/拷贝；missileId 驻留舰船池。
 bool applyModuleMagazineSlot(ParseCtx& c, const std::string& k, const std::string& v) {
     MagazineDef::Slot& s = c.mod->magazine.slots.back();
     if (k == "missile") {
@@ -421,7 +396,6 @@ bool applyModuleEngine(ParseCtx& c, const std::string& k, const std::string& v) 
     return c.fail("unknown [module.engine] key: '" + k + "'");
 }
 
-// [module.rcs] — 姿控喷口：几何/旋转 + 单口推力/排气速度/工质/喷口数量
 bool applyModuleRcs(ParseCtx& c, const std::string& k, const std::string& v) {
     RcsDef& r = c.mod->rcs;
     if (k == "thrustPerNozzle") return setF(c, r.thrustPerNozzle_N, v);
@@ -456,7 +430,6 @@ bool applyControl(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [control] key: '" + k + "'");
 }
 
-// 节头处理：切换写入目标（可重复节 = 追加数组元素）
 bool handleSection(ParseCtx& c, const std::string& name) {
     if (name == "layer") {
         c.doc->cfg.layers.emplace_back();
@@ -481,7 +454,6 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     }
     if (name == "mount.slot") {
         if (!c.mount) return c.fail("[mount.slot] before [mount]");
-        // 弹架：每节 = 一个实例槽；炮/近防：每节 = 定义里同序号弹种槽的初始备弹
         if (c.mount->role == ModuleRole::Magazine) c.mount->mslots.emplace_back();
         c.sub = ParseCtx::Sub::MountSlot;
         return true;
@@ -642,7 +614,6 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
         return false;
     }
 
-    // v6 挂载解析：定义拷贝 + 实例覆盖（未挂载的旧式内联模块原样保留）
     if (!mounts.empty()) {
         std::string rErr;
         if (!ModuleRegistry::resolve(out, mounts, &rErr)) {
@@ -655,9 +626,6 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
 
 }  // namespace
 
-// ════════════════════════════════════════════════════════════
-// ShipConfigIO 公开接口
-// ════════════════════════════════════════════════════════════
 
 namespace ShipConfigIO {
 
@@ -678,11 +646,6 @@ bool load(ShipDocument& out, const std::string& path, std::string* err) {
     return readFrom(f, out, err);
 }
 
-// ════════════════════════════════════════════════════════════
-// save — cfg → txt（与 load 严格互逆）
-// ════════════════════════════════════════════════════════════
-// 材料名用 Material.h 的 materialNameStr()（表内材料直接取 name）。
-// ============================================================
 namespace {
 
 template <size_t N>
@@ -691,11 +654,9 @@ std::string enumStr(const EnumEntry (&t)[N], int value) {
     return "?";  // 越界值：load 会报错，save 侧先兜底
 }
 
-// ── 值格式化（save 与模块定义写出共用）──
 std::string fmtF(float v) { return ValueParse::formatFloat(v); }
 std::string fmtI(int v)   { return std::to_string(v); }
 std::string fmtB(bool b)  { return b ? std::string("true") : std::string("false"); }
-// 字符串：始终带引号写出（支持空格），转义 \\ 与 \"
 std::string fmtS(const char* s) {
     std::string r = "\"";
     if (s) for (const char* p = s; *p; ++p) {
@@ -748,7 +709,6 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
             f << "color = "       << fmtC(a.color) << "\n";
             f << "ammoPerShot = " << fmtI(a.ammoPerShot) << "\n";
             f << "tracerWidth = " << fmtF(a.tracerWidth) << "\n";
-            // 弹头：按名字引用硬编码表；不写 = 无弹头（纯穿甲弹）
             if (a.warheadId) f << "warhead = " << fmtS(a.warheadId) << "\n";
             f << "capacity = "    << fmtI(slot.capacity) << "\n";
         }
@@ -762,7 +722,6 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
     case ModuleRole::Magazine: {
         f << "[module.magazine]\n";
         f << "canBeamRiding = " << fmtB(m.magazine.canBeamRiding) << "\n";
-        // 候选弹种清单（挂载实例的弹种来源）；槽本身是实例数据，定义里不写
         f << "candidates = ";
         for (size_t i = 0; i < m.magazine.candidates.size(); ++i) {
             if (i) f << ", ";
@@ -837,7 +796,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "# Space STG ship config (written by ShipConfigIO::save)\n";
     f << "version = " << kFormatVersion << "\n";
 
-    // ── 顶层标量 ──
     f << "prefabId = "      << S(cfg.prefabId) << "\n";
     f << "name = "          << S(cfg.name) << "\n";
     f << "baseClass = "     << enumStr(kBaseClass, static_cast<int>(cfg.baseClass)) << "\n";
@@ -856,7 +814,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "forceNoECM = "    << B(cfg.forceNoECM) << "\n";
     f << "reflective = "     << (cfg.isReflective ? "REF_on" : "REF_off") << "\n";
 
-    // ── 船壳层 + 段 ──
     for (const auto& layer : cfg.layers) {
         f << "[layer]\n";
         f << "material = "   << materialNameStr(layer.material) << "\n";
@@ -867,14 +824,12 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             f << "yEnd = "     << F(s.yEnd) << "\n";
             f << "wStart = "   << F(s.wStart) << "\n";
             f << "wEnd = "     << F(s.wEnd) << "\n";
-            // segments 不落盘：程序按装配时注入的段长推导
         }
     }
 
-    // ── 模块挂载（v6：只写模块 id + 实例参数；固有属性在 data/modules/*.txt）──
     for (const auto& m : cfg.modules) {
         const ModuleSpec& g = m.geom;
-        // 引用键 = id（v7）；旧内联模块可能尚未回填 → 回落 name
+        // 引用键 = id；未回填 id 的内联模块回落到 name
         const char* mid = (g.id && *g.id) ? g.id : g.name;
         const ShipModule* def = ModuleRegistry::get(mid);   // 判定"满弹"哨兵用
 
@@ -915,10 +870,8 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             break;
         }
         case ModuleRole::Tank: {
-            // 储罐长宽是实例参数（容量随几何推导）
             f << "hw = " << F(g.hw) << "\n";
             f << "hh = " << F(g.hh) << "\n";
-            // 并排罐组：1 个 [mount] = 一整排（1 = 单罐，不写该键）
             if (m.tank.rack > 1) f << "rack = " << I(m.tank.rack) << "\n";
             break;
         }
@@ -927,7 +880,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
         }
     }
 
-    // ── 火控 / 操控 ──
     f << "[combat]\n";
     f << "phi = "               << F(cfg.combat.phi) << "\n";
     f << "ciwsMaxTime = "       << F(cfg.combat.ciwsMaxTime) << "\n";

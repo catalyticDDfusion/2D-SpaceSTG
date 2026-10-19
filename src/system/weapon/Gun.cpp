@@ -78,9 +78,6 @@ bool Gun::tryFire(float dt,
     sf::Vector2f mount = m_module.bound() ? m_module.center() : hostPos;
     sf::Vector2f muzzlePos = mount + aimDir * m_barrel.length_m;
 
-    // ── 装订：弹头 [+ 引信量] 在发射这一刻进载具 ──
-    //   无弹头（纯穿甲弹）→ 三项全空值；有弹头 → 炸高取该弹头的推荐值，
-    //   定时引信取火控现算的装订时间。此后引爆侧只读弹丸，不回读弹头。
     const WarheadDef* wh = ammo->warhead();
     bullets.emplace_back(muzzlePos, bulletVel, bulletId++,
                          ammo->projMaterial, ammo->projRadius_m, ammo->projLength_m,

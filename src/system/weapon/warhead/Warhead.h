@@ -34,20 +34,16 @@ public:
 // ============================================================
 // ★ 单一入参是刻意的：拆成"点效应/弹丸类"两个结构的话，调用方就得先判断自己哪一类
 struct DetonationContext {
-    // ── 事件（两类都可能用）──
     sf::Vector2f position;      // 爆心 / 命中点
     sf::Vector2f velocity;      // 弹体速度 → 弹丸初速
     sf::Vector2f flightDir;     // 碰炸法向 → 弹柱朝向（近炸/空爆时 = velocity 归一）
     int          ownerType = 0; // 0=player, 1=enemy
 
-    // ── 弹体几何（"把弹体蜕皮成弹丸"的战斗部用）──
     float bodyWidth_m = 0.f;    // → 弹柱直径
     float bodyMass_kg = 0.f;    // → 弹柱长度 = 质量 /(πr²·ρ)
 
-    // ── 面积杀伤目标（核）──
     const std::vector<ArmorSystem*>& armorTargets;
 
-    // ── 弹丸输出端口（动能 / 未来破片）；点效应战斗部不读，可为 nullptr ──
     IProjectileSink* projectiles = nullptr;
 };
 

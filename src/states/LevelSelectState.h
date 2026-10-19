@@ -21,7 +21,6 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // ---- 回调设置 ----
     void setOnSelectLevel(std::function<void(int)> cb) { m_page.setOnSelectLevel(std::move(cb)); }
     void setOnBack(std::function<void()> cb);
 

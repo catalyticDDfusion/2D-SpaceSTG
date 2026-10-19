@@ -39,14 +39,11 @@ void entityCleanup::run(BattleWorld& world) {
     world.fragments.erase(std::remove_if(world.fragments.begin(), world.fragments.end(),
         [](const Bullet& f) { return !f.active; }), world.fragments.end());
 
-    // ── 敌舰：死亡 → 残骸(永久保留, 不再活动, 仅渲染+碰撞) ──
     for (auto it = world.enemies.begin(); it != world.enemies.end(); ++it) {
         if (it->isDead() && !it->isWreck()) {
-            // 清除指向该敌舰的导弹目标
             for (auto& m : world.missiles) {
                 if (m.m_target == &(*it)) m.m_target = nullptr;
             }
-            // 清除 FireControl 锁定目标
             if (world.player && world.player->fireControl().lockedShip() == &(*it)) {
                 world.player->fireControl().unlockShip();
             }
@@ -54,7 +51,6 @@ void entityCleanup::run(BattleWorld& world) {
         }
     }
 
-    // ── 导弹清理：死目标通知 + 悬空指针清除 ──
     for (auto& m : world.missiles) {
         if (m.isDead()) continue;
         if (m.m_target && m.m_target->isDead()) {

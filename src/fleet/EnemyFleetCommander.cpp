@@ -6,11 +6,9 @@
 // 参数（常数集中处，便于调）
 // ============================================================
 namespace {
-// ── Orbit（主力战斗线：定距环绕）──
 constexpr float kOrbitRadius = 12000.f;   // 环绕半径 = 对炮距离 (m)
 constexpr float kOrbitOmega  = 0.03f;     // 环绕角速度 (rad/s) → 切向速度 ≈ 360 m/s
 
-// ── Flythrough（飞掠 / 导弹突击）──
 constexpr float kFlyCruiseSpeed = 400.f;  // 朝目标的巡航接近速度 (m/s)
 constexpr float kFlyPassOffset  = 2000.f; // 偏移飞掠的横向 miss 距离 (m)
 constexpr float kFlyLeadTime    = 10.f;   // ★ 预瞄提前时间 (s)：瞄准点 = 玩家 + 玩家速度×t（带提前量）
@@ -23,8 +21,6 @@ sf::Vector2f norm(sf::Vector2f v) {
     return (l > 1e-6f) ? sf::Vector2f(v / l) : sf::Vector2f(1.f, 0.f);
 }
 
-// ── 职能 → 模式（关卡固定分工）──
-//   Flag/Core=主力战斗线 → Orbit；Screen=屏护 → Orbit；Support=支援/导弹 → Flythrough
 FleetIntent intentForRole(FleetRole role) {
     switch (role) {
     case FleetRole::Flag:    return FleetIntent::Orbit;
@@ -55,7 +51,6 @@ void EnemyFleetCommander::randomize(Plan& p) {
 void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                                       const FleetWorld& world, float dt,
                                       std::vector<FleetOrder>& out) {
-    // 舰队集合变化（新关卡）→ 重新随机
     if (m_plans.size() != states.size()) {
         m_plans.assign(states.size(), Plan{});
         for (Plan& p : m_plans) randomize(p);
@@ -72,7 +67,6 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
         const sf::Vector2f dir = norm(toPlayer);
 
         if (p.intent == FleetIntent::Orbit) {
-            // 定距环绕：锚点绕玩家公转，给向心前导；推力=向心 → 船头自然对敌。
             p.theta += kOrbitOmega * p.orbitDir * dt;
             const float c = std::cos(p.theta), s = std::sin(p.theta);
             o.anchor    = world.playerPos + kOrbitRadius * sf::Vector2f(c, s);
@@ -91,7 +85,6 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
             o.anchorAccel = sf::Vector2f(0.f, 0.f);
 
             if (p.ftPast) {
-                // 脱离：目标速度=玩家速度（反向加速减速）；停稳后重置下一波
                 o.anchorVel   = world.playerVel;
                 o.facing      = p.ftRunDir;
                 o.weaponsFree = false;
@@ -102,7 +95,6 @@ void EnemyFleetCommander::issueOrders(const std::vector<FleetState>& states,
                     p.ftRunInit = false;
                 }
             } else {
-                // 突击：进入时锁定航向 = 瞄准"玩家+提前量" + 横向偏移一个 miss 距离
                 if (!p.ftRunInit) {
                     const sf::Vector2f perp(-dir.y, dir.x);
                     const sf::Vector2f leadPoint = world.playerPos + world.playerVel * kFlyLeadTime;

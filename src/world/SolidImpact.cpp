@@ -20,9 +20,6 @@ constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, �
 // → 在"owner≠目标 才命中"规则下天然全伤（含残骸）；且 −2≠−2 破片互不打（本不互打）。
 constexpr int FRAG_NEUTRAL_OWNER = -2;
 
-// ── 炮弹弹头引爆（引信层 → 弹头，同 Missile::detonate 的唯一桥梁）──
-// 只把弹体数据填进 context；炸什么 / 生成什么弹丸由 detonateWarhead 按 kind 决定。
-// 定时（就弹丸当前位置）与碰炸（命中点后退炸高）两条引信共用本函数。
 void detonateShell(const WarheadDef& def, sf::Vector2f boom,
                    sf::Vector2f velocity, sf::Vector2f flightDir, int ownerType,
                    float radius_m, float mass_kg,
@@ -56,7 +53,6 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
 
         const auto& result = hi.fragOutput;
 
-        // ── 甲片法向（朝射击者）/ 舰内方向 / 相对弹道方向 ──
         const auto& plate = hi.armor->GetPlates()[hi.plateIndex];
         sf::Vector2f edge = plate.localB - plate.localA;
         sf::Vector2f nl(edge.y, -edge.x);
@@ -83,7 +79,6 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
                  + static_cast<int>(rng() % static_cast<unsigned>(span));
         };
 
-        // ── 一组破片：等质量；速度按总动能归一 ──
         auto spawnGroup = [&](int count, float totalMass, float totalEnergy,
                               float sigmaAngle, float maxAngle,
                               sf::Vector2f baseDir, int ownerType) {
@@ -136,7 +131,6 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
             }
         };
 
-        // ── 破片锥：前/后按面积比，总片数 5-20 ──
         const float mCone = result.coneMassFront_kg + result.coneMassBack_kg;
         if (mCone > 0.f && result.coneVelocity_mps > 0.f) {
             const int n = pickCount();
@@ -157,7 +151,6 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
                            backDir, FRAG_NEUTRAL_OWNER);
         }
 
-        // ── 冲塞：穿透分支的后向破片 ──
         if (result.plugMass_kg > 0.f && result.plugVelocity_mps > 0.f) {
             const int n = pickCount();
             spawnGroup(n, result.plugMass_kg,
@@ -166,7 +159,6 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
                        backDir, FRAG_NEUTRAL_OWNER);
         }
 
-        // ── 崩落：背面 scab，朝舰内 ──
         if (result.hasSpall && result.spallMass_kg > 0.f && result.spallVelocity_mps > 0.f) {
             const int n = pickCount();
             spawnGroup(n, result.spallMass_kg,
@@ -188,14 +180,12 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
 
 namespace solidImpact {
 
-// ── 装甲目标集合装配（核爆口径的唯一出处，见 SolidImpact.h）──
 ArmorTargets ArmorTargets::build(World& w) {
     ArmorTargets t;
     t.enemy  = w.enemyShipArmors;
     t.player = w.playerShipArmors;
     t.wreck  = w.wreckShipArmors;
 
-    // 导弹装甲按阵营并入左右两路（导弹无残骸，故 wreck 不参与）
     for (auto& m : w.missiles) {
         if (m.isDead()) continue;
         if (m.ownerType != 0)
@@ -218,18 +208,14 @@ void run(World& w, float dt) {
     auto& m_fragments = w.fragments;
     auto& m_missiles  = w.missiles;
 
-    // ── 装甲目标列表：一次装配，弹丸-甲片判定与核爆扫场共用 ──
-    // 非 const：ProcessFrameFiltered 收 non-const 引用（它会写命中结果回去）。
     ArmorTargets targets = ArmorTargets::build(w);
     std::vector<ArmorSystem*>& enemyArmors  = targets.enemy;
     std::vector<ArmorSystem*>& playerArmors = targets.player;
     std::vector<ArmorSystem*>& wreckArmors  = targets.wreck;
     const std::vector<ArmorSystem*>& allTargets = targets.all;
 
-    // 战斗部生成弹丸的输出端口（动能蜕皮 → w.bullets；将来破片弹同一条路）
     BulletSink sink(w.bullets, w.bulletId);
 
-    // ── 导弹：近炸(自决) + 碰炸(委托板级求交) ──
     for (auto& m : m_missiles) {
         if (m.isDead()) continue;
         if (!m.m_target || m.m_target->isDead()) continue;
@@ -237,10 +223,8 @@ void run(World& w, float dt) {
         ArmorSystem* tgtArmor = m.m_target->getArmorSystem();
         if (!tgtArmor) continue;
 
-        // 近炸引信自决：命中即空爆，本帧不再走碰炸
         if (m.resolveProximityFuse(allTargets, &sink, dt)) continue;
 
-        // ── 碰炸：Swept AABB 粗筛（半宽 = max(2×弹长, |v*dt|)）──
         sf::FloatRect missileAABB = m.GetSweptAABB(dt);
         auto opt = missileAABB.findIntersection(tgtArmor->GetAABB());
         if (!opt.has_value()) continue;
@@ -285,7 +269,6 @@ void run(World& w, float dt) {
 
                 m.position = worldHit - flightDir * m.m_contactStandoff;
 
-                // 不分弹种：核爆还是蜕皮成钢柱由战斗部决定
                 m.detonate(worldHit, flightDir, allTargets, &sink);
             }
         }
@@ -320,7 +303,6 @@ void run(World& w, float dt) {
         detonateShell(*def, fb.pos, vel, dir, owner, rad, mass, allTargets, &sink);
     }
 
-    // ── 弹丸-装甲 (CollisionSystem 板级侵彻 + 破片参数) ──
     CollisionSystem cs;
     std::function<bool(const Bullet&)> playerBulletFilter = [](const Bullet& b) {
         return b.getOwnerType() == 0;
@@ -331,12 +313,9 @@ void run(World& w, float dt) {
         return b.getOwnerType() != 0;
     };
     auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmors, enemyBulletFilter, dt);
-    // 命中音效：每个命中播一次
     for (int i = 0; i < static_cast<int>(hits_enemyToPlayer.size()); ++i)
         SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
 
-    // ── 残骸命中：残骸 owner −1 ≠ 任何弹 owner → 双方弹丸都能打（玩家/敌各一 pass）──
-    // 己方活舰免伤由"仅喂对方存活列表"保持；残骸是中立目标，两类弹都测。
     auto hits_playerToWreck = cs.ProcessFrameFiltered(m_bullets, wreckArmors, playerBulletFilter, dt);
     auto hits_enemyToWreck  = cs.ProcessFrameFiltered(m_bullets, wreckArmors, enemyBulletFilter, dt);
 
@@ -356,14 +335,12 @@ void run(World& w, float dt) {
     for (const auto& hi : allHits) {
         if (!hi.warhead) continue;
         const sf::Vector2f boom = hi.worldPoint - hi.incomingDir * hi.burstHeight_m;
-        // 爆速用撞击相对速度（炮弹速度远高于目标船速，差异可忽略）
         detonateShell(*hi.warhead, boom, hi.incomingDir * hi.impactSpeed_mps,
                       hi.incomingDir, hi.ownerType, hi.projRadius_m,
                       CylinderMassKg(hi.projMaterial->density, hi.projRadius_m, hi.projLength_m),
                       allTargets, &sink);
     }
 
-    // ── 一次破片：弹丸命中 ──
     spawnFragmentsFrom(allHits, m_fragments, w.rng, w.bulletId);
 
     // ── 破片 vs 装甲（同帧多轮级联）；破片 owner −2 中立全伤 → 能打双方存活 + 残骸 ──

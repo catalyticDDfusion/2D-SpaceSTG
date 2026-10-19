@@ -32,7 +32,6 @@ public:
         m_slots.push_back(std::move(s));
     }
 
-    // 该槽能否消耗 n 枚（弹架存活 && 槽余量足够）
     bool canSpendAt(int slot, int n) const {
         return m_alive && slot >= 0 && slot < static_cast<int>(m_slots.size())
             && m_slots[slot].count >= n;
@@ -48,7 +47,6 @@ public:
         }
     }
 
-    // 按弹种 id 找槽索引；找不到返回 -1
     int slotByMissileId(const char* id) const {
         if (!id) return -1;
         for (int i = 0; i < static_cast<int>(m_slots.size()); ++i)
@@ -56,14 +54,6 @@ public:
         return -1;
     }
 
-    // 第一个"余量足够消耗 n"的槽索引；无条件第一可发射槽则传 n=1。无则 -1
-    int firstAvailableSlot(int n = 1) const {
-        for (int i = 0; i < static_cast<int>(m_slots.size()); ++i)
-            if (m_alive && m_slots[i].count >= n) return i;
-        return -1;
-    }
-
-    // ── 查询 ──
     int getSlotCount() const { return static_cast<int>(m_slots.size()); }
     const MissileAmmoType* getSlotAmmo(int slot) const {
         return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? &m_slots[slot].ammo : nullptr;
@@ -80,7 +70,6 @@ public:
     bool isAlive() const { return m_alive && !m_module.destroyed(); }
     void setAlive(bool a) { m_alive = a; }
 
-    // ── 模块绑定 (弹药库挂架: 健康) ──
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
 
 private:

@@ -13,7 +13,7 @@
 namespace {
 
 // ── EngineDef → 推进参数（敌舰不从 Rocket 继承，自行存参数并调共享推进例程）──
-// 推进剂不再由引擎声明，改从储罐抽取；此处只取推力/排气速度。
+// 推进剂从储罐抽取；此处只取推力/排气速度。
 Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     Rocket::Config c;
     if (const EngineDef* e = ShipHardware::FindEngine(cfg)) {
@@ -25,22 +25,16 @@ Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
 
 }  // namespace
 
-// ============================================================
-// 构造
-// ============================================================
 
 ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     : ShipEntity(cfg, pos, vel, /*ownerType=*/1)
 {
-    // ── 推进参数：从引擎模块读 Chemical 二参数（推力/排气速度）──
     const Rocket::Config rc = rocketConfigFromConfig(cfg);
     m_maxThrust_N         = rc.maxThrust_N;
     m_exhaustVelocity_mps = rc.exhaustVelocity_mps;
 
-    // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
     buildHardware(cfg, 1);
 
-    // ── 流体系统：从 Tank 模块装配，推进反应质量(H2O)从储罐抽取 ──
     assembleFluidTanks();
 
     // ── 角运动：刚体力学（质心 + 转动惯量来自质量模型）──
@@ -52,21 +46,12 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     syncVisuals();
 }
 
-// ============================================================
-// executeCommand — 设状态（物理阶段）
-// ============================================================
-// 只设推进/旋转意图；开火（CIWS/拦截/主炮）在 prepareStep 之后由 fireWeapons 执行。
-// 炮口与施力点都取“当时”的状态 —— 它与本帧渲染的船体是同一份（位姿在帧末才推进），
-// 故“子弹出生点落后渲染船体”在结构上不可能发生。
 
 std::vector<TelemetrySnapshot::Feedback>
 ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
-    // 敌舰无反馈子系统 → 恒空返回（Feedback 通道玩家专属；此处仅满足统一纯虚签名）
 
-    // ── 尾焰状态：本帧先清，推进分支里据实置位（物理阶段末由 submitExhaust 提交）──
     m_thrustActive = false;
 
-    // ── 推进：反应质量从储罐抽取，沿喷管轴喷射（含矢量偏转；无喷管 → 回退船头向）──
     float thrustN = 0.f;   // 本帧实际推力 (N)：旋转分支的喷管反解要用
     if (cmd.thrustRequest > 0.f) {   // 开关 (thrustRequest=0/1)；节流量在 throttleTarget
         // ★ 引擎模块被摧毁 → 停止推进
@@ -75,7 +60,6 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
         if (engineAlive) thrustN = applyThrustFromFluid(dt, cmd.throttleTarget);
     }
 
-    // ── 旋转：bang-bang 控制器，每帧根据 (误差, 当前角速度) 决定加速/减速 ──
     if (cmd.aimDirection.x != 0.f || cmd.aimDirection.y != 0.f) {
         sf::Vector2f toTarget = cmd.aimDirection - position;
         float len2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
@@ -142,8 +126,6 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
                 alpha = (push ? sgn : -sgn) * alphaCap;
             }
 
-            // ── 主发矢量：把需求力矩反解成喷管角（τ_g = T·L·sinθ 单调可逆）──
-            //    喷管优先（用本来就要喷的推力，边际工质为 0），姿控只吃差值；T=0 → 回退纯姿控。
             const float tauReq = alpha * (Const::PI / 180.f) * I;
             float tauG = 0.f;
             if (hasVec) {
@@ -153,7 +135,6 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
             } else {
                 updateNozzleGimbal(0.f, dt);   // 无推力 / 无喷管 → 回中
             }
-            // 姿控吃喷管覆盖不到的差值（无推力时即全量）：装了 RCS → 点火调度；没装 → 动量轮
             applyAttitudeTorque((tauReq - tauG) / (Const::PI / 180.f) / I, dt);
         } else {
             updateNozzleGimbal(0.f, dt);   // 目标与自身重合 → 无转向需求 → 回中
@@ -165,12 +146,8 @@ ShipEnemy::executeCommand(const ShipCommand& cmd, float dt) {
     return {};
 }
 
-// ============================================================
-// 物理阶段准备（位姿推进在 ShipEntity::updateKinematics）
-// ============================================================
 
 void ShipEnemy::prepareStep(float dt) {
-    // 死亡(含残骸)：执行核已停 → 熄火。残骸的位姿漂移由帧末 updateKinematics 照常推进。
     if (isDead()) m_thrustActive = false;
     submitExhaust();
 }
@@ -200,14 +177,9 @@ float ShipEnemy::applyThrustFromFluid(float dt, float throttle) {
     return thrustN;
 }
 
-// ============================================================
-// 尾焰提交（物理阶段；锚点与本帧渲染的船体同基准）
-// ============================================================
-// 形状规格见 SimpleExhaustRenderer.h 的 MakeTrapezoidPlume（与 RCS 共用同一条）。
 void ShipEnemy::submitExhaust() {
     if (!m_exhaustFx || !m_thrustActive || isWreck()) return;
 
-    // 锚点：喷管尾缘世界坐标 + 外法向（无 Nozzle 模块 → 回退船中心 + 船尾向）
     sf::Vector2f nPos, nDir;
     exhaustAnchor(nPos, nDir);
     if (m_hardware.nozzleTailHalfWidth <= 0.f) return;   // 短边为 0 → 画不出来
@@ -215,14 +187,10 @@ void ShipEnemy::submitExhaust() {
     m_exhaustFx->submit(MakeTrapezoidPlume(nPos, nDir, m_hardware.nozzleTailHalfWidth));
 }
 
-// ============================================================
-// snapshot
-// ============================================================
 
 TelemetrySnapshot ShipEnemy::snapshot() const {
     TelemetrySnapshot snap;
 
-    // 推进剂 = 储罐 H2O（反应质量）
     snap.propellant_kg    = m_fluid.getTotal(FluidType::H2O);
     snap.maxPropellant_kg = m_fluid.getCapacity(FluidType::H2O);
 
@@ -230,7 +198,6 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     snap.velocity = velocity;
     snap.speed_mps = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
 
-    // 导航用姿态/能力
     snap.angle           = angle;
     snap.angularVelocity = angularVelocity;
     snap.maxAccel_mps2   = (getTotalMass() > 0.f) ? (m_maxThrust_N / getTotalMass()) : 0.f;
@@ -243,15 +210,10 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
     return snap;
 }
 
-// ============================================================
-// 死亡判定
-// ============================================================
 
 bool ShipEnemy::canManeuver() const {
-    // 引擎模块被摧毁 → 无力推进
     if (m_hardware.hasEngine && armor.IsModuleDestroyed(m_hardware.engineModuleId))
         return false;
-    // 无反应质量（H2O）→ 无法产生推力（"无法达到目标加速度"）
     if (m_maxThrust_N > 0.f && m_fluid.getTotal(FluidType::H2O) <= 0.f)
         return false;
     return true;

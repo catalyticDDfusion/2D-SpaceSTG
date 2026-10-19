@@ -22,7 +22,6 @@ void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Ve
 
         Particle p;
 
-        // 1. 位置微小抖动
         sf::Vector2f posOffset(randomFloat() * 5.f, randomFloat() * 5.f);
         p.position = pos + posOffset;
 
@@ -35,10 +34,8 @@ void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Ve
         float finalSpeed = baseSpeed + randomFloat() * speedVar;
         sf::Vector2f relativeVelocity = emitDir * finalSpeed;
 
-        // 4. 矢量叠加 (继承发射器的一部分速度，这里以100%继承为例)
         p.velocity = emitterVelocity + relativeVelocity;
 
-        // 5. 寿命方差
         p.maxLifetime = avgLifetime + randomFloat() * lifeVar;
         p.maxLifetime = std::max(0.1f, p.maxLifetime);
         p.lifetime = p.maxLifetime;
@@ -65,18 +62,11 @@ void ParticleSystem::update(float dt) {
     }
 }
 
-// 帧末运动学推进：位置是粒子唯一的运动学量（发射/寿命/剔除都在 update）。
 void ParticleSystem::updateKinematics(float dt) {
     for (auto& p : particles)
         p.position += p.velocity * dt;
 }
 
-// ============================================================
-// 共享柔光光晕贴图 — 径向软边圆盘 (方案 B)
-//   全进程共享一份，运行期用 sf::Image 生成一次。
-//   中心 alpha=1、边缘平滑衰减到 0 → 采样即得柔光 halo。
-//   不依赖 shader，无全屏 pass，开销只随实际可见粒子填充面积增长。
-// ============================================================
 namespace {
 constexpr int    kGlowTexSize = 64;
 // 光晕四边形半宽 = p.size(像素) × kGlowScale。贴图的 alpha 在 r=1（内切圆）处
@@ -135,12 +125,11 @@ const sf::Texture& glowTexture() {
 //   所以同规模下耗时差两个数量级。**批渲染（1 个 draw call）早就做到了，
 //   draw call 数从来不是这里的瓶颈，fill（光栅化面积）才是。**
 //
-// 现在的做法：
+// 实现：
 //   1) size 的语义就是「屏幕像素」（emit 处注释的原意），绘制时乘 px2world
 //      → 覆盖面积与 zoom 完全解耦，硬上界 = Σ(2·size·kGlowScale)² 像素
 //      （2000 粒子 × 最多 306px ≈ 0.32 屏 @1600×1200，与 zoom 无关）。
-//   2) 持久顶点缓冲（成员 m_quadBuf）：每帧 0 次分配/释放（旧代码每帧
-//      malloc/free ~240KB）。
+//   2) 持久顶点缓冲（成员 m_quadBuf）：每帧 0 次分配/释放。
 //      ★ 注意 sf::VertexArray 在 SFML 里【不走 VBO】：VertexArray::draw 会退化为
 //      RenderTarget::draw(const Vertex*, count, type, states) → 客户端顶点数组
 //      （glVertexPointer/glColorPointer/glTexCoordPointer + glDrawArrays），顶点由
@@ -159,7 +148,6 @@ const sf::Texture& glowTexture() {
 void ParticleSystem::draw(sf::RenderTarget& target) const {
     if (particles.empty()) return;
 
-    // ── 屏幕像素 → 世界单位换算（用 viewport 实际像素宽，viewport 不满也对）──
     const sf::View&     view     = target.getView();
     const sf::Vector2f  viewSize = view.getSize();
     const sf::Vector2u  pix      = target.getSize();
@@ -170,7 +158,6 @@ void ParticleSystem::draw(sf::RenderTarget& target) const {
     const float px2world = viewSize.x / pxW;        // 1 像素 = 多少世界单位
     const float unitHalf = kGlowScale * px2world;   // size = 1 像素 对应的世界半宽
 
-    // ── 剔除矩形（世界坐标；view 不旋转，再加半个视野的余量以兼容将来旋转）──
     const sf::Vector2f vc = view.getCenter();
     const float margin = 0.5f * std::max(viewSize.x, viewSize.y);
     const float cullL = vc.x - viewSize.x * 0.5f - margin;
@@ -194,12 +181,10 @@ void ParticleSystem::draw(sf::RenderTarget& target) const {
 
         float x = p.position.x, y = p.position.y;
         float l = x - s, r = x + s, t = y - s, b = y + s;
-        // 剔除：加法混合下 α 太小不可见；整体在剔除矩形外则无贡献
         if (a < kMinAlpha ||
             x + s < cullL || x - s > cullR ||
             y + s < cullT || y - s > cullB) continue;
 
-        // 轴对齐采样共享圆盘贴图（光晕旋转不可见）
         glows[gi+0].position = {l, t}; glows[gi+0].texCoords = {0.f,   0.f};   glows[gi+0].color = col;
         glows[gi+1].position = {r, t}; glows[gi+1].texCoords = {uMax,  0.f};   glows[gi+1].color = col;
         glows[gi+2].position = {l, b}; glows[gi+2].texCoords = {0.f,   vMax};  glows[gi+2].color = col;

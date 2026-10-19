@@ -16,7 +16,6 @@
 //   模块甲片不计（模块壳只有位置）。"干质量"概念已退役。
 // ============================================================
 struct ShipMassModel {
-    // ── 结构质量属性（build 一次成型；不随损伤/燃料变化）──
     sf::Vector2f comLocal{0.f, 0.f};     // 结构质心相对原点偏移（本地坐标）
     float        I_dry = 0.f;            // 结构绕 comLocal 的转动惯量 (kg·m²)
 
@@ -58,13 +57,11 @@ struct ShipMassModel {
         return M;
     }
 
-    // 每帧：整包传入（结构质量 + 存活燃料权威量）→ 合成质心、绕质心惯量（只做刚体叠加）
     MassProperties evaluate(float structuralMass, float fuelMass, sf::Vector2f fuelCentroid,
                             float fuelInertiaAboutOwnCentroid) const {
         MassProperties out;
         const float M = structuralMass + fuelMass;
         if (M <= 1e-9f) return out;                  // 无质量：com 全零 / inertia 0
-        // 质心合成
         out.com = (structuralMass * comLocal + fuelMass * fuelCentroid) / M;
         // 平行轴合成（结构 + 燃料各视为一块刚体）
         const float d1x = comLocal.x     - out.com.x, d1y = comLocal.y     - out.com.y;

@@ -25,16 +25,12 @@ namespace Levels {
 
 class LevelDirector {
 public:
-    // 绑定关卡并清空运行状态（initWorld 时调用）。
-    // level 须比本对象活得久（关卡表是进程级 static，满足）。
     void reset(const LevelDef& level);
 
-    // 每帧推进。返回 true 表示【本帧刚刚结束】—— 之后恒 false，避免重复触发。
     bool update(const TelemetrySnapshot& snap);
 
     bool finished() const { return m_finished; }
 
-    // 当前显示中的步骤；全部完成或该关无步骤时返回 nullptr。
     const Condition* currentStep() const;
 
 private:

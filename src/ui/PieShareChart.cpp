@@ -57,7 +57,6 @@ void PieShareChart::drawPlot(sf::RenderWindow& window, const sf::FloatRect& inne
     }
 }
 
-// 刻度文字：份额恒以 % 为单位（值本身已是 0–100，故 numFormat(100,"%") 正好印出 "100%"）
 std::string PieShareChart::scaleLabelHi() const {
     return outputFormat::numFormat(m_hi, "%", outputFormat::Style::Prefix);
 }

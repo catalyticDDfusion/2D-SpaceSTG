@@ -29,9 +29,6 @@ float ExhaustImpingement::calcEnemySigma(const ShipEntity& enemy,
     return std::max(maxD, 10.f);
 }
 
-// ============================================================
-// update
-// ============================================================
 
 void ExhaustImpingement::update(const ShipEntity& player,
                                  const std::list<ShipEnemy>& enemies,
@@ -106,11 +103,7 @@ void ExhaustImpingement::update(const ShipEntity& player,
     }
 }
 
-// ============================================================
-// clear / draw
-// ============================================================
 
-// 渲染侧在 draw 之后调用；update() 开头也会清一次（双保险，防漏帧累积）
 void ExhaustImpingement::clear() {
     m_data.clear();
 }

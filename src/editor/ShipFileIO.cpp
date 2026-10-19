@@ -33,7 +33,6 @@ bool ShipFileIO::normalizeSaveName(const std::string& raw, std::string& out) {
         name.compare(name.size() - kExt.size(), kExt.size(), kExt) == 0)
         name.erase(name.size() - kExt.size());
 
-    // 拒绝空名 / 路径分隔符 / "." ".."（防止越出 data/ships 目录）
     if (name.empty() || name == "." ||
         name.find_first_of("/\\") != std::string::npos ||
         name.find("..") != std::string::npos)

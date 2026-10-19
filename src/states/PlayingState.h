@@ -41,15 +41,12 @@ public:
     void handleEvent(const sf::Event& event, sf::RenderWindow& window) override;
     void update(float deltaTime) override;
     void render(sf::RenderWindow& window) override;
-    // 本 tick 末尾的运动学推进（位姿唯一写点，晚于 render）—— 见 IGameState 时序说明
     void updateKinematics(float deltaTime) override;
     void onEnter() override;
     void onExit() override;
 
-    // 窗口由 Game 在 push 前注入（唯一需要外部接线的东西；状态间切换全走导航回调）
     void setWindow(sf::RenderWindow* w) { m_window = w; }
 
-    // 关卡：由 Game 在 push 前设置，onEnter → initWorld 按此查表生成
     void setLevelId(int id) { m_levelId = id; }
 
     // ── 导航回调（由 Game 接线，见 Game::buildMainMenu）──
@@ -73,24 +70,19 @@ private:
     // 世界视图 + UI 视图 + zoom + look-ahead 阻尼偏移的唯一持有者。见 world/Camera.h。
     Camera m_camera;
 
-    // ── 系统 ──
 
     PhysicsStep m_physics;
 
-    // ── 游戏世界 ──
 
     BattleWorld m_world;
     GameUI m_ui;
 
-    // ── Cmd 层 ──
     PlayerCmd m_playerCmd;
     EnemyCmd  m_enemyCmd;
 
-    // ── 舰队层（敌方）──
 
     FleetForce m_enemyFleets;
 
-    // ── 世界表现系统 ──
     BloomRenderer         m_bloom;
     ParticleSystem        m_particles;
     SimpleExhaustRenderer m_simpleExhaust;
@@ -107,7 +99,6 @@ private:
     TextRender            m_levelStepText;
     LevelEndPanel         m_endPanel;
 
-    // ── FPS 统计（20 帧环形缓冲区）──
     sf::Clock m_fpsClock;         // 真实帧时间（含渲染耗时）
     float m_dtRing[20] = {};
     float m_dtSum = 0.f;
@@ -120,25 +111,19 @@ private:
     // 左键被 UI 占用（消费按下→置真，抬起→清假；跨帧保持到松手）
     bool m_uiMouseCaptured = false;
 
-    // ── 玩家无敌（调试用，F1 即时切换；纯运行时，不存盘、不进舰船定义）──
-    //   生效点全在物理阶段：见 PhysicsStep::step 的 playerInvincible 参数说明。
     bool m_playerInvincible = false;
 
-    // ── 敌舰导航调试（F2 切换；每 0.5s 打印角速度/节流/coast；纯运行时）──
     bool  m_debugNav = false;
     float m_debugNavTimer = 0.f;
 
-    // ── 单步调试（F 冻结 + 逐 tick 步进，Enter 解冻；纯运行时，不存盘）──
 
     bool m_stepMode    = false;   // 已进入单步模式（世界停摆）
     bool m_stepPending = false;   // 本帧收到一次步进请求
     bool m_stepApply   = false;   // 本帧放行（update 算 → updateKinematics 读）
 
-    // ── 中键测试炮（甲弹对抗调试）──
     bool         m_testShot    = false;   // 本帧请求发射一枚测试弹
     sf::Vector2f m_testShotPos;           // 发射点（鼠标世界坐标，按下当帧换算）
 
-    // ── 内部方法 ──
     void initWorld();
     void spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
     void spawnEnemies(const Levels::LevelDef& level);  // 按关卡表逐条生成（空表 = 空场）

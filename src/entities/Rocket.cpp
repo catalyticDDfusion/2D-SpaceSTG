@@ -35,12 +35,10 @@ ThrustResult ApplyRocketThrust(Body& body, float dt, float throttle,
         thrustN = actualMdot * exhaustVelocity_mps;
     }
 
-    // 扣推进剂
     propellant_kg -= used;
     if (propellant_kg < 0.f) propellant_kg = 0.f;
     body.setFuelMass(propellant_kg);
 
-    // 施加力
     body.applyForce(dir * thrustN);
 
     res.thrustForce_N     = thrustN;
@@ -50,9 +48,6 @@ ThrustResult ApplyRocketThrust(Body& body, float dt, float throttle,
     return res;
 }
 
-// ============================================================
-// Rocket
-// ============================================================
 
 Rocket::Rocket(sf::Vector2f pos, sf::Vector2f vel,
                float dryMass_kg, const Config& cfg)

@@ -23,8 +23,6 @@ HudWindow::HudWindow(const sf::FloatRect& contentBase)
 
 // ── 几何 ──
 
-// 整框矩形：顶部固定（标题栏位置不变），底部随折叠动画上移。
-//   展开高 = 内容高 + 上下 pad + 标题栏高；折叠高 = 标题栏高。
 sf::FloatRect HudWindow::boxRect() const {
     const float openH = m_base.size.y + kPad * 2.f + HUD_TITLE_H;
     const float h = openH * (1.f - m_foldT) + HUD_TITLE_H * m_foldT;
@@ -55,7 +53,6 @@ sf::FloatRect HudWindow::lockRect() const {
         {HUD_LOCK_W, HUD_LOCK_H});
 }
 
-// ── 动画 ──
 
 void HudWindow::setCollapsed(bool collapsed) {
     m_collapsed = collapsed;
@@ -102,29 +99,24 @@ void HudWindow::snapToEdges(const sf::RenderWindow& window) {
     }
 }
 
-// ── 事件 ──
 
 bool HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     const sf::Vector2i mp = sf::Mouse::getPosition(window);
     const sf::Vector2f mouse(static_cast<float>(mp.x), static_cast<float>(mp.y));
 
-    // 内容区事件优先（仅展开态）：内容坐标 = 屏幕 − 拖动位移（同 render 的 view）；消费后不再拖拽。
     if (m_contentSink && m_foldT < 0.5f && m_contentSink(event, mouse - m_offset))
         return true;
 
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left) {
-            // 三角按钮 → 切换折叠（优先于拖动）
             if (arrowRect().contains(mouse)) {
                 m_collapsed = !m_collapsed;
                 return true;
             }
-            // 锁按钮 → 切换锁定/解锁
             if (lockRect().contains(mouse)) {
                 m_locked = !m_locked;
                 return true;
             }
-            // 未锁定时，框内其余处 → 拖动整块
             if (!m_locked && boxRect().contains(mouse)) {
                 m_dragging = true;
                 m_dragMouse = mouse;
@@ -149,9 +141,7 @@ bool HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
     return false;
 }
 
-// ── 渲染 ──
 
-// 锁图标：上方半圆环（锁环）+ 下方锁体。锁定 = 实心，解锁 = 只描边。
 void HudWindow::drawLock(sf::RenderWindow& window) const {
     const sf::FloatRect lr = lockRect();
     const sf::Color col = m_locked ? HUD_LOCK_ON : HUD_LOCK_OFF;
@@ -185,7 +175,6 @@ void HudWindow::drawLock(sf::RenderWindow& window) const {
 void HudWindow::render(sf::RenderWindow& window) {
     const sf::FloatRect box = boxRect();
 
-    // 半透明灰色方块（无边框）
     sf::RectangleShape bg(box.size);
     bg.setPosition(box.position);
     bg.setFillColor(HUD_BOX);
@@ -207,7 +196,6 @@ void HudWindow::render(sf::RenderWindow& window) {
         window.setView(saved);
     }
 
-    // ── 标题栏：发丝下划线 + 标题 + 右侧 chevron 折叠按钮 ──
     const sf::FloatRect tb = titleBarRect();
     m_titleText.setText(m_title);
     m_titleText.setLeftCentered(
@@ -236,6 +224,5 @@ void HudWindow::render(sf::RenderWindow& window) {
     }
     window.draw(chevron);
 
-    // 锁定按钮（折叠三角左侧）
     drawLock(window);
 }

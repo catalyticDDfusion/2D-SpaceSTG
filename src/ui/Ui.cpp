@@ -49,17 +49,14 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     m_share.addSeries([](const TelemetrySnapshot& s) { return s.fusionPowerDHe3_W; },
                       Palette::CHART_D3HE, "D3He", "%");
 
-    // 聚变功率：值/单位传【基单位】W（numFormat 自带 SI 前缀）
     m_fusionPower.addSeries(
         [](const TelemetrySnapshot& s) { return s.fusionPower_MW * 1e6f; },
         CommonLayout::playerBlueAlpha(255), "PFUS", "W");
 
-    // 压强：值/单位都传【基单位】（numFormat 自带 SI 前缀）
     m_pressure.addSeries(
         [](const TelemetrySnapshot& s) { return s.reactorPressure_MPa * 1e6f; },
         CommonLayout::playerBlueAlpha(255), "PRES", "Pa");
 
-    // 氘流率 / 温度：反应堆栏位改用折线（原来分别是对数条 / 线性滑条）
     m_deutFlowChart.addSeries(
         [](const TelemetrySnapshot& s) { return s.deutFlow_kgs; },
         CommonLayout::playerBlueAlpha(255), "fDEUT", "kg/s");
@@ -82,8 +79,6 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     m_numLabel.setCharacterSize(24);
     m_numValue.setCharacterSize(24);
 
-    // ── 平衡温度拖动条（反应堆栏位底部，唯一可拖动的条）──
-    //   拖动只更新本地设定值并置脏；由 GameUI 取走转成命令（见 takeEquilTempRequest）。
     m_equilTemp.setDraggable(true);
     m_equilTemp.setOnChange([this](float keV) {
         m_equilTempVal   = keV;
@@ -99,7 +94,6 @@ bool ReactorKinematicsPanel::takeEquilTempRequest(float& keV) {
 }
 
 void ReactorKinematicsPanel::bind(const TelemetrySnapshot& snap) {
-    // 图表每帧 bind（采样节拍在基类）—— 不因未显示而漏采历史
     m_share.bind(snap);
     m_fusionPower.bind(snap);
     m_pressure.bind(snap);
@@ -140,7 +134,6 @@ void ReactorKinematicsPanel::bind(const TelemetrySnapshot& snap) {
 }
 
 ReactorKinematicsPanel::Tab ReactorKinematicsPanel::tabAt(const sf::Vector2f& mouse) const {
-    // 栏位项【横排】在顶部：Reactor 在左、Kinematics 在其右
     for (int i = 0; i < 2; ++i) {
         const float x = m_tabX + static_cast<float>(i) * (RKP_TAB_W + RKP_TAB_GAP_X);
         if (sf::FloatRect({x, m_topY}, {RKP_TAB_W, RKP_TAB_H}).contains(mouse))
@@ -150,8 +143,6 @@ ReactorKinematicsPanel::Tab ReactorKinematicsPanel::tabAt(const sf::Vector2f& mo
 }
 
 bool ReactorKinematicsPanel::handleContentEvent(const sf::Event& event, sf::Vector2f mouse) {
-    // 拖动条优先：命中就消费掉 —— 既不会误触栏位切换，也不会被窗口整体拖拽抢走。
-    //（mouse 为内容坐标，与滑条 setPosition 同一坐标系；仅展开态才有这条）
     if (m_expanded == Tab::Reactor && m_equilTemp.handleEvent(event, mouse)) return true;
 
     const Tab hit = tabAt(mouse);
@@ -230,7 +221,6 @@ float ReactorKinematicsPanel::contentHeight() const {
 }
 
 void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
-    // 栏位项（顶部横排）—— 先画，内容自其下方开始
     drawTab(window, Tab::Reactor, 0);
     drawTab(window, Tab::Kinematics, 1);
 
@@ -241,14 +231,12 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
 
     if (full == Tab::Reactor || preview == Tab::Reactor) {
         y += RKP_FIRST_DY_REACTOR;   // 反应堆首行偏移（独立）
-        // 悬浮预览 = 比例 + 聚变功率（上下两张）；展开 = 再追压强/氘流率/温度/放能率
         m_share.setPosition(cx, y);
         m_share.render(window);
         y += m_share.contentHeight() + RKP_CHART_GAP;   // 图 → 图：小间隙
         m_fusionPower.setPosition(cx, y);
         m_fusionPower.render(window);
         if (full == Tab::Reactor) {
-            // 展开才有的四张图：压强 / 氘流率 / 温度 / 聚变放能率（图→图统一小间隙）
             y += m_fusionPower.contentHeight() + RKP_CHART_GAP;
             m_pressure.setPosition(cx, y);
             m_pressure.render(window);
@@ -262,14 +250,12 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
             m_fusionRate.setPosition(cx, y);
             m_fusionRate.render(window);
 
-            // 平衡温度拖动条：滑条标签浮在条上方 ⇒ 图→条行另留间隔
             y += m_fusionRate.contentHeight() + RKP_CHART_ROW_GAP;
             m_equilTemp.setPosition(sf::Vector2f(cx, y));
             m_equilTemp.render(window, m_equilTempVal);
         }
     } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
         y += RKP_FIRST_DY_KINEM;   // 运动学首行偏移（独立）
-        // 悬浮预览 = 仅剩余水；展开 = 全部参数 + 时间/Δv 两行纯数字
         m_h2o.setPosition(sf::Vector2f(cx, y));
         m_h2o.render(window, m_h2oVal, 0.f, m_h2oKg, "kg");
         y += LEFT_READOUT_DY;
@@ -302,9 +288,6 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
     }
 }
 
-// ============================================================
-// GameUI
-// ============================================================
 
 GameUI::GameUI()
     : m_pwrSlider(25.f, 400.f, 100.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "PWR", "400%", "25%",
@@ -322,7 +305,6 @@ GameUI::GameUI()
     auto tabPanel = std::make_unique<ReactorKinematicsPanel>(RKP_TAB_X, RKP_TOP_Y);
     m_tabPanelObs = tabPanel.get();   // 观察指针：对象随后归 Panel 所有
     m_reactorKinWin->panel().instruments().push_back(std::move(tabPanel));
-    // 栏位悬浮/点击靠窗口内容事件转发（HudWindow 不收 CommandQueue；栏位是纯内部状态）
     m_reactorKinWin->setContentEventSink(
         [this](const sf::Event& e, sf::Vector2f p) {
             return m_tabPanelObs && m_tabPanelObs->handleContentEvent(e, p);
@@ -338,7 +320,6 @@ GameUI::GameUI()
 }
 
 void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
-    // 先推进折叠动画，再绑定数据（折叠态不影响数据采集）
     m_reactorKinWin->update(deltaTime);
 
     m_reactorKinWin->panel().bind(snap);
@@ -355,7 +336,6 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     m_telegraphVisible = (mode && !reactorUp) ||
         (m_tabPanelObs && (m_tabPanelObs->reactorOpen() ||
                            m_tabPanelObs->reactorHovered()));
-    // 读当前档位 + 推进游标弹簧（隐藏时也保持同步，避免显示瞬间游标跳）
     m_reactorTelegraph->bind(snap);
     m_reactorTelegraph->update(deltaTime);
 }
@@ -435,7 +415,6 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
 
 void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
-    // 单位传 "%"：走 numFormat 显示成 "51.4%"（不传单位就是裸 %g 数字）
     m_pwrSlider.render(window, m_pwrVal, 0.f, m_pwrVal, "%");
     m_abSlider.render(window, m_abVal, 0.f, m_abVal, "%");
     if (m_telegraphVisible) m_reactorTelegraph->render(window);
@@ -459,7 +438,6 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
         static_cast<float>(m_winSize.x) - 48.f - fpsW, 30.f));
 }
 
-// 各窗口内容基区（未拖动时的包围盒）——窗口只负责把它框起来
 void GameUI::refreshWindowBases() {
     const float h = static_cast<float>(m_winSize.y);
 
@@ -486,7 +464,6 @@ bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     if (m_telegraphVisible && m_reactorTelegraph->handleEvent(event, window, m_cmdQueue))
         used = true;
 
-    // 弹种面板：点小条 → 点名选中；点模式按钮 → 三态循环（组号 = WeaponGroup）
     if (const auto pick = m_ammoSelect.handleEvent(event, window)) {
         used = true;
         if (pick->kind == AmmoSelectWidget::Pick::Kind::ModeButton) {
@@ -507,7 +484,6 @@ bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
 
     if (m_reactorKinWin->handleEvent(event, window)) used = true;
 
-    // 反应堆平衡温度拖动条：拖动产生的变更 → 转成一条命令
     if (m_tabPanelObs) {
         float keV = 0.f;
         if (m_tabPanelObs->takeEquilTempRequest(keV))

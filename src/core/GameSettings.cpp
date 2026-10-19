@@ -49,7 +49,6 @@ void GameSettings::load(const std::string& path) {
             try {
                 setCameraLookAheadStrength(std::stof(val));
             } catch (...) {
-                // 数值损坏 → 忽略该行，保持当前值
             }
         } else if (key == "music_enabled") {
             m_musicEnabled = (val == "1" || val == "true");
@@ -63,7 +62,6 @@ void GameSettings::load(const std::string& path) {
                                                      : WindowMode::Borderless;
             } catch (...) {}
         } else if (key.rfind("ui_color", 0) == 0) {
-            // ui_color<i>_<r|g|b>，i = 0..2
             if (key.size() >= 11) {
                 const int i = key[8] - '0';
                 const char ch = key[10];

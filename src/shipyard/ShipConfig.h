@@ -30,16 +30,11 @@ enum class ModuleRole {
     Rcs,         // 姿控喷口   → 抽储罐工质（见 RcsDef）
 };
 
-// ════════════════════════════════════════════════════════════
-// 子系统载荷定义
-// ════════════════════════════════════════════════════════════
 
 // ── 炮 ──
 struct GunDef {
     float cooldown_s   = 0.5f;
 
-    // ── 炮塔/炮管参数 ──
-    // 射界零点 = 炮台安装朝向（模块 rotation_deg），rotation=0 → 以船头为基准。
     float rotSpeed_dps        = 0.f;  // 旋转速度 (度/秒); 0 = 固定炮（只随船转,不主动追）
     float barrelLength_m      = 0.f;  // 炮管长度 (m) = 弹丸出膛的炮口偏移（视觉与出生点共用）
     float barrelRadius_m      = 0.f;  // 炮管半径/半宽 (m)
@@ -63,8 +58,6 @@ struct CiwsDef {
     AmmoType ammo;
     int capacity = 0;
 
-    // ── 炮塔/炮管参数（同主炮 GunDef）──
-    // 射界零点 = 炮台安装朝向（模块 rotation_deg）
     float rotSpeed_dps        = 0.f;  // 旋转速度 (度/秒); 0 = 固定炮
     float barrelLength_m      = 0.f;  // 炮管长度 (m)
     float barrelRadius_m      = 0.f;  // 炮管半径/半宽 (m)
@@ -72,22 +65,16 @@ struct CiwsDef {
     float firingArcEnd_deg    = 0.f;  // 射界终点 (相对炮台朝向, 度)
 };
 
-// ── 流体储罐 ──
-// 并排罐组上限：一个 [mount] 最多并排 4 个罐（0 个/5 个以上直接报错）
 inline constexpr int kTankRackMax = 4;
 
 struct TankDef {
     FluidType fluid          = FluidType::Deut;
     // ★ 派生量：capacity = TankCapacityKg(hw, hh, fluid) × voidFactor，由 ShipHardware::Build / 编辑器回写。
-    //   不参与文件读写（txt 里的 capacity 键已废弃）—— 避免"能填但不生效"。
+    //   不参与文件读写（txt 里的 capacity 键会被忽略；容量由几何推导）。
     float     capacity_kg    = 0.f;
     int       priority       = 0;       // 0=优先消耗, 1=常规, 2=应急
     float     reserveFraction = 0.1f;   // 应急保留 = capacity × reserveFraction
 
-    // ── 并排罐组（一个 [mount] = 一排 rack 个【独立】罐）──
-    //   rack  = 并排个数（实例参数：写在舰船 txt 的 [mount] 里，1 = 现在的单罐）
-    //   装配期由 ShipHardware::ExpandRackModules 展开成 rack 个独立罐模块
-    //   （各自 moduleId/甲片/Tank → 独立存液、独立被打爆）；整排中心 = 该 mount 的 cx,cy。
     int   rack       = 1;
     // ★ 派生量：虚空容积系数 = RackVoidFactor(rack)，不落盘（同 capacity_kg 口径）。
     //   同一个外廓里塞 N 个罐，罐间/角落的"虚空"在 2D 排布里算不进去，用它补偿。
@@ -101,7 +88,7 @@ struct EngineDef {
 
     // Fusion（PropulsionSystem::init 消费）
     // ★ 派生量：reactorVolume_m3 = ReactorVolumeM3(hw)，由 ShipHardware::Build / 编辑器回写。
-    //   不参与文件读写（txt 里的 reactorVolume 键已废弃）—— 避免"能填但不生效"。
+    //   不参与文件读写（txt 里的 reactorVolume 键会被忽略；容积由几何推导）。
     float reactorVolume_m3  = 0.f;
     float expansionRatio    = 0.f;
 
@@ -109,7 +96,6 @@ struct EngineDef {
     float maxThrust_N         = 0.f;
     float exhaustVelocity_mps = 0.f;
 
-    // ── 主发矢量（喷口偏转）──
     float gimbalRate_dps  = 60.f;   // 偏转速率上限 (°/s)
     float gimbalLimit_deg = 30.f;   // 偏转半角上限 (°)，喷流可偏 ±该值
 };
@@ -148,9 +134,6 @@ inline int RcsNozzleAngles_deg(int count, float out[3]) {
 struct MagazineDef {
     bool canBeamRiding = false;   // 弹架支持驾束核弹（V 键意图）
 
-    // ── 候选弹种（模块定义的固有属性）──
-    // 挂载时实例只能从这份清单里选弹种（编辑器下拉的数据源，杜绝手打 id 出错）。
-    // 指针驻留模块定义文档 / 注册表池（进程级存活）。
     std::vector<const char*> candidates;
 
     // 弹架槽：引用一个全局弹种 id，装 count 枚
@@ -223,44 +206,32 @@ struct ShipConfig {
     enum class BaseClass { Body, Rocket };
     BaseClass baseClass = BaseClass::Rocket;
 
-    // ── 运动参数 ──
-    // 质量/质心/转动惯量 = ShipMassModel（装甲+结构残余）+ 存活燃料聚合；"干质量"已退役。
-    // 本字段只存"未建模的结构残余"(手填, 当前 0)，作为质量模型的加性旋钮。
     float structureMass_kg   = 0.f;
     float maxAngularVel_dps  = 240.f;
     float angularAccel_dps2  = 360.f;   // 名义角加速度上限(仅作 clamp)；真能拿到的是 可用力矩/I
     // 动量轮扭矩上限 (N·m)。0 → 用调用方给的阵营默认（ShipPlayer 1e8 / ShipEnemy 5e6）。
     float reactionWheelTorque_Nm = 0.f;
 
-    // ── 反射层开关（整船：REF_on/REF_off；对所有船壳层生效 → 装甲热辐射 99% 减免）──
     bool isReflective = false;
 
-    // ── 船壳层（纯几何）──
     std::vector<HullLayerDef> layers;
 
-    // ── 设备模块（几何 + 角色 + 载荷，唯一事实源）──
     std::vector<ShipModule> modules;
 
-    // ── 火控 / 交战规则 ──
     CombatDef combat;
 
-    // ── 操控手感 ──
     ControlDef control;
 
-    // ── 乘员 ──
     bool  hasCrew = false;
     float crewHP  = 100.f;
 
-    // ── 传感器 / 电子战（未来）──
     bool  canTrackTarget = false;
     float radarRange_m   = 0.f;
     bool  hasECM   = false;
     bool  hasDecoy = false;
 
-    // ── 特殊 ──
     bool canRepair = false;
 
-    // ── 能力标签（覆盖自动推导）──
     bool forceNoRadar = false;
     bool forceNoECM   = false;
 };

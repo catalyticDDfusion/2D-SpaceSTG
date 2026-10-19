@@ -29,9 +29,6 @@ InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     return in;
 }
 
-// ============================================================
-// PlayerCmd::build
-// ============================================================
 
 ShipCommand PlayerCmd::build(const InputSnapshot& in,
                               const std::vector<UICommand>& uiCommands) {
@@ -48,14 +45,10 @@ ShipCommand PlayerCmd::build(const InputSnapshot& in,
     return cmd;
 }
 
-// ============================================================
-// 推进
-// ============================================================
 
 void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canThrust) return;
 
-    // 油门目标 (Z/X 递增/递减) — 区间来自 ShipConfig::control
     if (in.z) {
         m_throttleTarget += 1.f * in.dt;
         if (m_throttleTarget > m_control.throttleMax) m_throttleTarget = m_control.throttleMax;
@@ -65,7 +58,6 @@ void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
         if (m_throttleTarget < m_control.throttleMin) m_throttleTarget = m_control.throttleMin;
     }
 
-    // 加力目标 (LShift/LCtrl 递增/递减)
     if (m_defaultCaps.canAfterburner) {
         if (in.lShift) {
             m_afterburnerTarget += 1.f * in.dt;
@@ -77,7 +69,6 @@ void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
         }
     }
 
-    // W 键 → 推力启用
     if (in.w) {
         cmd.thrustRequest = 1.0f;
     } else {
@@ -90,12 +81,8 @@ void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
     cmd.shiftHeld         = in.lShift;
 }
 
-// ============================================================
-// 旋转
-// ============================================================
 
 void PlayerCmd::buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in) {
-    // Q/E → 旋转
     if (in.q) {
         cmd.turnRequest = -1.0f;
     } else if (in.e) {
@@ -108,29 +95,19 @@ void PlayerCmd::buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in) {
     // ★ 主炮瞄准(gun.aimPos=鼠标世界点)不在此填: PlayingState 每帧覆盖(见其装配段)。
 }
 
-// ============================================================
-// 主炮
-// ============================================================
 
 void PlayerCmd::buildGunCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canFireGun) return;
 
-    // 只表达"扣扳机"；瞄准(火控开 + mode0 + aimPos=鼠标世界点)由 PlayingState 每帧填，
-    // 因需视口把像素坐标换世界坐标。避免把屏幕像素误当世界坐标 → 炮管跟踪偏移。
     cmd.gun.fire = in.mouseLeft;
 }
 
-// ============================================================
-// 导弹
-// ============================================================
 
 void PlayerCmd::buildMissileCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canLaunchMissile) return;
 
-    // C 键 — 边沿触发 → 对舰导弹批次
     if (in.c && !m_cWasDown) {
         cmd.launchASM.active = true;
-        // target 和 count 由 ShipPlayer 从 FireControl 读取
     }
     m_cWasDown = in.c;
 }
@@ -138,10 +115,8 @@ void PlayerCmd::buildMissileCmd(ShipCommand& cmd, const InputSnapshot& in) {
 void PlayerCmd::buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canLaunchMissile) return;
 
-    // V 键 — 边沿触发 → 鼠标制导核弹（无实体目标，指向点由 FireControl 从鼠标每帧同步）
     if (in.v && !m_vWasDown) {
         cmd.launchNuke.active = true;
-        // aimPoint 由 ShipPlayer 从 FireControl 读取
     }
     m_vWasDown = in.v;
 }
@@ -149,16 +124,12 @@ void PlayerCmd::buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in) {
 void PlayerCmd::buildNukeDetonateCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canLaunchMissile) return;
 
-    // 空格 — 边沿触发 → 引爆己方驾束核弹（在当前位置空爆）
     if (in.space && !m_spaceWasDown) {
         cmd.detonateNuke.active = true;
     }
     m_spaceWasDown = in.space;
 }
 
-// ============================================================
-// UI 命令
-// ============================================================
 
 void PlayerCmd::consumeUICommands(ShipCommand& cmd,
                                    const std::vector<UICommand>& cmds) {

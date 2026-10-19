@@ -21,10 +21,6 @@ enum class UICommandType {
     InterceptorSelectAmmo, // 拦截弹选型点名：切到指定弹种（strParam = 弹种 id）
     SetWeaponMode,         // 武器组交战模式：intParam = WeaponGroup，intParam2 = EngageMode
     SetReactorEquilTemp,   // 反应堆平衡温度（可拖动条）：floatParam = 温度 (keV)
-    // 未来:
-    // RadarToggle,
-    // ECMToggle,
-    // MissileLock,
 };
 
 struct UICommand {
@@ -41,7 +37,6 @@ public:
     void push(UICommandType type, int ip = 0, float fp = 0.f, const char* sp = nullptr) {
         m_queue.push_back({type, ip, 0, fp, sp});
     }
-    // 二元整型载荷（武器组 + 模式）专用重载
     void push2(UICommandType type, int ip, int ip2) {
         m_queue.push_back({type, ip, ip2, 0.f, nullptr});
     }

@@ -22,11 +22,9 @@ public:
 
     bool isTransparent() const override { return true; }
 
-    // ---- 回调设置 ----
     void setOnContinue(std::function<void()> cb);
     void setOnBack(std::function<void()> cb);
 
-    // 要展示的关卡（= 选关页选中项）
     void setLevelId(int levelId) { m_page.setLevelId(levelId); }
 
     void setWindow(sf::RenderWindow* w) { m_window = w; }

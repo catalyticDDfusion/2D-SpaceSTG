@@ -28,15 +28,11 @@
 class Missile;
 
 struct ShipHardware {
-    // ── 武器模块（按装甲模块索引绑定）──
     std::vector<Gun>  guns;
     std::vector<Ciws> ciws;
 
-    // ── 导弹：通用发射管（role==Launcher，无任务/无弹架绑定）──
     std::vector<MissileLauncher> launchers;
 
-    // 导弹发射能力：任一发射管存活即可发（多管互为备份）⇒ 全毁才 false。
-    //   无发射管 → true（不判失能，与"没装导弹"分开）。
     bool missileLaunchCapable() const {
         if (launchers.empty()) return true;
         for (const MissileLauncher& l : launchers)
@@ -53,9 +49,6 @@ struct ShipHardware {
     };
     std::vector<MagazineSlot> magazines;
 
-    // ── 共享双优先级发射队列（每舰一份，所有管自取）──
-    //   interceptorQueue 高优先（拦截请求，管先拉）
-    //   asmQueue         低优先（对舰齐射 / 驾束核弹）
     std::deque<LaunchCommand> interceptorQueue;
     std::deque<LaunchCommand> asmQueue;
 
@@ -70,37 +63,28 @@ struct ShipHardware {
     std::vector<RcsSystem::Nozzle> rcsNozzles;
     bool hasRcs = false;
 
-    // ── 引擎（role==Engine，≤1）──
     EngineDef engine;
     bool hasEngine = false;
     int  engineModuleId = -1;
 
-    // ── 喷管锚点（role==Nozzle，均为【安装朝向】静态值；矢量偏转由 ShipEntity 读取时叠加）──
-    //    无 Nozzle 模块 → 实体回退船中心。装配期从模块几何推导。
     int nozzleModuleId = -1;
     sf::Vector2f nozzleTailLocal{0.f, 0.f};  // 尾缘中心 (装甲局部坐标)
     sf::Vector2f nozzleTailAxis{0.f, 1.f};   // 尾缘外法向单位 (装甲局部坐标)
     float        nozzleTailHalfWidth = 0.f;  // 尾缘半宽 (几何宽度/2)
     // 矢量摆动枢轴 = 顶边中点（喉部铰点，非几何中心）：喷管绕它摆、尾缘甩出去。
     sf::Vector2f nozzlePivotLocal{0.f, 0.f};
-    // ── 已安装能力 + 交战规则 ──
     ShipCapabilities installedCaps;
     CombatDef        combat;
 
-    // ════════════════════════════════════════════════════════
-    // 装配器：就地填充 out（不移动）
-    // ════════════════════════════════════════════════════════
     static void Build(ShipHardware& out, ArmorSystem& armor,
                       const ShipConfig& cfg, int ownerType);
 
     // ── 装甲分辨率（★ 生成时常数，不进配置文件；与 Build 里的 collisionHealth 同类）──
-    //   ★ 2026-09-26：不再按阵营分档 —— 玩家 / 敌舰 / 编辑器预览全部共用同一规格
+    //   ★ 全船统一规格：玩家 / 敌舰 / 编辑器预览共用同一套
     //   （每片甲 100 块：1 m 段 / 0.01 m 块）。
     static constexpr float kSegLen_m = 1.f;
     static constexpr float kBlockW_m = 0.01f;
 
-    // 装甲几何装配（层 + 段 + 模块）——Build 的前半段。
-    // 编辑器预览与 Build 共用（形状所见即所得；分辨率固定取 kSegLen_m / kBlockW_m）。
     static void BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg);
 
     // 储罐组展开后的下标映射：cfg 下标 mi → 展开区间 [start, start+count)（= 装甲模块 id 区间）。
@@ -112,10 +96,8 @@ struct ShipHardware {
     // ★ 喷焰近端半宽 = 【喷流方向那一端】的半宽：主发喷流朝 +y（取 false）、RCS 朝 −y（取 true）。
     static float ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY);
 
-    // 能力推导（静态：已安装模块）
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);
 
-    // 引擎模块查找（敌舰 Rocket 基类初始化用）
     static const EngineDef* FindEngine(const ShipConfig& cfg);
 
     // ── 查询 ──
@@ -141,7 +123,6 @@ struct ShipHardware {
     void selectAsmAmmo(const char* id);           // 反舰弹
     void selectInterceptorAmmo(const char* id);   // 拦截弹
 
-    // ── 武器组交战模式（UI 三态按钮；默认全部 Auto）──
     EngageMode weaponModes[kWeaponGroupCount] = {
         EngageMode::Auto, EngageMode::Auto, EngageMode::Auto, EngageMode::Auto };
     EngageMode modeOf(WeaponGroup g) const { return weaponModes[weaponGroupIndex(g)]; }
@@ -163,12 +144,10 @@ struct ShipHardware {
     void collectBarrels(std::vector<BarrelRenderInfo>& out,
                         sf::Vector2f hullFallback, float shipWorldAngle_deg) const;
 
-    // ── 发射管每帧驱动：各管自取双队列（先拦截后对舰）发射 ──
     void updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
                          std::list<Missile>& missiles);
 
 private:
-    // 选型点名（两任务共用实现）
     void selectAmmo(Mission mission, const char* id);
 
     // 手动选中的弹种 id（nullptr = 未点名）。指向注册表驻留字符串，进程级存活。

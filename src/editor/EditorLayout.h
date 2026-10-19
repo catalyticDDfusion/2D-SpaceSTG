@@ -13,7 +13,6 @@ inline constexpr const char* kModuleDir = "data/modules";  // 模块定义目录
 inline constexpr float kRowH        = 30.f;             // 文件列表行高
 inline constexpr float kPreviewLeft = 430.f;            // 预览区左边界（左侧留给左面板）
 
-// ── 左面板（护甲编辑器 + 模块编辑器共用）──
 inline constexpr float kPanelX    = 50.f;
 inline constexpr float kPanelW    = kPreviewLeft - kPanelX;   // 左面板宽度（命中/高亮矩形用）
 inline constexpr float kEditorTop = 118.f;    // 护甲内容起始 y（标题下方 + 提示行）

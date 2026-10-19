@@ -18,21 +18,16 @@ static constexpr float kAmbientTemp4     = kAmbientTemp * kAmbientTemp * kAmbien
 static constexpr float kStefanBoltzmann  = 5.67e-8f; // σ (W/(m²·K⁴))
 static constexpr float kEmissivity       = 1.0f;     // 黑体
 
-// ── 核爆气化冲量（X 射线烧蚀）──
 static constexpr float kNukeLambda_m = 0.02f;   // 硬 X 沉积层厚（半衰减距离，20 mm）
 // 气体→核爆超压途径的算力门：气体总冲 I_gas < 100 kN·s 时不累进
 //   nukeOverpressureAcc（跳过核爆超压计算）；甲片/船体份额（0.1/0.5）不受此门影响。
 static constexpr float kGasNukeOverpressureGate_NS = 100000.f;
 
-// ============================================================
-// 内部: 甲片物理参数初始化
-// ============================================================
 void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness) {
     p.material = mat;
     float dx = p.localB.x - p.localA.x, dy = p.localB.y - p.localA.y;
     p.length = std::sqrt(dx * dx + dy * dy);
 
-    // ── 甲块分配 (BlockInfo 默认构造: frontErosion=backErosion=0, destroyed=false) ──
     p.blockWidth_m = m_blockWidth;
     p.originalThickness_m = thickness;
     int blockCount = static_cast<int>(std::ceil(p.length / m_blockWidth));
@@ -40,17 +35,11 @@ void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness)
     p.blocks.resize(static_cast<size_t>(blockCount));
 }
 
-// ============================================================
-// 层管理
-// ============================================================
 int ArmorSystem::AddLayer(const Material* mat, float thickness) {
     m_layers.push_back({mat, thickness});
     return static_cast<int>(m_layers.size()) - 1;
 }
 
-// ============================================================
-// 外壳甲片
-// ============================================================
 void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     if (layerId < 0 || layerId >= static_cast<int>(m_layers.size())) return;
     const auto& layer = m_layers[layerId];
@@ -87,7 +76,6 @@ void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& section
     };
 
     for (const auto& s : sections) {
-        // 零高段 → 横向截面，不生成侧腿
         if (s.yEnd <= s.yStart) { addCap(s); continue; }
 
         // ★ 段数不配置：按段长向上取整推导（segments ≈ ceil(段纵向跨度 / 段长)，
@@ -106,9 +94,6 @@ void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& section
     }
 }
 
-// ============================================================
-// 模块管理
-// ============================================================
 int ArmorSystem::AddModule(const char* name, sf::Color color, bool canCookoff,
                            ModuleType type) {
     m_modules.push_back({name, color, type, ModuleHealth::HEALTHY, canCookoff});
@@ -229,14 +214,11 @@ void ArmorSystem::SetModulePlatePoints(int moduleId,
     m_aabbDirty = true;
 }
 
-// 模块摧毁统一入口: 置 DESTROYED + 触发 onModuleDisabled 回调。
-// 动能命中 (ArmorCollision) 与热剥蚀 (FlushFrameImpulse) 两条路径都走这里。
 void ArmorSystem::DestroyModule(int moduleId) {
     if (moduleId < 0 || moduleId >= static_cast<int>(m_modules.size())) return;
     auto& mod = m_modules[moduleId];
     if (mod.health == ModuleHealth::DESTROYED) return;
 
-    // cookoff 视觉暂移除, 待后续从 crater 物理通道重建
     mod.health = ModuleHealth::DESTROYED;
     if (onModuleDisabled)
         onModuleDisabled(moduleId);
@@ -276,9 +258,6 @@ sf::Vector2f ArmorSystem::GetModuleWorldCenter(int moduleId) const {
     return LocalToWorld(sum / static_cast<float>(count));
 }
 
-// ============================================================
-// 世界变换
-// ============================================================
 sf::Transform ArmorSystem::getTransform() const {
     if (m_xfDirty) {
         sf::Transform t;
@@ -328,9 +307,6 @@ sf::FloatRect ArmorSystem::GetAABB() const {
     return m_aabbCache;
 }
 
-// ============================================================
-// 船-船撞击塌板
-// ============================================================
 void ArmorSystem::CrumplePlate(int plateIdx) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
@@ -342,9 +318,6 @@ void ArmorSystem::CrumplePlate(int plateIdx) {
         DestroyModule(p.moduleId);
 }
 
-// ============================================================
-// 自适应射线数 (尾焰)
-// ============================================================
 int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const {
     sf::FloatRect aabb = GetAABB();
     sf::Vector2f c(aabb.position.x + aabb.size.x * 0.5f,
@@ -415,9 +388,6 @@ ArmorSystem::RayFan ArmorSystem::ComputeRayFan(sf::Vector2f worldOrigin) const {
     return f;
 }
 
-// ============================================================
-// 范围伤害
-// ============================================================
 void ArmorSystem::AccumulateDamage(int idx, float energy_J,
                                    sf::Vector2f worldIncomingDir) {
     if (idx < 0 || idx >= static_cast<int>(m_plates.size())) return;
@@ -442,7 +412,6 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J,
                                 - WorldToLocal(GetPosition());
     const bool toFront = (localDir.x * n.x + localDir.y * n.y) > 0.f;
 
-    // ── 热辐射单面剥蚀所有甲块：全部扣除量记在受照面上 ──
     float energyPerMeter = p.material->eFail * p.material->density * p.length * 1e6f;
     if (energyPerMeter > 0.f) {
         float removed = energy_J / energyPerMeter;
@@ -458,10 +427,6 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J,
     }
 }
 
-// ============================================================
-// 甲块侵蚀 — 孔（梯形核心+圆台套）/ 崩落（背面圆盘）
-// ============================================================
-// 命中点映射到甲片上的距离；失败返回 -1。
 static float hitDistance(const ArmorPlate& plate, sf::Vector2f localHitPoint) {
     sf::Vector2f segDir = plate.localB - plate.localA;
     float segLen2 = segDir.x * segDir.x + segDir.y * segDir.y;
@@ -508,7 +473,6 @@ static void applyHoleProfile(ArmorPlate& plate, float hitDist,
     }
 }
 
-// 崩落：背面圆盘（抛物线），同样取块两端较深的一侧
 static void applySpallProfile(ArmorPlate& plate, float hitDist,
                               float radius_m, float depth_m, bool toFront) {
     if (plate.blocks.empty()) return;
@@ -551,18 +515,15 @@ void ArmorSystem::ApplyImpact(int plateIdx,
     const float hitDist = hitDistance(plate, localHitPoint);
     if (hitDist < 0.f) return;
 
-    // ── 甲片法线 (+n = front 侧, 与渲染器带宽约定一致) ──
     sf::Vector2f n = plate.localB - plate.localA;
     n = sf::Vector2f(n.y, -n.x);
     float nLen = std::sqrt(n.x * n.x + n.y * n.y);
     if (nLen <= 1e-6f) return;
     n /= nLen;
 
-    // ── 世界来向 → 甲片局部方向 (平移在线性部分抵消, 只剩旋转) ──
     sf::Vector2f localDir = WorldToLocal(GetPosition() + worldIncomingDir)
                           - WorldToLocal(GetPosition());
 
-    // ── 入口面 = 弹丸来向一侧: 入口挖孔, 出口崩落 ──
     bool fromFront = (localDir.x * n.x + localDir.y * n.y) > 0.f;
 
     applyHoleProfile(plate, hitDist, holeRadius_m, sleeveOuterRadius_m,
@@ -580,7 +541,6 @@ bool ArmorSystem::IsPlateFatalToModule(int plateIdx) const {
 }
 
 void ArmorSystem::FlushFrameImpulse() {
-    // 检查是否有甲片在热剥蚀后死亡，触发模块失能
     for (int i = 0; i < static_cast<int>(m_plates.size()); ++i) {
         if (m_plates[i].moduleId >= 0 && IsPlateFatalToModule(i))
             OnPlateDestroyed(i);
@@ -725,18 +685,13 @@ void ArmorSystem::UpdateThermal(float dt) {
     }
 }
 
-// ============================================================
-// 渲染
-// ============================================================
 sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
     if (plate.IsDestroyed()) return sf::Color(0, 0, 0, 0);   // ★ 甲片整体摧毁(>75%块) → 透明 (alpha=0)
 
-    // ── 模块保底色 ──
     sf::Color base = sf::Color(200, 200, 200);
     if (plate.moduleId >= 0 && plate.moduleId < static_cast<int>(m_modules.size()))
         base = m_modules[plate.moduleId].color;
 
-    // ── 甲块损伤率着色 (blockRatio 0→1: 亮色→暗色) ──
     float blockRatio = plate.DestroyedRatio();
     float f = 1.0f - 0.65f * blockRatio;
 
@@ -757,7 +712,6 @@ sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
         c = sf::Color(200, 200, 200);
     }
 
-    // ── 黑体色叠加（强度 alpha = 温度/15 线性；色相 700K 起红 → 1800K 近白）──
     float a = std::clamp(plate.maxTemperature / 15.f, 0.f, 255.f) / 255.f;
     if (a > 0.f) {
         float ht  = std::clamp((plate.maxTemperature - 700.f) / 1100.f, 0.f, 1.f);
@@ -782,9 +736,6 @@ void ArmorSystem::Draw(sf::RenderWindow& window) const {
     }
 }
 
-// ============================================================
-// 状态
-// ============================================================
 void ArmorSystem::Reset() {
     for (auto& p : m_plates) {
         for (auto& b : p.blocks) {

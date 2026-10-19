@@ -13,9 +13,6 @@
 
 namespace HUDLayout {
 
-// ── 信息窗（HudWindow）背景透明度 ──
-// HUD 信息窗背景纯透明（0），只留文字/滑条/标题栏；
-// 车钟扇弧透明度已拆开独立控制，见 TelegraphLayout::TELEGRAPH_ARC_ALPHA。
 constexpr std::uint8_t HUD_WINDOW_ALPHA = 0;
 
 // ── 左上角：合并栏位面板（反应堆 / 运动学）：栏位项【横排顶部】，内容在其下方纵向堆叠 ──
@@ -47,7 +44,6 @@ inline const sf::Color RKP_TAB_IDLE_TEXT  = Palette::alpha(Palette::WHITE, Palet
 inline const sf::Color RKP_TAB_HOVER_TEXT = Palette::alpha(Palette::WHITE, Palette::A_EMPH);
 inline const sf::Color RKP_TAB_ACTIVE_TEXT = Palette::WHITE;
 
-// ── 横向血条尺寸（左上合并栏位面板的滑条用）──
 constexpr float SLIDER_BAR_W = 240.f;  // 血条宽
 constexpr float SLIDER_BAR_H = 16.f;   // 血条高
 
@@ -58,10 +54,8 @@ constexpr float VSLIDER_BAR_H   = 300.f;  // 竖条高
 constexpr float VSLIDER_COL_GAP = 88.f;   // 相邻竖条的列间距（须容下左侧文字列）
 constexpr float VSLIDER_BOTTOM_MARGIN = 40.f; // 竖条下缘距窗口下缘（也是整组底边）
 
-// ── 滑条颜色（统一在此改配色；alpha 走四阶，见 Palette::A_*）──
 inline const sf::Color SLIDER_BACKING = Palette::alpha(Palette::WHITE, Palette::A_SURFACE); // 衬底
 inline const sf::Color SLIDER_BAR     = Palette::alpha(Palette::WHITE, Palette::A_LABEL);   // 血条
-inline const sf::Color SLIDER_PENDING = Palette::WHITE; // 待发/目标条（接近不透明白）
 inline const sf::Color SLIDER_VALUE            = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 当前值文本
 inline const sf::Color SLIDER_LIMIT            = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // 上下限文本
 inline const sf::Color SLIDER_TICK_LINE        = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // LogBar 刻度线
@@ -69,11 +63,7 @@ inline const sf::Color SLIDER_TICK_TEXT        = Palette::alpha(Palette::WHITE, 
 inline const sf::Color SLIDER_LABEL  = Palette::WHITE; // 滑动条标签（构造时赋值，不动态改）
 inline const sf::Color LOGBAR_LABEL  = Palette::WHITE; // 对数条标签（构造时赋值，不动态改）
 
-// ── 右上角：反应堆车钟（布局/手感常量见 layout/TelegraphLayout.h）──
 
-// ── 可折叠信息窗（HudWindow）──
-// 每个可拖拽信息框顶部有一条无装饰标题栏（仅标题文字 + 右侧斜切三角按钮），
-// 点击三角平滑折叠/展开（折叠后只剩标题栏高度）。
 constexpr float HUD_WINDOW_PAD = 14.f;
 constexpr float HUD_SNAP_DISTANCE = 40.f;   // 拖动松手时距目标位置多近自动吸附
 constexpr float HUD_TITLE_H = 32.f;
@@ -95,30 +85,8 @@ inline const sf::Color HUD_ARROW       = Palette::alpha(Palette::WHITE, Palette:
 // 信息窗背景（alpha 由 HUD_WINDOW_ALPHA 统一控制，见本文件顶部）
 inline const sf::Color HUD_BOX = Palette::alpha(Palette::GRAY, HUD_WINDOW_ALPHA);
 
-// ── 菜单页按钮（主菜单/暂停共用）──
-constexpr float MENU_BTN_W = 280.f; // 按钮宽
-constexpr float MENU_BTN_H = 60.f;  // 按钮高
-constexpr float MENU_BTN_DY = 75.f; // 按钮垂直间距
-// 标题/按钮相对屏幕中心 (cx, cy) 的偏移
-constexpr float MENU_TITLE_DY = -300.f; // 主菜单标题（上方）
-constexpr float MENU_FIRST_DY = -90.f;  // 首个按钮
-
-// ── 字体大小 ──
-constexpr unsigned int FONT_SIZE_NORMAL = 24;
-constexpr unsigned int FONT_SIZE_LARGE = 48;
-constexpr unsigned int FONT_SIZE_TITLE = 64;
-
-// ── FPS 显示（右下角锚定，位置由 layoutForWindow 计算）──
-
-// ── 四角锚定边距（相对窗口边缘的像素偏移；UI 固定像素不随窗口缩放）──
-// 设计参照 1600×1200，各角元素从边缘反推：右下角 = (1600-1400, 1200-1040) 等。
-// layoutForWindow 用 winSize − 边距 得到实际锚定坐标，左上角元素保持绝对偏移。
-constexpr float FPS_BOTTOM_MARGIN = 50.f; // FPS 距窗口右缘 / 下缘（右下角）
-
-// ── 颜色 ──
 inline const sf::Color TEXT_NORMAL = Palette::WHITE;
 inline const sf::Color TEXT_DANGER = Palette::DANGER;
-inline const sf::Color TEXT_OK     = Palette::OK;
 
 } // namespace HUDLayout
 
@@ -140,7 +108,7 @@ inline const sf::Color TEXT_OK     = Palette::OK;
 //     导弹               = 三角（敌方黄 / 我方绿，同 enemyMissileAimBox / playerMissileBox）
 //     相对速度           = 无箭头线段（**与所属标记同色**）
 //   小地图空间有限 ⇒ 一律【实心】，不画空心轮廓（那需要线宽，更吃空间）。
-// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角。（比例尺已改为同心环，见下方常量）
+// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角。（比例尺 = 同心环，见下方常量）
 namespace MinimapLayout {
 
 // ────────────────────────────────────────────────────────────
@@ -160,7 +128,6 @@ constexpr float EDGE_PAD      =   8.f * MAP_SCALE;    // 贴边内缩，避免�
 constexpr float SHIP_DIA      =  11.f * MARKER_SCALE; // 舰船/自己/残骸 菱形对角线全长
 constexpr float MISSILE_SIZE  =   9.f * MARKER_SCALE; // 导弹 三角边长（略小于菱形 → 一眼可辨）
 constexpr float SEL_SCALE     =   2.f;                // 被锁定目标的标记放大倍数
-// ── 双击放大 / 自动量程（左键：单击切模式、双击放大）──
 constexpr float ZOOM_SCALE    =   2.f;                // 双击后小地图显示尺寸倍数
 constexpr float DBLCLICK_S    =   0.2f;               // 双击判定时标（秒）
 constexpr float AUTO_ZOOM_IN  =   1.05f;              // 自动量程：需变大时每帧乘
@@ -169,11 +136,11 @@ constexpr float MODE_LABEL_DY =  14.f;                // “自动/手动”文�
 // 小地图点选命中半径（px）：只对在役敌舰生效
 constexpr float PICK_R        =  26.f;
 
-// ★ 圆心（x / y）不再是常量：由紧随本命名空间之后的 BottomCenterLayout 按窗口尺寸算出。
+// ★ 圆心（x / y）不是常量：由紧随本命名空间之后的 BottomCenterLayout 按窗口尺寸算出。
 
 constexpr float BORDER_THICK = 2.f;     // 圆缘线宽（两个旋钮都不跟，见上）
 
-// ── 比例尺：等距同心环 + 最内环数值（2026-09-29）──
+// ── 比例尺：等距同心环 + 最内环数值 ──
 //   ① 环在【像素】上等距；② 间距对应一个【1-2-5-10 世界距离】的阶梯值，缩放时按阶梯【跳变】；
 //   ③ 步长取"能塞下的环数 ≤ SCALE_MAX_RINGS 的最细一档" ⇒ 环数尽量多、绝不超上限；
 //   ④ 只【最内环】标数值（numFormat(v,"m",Prefix)），方位固定 = 东偏南 SCALE_LABEL_DEG。
@@ -242,11 +209,9 @@ constexpr float SLIDER_GAP  = HUDLayout::VSLIDER_COL_GAP;      // 两竖条间�
 constexpr float MAP_GAP     = 28.f;                            // 小地图 ↔ 竖条组横向间隔
 constexpr float SLIDERS_W   = 2.f * HUDLayout::VSLIDER_BAR_W + SLIDER_GAP;  // 竖条组总宽
 
-// 锚点（小地图圆心）
 inline float mapCX(float winW) { return winW * MAP_CX_FRAC; }
 inline float mapCY(float winH) { return winH - BOTTOM - MinimapLayout::R; }
 
-// 由锚点反推：竖条组在小地图左侧
 inline float slidersLeft(float winW) {
     return mapCX(winW) - MinimapLayout::R - MAP_GAP - SLIDERS_W;
 }
@@ -277,7 +242,6 @@ constexpr float    GAP_X     = 30.f;   // 与小地图圆【右缘】的横向�
 constexpr float    ROW_H     = 36.f;   // 行高（须 ≥ FONT × 字形高比，否则叠行）
 constexpr float    LABEL_W   = 130.f;  // 标签列宽（值自标签右缘起，两端都左对齐）
 constexpr unsigned FONT      = 22;     // 字号（TextRender 默认 24）
-// ── 底部三角形（指示 + 点击切换展开/关闭；无动画）──
 constexpr float    HANDLE_H        = 28.f;    // 句柄带高（占最底部，行块在其上）
 constexpr float    HANDLE_TRI_W    = 16.f;    // 三角形底宽
 constexpr float    HANDLE_TRI_H    = 13.f;    // 三角形高
@@ -292,10 +256,8 @@ inline const char* const LABELS[ROW_COUNT] = {
     "接近速度", "水平速度", "最近点时间", "最近点距离",
 };
 
-// 配色：纸白（它就在小地图右边 ⇒ 视觉上属于同一块仪表盘）；值比标签亮
 inline const sf::Color LABEL(MinimapLayout::crtGreen(Palette::A_LABEL));
 inline const sf::Color VALUE(MinimapLayout::crtGreen(Palette::A_EMPH));
-// 行 2+ = 锁定敌舰（威胁信息 ⇒ 信号红）
 inline const sf::Color TARGET_LABEL(Palette::alpha(Palette::DANGER, Palette::A_LABEL));
 inline const sf::Color TARGET_VALUE(Palette::alpha(Palette::DANGER, Palette::A_EMPH));
 
@@ -319,7 +281,6 @@ constexpr float RIGHT_MARGIN  =  40.f;   // 面板右缘距窗口右缘
 constexpr float BOTTOM_MARGIN =  40.f;   // 面板下缘距窗口下缘
 constexpr float LOCAL_FIT     = 1.05f;   // 视图跨度 = 本地包围盒对角线 × 本裕量
 
-// ── 损坏模块列表：在预览面板【左侧】，底边与面板下缘对齐，逐行【向上】生长 ──
 constexpr float    LIST_W   = 300.f;  // 列表宽（右缘贴面板左缘 − LIST_GAP）
 constexpr float    LIST_GAP =  14.f;  // 列表右缘 ↔ 预览面板左缘的横向间距
 constexpr float    ROW_H    = 32.f;   // 行高（= FONT × 1.3）
@@ -333,7 +294,6 @@ constexpr unsigned FONT     = 20;     // 字号（TextRender 默认 24）
 // ★ 每条 = 裬底（半透明）+ 填充 = 余量/容量；头行另带"数目/总数"与"比例%"文字。
 namespace AmmoSelectLayout {
 
-// ── 两列并排（左 = 拦截弹 / 近防炮，右 = 主炮 / 反舰弹）；每列宽 = WIDTH ──
 constexpr float WIDTH         = 380.f;  // 【列】宽（= 大条宽）
 constexpr float COL_GAP       = 48.f;   // 两列之间的间距
 constexpr float LEFT_MARGIN   = HUDLayout::RKP_CONTENT_X;   // 左缘距窗口左缘 = 左上栏位面板内容左缘（两处对齐）
@@ -360,7 +320,6 @@ constexpr float GROUP_H_COLLAPSED = TITLE_H + BIG_H;
 constexpr float SMALL_SAFE_RATIO  = 1.f / 8.f;  // 滑动条相对 hitbox 右侧留出的安全余量比例
 constexpr float SMALL_MAX_W_RATIO = 1.f / 3.f;  // 【hitbox】宽度上限（占列宽的比例）
 
-// ── 模式按钮：贴在大条右侧；【无边框】，文字 = 状态色实色，背景 = 同色低 alpha ──
 constexpr float MODE_BTN_W    = 62.f;   // 按钮宽
 constexpr float MODE_BTN_H    = 28.f;   // 按钮高
 constexpr float MODE_BTN_GAP  = 10.f;   // 与大条之间的横向间隔
@@ -398,7 +357,6 @@ inline const sf::Color BAR_FILL_BIG = Palette::alpha(Palette::INSTRUMENT, Palett
 inline const sf::Color BAR_BACKING_DEAD = Palette::alpha(Palette::RED, Palette::A_SURFACE); // 条衬底（一档）
 inline const sf::Color DEAD_FG          = Palette::alpha(Palette::RED, Palette::A_TRACE);   // 条填充 + 全部文字（二档）
 
-// ── 数值变化高亮：ammo 变化后 FLASH_SECONDS 内，该【条填充 + 名字/数字文字】改用强调色 ──
 constexpr float        FLASH_SECONDS = 0.5f;
 inline const sf::Color FLASH_COLOR   = Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH);
 

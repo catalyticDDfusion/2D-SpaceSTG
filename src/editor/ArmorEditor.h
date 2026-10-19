@@ -19,7 +19,6 @@ enum class FieldKind : uint8_t {
     LayerMaterial,   // 层：材料（Steel/Tungsten/...）
     LayerThickness,  // 层：厚度 (m)
     SecYStart, SecYEnd, SecWStart, SecWEnd,  // 段：坐标 (m)
-    // 段数不编辑：BuildHull 按装配时注入的段长程序推导（已不是配置项）
 };
 struct FieldKey {
     int layer   = -1;
@@ -40,7 +39,6 @@ class ArmorEditor {
 public:
     ArmorEditor();
 
-    // 错误提示回调（会话注入：写到共享状态行）
     void setStatus(std::function<void(const std::string&)> cb);
 
     void clear();                                   // 清空全部行控件（Open 重新选船时）
@@ -74,7 +72,6 @@ private:
     bool m_needsPreview = false;
     float m_statusY = 0.f;
 
-    // ── 行控件 ──
     std::vector<RowInput> m_armorRows;      // 所有字段输入框（层字段 + 段字段）
     std::vector<Button>   m_delLayerBtns;   // 每层：删层
     std::vector<Button>   m_delSectionBtns; // 每段：删点

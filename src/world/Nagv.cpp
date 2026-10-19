@@ -10,14 +10,12 @@ sf::Vector2f chaseUnitVector(sf::Vector2f fromP, sf::Vector2f toP) {
     if (length != 0.f) return dir / length;
     return sf::Vector2f(0.f, 0.f);
 }
-// 朝世界坐标点飞行（无目标实体，持续加速）
 sf::Vector2f mouseChase(sf::Vector2f fromP, sf::Vector2f toP) {
     sf::Vector2f dir = toP - fromP;
     float length = std::sqrt(dir.x * dir.x + dir.y * dir.y);
     if (length != 0.f) return dir / length;
     return sf::Vector2f(0.f, 0.f);
 }
-//PN
 sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV) {
     sf::Vector2f dir = toP - fromP;
     float dist = std::sqrt(dir.x * dir.x + dir.y * dir.y);
@@ -37,15 +35,12 @@ sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f
 
     // 除以距离得到角速度
     sf::Vector2f angularVelocity = v_perp / std::max(dist, 0.1f);
-    // 返回
     return angularVelocity;
 }
-// 导弹ai
 sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float nagvProp) {
     sf::Vector2f pp = chaseUnitVector(fromP, toP);
     sf::Vector2f pn = propUnitVector(fromP, fromV, toP, toV);
 
-    // 限制比例系数在 0 到 inf 之间
     nagvProp = std::max(0.f, nagvProp);
 
     // 线性插值混合 PP 和 PN
@@ -59,7 +54,6 @@ sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP,
     return sf::Vector2f(0.f, 0.f);
 }
 
-// 预瞄狙击
 sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP, sf::Vector2f toV, float projV) {
     sf::Vector2f hitDx = predictiveInterceptVector(fromP, fromV, toP, toV, projV);
     float len = std::sqrt(hitDx.x * hitDx.x + hitDx.y * hitDx.y);
@@ -69,8 +63,6 @@ sf::Vector2f perpPropUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vect
     return sf::Vector2f(0.f, 0.f);
 }
 
-// 真实预测命中点 (世界坐标): 返回 fromP → 拦截点 的向量, 供炮塔瞄准真实目标。
-// 无正解（弹速不够/追不上）→ 返回 (0,0)。
 sf::Vector2f predictiveInterceptVector(sf::Vector2f fromP, sf::Vector2f fromV,
                                        sf::Vector2f toP, sf::Vector2f toV, float projV) {
     sf::Vector2f dx = toP - fromP;
@@ -103,16 +95,13 @@ sf::Vector2f predictiveInterceptVector(sf::Vector2f fromP, sf::Vector2f fromV,
         }
     }
 
-    // 如果无正解（即子弹速度不够或追不上），退回(0,0)
     if (t <= 0.f) {
         return sf::Vector2f(0.f, 0.f);
     }
 
-    // 根据预期相遇时间 t 计算修正后的瞄准向量 (真实拦截偏移)
     return dx + v0 * t;
 }
 
-// 真实预测命中点 (世界坐标)。失败 → (0,0)。
 sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
                                       sf::Vector2f toP, sf::Vector2f toV, float projV) {
     sf::Vector2f hitDx = predictiveInterceptVector(fromP, fromV, toP, toV, projV);
@@ -120,9 +109,6 @@ sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
     return fromP + hitDx;
 }
 
-// ============================================================
-// 新导航原语
-// ============================================================
 
 // 角度归一化到 (-180, 180]
 float wrapPiDeg(float deg) {

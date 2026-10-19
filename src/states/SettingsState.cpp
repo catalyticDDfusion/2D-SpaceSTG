@@ -70,7 +70,6 @@ SettingsState::SettingsState()
     m_winNote.setLetterSpacing(1.8f);
     m_winNote.setColor(UiTheme::paper(85));
 
-    // ── 幽灵按钮 ──
     m_backButton.setText("Back");
     m_backButton.setSize(sf::Vector2f(120.f, 40.f));
     m_backButton.setGhost(true);
@@ -105,7 +104,6 @@ SettingsState::SettingsState()
         refreshMusicUi();
     });
 
-    // ── 三条滑条：视野强度 / 音乐音量 / 音效音量 ──
     m_lookRow.id = 0;
     m_bgmRow.id = 1;
     m_sfxRow.id = 2;
@@ -132,9 +130,6 @@ void SettingsState::onEnter() {
 void SettingsState::onExit() {
 }
 
-// ============================================================
-// 数值 ↔ 滑条
-// ============================================================
 
 sf::FloatRect SettingsState::trackHit(const sf::RectangleShape& track) const {
     const sf::Vector2f p = track.getPosition();
@@ -164,7 +159,6 @@ void SettingsState::applySliderFromMouse(int which, float mouseX) {
     else            applyVolumeFromMouse(which - 1, mouseX);
 }
 
-// 同步开关文本与三条滑条的位置 / 数值
 void SettingsState::refreshLookUi() {
     const GameSettings& gs = GameSettings::getInstance();
     m_lookToggle.setText(gs.cameraLookAheadEnabled() ? "ON" : "OFF");
@@ -205,9 +199,6 @@ void SettingsState::refreshVolumeUi() {
     }
 }
 
-// ============================================================
-// 事件
-// ============================================================
 
 void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     if (event.is<sf::Event::Resized>()) {
@@ -215,7 +206,6 @@ void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window
         return;
     }
 
-    // Esc = Back（与 Back 按钮同一路径）
     if (event.is<sf::Event::KeyPressed>()) {
         const auto& key = event.getIf<sf::Event::KeyPressed>();
         if (key->code == sf::Keyboard::Key::Escape) {
@@ -260,14 +250,10 @@ void SettingsState::update(float deltaTime) {
     (void)deltaTime;
 }
 
-// ============================================================
-// 渲染
-// ============================================================
 
 void SettingsState::render(sf::RenderWindow& window) {
     window.setView(UiTheme::canvasView(window));
 
-    // 先把三条滑条同步到当前设置（拖动时已即时写过，这里只做兜底）
     refreshLookUi();
     refreshVolumeUi();
 
@@ -338,9 +324,6 @@ void SettingsState::render(sf::RenderWindow& window) {
     m_mouseCrosshair.drawAt(window, 1.f);
 }
 
-// ============================================================
-// 布局
-// ============================================================
 
 void SettingsState::layoutForWindow(const sf::RenderWindow& window) {
     const sf::Vector2f sz = UiTheme::canvasSize(window);

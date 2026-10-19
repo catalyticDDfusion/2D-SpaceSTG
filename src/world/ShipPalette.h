@@ -6,17 +6,14 @@
 // ============================================================
 // 所有舰船渲染颜色在此定义。ShipRenderer（主渲染）、ArmorSystem（线框）
 // 及编辑器共用。用户调整配色只改这里。
-// 当前色值 = 升级前的现有值，待用户指定新配色。
 // ============================================================
 
 namespace ShipPalette {
 
-    // ── 船体填充 ──
     inline constexpr sf::Color hullFill(14, 20, 28);           // 体积填充（近黑深钢蓝）
     inline constexpr sf::Color moduleFill(45, 50, 56);         // 模块填充（统一深灰：比舰船填充亮、明显暗于甲带）
     inline constexpr sf::Color moduleFallback(150, 150, 160);  // 模块甲带无定义色兜底
 
-    // ── 材料色（materialColor 表）──
     inline constexpr sf::Color steel(132, 141, 158);           // 冷钢蓝灰
     inline constexpr sf::Color tungsten(96, 100, 118);         // 深蓝灰
     inline constexpr sf::Color aluminum(186, 192, 204);        // 亮银
@@ -25,10 +22,8 @@ namespace ShipPalette {
     inline constexpr sf::Color uhmwpe(206, 208, 202);          // 浅米白
     inline constexpr sf::Color materialFallback(150, 150, 160);
 
-    // ── 高亮（编辑器选中层/模块）— ShipRenderer::highlightColor 唯一真源 ──
     inline constexpr sf::Color highlight(168, 226, 60);        // 黄绿
 
-    // ── 损伤 ──
     inline constexpr sf::Color burn(255, 80, 40);              // 烧灼红橙（shadeDamage 顶值）
 
     // ── 损伤示意图（ShipRenderStyle::DamageSchematic）专用：绿-黄-红 ──
@@ -40,7 +35,6 @@ namespace ShipPalette {
         sf::Color moduleOk, moduleDead;           // 模块填充 / 煰管
     };
     inline constexpr SchematicPalette damageSchematic{
-        // 2026-10 单色 UI：健康 = 纸白，受损 = 灰，摧毁 = 信号红（唯一的彩色）
         sf::Color(214, 217, 222),   // plateOk    健康：纸白
         sf::Color(128, 132, 139),   // plateMid   受损：中灰
         sf::Color(255,  90,  78),   // plateDead  摧毁：信号红

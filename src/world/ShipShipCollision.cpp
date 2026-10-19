@@ -40,7 +40,6 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
     };
     std::vector<Manifold> manifolds;
 
-    // ── Step 2: 对称检测对（O(n²) 无序对）──
     for (size_t i = 0; i < bodies.size(); ++i) {
         Body* A = bodies[i];
         ArmorSystem* aa = A->getArmorSystem();
@@ -55,10 +54,8 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
             const int tb = B->getCollisionType();
             if (ta == tb && ta != -1) continue;
 
-            // AABB 粗筛
             if (!aa->GetAABB().findIntersection(ab->GetAABB()).has_value()) continue;
 
-            // ── 逐对甲片求交，聚合接触点（只读，不塌板）──
             sf::Vector2f contactSum(0.f, 0.f);
             int nContacts = 0;
             Manifold mf;
@@ -107,7 +104,6 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
         }
     }
 
-    // ── Step 4: 对称冲量 + 塌板（Pass 2，只写，不删任何实体）──
     for (auto& mf : manifolds) {
         float jMag = (-mf.vn) * 4e5f;                 // ★ 简单版：J = relSpeed × 4e5（未来换严格公式）
         sf::Vector2f J = mf.normal * jMag;            // 正推 a、负推 b → 对称分离
@@ -132,5 +128,4 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
         }
     }
 
-    // Step 3（销毁）由调用方在本阶段末统一执行（entityCleanup::run，render 之前），不在此处 erase。
 }

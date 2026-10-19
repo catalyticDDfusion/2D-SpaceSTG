@@ -14,17 +14,11 @@ EnemyCmd::EnemyCmd() {
     m_tuning.vMax = 600.f;   // m/s；可调
 }
 
-// ============================================================
-// bindCapabilities
-// ============================================================
 
 void EnemyCmd::bindCapabilities(const ShipCapabilities& caps) {
     m_defaultCaps = caps;
 }
 
-// ============================================================
-// build
-// ============================================================
 
 ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
                             const Station& station,
@@ -41,14 +35,10 @@ ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
     return cmd;
 }
 
-// ============================================================
-// 移动：跟踪阵位 + 姿态仲裁（对敌 vs 机动）
-// ============================================================
 
 void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                                 const Station& station, sf::Vector2f playerPos,
                                 float dt, ShipAiState& aiState) {
-    // ── 1. 期望加速度：PD 追阵位（按本舰满油门加速度限幅）──
     sf::Vector2f aDes = guidanceAccel(self.position, self.velocity, station,
                                       self.maxAccel_mps2, m_tuning);
 
@@ -78,13 +68,11 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
     }
     const sf::Vector2f aForAtt = aiState.maneuvering ? aDes : sf::Vector2f(0.f, 0.f);
 
-    // ── 2. 姿态仲裁：机动时船头朝推力方向，否则对敌（指向玩家）──
     sf::Vector2f aimDir = playerPos - self.position;
     sf::Vector2f noseDir = arbitrateNoseDir(aimDir, aForAtt, m_tuning);
 
     cmd.aimDirection = self.position + noseDir;   // 船头目标（世界点）
 
-    // 调试方向（供可视化）：对敌瞄准方向 / 目标速度(推力)方向
     {
         float al = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
         aiState.dbgAimDir = (al > 1e-6f) ? sf::Vector2f(aimDir / al) : sf::Vector2f(1.f, 0.f);
@@ -92,7 +80,6 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
         aiState.dbgThrustDir = (tl > 1e-6f) ? sf::Vector2f(aForAtt / tl) : aiState.dbgAimDir;
     }
 
-    // ── 3. 节流：对准了才推进，量 = 需求/满油门 ──
     float rawThrottle = 0.f;
     float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
     if (self.maxAccel_mps2 > 1e-6f && aLen >= m_tuning.aDead) {
@@ -102,7 +89,6 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
             rawThrottle = std::clamp(aLen / self.maxAccel_mps2, 0.f, 1.f);
     }
 
-    // ── 4. 节流速率限幅（状态存于每舰 aiState，防多舰串扰）──
     float maxDelta = m_throttleRate * dt;
     float delta    = rawThrottle - aiState.currentThrottle;
     if (delta >  maxDelta) delta =  maxDelta;
@@ -113,15 +99,11 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
     cmd.throttleTarget = aiState.currentThrottle;
 }
 
-// ============================================================
-// 主炮
-// ============================================================
 
 void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                            sf::Vector2f playerPos, sf::Vector2f playerVel) {
     if (!m_defaultCaps.canFireGun) return;
 
-    // 目标追踪模态(mode1): 把"原始目标(坐标+速度)"交给执行层, 由各炮用本炮口+本炮弹速现算提前量。
     (void)self;
     cmd.gun.fireControl = true;
     cmd.gun.mode        = 1;
@@ -130,9 +112,6 @@ void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
     cmd.gun.fire        = true;
 }
 
-// ============================================================
-// 对舰导弹投送
-// ============================================================
 
 void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f selfVel,
                                sf::Vector2f playerPos, sf::Vector2f playerVel,
@@ -140,8 +119,6 @@ void EnemyCmd::buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vecto
     if (!m_defaultCaps.canLaunchMissile) return;
     if (!weaponsFree) return;   // 意图阶段未到（如突击前段/脱离段）→ 不发射
 
-    // ── 发射门控（两层）──
-    // ① 战术距离：贴到 m_launchRange_m 内才释放（距离外不计时并清零）
     const sf::Vector2f d = playerPos - selfPos;
     if (d.x * d.x + d.y * d.y > m_launchRange_m * m_launchRange_m) {
         aiState.asmBatchTimer = 0.f;

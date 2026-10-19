@@ -24,7 +24,6 @@ void Body::applyForce(sf::Vector2f force) {
 }
 
 void Body::applyForceAt(sf::Vector2f force, sf::Vector2f worldPoint) {
-    // 线运动：质心加速度 = F/M（position 即质心，与偏移无关）→ 直接按合力施力
     applyForce(force);
 
     // 力矩：τ = r × F，r = 作用点到质心(=position)的力臂
@@ -57,9 +56,6 @@ sf::Vector2f Body::hullOrigin() const {
                         position.y - m_comLocal.x * s - m_comLocal.y * c);
 }
 
-// ============================================================
-// 角运动
-// ============================================================
 
 // torque = 真力矩 (N·m)；angularAcc/angularVelocity 全以【度】存 ⇒ 必须 ×180/π（漏掉小 57.3 倍）。
 void Body::applyTorque(float torque) {
@@ -70,21 +66,14 @@ void Body::applyTorque(float torque) {
 
 void Body::setAngularMode(AngularMode mode) {
     angularMode = mode;
-    // 切换模式时清零相关累积量
     angularVelocity = 0.f;
     angularAcc = 0.f;
 }
 
-// ============================================================
-// 质量
-// ============================================================
 
 void Body::setFuelMass(float m) { fuelMass = (m < 0.f) ? 0.f : m; }
 float Body::getTotalMass() const { return dryMass + fuelMass; }
 
-// ============================================================
-// 运动学推进（每 tick 末唯一写点）
-// ============================================================
 
 void Body::commitStep(float deltaTime) {
     // 角运动积分 (Simulated 模式)
@@ -97,14 +86,10 @@ void Body::commitStep(float deltaTime) {
     velocity += acc * deltaTime;
     position += velocity * deltaTime;
 
-    // 清零累加器——本帧的力已被消费；下一次累积从零开始
     acc = {0.f, 0.f};
     angularAcc = 0.f;
 }
 
-// ============================================================
-// 查询
-// ============================================================
 
 sf::Vector2f Body::getPosition() const { return position; }
 sf::Vector2f Body::getVelocity() const { return velocity; }

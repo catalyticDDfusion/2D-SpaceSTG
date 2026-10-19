@@ -41,16 +41,13 @@ public:
         m_owner   = owner;
     }
 
-    // 每帧 render 前清空缓存
     void beginHitFrame() { m_hitCache.clear(); }
 
-    // render 循环中逐个喂入（screenPos = window.mapCoordsToPixel(enemy.pos)）
     void feedHitTarget(sf::Vector2f screenPos) {
         if (m_owner)
             m_hitCache.push_back({m_owner, screenPos});
     }
 
-    // 屏幕空间命中检测：遍历帧内缓存的全部目标，距离 < 30px 即命中
     Body* hitTest(sf::Vector2i screenPos) const;
 
     virtual void draw(sf::RenderTarget& target, float zoom,
@@ -63,7 +60,6 @@ public:
     void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 
-    // 锁定标记（在 draw 后调用，若此敌舰是锁定目标则绘制）
     void drawLockMarker(sf::RenderTarget& target, float zoom) const;
 };
 
@@ -72,8 +68,6 @@ public:
     // ★ 临时任务：每帧设目标前先喂处置状态（渲染侧查表得到），仅供配色。
     void setThreatMark(ThreatMark m) { m_threatMark = m; }
 
-    // 不叠色开关：置 true → 本框用「max 混合」绘制。配合离屏 RT（黄/青两组各走一次，
-    //   见 PlayingRenderer），使同色框重叠时不叠 alpha。
     void setNoStackBlend(bool on) { m_noStack = on; }
 
     // ★ 分组：组内成员(≥2 发)不再逐个画相对速度箭头 —— 箭头改由组框在组中心画一次。
@@ -96,7 +90,6 @@ private:
 // 数据由 PlayingRenderer 每帧从聚类结果喂入（setHalfSize + update）。
 class missileGroupBox : public AimBox {
 public:
-    // halfSize = 矩形半长宽（世界单位）
     void setHalfSize(sf::Vector2f halfSize) { m_halfSize = halfSize; }
 
     void draw(sf::RenderTarget& target, float zoom,
@@ -155,8 +148,6 @@ private:
 // ============================================================
 class levelTargetBox : public AimBox {
 public:
-    // 设定目标空域：center = 矩形中心（世界坐标），size = 长宽（全宽/全高，世界单位）。
-    // 不走 AimBox::update —— 它要 vel/owner，此处两者皆无意义。
     void setRegion(sf::Vector2f center, sf::Vector2f size);
 
     // 目标空域整体在屏外时退回 AimBox 家族通用的边缘标记（否则玩家完全看不到目标）。

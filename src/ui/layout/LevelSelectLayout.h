@@ -2,10 +2,9 @@
 #include <SFML/Graphics.hpp>
 
 // ============================================================
-// LevelSelectLayout — 关卡选择页布局（2026-10 单色重做）
+// LevelSelectLayout — 关卡选择页布局
 // ============================================================
 // 左侧 = 关卡索引列表（MenuList），右侧 = 任务档案卡。
-// 转盘常量已废弃（RadialMenuLayout.h 仍保留，供旧控件使用）。
 // ============================================================
 namespace LevelSelectLayout {
 
@@ -21,7 +20,6 @@ constexpr float LIST_Y_FRAC   = 0.345f;   // 列表首行中心 y
 constexpr float LIST_W         = 430.f;
 constexpr float ROW_H          = 62.f;
 
-// ── 右侧任务档案卡 ──
 constexpr float CARD_X_FRAC   = 0.52f;    // 卡片左缘 = 窗口宽 × 此值
 constexpr float CARD_RIGHT_MARGIN = 96.f; // 卡片右缘距窗口右缘
 constexpr float CARD_W_MAX    = 620.f;
@@ -34,7 +32,6 @@ constexpr unsigned CARD_BODY_SIZE  = 18;  // 简报正文
 constexpr unsigned CARD_INDEX_SIZE = 118; // 右上角大号关卡序号
 constexpr unsigned CARD_FOOT_SIZE  = 11;  // 底部操作提示
 
-// ── 底部提示 ──
 constexpr float HINT_DY = 46.f;
 
 } // namespace LevelSelectLayout

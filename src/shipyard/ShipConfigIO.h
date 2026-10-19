@@ -28,24 +28,18 @@ namespace ShipConfigIO {
         std::deque<std::string> strings;
     };
 
-    // 从 path 加载 → out（先填默认值再覆盖；未知字段/枚举报错带行号）。
     bool load(ShipDocument& out, const std::string& path, std::string* err = nullptr);
 
     // 把 cfg 序列化为 txt 写入 path（覆盖同名文件；写出 version = kFormatVersion）。
     // 只按 role 写出匹配的载荷节（payload-role 守恒），保证能被 load 重新读回。
     bool save(const ShipConfig& cfg, const std::string& path, std::string* err = nullptr);
 
-    // 当前文本格式版本（save 写出 / 模块定义文件头共用）
     int formatVersion();
 
-    // 写出单个模块块（[module] + role 匹配的载荷节）。
-    // 舰船 save 与模块定义文件（ModuleDefIO）共用，保证两种文件同源同格式。
     void writeModuleBlock(std::ostream& f, const ShipModule& m);
 
-    // 按 prefabId 在候选目录中查找 "<id>.txt"，找不到返回空串。
     std::string findShipFile(const char* prefabId);
 
-    // 材料名 → 指针（未知名返回 nullptr）。
     const Material* materialByName(const char* name);
 
 }  // namespace ShipConfigIO

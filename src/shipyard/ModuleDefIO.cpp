@@ -44,7 +44,6 @@ bool fillIdentity(ShipModule& m, ShipConfigIO::ShipDocument& doc,
         if (err) *err = "definition has no id: " + path;
         return false;
     }
-    // 显示名缺省 → 回落 id（name 可自由留空，UI 各处都按这个规则兜底）
     if (!m.geom.name || !*m.geom.name) m.geom.name = m.geom.id;
     return true;
 }
@@ -71,7 +70,6 @@ std::string readName(const std::string& path) {
 }
 
 bool save(const ShipModule& m, const std::string& path, std::string* err) {
-    // 只校验 id：id == 文件名 == 稳定引用键。name 是显示标签，允许为空。
     if (!m.geom.id || !*m.geom.id) {
         if (err) *err = "module has no id";
         return false;

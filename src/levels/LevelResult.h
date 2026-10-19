@@ -66,10 +66,8 @@ struct LevelResult {
     SideStats enemy;
 };
 
-// 从一艘船的装甲 + 硬件采一次。纯读，不写回任何东西。
 SideStats sampleSide(const ArmorSystem& armor, const ShipHardware& hw);
 
-// 把 src 累加进 acc（多艘敌舰 → 一方合计）。
 void accumulate(SideStats& acc, const SideStats& src);
 
 }  // namespace Levels

@@ -29,22 +29,19 @@ enum class ModuleType : uint8_t {
 //   （ArmorSystem::IsPlateFatalToModule；被命中路径 / CrumplePlate / FlushFrameImpulse 共用）。
 //   各类模块只是取不同的数（每类一个独立旋钮，便于单独调）：
 inline float FragileBreachThreshold()     { return 0.05f; }  // 反应堆(PowerGen)：等离子体系统, 破甲即失效
-inline float TankBreachThreshold()        { return 0.20f; }  // 储罐(PowerStorage)：破甲一成即泄漏
-// ★ 2026-09-26：储罐阈值 0.10 → 0.20（上面旧注释"一成"已作废，现为两成；旧注释保留不改）。
-//   喷管 NozzleBreachThreshold 仍是独立的 0.10，未受影响。
+inline float TankBreachThreshold()        { return 0.20f; }  // 储罐(PowerStorage)：破甲两成即泄漏
 inline float NozzleBreachThreshold()      { return 0.10f; }  // 喷管(Propulsion)：与储罐同档
 inline float SolidModuleBreachThreshold() { return 0.50f; }  // 实体结构模块：装甲被打掉一半才失效
 
-// ── 完好模块的后效吸收 (2026-09-26 用户定) ──
+// ── 完好模块的后效吸收 ──
 //   命中一个【尚未损毁】的模块甲片时，该模块的实体把后效吃掉这个比例：
 //     ① 弹丸本体不穿透（就地定格在中弹点，不再处理本帧更靠后的甲片）
 //     ② 向内飞的后效数量 ×(1 − 本值)：崩落 spall + 穿透后的后向 ejecta
 //   不削的：前向 ejecta（反弹回射击者）、模块甲片自身的 crater/spall 侵蚀
 //   （否则模块永远打不烂）；外壳层(moduleId<0) 与导弹装甲不受影响。
-//   单卷旋钮：1 = 全吸收，0 = 与旧行为一致。
+//   单卷旋钮：1 = 全吸收，0 = 不吸收。
 inline float IntactModuleAbsorbFrac() { return 0.8f; }
 
-// ── 模块脆弱度: 单甲片击穿比例超过此阈值 → 摧毁所属模块 ──
 inline float ModuleBreachThreshold(ModuleType type) {
     switch (type) {
         case ModuleType::PowerStorage:   // 储罐
@@ -87,7 +84,6 @@ struct BlockInfo {
     bool  destroyed = false;
     float temperature = 293.f;   // 块级温度 (K)
 
-    // 剩余厚度 = 原始板厚 − 两面累计扣除 (总厚度 − 两侧)
     float remaining_m(float originalThickness) const {
         return originalThickness - frontErosion_m - backErosion_m;
     }
@@ -103,7 +99,6 @@ struct ArmorPlate {
     int   moduleId    = -1;        // -1=外壳, >=0=模块
     float length      = 0.f;       // |localB - localA| 边长
 
-    // ── 甲块系统 ──
     std::vector<BlockInfo> blocks;          // 动态甲块数组
     float blockWidth_m      = 0.f;          // 甲块宽度 (m)
     float originalThickness_m = 0.f;        // 原始板厚 (m), 用于 crater 深度判断
@@ -111,12 +106,11 @@ struct ArmorPlate {
     // ★ 已毁块计数缓存（唯一真源仍是 blocks[i].destroyed）。
     //   IsDestroyed()/DestroyedRatio() 被放在「每射线 × 每甲片」与「每子弹 × 每甲片」
     //   的内层循环里（尾焰每帧可达 ~1000 射线 × ~200 甲片，B≈100）→ 若每次遍历
-    //   blocks 就是 O(P·B)，实测是卡顿的主导项。改为 O(1) 后同样算术、逐位等价。
+    //   blocks 就是 O(P·B)，实测是卡顿的主导项。O(1) 查表后同样算术、逐位等价。
     //   必须同步维护的 4 个写入点（全在 ArmorSystem.cpp）：
     //     CrumplePlate / AccumulateDamage / applyFaceProfile / Reset
     int destroyedBlocks = 0;
 
-    // ── 船-船碰撞韧性: 撞击命中减 1, ≤0 → 整板塌 (毁块 → 从碰撞/渲染移除)。Player=1, Enemy=10 ──
     int collisionHealth = 0;
 
     // ── 核爆气化冲量（X 射线烧蚀路径）：每 tick 累计器，结算后由
@@ -137,13 +131,10 @@ struct ArmorPlate {
         return static_cast<float>(destroyedBlocks) / static_cast<float>(blocks.size());
     }
 
-    // ── 甲片摧毁阈值 (>75% 块): 超过 → 整板 alpha=0 且不参与碰撞 ──
-    //   (与旧 `n > blocks*3/4` 逐位等价)
     bool IsDestroyed() const {
         return DestroyedRatio() > 0.75f;
     }
 
-    // 命中点 → 甲块索引（供块级温度/剥蚀定位）
     int GetBlockIndexAt(sf::Vector2f localPoint) const {
         if (blocks.empty()) return -1;
         sf::Vector2f segDir = localB - localA;
@@ -158,7 +149,6 @@ struct ArmorPlate {
         return idx;
     }
 
-    // ── 查询命中点处甲块当前剩余厚度 = 原始板厚 − 正/背面扣除 (来自 addon/new.cpp 的 getBlockThickness) ──
     float GetBlockThicknessAt(sf::Vector2f localPoint) const {
         if (blocks.empty()) return originalThickness_m;
         sf::Vector2f segDir = localB - localA;

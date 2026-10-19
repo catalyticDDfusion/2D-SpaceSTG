@@ -49,12 +49,10 @@ protected:
         std::size_t        count = 0;   // 已写入点数（≤ samples.size()）
     };
 
-    /// 环形缓冲里"最老一点"的下标：未写满时数据在 [0,count)，写满后最老点在 head
     static std::size_t firstIndex(const Series& s) {
         return (s.count < s.samples.size()) ? 0u : s.head;
     }
 
-    // ── 派生类实现 ──
     virtual void updateRange() = 0;                  // 重算本帧量程 m_lo/m_hi（有新采样点时调）
     virtual void drawPlot(sf::RenderWindow& window, const sf::FloatRect& inner) = 0;
     virtual std::string scaleLabelHi() const = 0;    // 右侧刻度上/下两行（走 numFormat）

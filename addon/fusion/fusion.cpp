@@ -63,9 +63,6 @@ inline double escapeChokedMassFlow(double A, double P, double T_K, double m_avg)
 }
 }
 
-// ============================================================
-// Reacter 类实现
-// ============================================================
 
 Reacter::Reacter(double volume)
     : T_keV(0), P(0), V(volume)
@@ -120,7 +117,6 @@ void Reacter::reacterTarget(double T_target, double P_target) {
 }
 
 void Reacter::reacterControl(double x) {
-    // 旧代码: Kp=1.5, Ki=3.0 固定
     (void)x;
 }
 
@@ -152,7 +148,7 @@ void Reacter::reacterCtrlTrigger(int mood) {
             // → 排热骤减 → 压强/温度过冲。
             // 从 STARTUP(闭口 a=b=0) 交接时也不能直接置 f_inj=1/a=a0 —— 那约是
             // 待机平衡的 43 倍, 交班帧会猛灌冷燃料+猛排(∝a), T 一帧掉好几 keV。
-            // 改为按待机平衡量级做"免扰种子": f_inj≈0.02, 并把温度积分预置成使
+            // 免扰交接种子按待机平衡量级取: f_inj≈0.02, 并把温度积分预置成使
             // PI 输出恰好等于该种子(不然零积分下 PI 会立刻把 f_inj 拉回 1)。
             if (mode != ReactorMode::STEADY) {
                 // 免扰交接种子: 平衡 f_inj 随目标压强近似 ∝ P² (聚变 ∝ n² ∝ P²)。
@@ -194,24 +190,15 @@ void Reacter::reacterSetNozzle(double exp_ratio, double water_kg_s) {
     water_injection = water_kg_s;
 }
 
-// ============================================================
-// 玩家目标设定
-// ============================================================
 void Reacter::reacterSetGoal(double T_goal, double P_goal) {
     goal_T = T_goal;
     goal_P = P_goal;
 }
 
-// ============================================================
-// 停堆
-// ============================================================
 void Reacter::reacterShutdown() {
     reacterCtrlTrigger(0);  // SHUTDOWN
 }
 
-// ============================================================
-// 目标查询
-// ============================================================
 double Reacter::reacterGetGoalT() const { return goal_T; }
 double Reacter::reacterGetGoalP() const { return goal_P; }
 
@@ -225,9 +212,6 @@ void Reacter::reacterForward(double dt) {
     double inv_sqrt_mp   = 1.0 / std::sqrt(mp_kg);
     double inv_sqrt_mn   = 1.0 / std::sqrt(mn_kg);
 
-    // ============================================================
-    // Step 1: 逃逸
-    // ============================================================
     double sum_f = nD * inv_sqrt_mD + nT * inv_sqrt_mT
                  + nHe3 * inv_sqrt_mHe3 + nHe4 * inv_sqrt_mHe4
                  + np * inv_sqrt_mp + nn * inv_sqrt_mn;
@@ -265,8 +249,8 @@ void Reacter::reacterForward(double dt) {
 
     // —— 逃逸途径 = 真实壅塞孔口 ——
     // 控制量(a_esc·b·V)给出的目标逃逸质量流, 反解成等效孔面积 A_vent,
-    // 再按真实孔口流率公式回算 mass_flow_esc。与旧实现数值一致(不改物理),
-    // 只是把“虚拟倍率 b”落成“有物理意义的孔面积”, 供后续把 b 直接当阀门开度。
+    // 再按真实孔口流率公式回算 mass_flow_esc。这样把“虚拟倍率 b”落成
+    // “有物理意义的孔面积”, 供后续把 b 直接当阀门开度。
     double mDot_target = a_total_esc * V;
     double fluxDenom   = kEscapeChoke * P * std::sqrt(kEscapeGamma * sum_w / (k_B * T_K));
     A_vent        = (fluxDenom > 0.0) ? mDot_target / fluxDenom : 0.0;
@@ -298,9 +282,6 @@ void Reacter::reacterForward(double dt) {
     double P_n_esc   = N_esc_n   * two_kT;
     P_esc = 2.0 * P_ion_esc + P_n_esc;
 
-    // ============================================================
-    // Step 2: 聚变反应
-    // ============================================================
 double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
         double sv_DT   = getSigmav(ReactionType::DT,   T_keV);
         double sv_DHe3 = getSigmav(ReactionType::DHe3, T_keV);
@@ -332,9 +313,6 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
     double N_inj = a * V / mD_kg;
     P_heat_fuel = N_inj * 3.0 * k_B * T_K;  // 仅诊断, 不参与能量平衡
 
-    // ============================================================
-    // Step 4: 更新温度
-    // ============================================================
     double N_total = V * (ne + nD + nT + nHe3 + nHe4 + np + nn);
     double E_old   = 1.5 * N_total * k_B * T_K;
     double deltaE  = (P_fus - P_esc) * dt;   // 只有聚变和逃逸影响总能
@@ -345,24 +323,16 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
     if (T_K_new < 0) T_K_new = 0;
     T_keV = T_K_new * k_B / keV_to_J;
 
-    // ============================================================
-    // Step 5: 更新电子密度和压强
-    // ============================================================
     ne = nD + nT + 2.0 * nHe3 + 2.0 * nHe4 + np;
     clip(ne);
     P = (ne + nD + nT + nHe3 + nHe4 + np + nn) * k_B * T_K_new;
 
-    // ============================================================
-    // Step 6: Setpoint filter + PI 控制 + 自动模式切换
-    // ============================================================
 
-    // --- 6a: Setpoint filter (平滑 goal → target, 所有非 SHUTDOWN 模式) ---
     if (mode != ReactorMode::SHUTDOWN) {
         target_T += (goal_T - target_T) * dt / tau_T_filter;
         target_P += (goal_P - target_P) * dt / tau_P_filter;
     }
 
-    // --- 6b: PI 控制 (T→f_inj, P→f_esc) — 仅稳态模式 ---
     if (mode == ReactorMode::STEADY) {
         // 误差: target − actual (T低→err正→减注入=少冷燃料=T升)
         double err_T = target_T - T_keV;
@@ -381,14 +351,13 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
         if (f_esc_tgt <= 1e-6 || f_esc_tgt >= 1e6)
             err_P_int -= err_P * dt;
 
-        // 安全限幅 (仅安全网, 正常工况远不触发)
         if (f_inj_tgt < 1e-6) f_inj_tgt = 1e-6;
         if (f_inj_tgt > 1e6)  f_inj_tgt = 1e6;
         if (f_esc_tgt < 1e-6) f_esc_tgt = 1e-6;
         if (f_esc_tgt > 1e6)  f_esc_tgt = 1e6;
 
         // 一阶平滑逼近（指数精确离散: 对任意子步长都稳定）
-        // ★ 旧写法 `f += (tgt-f)*dt/tau` 是显式欧拉: 60fps 下子步 sdt≈1.85ms > tau_inj=1ms
+        // ★ 显式欧拉 `f += (tgt-f)*dt/tau` 在 60fps 下子步 sdt≈1.85ms > tau_inj=1ms
         //   ⇒ dt/tau=1.85>1 ⇒ 过冲反向、f 正负抖动(a=mD·f 变负 → 氘流率在 0 附近抖)。
         constexpr double tau_inj = 0.001;  // 1 ms
         constexpr double tau_esc = 0.002;  // 2 ms

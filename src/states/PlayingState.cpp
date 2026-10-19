@@ -57,9 +57,6 @@ constexpr float kStepDt_s = 1.f / 96000.f;
 
 }  // namespace
 
-// ============================================================
-// 构造
-// ============================================================
 
 PlayingState::PlayingState() {
     m_levelStepText.setText("");        // 文字每帧由当前教学步骤填入，见 PlayingRenderer
@@ -80,14 +77,10 @@ void PlayingState::onExit() {
     destroyWorld();
 }
 
-// ============================================================
-// initWorld — 世界装配：绑定关卡 → 造玩家 → 造敌舰 → 对视图/UI 布局
-// ============================================================
 
 void PlayingState::initWorld() {
     destroyWorld();
 
-    // 新一局清空全局批次计数（防跨会话泄漏的计数压制拦截）
     FireControl::resetGlobalBatches();
 
     const Levels::LevelDef* level = Levels::findLevel(m_levelId);
@@ -103,8 +96,6 @@ void PlayingState::initWorld() {
     spawnPlayer(*level);
     spawnEnemies(*level);
 
-    // 舰队决策者：敌方统一下令（当前策略 = 开局随机模式 + 随机参数）。
-    // 每局重建以重新随机；FleetForce::clear() 不清决策者，故此处显式重设。
     m_enemyFleets.setCommander(std::make_unique<EnemyFleetCommander>());
 
     m_camera.reset(m_world.player->getPosition());
@@ -112,34 +103,25 @@ void PlayingState::initWorld() {
     rebuildUiView();
     if (m_window) m_ui.layoutForWindow(*m_window);
 
-    // 面板回调发生在 handleEvent 内、本状态必然存活，故可直接捕获 this。
     m_endPanel.setOnReturnToMenu([this]() {
         if (m_onQuitToMenu) m_onQuitToMenu();
     });
 }
 
-// ============================================================
-// spawnPlayer — 按关卡表的玩家条目造出玩家舰
-// ============================================================
 
 void PlayingState::spawnPlayer(const Levels::LevelDef& level) {
-    // 文档为成员持有 —— 理由见 loadShipDoc。加载失败也照常构造（用默认 cfg）。
     loadShipDoc(m_world.playerCfgDoc, level.player.shipFile);
     const ShipConfigIO::ShipDocument& playerDoc = m_world.playerCfgDoc;
 
     m_world.player = std::make_unique<ShipPlayer>(
         playerDoc.cfg, level.player.pos, level.player.vel);
 
-    // 构造后立刻设：装甲位姿与渲染枢轴都由 angle 推导
     m_world.player->setSpawnAngle(level.player.angleDeg);
 
     m_world.player->setBloom(&m_bloom);
-    // RCS 姿控尾焰走与敌舰/导弹同一条批量管线（主发尾焰仍由引擎内部的 JetExhaust 画）
     m_world.player->setExhaustRenderer(&m_simpleExhaust);
-    // 玩家尾焰(JetExhaust)的敌舰遮挡列表：地址由 PhysicsStep 每帧重建
     m_world.player->m_propulsion.setExhaustOccluders(&m_physics.exhaustOccluders());
 
-    // 核爆白屏的观察点（首帧就位；之后每帧由 update 跟随玩家）
     ScreenFlash::getInstance().setObserver(m_world.player->getPosition());
 
     // ★ 反应堆热启必须放在 ShipPlayer 构造【之后】：构造链里的
@@ -152,9 +134,6 @@ void PlayingState::spawnPlayer(const Levels::LevelDef& level) {
     m_playerCmd.setControl(playerDoc.cfg.control);
 }
 
-// ============================================================
-// spawnEnemies — 按关卡表的敌人条目造出编队（空表 = 空场）
-// ============================================================
 
 void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
     // 每条敌舰一份文档：不同 prefab 的字符串各归自己的 strings 池。
@@ -164,8 +143,6 @@ void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
     m_world.enemyCfgDocs.clear();
     m_world.enemyCfgDocs.resize(level.enemies.size());
 
-    // ── 舰队编组：关卡定义各舰队（id + 职能初值），成员由 spawn.fleetId 归属 ──
-    // 开局后成员固定；职能运行期可变（变更规则留接口）。
     m_enemyFleets.clear();
     for (const Levels::LevelFleet& lf : level.fleets)
         m_enemyFleets.addFleet(lf.id, lf.role);
@@ -178,11 +155,8 @@ void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
         m_world.enemies.emplace_back(doc.cfg, spawn.pos, spawn.vel);
         // ★ 必须在 ctor 之后再设：敌舰 ctor 末尾已 sync 过一次，不重设则不生效
         m_world.enemies.back().setSpawnAngle(spawn.angleDeg);
-        // 敌舰火控锁定玩家 —— ASM 投送的目标来源（triggerASM 要求 m_lockedShip）。
-        // 玩家死亡只变残骸不 erase，指针长期有效；玩家死后 triggerASM 由 isDead 自行拦下。
         m_world.enemies.back().fireControl().lockShip(m_world.player.get());
 
-        // 入编：本舰下标（enemies 列表只追加不删除，故整局稳定）
         if (spawn.fleetId >= 0) {
             const int enemyIndex = static_cast<int>(m_world.enemies.size()) - 1;
             if (Fleet* fleet = m_enemyFleets.findFleet(spawn.fleetId))
@@ -193,7 +167,6 @@ void PlayingState::spawnEnemies(const Levels::LevelDef& level) {
         }
     }
 
-    // 先绑首舰，保证首帧 update 的按舰重绑之前已有有效能力集。
     if (!m_world.enemies.empty())
         m_enemyCmd.bindCapabilities(m_world.enemies.front().getCapabilities());
 }
@@ -216,11 +189,6 @@ void PlayingState::destroyWorld() {
     SoundEffectPlayer::getInstance().stopAllEffect();
 }
 
-// ============================================================
-// rebuildUiView — 窗口尺寸变化：相机视图对齐 + 重置模糊 RT
-// ============================================================
-// 两个 view 的尺寸归 Camera 管，此处只转调；模糊 RT 归各渲染器自己，
-// 分辨率要跟着窗口走，故在这里重建。
 
 void PlayingState::rebuildUiView() {
     if (!m_window) return;
@@ -230,9 +198,6 @@ void PlayingState::rebuildUiView() {
     m_bloom.resetRT();
 }
 
-// ============================================================
-// 事件处理
-// ============================================================
 
 void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     // ★ 窗口拉伸必须【最先处理、且不受定格早退影响】：结算定格期间 update() 会早退，
@@ -243,7 +208,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         m_endPanel.layoutForWindow(window);
     }
 
-    // 结算定格：Esc / 面板 Return to Menu → 回主菜单；其余事件转发给结算面板
     if (m_level.frozen()) {
         if (event.is<sf::Event::KeyPressed>()) {
             const auto& key = event.getIf<sf::Event::KeyPressed>();
@@ -263,31 +227,25 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     //   而 m_thrustHandle 是玩家的成员，届时无法再访问。
     if (event.is<sf::Event::KeyPressed>()) {
         const auto& key = event.getIf<sf::Event::KeyPressed>();
-        // F1：玩家无敌即时开关（调试用，不存盘）
         if (key->code == sf::Keyboard::Key::F1) {
             m_playerInvincible = !m_playerInvincible;
             std::cout << "[Cheat] player invincible = "
                       << (m_playerInvincible ? "ON" : "OFF") << "\n";
         }
-        // T：时间加速 1→2→4→8→1（快进；物理按整数子步，稳定）
         if (key->code == sf::Keyboard::Key::T) {
             TimeScale::getInstance().cycle();
             std::cout << "[TimeScale] x" << TimeScale::getInstance().steps() << "\n";
         }
-        // F2：敌舰导航调试打印开关
         if (key->code == sf::Keyboard::Key::F2) {
             m_debugNav = !m_debugNav;
             std::cout << "[Nav] debug print " << (m_debugNav ? "ON" : "OFF") << "\n";
         }
-        // CapsLock：切换视野随动（屏幕 锁定/非锁定）——运行时覆盖，不改设置
         if (key->scancode == sf::Keyboard::Scancode::CapsLock) m_camera.toggleLookAhead();
-        // F：单步调试。首次按下 = 冻结世界；冻结中每按一次 = 前进一个完整 tick。
         if (key->code == sf::Keyboard::Key::F) {
             if (!m_stepMode) m_stepMode = true;
             else             m_stepPending = true;
             std::cout << "[Step] " << (m_stepPending ? "step" : "frozen") << "\n";
         }
-        // Enter：退出单步，恢复正常游戏
         if (key->code == sf::Keyboard::Key::Enter) {
             if (m_stepMode) std::cout << "[Step] resume\n";
             m_stepMode    = false;
@@ -309,12 +267,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_camera.zoomBy((mw->delta > 0) ? 0.9f : 1.1f);   // 限幅在 Camera 内
     }
 
-    // 左键抬起 → 解除 UI 占用
     if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
         if (mr->button == sf::Mouse::Button::Left) m_uiMouseCaptured = false;
     }
 
-    // UI 先于世界：切到 UI view 确保坐标映射正确；消费了左键按下 → 置占用
     {
         sf::View prevView = window.getView();
         window.setView(m_camera.uiView());
@@ -327,7 +283,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         }
     }
 
-    // 世界判定（低优先级）：UI 占用左键时跳过。命中缓存均由渲染器绘制时建立。
     if (!m_uiMouseCaptured) {
         if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
             // 右键选中敌舰：小地图圆内只查小地图标记，否则退回主视图命中（命中即锁定/解锁）
@@ -355,7 +310,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
                 m_testShot    = true;
                 m_testShotPos = m_window->mapPixelToCoords(mb->position, m_camera.worldView());
             }
-            // 左键：小地图圆内 / 读数区 → 消费（不开火）
             if (mb->button == sf::Mouse::Button::Left) {
                 const sf::Vector2i px(mb->position.x, mb->position.y);
                 if (m_renderer.minimapClick(px)) {
@@ -368,9 +322,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     }
 }
 
-// ============================================================
-// 更新
-// ============================================================
 
 void PlayingState::update(float deltaTime) {
     if (!m_world.player) return;
@@ -384,14 +335,8 @@ void PlayingState::update(float deltaTime) {
     if (!m_stepApply) return;
     if (m_stepMode) deltaTime = kStepDt_s;
 
-    // 核爆白屏的观察点 = 玩家位置（峰值在引爆瞬间取用）。
-    // 白幕的时间轴在 ScreenFlash 内部走墙上时钟，这里不推进 ——
-    // 所以暂停 / 结算定格时白幕也能正常散尽。
     ScreenFlash::getInstance().setObserver(m_world.player->getPosition());
 
-    // 曳光参考原点 = 玩家位姿（曳光是相机曝光效果，不是世界系划痕）：
-    //   第一轮同步（函数开头）— 让本帧物理阶段的 Kill 用上正确的 ref；
-    //   本帧新生成的投射物赶不上这一轮，由物理后那一轮补（见下方）。
     {
         const sf::Vector2f trailRef = m_world.player->getPosition();
         for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef);
@@ -408,7 +353,6 @@ void PlayingState::update(float deltaTime) {
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
-    // UI 占用中的左键不算扣扳机（PlayerCmd 无需感知 UI）
     input.mouseLeft = input.mouseLeft && !m_uiMouseCaptured;
 
     // 相机跟随。★ look-ahead 阻尼偏移每 tick 只在这里推进一次（本 tick 唯一一次）；
@@ -428,7 +372,6 @@ void PlayingState::update(float deltaTime) {
     // 2. PlayerCmd 生成 ShipCommand
     ShipCommand playerCmd = m_playerCmd.build(input, uiCmds);
 
-    // 鼠标制导核弹的驾束指向点
     m_world.player->fireControl().setNukeAim(m_mouseWorld);
 
     // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄)。
@@ -473,8 +416,6 @@ void PlayingState::update(float deltaTime) {
         }
     }
 
-    // 舰队层：① 职能变更（预留 seam）② 维护(剔除死亡/detach) ③ 决策者下令 → 阵位。
-    // 成员信息按 enemies 下标喂入（依赖写在签名上，舰队层不持实体）。
     {
         std::vector<FleetMemberInfo> members;
         members.reserve(m_world.enemies.size());
@@ -540,7 +481,6 @@ void PlayingState::update(float deltaTime) {
         }
     }
 
-    // 引擎限幅回读：将衰减后的 k 同步回 PlayerCmd
     m_playerCmd.syncAfterburner(m_world.player->cmdAfterburner());
 
     // 物理阶段（弹道 → 碰撞 → 制导 → 核弹 → 尾焰）。段内顺序即契约，见 world/PhysicsStep.h
@@ -562,8 +502,6 @@ void PlayingState::update(float deltaTime) {
         for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef);
     }
 
-    // ── FPS 统计（20 帧环形缓冲区）──
-    // 用真实帧时间（含渲染耗时）而非被 cap 的模拟 dt：低帧率不失真、首帧不除零
     {
         float realDt = m_fpsClock.restart().asSeconds();
         if (realDt > 0.5f) realDt = 0.5f;       // 暂停/失焦保护
@@ -576,31 +514,22 @@ void PlayingState::update(float deltaTime) {
         m_ui.setFPS(m_fps);
     }
 
-    // ── UI ──
     TelemetrySnapshot snap = m_world.player->snapshot();
     snap.lastFeedbacks = results;
-    // 判定器只吃快照，故存活敌舰数（残骸不计）在此补写。
-    // 已在上面跑完 entityCleanup::run —— 死亡的敌舰此处必已标 isDead。
     snap.aliveEnemies = 0;
     for (const ShipEnemy& e : m_world.enemies) {
         if (!e.isDead()) ++snap.aliveEnemies;
     }
-    // 死目标不会残留在这里：entityCleanup::run 已把锁定清成 nullptr
-    // （敌舰转残骸时同步解锁），故此处无需再判 isDead()。
     snap.hasLockTarget = (m_world.player->fireControl().lockedShip() != nullptr);
     m_ui.update(deltaTime, snap);
     m_snap = snap;   // 供 render 用（小地图圆缘角度盘）
 
-    // ── 关卡推进（并行双轨 + 结束判定 + 用时累计 + 余韵倒计时）──
-    // 放在 snap 之后：判定器只吃这一份快照，不再额外 snapshot() 一次。
     const Levels::LevelSession::Tick tick =
         m_level.tick(deltaTime, snap, m_world.player->isDead());
 
-    // 本帧刚结束 → 采样结算数据（读实体装甲，故留在本状态；见 captureLevelResult）
     if (tick.justFinished)
         captureLevelResult();
 
-    // 余韵走完 → 定格，同时弹出结算面板（数据已在结束帧采好）
     if (tick.justFroze) {
         if (m_window) m_endPanel.layoutForWindow(*m_window);
         m_endPanel.show(m_level.result(), m_level.playerLost());
@@ -614,8 +543,6 @@ void PlayingState::update(float deltaTime) {
 //   LevelSession 不认识任何实体，故只由它定"什么时候采"，由本函数采。
 
 void PlayingState::captureLevelResult() {
-    // ── 玩家一方（1 艘）──
-    // 玩家死了也照采：becomeWreck 只把 ownerType 改成 −1，装甲几何完整保留。
     Levels::SideStats player;
     if (m_world.player)
         player = Levels::sampleSide(m_world.player->armor, m_world.player->hardware());
@@ -664,8 +591,6 @@ void PlayingState::render(sf::RenderWindow& window) {
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap};
     m_renderer.draw(window, m_camera, m_world, m_level, fx);
 
-    // ── 敌舰导航调试（F2）：画方向线 ──
-    //   黄 = 舰艏指向；红 = 对敌瞄准方向；青 = 目标速度/推力方向。
     if (m_debugNav) {
         window.setView(m_camera.worldView());
         const float L   = 250.f;                       // 方向线长度（世界单位）

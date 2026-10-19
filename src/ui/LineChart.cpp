@@ -53,7 +53,6 @@ void LineChart::updateRange() {
         span   = minSpan;
     }
 
-    // ── 档位化：步长 = "数据跨度 / 目标段数"的 nice 值；量程外扩到步长整数倍 ──
     const float step = niceStep(span / TARGET_DIV);
     const float nLo  = std::floor(dataLo / step) * step;
     const float nHi  = std::ceil(dataHi / step) * step;
@@ -94,7 +93,6 @@ void LineChart::drawPlot(sf::RenderWindow& window, const sf::FloatRect& inner) {
     }
 }
 
-// 刻度文字：单位取首条曲线的（同图同量纲；基单位 + numFormat 自带 SI 前缀）
 std::string LineChart::scaleLabelHi() const {
     const char* u = m_series.empty() ? "" : m_series[0].unit;
     return outputFormat::numFormat(m_hi, u, outputFormat::Style::Prefix);

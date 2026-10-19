@@ -22,21 +22,17 @@ struct BatchedRibbon {
 
 class BloomRenderer {
 public:
-    // ---- 逐源参数 ----
     float coreFraction   = 0.12f;  // 光晕占比
     float glowBrightness = 1.0f;   // 亮度倍率
     float excessScale    = 1.5f;   // 功率→范围
     float zoomPower      = -0.7f;
 
-    // ---- 批量参数 ----
     float batchGaussSigma  = 2.2f;   // 高斯模糊 σ (RT 像素)
     float batchBlurGain    = 1.5f;   // 模糊结果亮度增益 (对抗能量摊薄变淡)
 
-    // ---- 逐源 ----
     void add(const BloomSource& src);
     void draw(sf::RenderTarget& target);
 
-    // ---- 批量渐变条带 (历史多点曳光, 线性 alpha) ----
     void addBatchedRibbon(const sf::Vector2f (&pts)[5],
                           const std::uint8_t (&alpha)[5],
                           sf::Color color = sf::Color::White,
@@ -46,7 +42,6 @@ public:
     void clear();
     static float computeViewZoom(const sf::RenderTarget& target);
 
-    /// 窗口 resize 后调用：重建批量 RT，使模糊分辨率跟随窗口
     void resetRT() { m_batchInited = false; }
 
 private:

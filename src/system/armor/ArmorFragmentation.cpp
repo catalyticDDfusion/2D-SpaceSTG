@@ -19,7 +19,6 @@ float addEnergy(float rhoT, float eVapT, float rp, float delta) {
     return rhoT * V * eVapT;
 }
 
-// 解 addEnergy(Δ)=E；若到底仍不够，返回 bottom（调用方再判水平扩张）
 float blindDelta(float rhoT, float eVapT, float rp, float bottom, float E) {
     if (bottom <= 0.f || E <= 0.f) return 0.f;
     if (addEnergy(rhoT, eVapT, rp, bottom) <= E) return bottom;
@@ -31,7 +30,6 @@ float blindDelta(float rhoT, float eVapT, float rp, float bottom, float E) {
     return 0.5f * (lo + hi);
 }
 
-// 圆台套质量（圆台 − 圆柱）；h = 孔深，R = 孔半径
 float coneMass(float rhoT, float h, float R, float tanS) {
     if (h <= 0.f) return 0.f;
     return rhoT * (Const::PI * h * h * R * tanS
@@ -42,9 +40,6 @@ float safeSqrt(float x) { return std::sqrt(std::max(0.f, x)); }
 
 } // namespace
 
-// ============================================================
-// 统一入口
-// ============================================================
 Output Compute(const Input& in) {
     Output out{};
     if (!in.material || in.impactSpeed_mps < 1.f) return out;
@@ -72,7 +67,6 @@ Output Compute(const Input& in) {
     const float m  = in.projMass_kg;
     const float v  = in.impactSpeed_mps;
 
-    // ── 1. 穿深 / 残余 ──
     const float d = (rhoP * L / rhoT) * v0 / (v0 + v);
     const float L_req = t_eff * (rhoT / rhoP) * (v0 + v) / v0;
     const float Lp = L - L_req;
@@ -100,11 +94,7 @@ Output Compute(const Input& in) {
     // 圆台/破片锥几何
     const float tanS = std::tan(Cfg::THETA_SLEEVE);
 
-    // ========================================================
-    // 2. 穿透分支
-    // ========================================================
     if (pen) {
-        // ── 2.1 冲塞（E_res）──
         const float m_plug = rhoT * Const::PI * rp * rp * t_eff;
         if (m_plug > 0.f && m_res > 0.f) {
             const float v_plug = 2.f * m_res / (m_res + m_plug) * v;
@@ -129,7 +119,6 @@ Output Compute(const Input& in) {
             }
             out.plugAngle_rad = Cfg::THETA_CONE;
 
-            // ── 2.2 残余弹体气化（Eh）──
             const float E_vap_res = m_res * eVapP;
             if (m_res > 0.f && Eh >= E_vap_res) {
                 projGas += m_res;
@@ -144,7 +133,6 @@ Output Compute(const Input& in) {
             }
         }
 
-        // ── 2.3 扩孔（Eh）──
         const float h = h_plate;
         float R = rp;
         if (Eh > 0.f && rhoT * Const::PI * h * eVapT > 0.f) {
@@ -163,7 +151,6 @@ Output Compute(const Input& in) {
         out.holeThrough = true;
         out.sleeveOuterRadius_m = R + h * tanS;
 
-        // ── 2.4 破片锥（Ek）──
         const float m_cone = coneMass(rhoT, h, R, tanS);
         const float E_cone = Ek;
         const float R2 = out.sleeveOuterRadius_m;
@@ -174,11 +161,7 @@ Output Compute(const Input& in) {
         out.coneVelocity_mps = (m_cone > 0.f) ? safeSqrt(2.f * E_cone / m_cone) : 0.f;
         out.coneAngle_rad = Cfg::THETA_CONE;
     }
-    // ========================================================
-    // 3. 未穿透分支
-    // ========================================================
     else {
-        // ── 3.1 初始盲孔 r_p×d（只气化这一段）──
         const float m_ch = rhoT * Const::PI * rp * rp * d;
         const float E_ch = m_ch * eVapT;
         if (E_ch > 0.f) {
@@ -236,7 +219,6 @@ Output Compute(const Input& in) {
         out.holeThrough = through;
         out.sleeveOuterRadius_m = R + h * tanS;
 
-        // ── 3.2 崩落（仅盲孔，double clamp）──
         float E_cone = Ek;
         if (!through) {
             const float kd = std::max(0.f, mat->kd);
@@ -268,7 +250,6 @@ Output Compute(const Input& in) {
             }
         }
 
-        // ── 3.3 破片锥（Ek 扣崩落）──
         const float m_cone = coneMass(rhoT, h, R, tanS);
         const float R2 = out.sleeveOuterRadius_m;
         const float denom = R * R + R2 * R2;

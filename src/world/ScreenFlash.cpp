@@ -20,7 +20,6 @@ ScreenFlash& ScreenFlash::getInstance() {
 void ScreenFlash::trigger(sf::Vector2f nukePos) {
     const std::int64_t nowUs = m_clock.getElapsedTime().asMicroseconds();
 
-    // 上一发已经散尽 → 丢弃旧峰值，免得把陈旧的高值当成新峰值
     if (static_cast<float>(nowUs - m_t0Us) >= kFlashSeconds * 1e6f)
         m_peak = 0.f;
 

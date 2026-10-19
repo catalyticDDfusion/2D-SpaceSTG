@@ -13,11 +13,9 @@
 // ============================================================
 namespace WidgetLayout {
 
-// ── TextRender 基础默认（调用方未显式设置时）──
 inline const sf::Color TEXT_COLOR_DEFAULT = Palette::WHITE;
 constexpr unsigned TEXT_SIZE_DEFAULT = 24;
 
-// ── Button 默认三态 + 文本（幽灵按钮：透明底 / 纸白描边 / 悬停反白）──
 inline const sf::Color BUTTON_IDLE    = Palette::alpha(Palette::WHITE, Palette::A_TRACE);  // 描边
 inline const sf::Color BUTTON_HOVER   = Palette::WHITE;                                    // 悬停实底
 inline const sf::Color BUTTON_PRESSED = Palette::alpha(Palette::WHITE, Palette::A_EMPH);   // 按下
@@ -25,18 +23,15 @@ inline const sf::Color BUTTON_TEXT        = Palette::WHITE;                 // �
 inline const sf::Color BUTTON_TEXT_ACTIVE = Palette::DARK_BASE;             // 悬停/按下文字（反黑）
 constexpr unsigned BUTTON_TEXT_SIZE = 22;
 
-// ── slider / LogBar 默认条色（参数化构造会传入自己的色覆盖）──
 inline const sf::Color BAR_DEFAULT         = Palette::alpha(Palette::WHITE, Palette::A_LABEL);   // 血条
 inline const sf::Color BAR_BACKING_DEFAULT = Palette::alpha(Palette::WHITE, Palette::A_SURFACE); // 衬底
 
-// ── TextInput 默认样式（边框/填充/文字；填充含 alpha，透明即不显示框）──
 inline const sf::Color INPUT_BORDER = Palette::alpha(Palette::WHITE, Palette::A_LABEL);
 inline const sf::Color INPUT_FILL   = Palette::INPUT_FILL;
 inline const sf::Color INPUT_TEXT   = Palette::WHITE;
 constexpr float    INPUT_BORDER_THICKNESS = 1.f;
 constexpr unsigned INPUT_TEXT_SIZE = 18;
 
-// ── 竖滑条（屏幕下方功率/加力）：基色 = Palette::INSTRUMENT ──
 constexpr float        VSLIDER_FLASH_SECONDS = 0.2f;
 inline const sf::Color VSLIDER_FLASH_COLOR   = Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH);
 inline const sf::Color VSLIDER_TEXT          = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL);

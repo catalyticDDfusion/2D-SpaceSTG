@@ -22,7 +22,6 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // ---- 回调设置 ----
     void setOnShip(std::function<void()> cb) { m_page.setOnShip(std::move(cb)); }
     void setOnModule(std::function<void()> cb) { m_page.setOnModule(std::move(cb)); }
     void setOnBack(std::function<void()> cb);

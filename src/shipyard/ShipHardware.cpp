@@ -38,7 +38,6 @@ std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission missi
     return cands;
 }
 
-// 手动选中弹种在候选序里的下标；未选中 / 已不在候选（弹尽或已卸下）→ -1。
 int selectedIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
                   const char* selectedId) {
     if (!selectedId) return -1;
@@ -50,10 +49,6 @@ int selectedIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
     return -1;
 }
 
-// 任务 → 弹槽下标。
-//   strict=false（自动）：从"选中的那枚"起（含自身）取第一个够打的；未选中 → 从候选首位起。
-//   strict=true （手动）：只用【点名的那枚】—— 未点名或不够打 → -1（不顺延）。
-// 全都不够打 → -1。
 int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
                        const char* selectedId, int need, bool strict) {
     const int n = static_cast<int>(cands.size());
@@ -73,7 +68,6 @@ int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& 
     return -1;
 }
 
-// 该任务"优先级最高的非空候选"的弹种 id；无 → nullptr（开局点名用）。
 const char* topUsableCandidateId(const MagazineSlots& mags, Mission mission) {
     const std::vector<AmmoCand> cands = collectCandidates(mags, mission);
     for (const AmmoCand& c : cands) {
@@ -92,10 +86,6 @@ const char* topUsableCandidateId(const MagazineSlots& mags, Mission mission) {
 // 发射管自取：尝试从 queue 拉一个请求发射
 // ════════════════════════════════════════════════════════════
 enum class PullResult { Served, Blocked, Empty, Discarded };
-//   Served    已发射（扣弹药，扣冷却）
-//   Blocked   队首请求有效但弹架不可用（弹药不足/弹架被毁/无对应备弹）→ 保留请求，本管本帧停止
-//   Empty     队列空
-//   Discarded 队首请求目标已死 → 弹出丢弃，继续找下一个
 PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
                     MissileLauncher& tube, sf::Vector2f hostPos, sf::Vector2f hostVel,
                     std::list<Missile>& missiles) {
@@ -136,13 +126,11 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
     const int need = ammo ? ammo->ammoPerShot : 1;
 
-    // 弹药不足/弹架被毁 → 保留请求等补弹
     if (!mag->canSpendAt(slotIdx, need)) return PullResult::Blocked;
 
     LaunchCommand cmd = queue.front();
     queue.pop_front();
 
-    // 绑定模块后从发射管挂架位置发射
     if (tube.isModuleBound()) hostPos = tube.moduleCenter();
 
     missiles.emplace_back(hostPos, hostVel, tube.ownerType(),
@@ -155,8 +143,6 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     return PullResult::Served;
 }
 
-// ── 储罐组展开：rack=N 的罐模块 → N 个沿模块本地 +x 并排的【独立】模块 ──
-// 单个模块展开几个（非储罐角色恒 1）—— 展开条数与下标映射的唯一判定式
 static int RackExpandedCount(const ShipModule& m) {
     return (m.role == ModuleRole::Tank) ? std::clamp(m.tank.rack, 1, kTankRackMax) : 1;
 }
@@ -195,9 +181,6 @@ void ShipHardware::ExpandedModuleRange(const ShipConfig& cfg, int mi, int& start
     count = RackExpandedCount(cfg.modules[mi]);
 }
 
-// ============================================================
-// BuildArmorGeometry — 装甲几何装配（Build 前半段，编辑器预览共用）
-// ============================================================
 
 void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg) {
     armor.SetBlockWidth(kBlockW_m);
@@ -210,7 +193,6 @@ void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg)
         if (!layer.hullSections.empty())
             armor.BuildHull(static_cast<int>(li), layer.hullSections);
     }
-    // 整船反射开关（船级，非逐层）：对所有装甲统一热辐射 99% 减免
     armor.SetReflective(cfg.isReflective);
     // 模块几何：顺序 = 展开后顺序 → 装甲模块索引与装配 moduleId 对齐
     std::vector<ShipModule> mods;
@@ -221,12 +203,7 @@ void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg)
     if (!specs.empty()) armor.BuildModules(specs);
 }
 
-// ============================================================
-// Build — 配置 → 运行时硬件（装甲 + 子系统模块）
-// ============================================================
 
-// 模块半宽：Trap 的 hw 在 −y 端、bottomHW 在 +y 端（见 ArmorSystem::BuildModules 的顶点式）。
-//   Rect / Oct 两端相同。喷焰取【喷流方向那一端】的半宽。
 float ShipHardware::ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY) {
     switch (g.shape) {
         case ModuleShape::Rect: return g.hw;
@@ -239,7 +216,6 @@ float ShipHardware::ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY) {
 
 void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
                          const ShipConfig& cfg, int ownerType) {
-    // ── 重置输出（就地清空，不做任何移动）──
     out.guns.clear(); out.ciws.clear();
     out.launchers.clear(); out.magazines.clear();
     out.interceptorQueue.clear(); out.asmQueue.clear();
@@ -251,10 +227,8 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.combat = cfg.combat;
     out.installedCaps = DeriveInstalled(cfg);
 
-    // ── 装甲几何（分辨率 = 全船统一的生成时常数；不进配置文件）──
     BuildArmorGeometry(armor, cfg);
 
-    // ── 船-船碰撞韧性: 玩家薄壳(1次撞塌) / 敌舰厚壳(10次) ──
     {
         const int health = (ownerType == 0) ? 1 : 10;
         for (auto& p : armor.GetPlates()) p.collisionHealth = health;
@@ -299,7 +273,6 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             break;
         }
         case ModuleRole::Launcher: {
-            // 通用发射管：无任务/无弹架绑定，从共享队列自取
             out.launchers.emplace_back(m.launcher.cooldown_s, ownerType);
             out.launchers.back().bindModule(&armor, i);
             break;
@@ -346,7 +319,6 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             out.nozzleTailAxis  = { -sinR, cosR };
             // 矢量摆动枢轴 = 顶边中点（模块局部 -y 边，船头向）= 中心 + Rot(rotRad)·(0,−hh)
             out.nozzlePivotLocal = { g.cx + g.hh * sinR, g.cy - g.hh * cosR };
-            // 尾缘半宽 = +y 端半宽（主发喷流朝 +y）
             out.nozzleTailHalfWidth = ModuleHalfWidthAt(g, /*atNegY=*/false);
             break;
         }
@@ -383,16 +355,10 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         }
     }
 
-    // ── 开局选型点名（用户定：进游戏直接分配 id）──
-    //   火炮：槽 0 已是默认（Gun::m_currentSlot = 0），无需动作。
-    //   导弹：各任务点名【优先级最高的非空候选】⇒ 开局就能打，且"手动"模式有确定对象。
     out.m_asmSelectedId         = topUsableCandidateId(out.magazines, Mission::AntiShip);
     out.m_interceptorSelectedId = topUsableCandidateId(out.magazines, Mission::AntiMissile);
 }
 
-// ============================================================
-// DeriveInstalled — 从模块清单推导"已安装"能力（静态）
-// ============================================================
 
 ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
     ShipCapabilities caps;
@@ -444,9 +410,6 @@ ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
     return caps;
 }
 
-// ============================================================
-// FindEngine — 查找引擎模块
-// ============================================================
 
 const EngineDef* ShipHardware::FindEngine(const ShipConfig& cfg) {
     for (const auto& m : cfg.modules)
@@ -454,12 +417,7 @@ const EngineDef* ShipHardware::FindEngine(const ShipConfig& cfg) {
     return nullptr;
 }
 
-// ============================================================
-// 查询
-// ============================================================
 
-// 炮管视觉组装：Gun/Ciws 运行时状态 → BarrelRenderInfo（世界坐标，根部枢转）。
-// 层序由 ShipRenderer::draw 决定（炮管画在体积之上、模块填充之下），此处只管数据。
 void ShipHardware::collectBarrels(std::vector<BarrelRenderInfo>& out,
                                   sf::Vector2f hullFallback,
                                   float shipWorldAngle_deg) const {
@@ -506,11 +464,7 @@ int ShipHardware::findSlotByMissileId(const char* missileId, int need, MissileMa
     return -1;
 }
 
-// ════════════════════════════════════
-// 选弹 — 任务 → 弹槽
-// ════════════════════════════════════
 
-// 任务 → 所属武器组（模式与点名 id 都按组寻址）
 static WeaponGroup groupOfMission(Mission mission) {
     return (mission == Mission::AntiMissile) ? WeaponGroup::Interceptor
                                              : WeaponGroup::AntiShip;
@@ -565,13 +519,6 @@ const Gun* ShipHardware::primaryGun() const {
     return guns.empty() ? nullptr : &guns[0];
 }
 
-// ============================================================
-// updateLaunchers — 每帧驱动所有发射管自取共享队列发射
-// ============================================================
-// 每根存活管：冷却到 → 先拉高优先拦截队列，空了/被堵再拉对舰队列。
-// 任意管可发射任意任务 → 多管互为备份（死一根 = 少一个消费者）。
-// 队列只分优先级（拦截高 / 对舰低）；弹架定位由订单的 弹种 id / 任务 决定。
-// ============================================================
 
 void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
                                    std::list<Missile>& missiles) {
@@ -581,7 +528,6 @@ void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f 
 
         while (tube.getTimer() >= tube.getCooldown()) {
             PullResult r = pullFrom(*this, interceptorQueue, tube, hostPos, hostVel, missiles);
-            // 拦截队列空/队首被堵 → 转而对舰队列（不因拦截被堵而停摆对舰）
             if (r == PullResult::Empty || r == PullResult::Blocked)
                 r = pullFrom(*this, asmQueue, tube, hostPos, hostVel, missiles);
 

@@ -25,11 +25,10 @@ struct BattleWorld {
     // Gun / Ciws / Magazine / ArmorSystem 都拷贝了这些指针。
     // ★ 文档比实体先死 = 悬空（A2）。靠上面那条声明顺序保证：实体先析构。
     // 敌舰每条一份 —— 不同 prefab 的字符串各归自己的 strings 池。
-    // 元素先定容再 load，此后不再扩容，strings(deque) 元素地址稳定。
+    // 元素先定容再 load，此后不扩容，strings(deque) 元素地址稳定。
     ShipConfigIO::ShipDocument              playerCfgDoc;
     std::vector<ShipConfigIO::ShipDocument> enemyCfgDocs;
 
-    // ── 实体 ──
     std::unique_ptr<ShipPlayer> player;
     std::list<ShipEnemy>        enemies;    // ★ 死舰转永久残骸，不 erase
     std::vector<Bullet>         bullets;

@@ -7,8 +7,8 @@
 // ============================================================
 // RedNoise — 1/f² 红噪声（布朗噪声）程序生成
 // ============================================================
-// 用途：按指令【暂时】替换引擎推力音效 —— 不再加载 assets/thrust.ogg，
-//       改为运行时程序生成红噪声（见 src/main.cpp 的 "thrust" 注册处）。
+// 用途：引擎推力音效使用程序生成的红噪声（见 src/main.cpp 的 "thrust" 注册处），
+//       不加载 assets/thrust.ogg。
 //
 // 算法（标准 1/f² 做法，参数由用户审批，见下方常量）：
 //   白噪声 ──一阶泄漏积分器──▶ 红噪声
@@ -23,7 +23,6 @@
 // ============================================================
 namespace RedNoise {
 
-// ── 参数（★ AGENT.md：常数集中于此、可改、有注释；数值待你审批）──
 constexpr unsigned SAMPLE_RATE = 44100;      // 采样率 (Hz)
 constexpr float DURATION_SEC = 2.0f;         // 循环体时长 (s)
 constexpr float LEAK_A = 0.99f;              // 一阶泄漏系数（决定 1/f² 拐点）
@@ -35,8 +34,6 @@ constexpr float LOOP_XFADE_SEC = 0.05f;      // 首尾交叉淡化时长 (s)
 // 长度 = SAMPLE_RATE × DURATION_SEC − SAMPLE_RATE × LOOP_XFADE_SEC（尾部已并入头部）。
 std::vector<std::int16_t> makeSamples();
 
-// 把 makeSamples() 包成 SFML 缓冲（单声道 / SAMPLE_RATE），
-// 供 SoundEffectPlayer::registerBuffer 注册后直接 playLooped。
 sf::SoundBuffer makeBuffer();
 
 } // namespace RedNoise

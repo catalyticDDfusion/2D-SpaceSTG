@@ -21,10 +21,8 @@ class IGameState {
 public:
     virtual ~IGameState() = default;
 
-    // ---- 状态机绑定 ----
     void setStateMachine(StateMachine* fsm) { m_fsm = fsm; }
 
-    // ---- 生命周期 ----
     virtual void onEnter()  {}
     virtual void onExit()   {}
     virtual void onPause()  {}   // 被其他状态 push 覆盖时
@@ -41,8 +39,6 @@ public:
     virtual void render(sf::RenderWindow& window) = 0;
     virtual void updateKinematics(float deltaTime) {}
 
-    // ---- 属性 ----
-    /// 透明状态：下层状态也继续更新和渲染
     virtual bool isTransparent() const { return false; }
 
 protected:

@@ -27,20 +27,13 @@ public:
         executeCommand(const ShipCommand& cmd, float dt) override;
     TelemetrySnapshot snapshot() const override;
 
-    // ── 物理阶段准备：熄火判定 + 尾焰几何喂出 ──
     void prepareStep(float dt) override;
 
-    // ── 渲染 ──
-    // 船体 draw 在 ShipEntity。
 
-    // ── 查询 ──
-    // getCollisionType 在 ShipEntity(返回 m_ownerType: 0玩家/1敌/-1残骸)
     bool  isDead() const override;
 
-    // ── AI 导航持久状态 (供 EnemyCmd 使用；跨帧节流/计时) ──
     ShipAiState shipAiState;
 
-    // ── 是否可机动（引擎完好且有余料）；舰队层 detach 判定用 ──
     bool canManeuver() const;
 
 private:
@@ -49,13 +42,10 @@ private:
     // ★ 返回本帧实际推力(N)：旋转分支的喷管反解需要它（T=0 → 喷管零权限，回退轮）。
     float applyThrustFromFluid(float dt, float throttle);
 
-    // ── 尾焰（物理阶段末提交；锚点与本帧渲染的船体同基准 —— 位姿在 tick 末才推进）──
     void submitExhaust();
 
-    // ── 尾焰状态（每帧由 executeCommand / applyThrustFromFluid 刷新）──
     bool  m_thrustActive = false;  // 本帧真的抽到工质并施力 (储罐抽空 → 熄火；透明度写死不受油门影响)
 
-    // ── 推进参数 (从引擎模块读) ──
     float m_maxThrust_N         = 0.f;   // 最大推力 (N)
     float m_exhaustVelocity_mps = 0.f;   // 排气速度 (m/s)
 };

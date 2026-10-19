@@ -12,9 +12,6 @@ static constexpr double k_B    = 1.380649e-23;   // 玻尔兹曼常数 (J/K)
 static constexpr double m_H_kg = 1.6735575e-27;  // 氢原子质量 (kg)
 static constexpr double m_D_kg = 3.3435838e-27;  // 氘原子质量 (kg)
 static constexpr double m_O_kg = 2.6560180e-26;  // 氧-16 原子质量 (kg)
-// ============================================================
-// setState
-// ============================================================
 void JetExhaust::setState(const ExhaustState& s) {
     m_state = s;
 }
@@ -28,13 +25,9 @@ float JetExhaust::calcLength(float I0, float p, float k_tan, float R_e, float I_
     return (R_e / k_tan) * (std::pow(I0 / I_min, 1.f / p) - 1.f);
 }
 
-// ============================================================
-// draw — 物理尾焰 (新模型)
-// ============================================================
 void JetExhaust::draw(sf::RenderTarget& target) {
     if (!m_state.active) return;
 
-    // ---- 提取输入 (带最小值保护) ----
     float R_e   = std::max(m_state.R_exit, 0.01f);
     float v_ex  = std::max(m_state.ve, 1.f);
     float m_D   = std::max(m_state.plasmaFlow, 0.f);
@@ -49,9 +42,6 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     float Flow_W_H = (m_W / 18.0f) * 2.0f;    // H₂O→2H
     float Flow_W_O = m_W / 18.0f;             // H₂O→1O
 
-    // ==========================================================
-    // Step 2: 相对密度 + 电子密度
-    // ==========================================================
     float Base_Area = R_e * R_e * v_ex;       // 体积流率基准 (m³/s)
     float n_H_raw = (Flow_D + Flow_W_H) / Base_Area;
     float n_O_raw = Flow_W_O / Base_Area;
@@ -60,9 +50,6 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     float n_O = n_O_raw * densityNorm;
     float n_e = n_H + Z_O * n_O;
 
-    // ==========================================================
-    // Step 3: 发散角 (热速度 + frozenness 桥接)
-    // ==========================================================
     float v_th_H  = static_cast<float>(std::sqrt(2.0 * k_B * static_cast<double>(T_mix) / m_H_kg));
     float v_th_O  = static_cast<float>(std::sqrt(2.0 * k_B * static_cast<double>(T_mix) / m_O_kg));
     float v_th_D  = static_cast<float>(std::sqrt(2.0 * k_B * static_cast<double>(T_mix) / m_D_kg));
@@ -71,7 +58,6 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     float tan_cont_O  = v_th_O / v_ex;
     float tan_cont_Br = v_th_D / v_ex;
 
-    // 连续流角不得小于几何最小值
     tan_cont_H  = std::max(tan_cont_H,  Theta_Frozen);
     tan_cont_O  = std::max(tan_cont_O,  Theta_Frozen);
     tan_cont_Br = std::max(tan_cont_Br, Theta_Frozen);
@@ -81,41 +67,25 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     m_k_tan_O  = Theta_Frozen + (tan_cont_O  - Theta_Frozen) * (1.f - f);
     m_k_tan_Br = Theta_Frozen + (tan_cont_Br - Theta_Frozen) * (1.f - f);
 
-    // ==========================================================
-    // Step 4: 喷口亮度 I₀
-    // ==========================================================
     float z2 = Z_O * Z_O;
     m_I0_H  = C_H  * n_e * n_H * R_e;
     m_I0_O  = C_O  * n_e * n_O * z2 * R_e;
     m_I0_Br = C_Br * n_e * (n_H + z2 * n_O) * R_e;
 
-    // ==========================================================
-    // Step 5: 可见长度
-    // ==========================================================
     m_L_H  = std::clamp(calcLength(m_I0_H,  p_H,  m_k_tan_H,  R_e, I_min), L_min, L_max);
     m_L_O  = std::clamp(calcLength(m_I0_O,  p_O,  m_k_tan_O,  R_e, I_min), L_min, L_max);
     m_L_Br = std::clamp(calcLength(m_I0_Br, p_Br, m_k_tan_Br, R_e, I_min), L_min, L_max);
 
-    // ==========================================================
-    // Step 6: I₀ → alpha 映射
-    // ==========================================================
     m_alpha_H  = std::clamp(kAlpha * std::log10(1.f + m_I0_H),  0.f, 1.f);
     m_alpha_O  = std::clamp(kAlpha * std::log10(1.f + m_I0_O),  0.f, 1.f);
     m_alpha_Br = std::clamp(kAlpha * std::log10(1.f + m_I0_Br), 0.f, 1.f);
 
-    // ==========================================================
-    // Step 7: 紫色辉光 alpha
-    // ==========================================================
     float totalA = m_alpha_Br + m_alpha_H + m_alpha_O;
     float purpleAlpha = 0.f;
     if (totalA < purpleDarkThresh && v_ex > 1000.f) {
         purpleAlpha = purpleAlphaMax;
     }
 
-    // ==========================================================
-    // Step 8: 连续函数着色器 — 世界空间 quad 直接求值
-    //         三层各自k_tan, 二次反比轴向衰减, 无 RT 无离散采样
-    // ==========================================================
     if (!m_plumeInited) {
         if (!m_plumeShader.loadFromFile("assets/exhaust_plume.frag",
                                          sf::Shader::Type::Fragment))
@@ -123,7 +93,6 @@ void JetExhaust::draw(sf::RenderTarget& target) {
         m_plumeInited = true;
     }
 
-    // ---- z_max: 轴向可见范围，alpha衰减到1/256以下截断 ----
     auto calcVisibleZ = [](float L_char, float alpha) -> float {
         if (alpha <= 1.f/256.f) return 0.f;
         return L_char * std::sqrt(256.f * alpha - 1.f);
@@ -163,7 +132,6 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     lyMin = std::max(lyMin, -localMaxHalf); lyMax = std::min(lyMax, localMaxHalf);
     if (lxMin >= lxMax || lyMin >= lyMax) return;
 
-    // ---- 构建世界空间 quad (本地矩形 → 旋转 → 世界) ----
     float cosAngle = std::cos(angle);
     float sinAngle = std::sin(angle);
     sf::Vector2f quadLocal[4] = {
@@ -178,7 +146,6 @@ void JetExhaust::draw(sf::RenderTarget& target) {
         va[i].color     = sf::Color::White;
     }
 
-    // ---- 设置 shader 参数 ----
     auto toVec4 = [](sf::Color c) -> sf::Glsl::Vec4 {
         return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
     };
@@ -213,8 +180,6 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     m_plumeShader.setUniform("purpleCore",   toVec4(purpleCore));
     m_plumeShader.setUniform("purpleTip",    toVec4(purpleTip));
 
-    // ---- 尾焰遮挡(阴影) uniform: 敌舰 位置+半宽 (CPU→shader) ----
-    //    遮挡区 = 敌舰近侧(朝引擎)半圆帽 + 过引擎两切线(向远处张开); shader 内程序化求 umbra
     {
         constexpr int kMaxOcc = 16;
         int occCount = 0;

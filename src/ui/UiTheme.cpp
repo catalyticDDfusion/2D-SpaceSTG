@@ -16,7 +16,6 @@ void drawBackdrop(sf::RenderWindow& window, bool withGrid) {
     const sf::Vector2f size = canvasSize(window);
     if (size.x <= 0.f || size.y <= 0.f) return;
 
-    // ── 渐变底 ──
     sf::VertexArray bg(sf::PrimitiveType::TriangleStrip);
     bg.append(sf::Vertex{{0.f, 0.f}, kBackTop});
     bg.append(sf::Vertex{{size.x, 0.f}, kBackTop});
@@ -26,7 +25,6 @@ void drawBackdrop(sf::RenderWindow& window, bool withGrid) {
 
     if (!withGrid) return;
 
-    // ── 极淡网格：普通线 + 每 4 格一条稍亮的参考线，一次 batch 画完 ──
     sf::VertexArray grid(sf::PrimitiveType::Lines);
     for (float x = kGridStep; x < size.x; x += kGridStep) {
         const bool major = (static_cast<int>(std::lround(x / kGridStep)) % 4 == 0);

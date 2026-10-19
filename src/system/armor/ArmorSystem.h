@@ -20,16 +20,13 @@ public:
         float            defaultThickness;
     };
 
-    // ---- 层管理 ----
     int  AddLayer(const Material* mat, float thickness);
     void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射 99% 减免，船级）
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
 
-    // ---- 外壳甲片 (layerId 指定层) ----
     void AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b);
     void BuildHull(int layerId, const std::vector<HullSection>& sections);
 
-    // ---- 模块管理 ----
     int  AddModule(const char* name, sf::Color color, bool canCookoff = false,
                    ModuleType type = ModuleType::Structure);
     void AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
@@ -50,7 +47,6 @@ public:
     sf::Vector2f GetModuleWorldCenter(int moduleId) const;
     int  GetModuleCount() const { return static_cast<int>(m_modules.size()); }
 
-    // ---- 世界变换 ----
     void SetPosition(sf::Vector2f pos) { m_pos = pos; m_aabbDirty = true; m_xfDirty = true; }
     void SetRotation(float deg)       { m_rot = deg; m_aabbDirty = true; m_xfDirty = true; }
     void SetVelocity(sf::Vector2f vel){ m_vel = vel; }
@@ -70,17 +66,14 @@ public:
     void         SetCenterOfMassLocal(sf::Vector2f com) { m_comLocal = com; }
     sf::Vector2f GetCenterOfMassWorld() const { return LocalToWorld(m_comLocal); }
 
-    // ---- 甲块宽度 (全船统一 0.01m)：甲片按块宽切 BlockInfo ----
     void  SetBlockWidth(float w) { m_blockWidth = w; }
 
-    // ---- 船壳段长 (全船统一 1m)：BuildHull 按段长把段切片成多边形边数 ----
     void  SetSegmentLen(float l) { m_segmentLen = l; }
 
     // ---- 范围伤害 (热辐射: 只剥蚀【受照面】那一侧甲块) ----
     //   worldIncomingDir = 辐射来向 (由辐射源指向甲片, 不要求归一化)。
     void AccumulateDamage(int plateIdx, float energy_J,
                           sf::Vector2f worldIncomingDir);
-    // 本帧甲片损伤结算（模块失能判定）；名字里的 impulse 是历史遗留（冲量通道已移除）
     void FlushFrameImpulse();
 
     // ---- 核爆气化冲量（X 射线烧蚀路径，与热剥蚀并列）----
@@ -94,21 +87,13 @@ public:
     //   fullImpulse_Ns  = 气体总冲 I_gas；只有 ≥100kN·s 才累进核爆超压途径
     void AddNukeImpulse(int plateIdx, float impulse_Ns, float fullImpulse_Ns, float heat_J,
                         sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint);
-    // 沉积热 → 命中块升温（块级温度）
     void AddImpactHeat(int plateIdx, sf::Vector2f worldHitPoint, float heat_J);
-    // 每帧：块级辐射散热(单面) + 熔点失效
     void UpdateThermal(float dt);
-    // 结算：遍历甲片传出累计冲量(每甲片一次) + 清零；核爆末尾每目标调一次。
     void FlushNukeImpulse();
     bool IsReflective() const { return m_reflective; }
 
-    // ---- 船-船撞击塌板: 碰撞韧性耗尽 → 整板塌(毁所有块) → 从碰撞/渲染移除 ----
     void CrumplePlate(int plateIdx);
 
-    // ---- 单次弹丸命中 (孔/圆台/崩落参数由 ArmorFrag::Compute 提供) ----
-    // 依据弹丸来向(worldIncomingDir)区分入口/出口面:
-    //   入口面：梯形孔（核心 R + 圆台套 R2，深度 holeDepthNormal）
-    //   出口面：崩落 spall。
     void ApplyImpact(int plateIdx,
                      sf::Vector2f localHitPoint,
                      sf::Vector2f worldIncomingDir,
@@ -135,7 +120,6 @@ public:
     };
     RayFan ComputeRayFan(sf::Vector2f worldOrigin) const;
 
-    // ---- 访问 ----
     std::vector<ArmorPlate>&       GetPlates()       { return m_plates; }
     const std::vector<ArmorPlate>& GetPlates() const { return m_plates; }
 
@@ -143,12 +127,10 @@ public:
     //   （逐顶点 LocalToWorld = 每顶点重建 Transform + sin/cos）。
     sf::Transform getTransform() const;
 
-    // ---- 状态 ----
     void Reset();          // 损伤重置：只清甲块蚀损/摧毁 + 模块健康，保留几何
     void ClearGeometry();  // 清空全部几何（层/甲片/模块），重建前调用
     void Draw(sf::RenderWindow& window) const;
 
-    // ---- 回调：模块失能通知 ----
     std::function<void(int moduleId)> onModuleDisabled;
 
     // ---- 回调：核爆冲量传出 ----
@@ -163,7 +145,6 @@ private:
     sf::Vector2f NukeNormal(const ArmorPlate& p, sf::Vector2f rayDir) const;
     bool NukeOverThreshold(int plateIdx, float extraImpulse) const;
 
-    // 通用: 构造甲片物理参数
     void InitPlate(ArmorPlate& p, const Material* mat, float thickness);
 
     std::vector<ArmorPlate> m_plates;

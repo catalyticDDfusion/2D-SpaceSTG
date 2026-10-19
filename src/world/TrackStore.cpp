@@ -11,14 +11,10 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
                           int selfOwnerType,
                           sf::Vector2f hostPos, sf::Vector2f hostVel,
                           float phi) {
-    m_selfOwnerType = selfOwnerType;
-
-    // ── 1. 清理死亡导弹 + 拦截弹（不进入威胁筛查）──
     m_tracks.remove_if([](const SensorTrack& t) {
         return !t.ptr || t.ptr->isDead() || t.ptr->isInterceptor();
     });
 
-    // ── 2. 更新存量航迹参数 ──
     for (auto& t : m_tracks) {
         sf::Vector2f relPos = t.ptr->getPosition() - hostPos;
         sf::Vector2f relVel = t.ptr->getVelocity() - hostVel;
@@ -53,12 +49,10 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
                                    closestPoint.y * closestPoint.y);
     }
 
-    // ── 2b. 剔除正在远离的导弹（不再构成威胁）──
     m_tracks.remove_if([](const SensorTrack& t) {
         return t.closingSpeed < 0.f;
     });
 
-    // ── 3. 追加新出现的有威胁导弹 ──
     for (const auto& m : allMissiles) {
         if (m.isDead()) continue;
         if (m.ownerType == selfOwnerType) continue;
@@ -106,12 +100,8 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
     }
 }
 
-// ============================================================
-// threatsByTTI — 按紧迫度排序
-// ============================================================
 
 const std::vector<SensorTrack*>& TrackStore::threatsByTTI() {
-    // 复用成员缓冲：clear 不释放容量，避免每帧堆分配
     m_threatBuf.clear();
     for (auto& t : m_tracks) {
         m_threatBuf.push_back(&t);
@@ -123,9 +113,6 @@ const std::vector<SensorTrack*>& TrackStore::threatsByTTI() {
     return m_threatBuf;
 }
 
-// ============================================================
-// removeDead — 公开清理接口
-// ============================================================
 
 void TrackStore::removeDead() {
     m_tracks.remove_if([](const SensorTrack& t) {

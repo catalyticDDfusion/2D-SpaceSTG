@@ -48,7 +48,6 @@ struct HitInfo {
     sf::Vector2f localPoint, worldPoint;
     float        hitTime             = 0.f;
 
-    // ── 破片生成参数 (供 SolidImpact 消费) ──
     const Material*  projMaterial     = nullptr;
     float            projLength_m    = 0.f;
     float            projRadius_m    = 0.f;
@@ -66,7 +65,6 @@ struct HitInfo {
     const WarheadDef* warhead      = nullptr;
     float             burstHeight_m = 0.f;    // 炸高 (m)，0 = 碰炸
 
-    // ── 物理计算结果 (由 ProcessFrameFiltered 填入, SolidImpact 直接消费) ──
     ArmorFrag::Output fragOutput{};
 };
 
@@ -75,9 +73,6 @@ struct HitInfo {
 // ============================================================
 class CollisionSystem {
 public:
-    // 所需接口: GetPosition, GetVelocity,
-    // GetMass, IsAlive, Kill, getOwnerType
-    // 只处理 filter(bullet)==true 的子弹
     template<typename BulletT>
     std::vector<HitInfo> ProcessFrameFiltered(std::vector<BulletT>& bullets,
                                                std::vector<ArmorSystem*>& armors,
@@ -85,9 +80,6 @@ public:
                                                float dt);
 };
 
-// ============================================================
-// 模板实现 (header-only)
-// ============================================================
 template<typename BulletT>
 std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
     std::vector<BulletT>& bullets, std::vector<ArmorSystem*>& armors,
@@ -104,7 +96,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
         const sf::Vector2f fwd = bp + bullet.GetVelocity() * dt;
 
         // ★ Swept AABB 粗筛：与射线覆盖范围一致 [pos, pos+vel*dt]。
-        //   只依赖本弹 ⇒ 提到 armor 循环外只算一次（原先每个甲目标都重算一遍）。
+        //   只依赖本弹 ⇒ 提到 armor 循环外只算一次，避免每个甲目标重算。
         const float x0 = std::min(bp.x, fwd.x) - 3.f;
         const float y0 = std::min(bp.y, fwd.y) - 3.f;
         const float x1 = std::max(bp.x, fwd.x) + 3.f;
@@ -174,7 +166,6 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             continue;
         }
 
-        // --- 逐板侵彻 (exitLength 驱动) ---
         bool killed = false;
 
         for (int k = 0; k < nRaw; ++k) {
@@ -199,7 +190,6 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             }
             const float cosA = std::abs(relDir.x * wn.x + relDir.y * wn.y);
 
-            // ── 侵彻计算 (ArmorFrag) ──
             ArmorFrag::Input fi;
             fi.projMass_kg       = bullet.GetMass();
             fi.projDensity_kgpm3 = bullet.GetDensity();
@@ -237,7 +227,6 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                                      ? inDir / std::sqrt(inLen2)
                                      : sf::Vector2f(1.f, 0.f);
 
-            // ── 孔/圆台/崩落侵蚀 ──
             rh.armor->ApplyImpact(rh.idx, rh.lp, relDir,
                 fragResult.holeRadius_m, fragResult.holeDepthNormal_m,
                 fragResult.sleeveOuterRadius_m,
@@ -273,7 +262,6 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             //     （剩下的侵彻能力连同后效一起被模块实体吃掉）。
             if (intactModule || fragResult.projectileVaporized
                 || fragResult.exitLength_m <= 0.f || fragResult.exitVelocity_mps <= 0.f) {
-                // 弹丸全消耗：当场定格在命中点
                 bullet.Kill(info.worldPoint);
                 killed = true;
                 break;
@@ -283,14 +271,12 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             float newLen = fragResult.exitLength_m * plate.material->density
                          / bullet.GetDensity();
             if (newLen >= bullet.GetLength()) {
-                // 打到已毁的孔 (或板太薄无消耗), 继续飞行
                 continue;
             }
 
             bullet.ApplyPenetration(fragResult.exitLength_m, plate.material->density,
                                     fragResult.exitVelocity_mps);
         }
-        // 全部命中处理完仍未死 → 命中点取最后一个 worldPoint
         if (!killed && !results.empty()) {
             bullet.Kill(results.back().worldPoint);
         }

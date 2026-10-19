@@ -21,7 +21,6 @@ namespace Levels {
 //   离"启动完成"差着整个升温升压过程。
 constexpr float kReactorStartPressure_MPa = 95.f;
 
-// 单个条件求值：当前帧快照 → 成立与否。
 bool evalCondition(const Condition& c, const TelemetrySnapshot& snap);
 
 }  // namespace Levels

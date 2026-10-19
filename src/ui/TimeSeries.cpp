@@ -30,7 +30,6 @@ float TimeSeries::legendHeight() const {
 }
 
 void TimeSeries::bind(const TelemetrySnapshot& snap) {
-    // 当前值【每帧】取：图例要显示实时值，与"每 N 帧才采一点"解耦
     for (Series& s : m_series) s.last = s.get ? s.get(snap) : 0.f;
     normalizeValues();   // ★ 在此把原始值改写成显示值（份额图：功率 → 百分比）
 
@@ -62,7 +61,6 @@ void TimeSeries::render(sf::RenderWindow& window) {
     const sf::FloatRect inner({m_x + BOX_PAD, m_y + BOX_PAD},
                               {BOX_W - 2.f * BOX_PAD, BOX_H - 2.f * BOX_PAD});
     if (inner.size.x > 0.f && inner.size.y > 0.f) {
-        // 三条极淡水平参考线（四分位）：给折线一个可读的纵向坐标，不喧宾夺主
         for (int i = 1; i <= 3; ++i) {
             UiTheme::drawHLine(window, inner.position.x, inner.position.x + inner.size.x,
                                inner.position.y + inner.size.y * static_cast<float>(i) * 0.25f,
@@ -74,7 +72,6 @@ void TimeSeries::render(sf::RenderWindow& window) {
     drawLegend(window);
 }
 
-// 刻度数字：图框【右外侧】，上/下限各一个（中间不画网格、不标值 —— 精确值看图例）
 void TimeSeries::drawScaleLabels(sf::RenderWindow& window, const sf::FloatRect& inner) {
     const float lx = inner.position.x + inner.size.x + SCALE_LABEL_DX;
 

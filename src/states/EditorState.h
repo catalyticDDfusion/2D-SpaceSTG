@@ -21,7 +21,6 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // 编辑器种类：Ship = 装甲 + 挂载；Module = 模块定义（由入口页调用）
     void setKind(EditorKind kind) { m_session.setKind(kind); }
 
     void setOnBack(std::function<void()> cb) { m_session.setOnBack(std::move(cb)); }

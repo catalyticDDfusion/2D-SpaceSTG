@@ -40,7 +40,6 @@ public:
         float propellantMass_kg   = 0.f;   // 初始推进剂质量 (kg)
     };
 
-    // ---- 构造 ----
     Rocket(sf::Vector2f pos, sf::Vector2f vel,
            float dryMass_kg, const Config& cfg);
 
@@ -49,7 +48,6 @@ public:
     // 内部委托 ApplyRocketThrust，消耗推进剂并更新 Body::fuelMass
     ThrustResult thrust(float dt, float throttle, sf::Vector2f direction);
 
-    // ---- 查询 ----
     float getPropellantMass()    const;
     float getMaxThrust()         const;
     float getExhaustVelocity()   const;

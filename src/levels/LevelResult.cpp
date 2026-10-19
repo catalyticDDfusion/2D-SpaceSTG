@@ -27,21 +27,16 @@ int ModuleStats::aliveAll() const {
     return n;
 }
 
-// ============================================================
-// sampleSide — 一艘船采一次（终局那一帧调用）
-// ============================================================
 
 SideStats sampleSide(const ArmorSystem& armor, const ShipHardware& hw) {
     SideStats s;
 
-    // ── 外壳甲片：跳过模块甲片（它们归 ModuleStats）──
     for (const ArmorPlate& p : armor.GetPlates()) {
         if (p.moduleId >= 0) continue;
         ++s.plates.total;
         if (!p.IsDestroyed()) ++s.plates.alive;
     }
 
-    // ── 模块：按 ModuleType 分档 ──
     for (int i = 0; i < armor.GetModuleCount(); ++i) {
         const ModuleDef* def = armor.GetModuleDef(i);
         if (!def) continue;   // 越界返回 nullptr（API 契约），此处不 deref
@@ -51,7 +46,6 @@ SideStats sampleSide(const ArmorSystem& armor, const ShipHardware& hw) {
         if (!armor.IsModuleDestroyed(i)) ++s.modules.alive[t];
     }
 
-    // ── 弹药投送量 ──
     for (const Gun& g : hw.guns) addGunConsumption(g, s);
     for (const Ciws& c : hw.ciws) addGunConsumption(c.getGun(), s);
     for (const ShipHardware::MagazineSlot& slot : hw.magazines) {
@@ -66,9 +60,6 @@ SideStats sampleSide(const ArmorSystem& armor, const ShipHardware& hw) {
     return s;
 }
 
-// ============================================================
-// accumulate — 多艘舰 → 一方合计
-// ============================================================
 
 void accumulate(SideStats& acc, const SideStats& src) {
     acc.plates.total += src.plates.total;

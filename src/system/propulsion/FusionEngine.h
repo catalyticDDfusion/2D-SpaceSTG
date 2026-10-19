@@ -57,23 +57,17 @@ public:
     FusionEngine();
     ~FusionEngine();
 
-    // 装配期初始化 (参数全部来自模块几何/储罐, 见 ShipHardware::Build):
-    //   反应堆容积 (Engine 模块) / 膨胀比 (Engine 模块) / 喷口出口直径 (Nozzle 模块)
-    //   / 氘、水容量 (Tank 模块)
     void init(float reactorVolume, float expansionRatio, float exitDiameter_m,
               float deutCapacity_kg, float h2oCapacity_kg);
 
-    // --- 每帧控制输入 ---
     void setThrottle(float t);
     void setAfterburner(float ab);
     float getAfterburner() const { return afterburner; }
 
-    // --- 主更新 (每帧必调) ---
     EngineConsumption update(float dt, float totalMass,
                              float deutRemaining, float h2oRemaining,
                              bool wPressed, bool shiftHeld);
 
-    // --- 模式控制 ---
     void cmdStartup();
     void cmdStandby();
     void cmdCombat();
@@ -86,28 +80,20 @@ public:
     EngineMode getMode() const       { return mode; }
     const char* getModeName() const;
 
-    // --- 推力查询 ---
     float getThrust() const          { return cachedThrust; }
 
-    // --- 遥测 ---
     const EngineTelemetry& getTelemetry() const { return telemetry; }
 
-    // --- 尾焰渲染数据 ---
     void fillExhaustState(ExhaustState& s) const;
 
     void  resetFuel();
 
-    // ── 平衡温度（反应堆栏位的可拖动条）──
-    //   只改【恒定平衡温度】基准，不改每帧算出的动态目标 m_goalTemp。
-    //   可调范围也在这里（反应堆栏位拖动条与引擎共用同一份）。
     static constexpr double EQUIL_TEMP_MIN_KEV = 10.0;  // 下限
     static constexpr double EQUIL_TEMP_MAX_KEV = 80.0;  // 上限
     void   setEquilTemp(double keV);                    // 内部 clamp 到上面范围
     double equilTemp() const { return m_equilTemp; }
 
-    // --- 尾焰渲染（引擎内部管理附属 JetExhaust）---
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
-    // 尾焰遮挡(阴影): 世界遮挡列表指针 (转发给内部 JetExhaust)
     void setExhaustOccluders(const std::vector<ExhaustOccluder>* occluders) { m_exhaust.setOccluders(occluders); }
     void drawExhaust(sf::RenderTarget& target);
     void setBloom(BloomRenderer* b) { m_exhaust.setBloom(b); }
@@ -118,10 +104,8 @@ private:
     float throttleToGoalP(float t) const;
     float computeWaterW() const;      // w = P_esc / E_H2O
 
-    // 点火配方: 冷堆初值 + 待机目标 + 喷管参数。init() 冷启动与 cmdStartup() 复燃共用。
     void igniteReactor();
 
-    // 从冷堆起堆, 起堆完成后落到 target 档 (cmdStartup/cmdStandby/cmdCombat 共用)
     void beginStartup(EngineMode target);
 
     Reacter*      reactor;

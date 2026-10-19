@@ -37,7 +37,6 @@ void Fleet::updateStations() {
     float fl = std::sqrt(f.x * f.x + f.y * f.y);
     f = (fl > 1e-6f) ? sf::Vector2f(f / fl) : sf::Vector2f(1.f, 0.f);
 
-    // 单纵队：i=0 领队（在锚点），依次沿 -facing 向后排一列
     for (std::size_t i = 0; i < m_members.size(); ++i) {
         const float back = static_cast<float>(i) * kColumnSpacing;
         Station s;

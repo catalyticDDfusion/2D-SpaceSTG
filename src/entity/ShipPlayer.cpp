@@ -15,13 +15,10 @@
 ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     : ShipEntity(cfg, pos, vel, /*ownerType=*/0)
 {
-    // ── 装配硬件：装甲几何 + 子系统模块 + 能力 + 交战规则 ──
     buildHardware(cfg, 0);
 
-    // ── 流体系统：从 Tank 模块装配 ──
     assembleFluidTanks();
 
-    // ── 引擎 ──
     if (m_hardware.hasEngine &&
         m_hardware.engine.type == EngineDef::Type::Fusion) {
         // 储罐容量作为反应堆初始燃料量 —— ★ 同类型【全舰求和】（并排罐组 = 一个 mount 出 N 个罐，
@@ -45,14 +42,10 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
     // ★ 动量轮默认值 0：玩家船装了 RCS ⇒ 姿控完全由喷口负责（无魔法轮兜底）。
     initMassModel(cfg, /*wheelDefaultNm=*/0.f);
 
-    // ── 乘员（cfg.crewHP 现在真正被使用）──
     m_maxCrewHP = cfg.crewHP;
     m_crewHP    = cfg.crewHP;
 }
 
-// ============================================================
-// 核弹引爆请求（空格 → PlayingState 执行引爆）
-// ============================================================
 
 bool ShipPlayer::consumeDetonateNuke() {
     if (m_detonateNukeRequest) {
@@ -62,18 +55,11 @@ bool ShipPlayer::consumeDetonateNuke() {
     return false;
 }
 
-// ============================================================
-// executeCommand — 设状态（物理阶段）
-// ============================================================
-// 只设置推进/旋转/反应堆意图 + 核弹请求；不开火。
-// 开火（主炮/CIWS/拦截/导弹）在 prepareStep 之后由 fireWeapons 执行，
-// 用当时的炮口位置（它就是本帧渲染的那个位姿）。
 
 std::vector<TelemetrySnapshot::Feedback>
 ShipPlayer::executeCommand(const ShipCommand& cmd, float dt) {
     std::vector<TelemetrySnapshot::Feedback> results;
 
-    // ── 推进 ──
     m_thrustActive   = (cmd.thrustRequest > 0.f);  // W 键
     m_cmdThrottle    = cmd.throttleTarget;          // Z/X 键目标
     m_cmdAfterburner = cmd.afterburnerTarget;       // LShift/LCtrl 键目标 (k)
@@ -81,7 +67,6 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt) {
 
     executeThrust();   // 纯副作用：把上面的油门/加力目标喂给引擎（无反馈，恒成功）
 
-    // ── 旋转 ──
     executeRotation(cmd, dt);
 
     // ── 角加速度采样（刹车角距的数据源）──
@@ -97,12 +82,10 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt) {
         m_angAccelTimer = 0.f;
     }
 
-    // ── 核弹引爆（空格）──
     if (cmd.detonateNuke.active) {
         m_detonateNukeRequest = true;   // 由 PlayingState 消费并执行引爆
     }
 
-    // ── 反应堆 ──
     if (cmd.reactor.active) {
         auto fb4 = executeReactor(cmd.reactor);
         if (!fb4.result.empty()) results.push_back(fb4);
@@ -111,19 +94,12 @@ ShipPlayer::executeCommand(const ShipCommand& cmd, float dt) {
     return results;
 }
 
-// ============================================================
-// 推进执行
-// ============================================================
 
 void ShipPlayer::executeThrust() {
-    // 直接使用命令值，不额外 ramp（Z/X/Shift/Ctrl 已提供 1.0/s 速率）
     m_propulsion.setThrottle(m_cmdThrottle);
     m_propulsion.setAfterburner(m_cmdAfterburner);
 }
 
-// ============================================================
-// 旋转执行
-// ============================================================
 
 TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, float dt) {
     // turnRequest ∈ [-1, 1] → 目标角速度
@@ -147,12 +123,8 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     return {"ROTATION", "OK"};
 }
 
-// ============================================================
-// 反应堆执行
-// ============================================================
 
 TelemetrySnapshot::Feedback ShipPlayer::executeReactor(const ShipCommand::ReactorCmd& rc) {
-    // 平衡温度设定（可拖动条）：只改平衡温度基准，与模式互不影响
     if (rc.setEquilTemp)
         m_propulsion.setReactorEquilTemp(static_cast<double>(rc.equilTemp_keV));
 
@@ -170,22 +142,14 @@ TelemetrySnapshot::Feedback ShipPlayer::executeReactor(const ShipCommand::Reacto
     return {"REACTOR", "ACCEPTED"};
 }
 
-// ============================================================
-// 物理阶段准备
-// ============================================================
-// 帧序：引擎推力喂给(玩家专用) → 尾焰几何喂出。
-// （位姿推进已拆出 → 帧末 ShipEntity::updateKinematics）
 
 void ShipPlayer::prepareStep(float dt) {
-    // 残骸：跳过“执行”部分（引擎/乘员/加力音/尾焰几何）。
-    // 位姿惯性漂移/自转由帧末的 updateKinematics 照常推进（真空无阻力）。
     if (!isWreck()) {
         bool wPressed  = m_thrustActive;
         bool shiftHeld = m_shiftHeld;
 
         float totalMass = getTotalMass();
 
-        // ── 引擎：推力/注水/crew 伤害 ──
         EngineConsumption consumed = m_propulsion.update(
             dt, totalMass, m_fluid, wPressed, shiftHeld);
 
@@ -220,7 +184,6 @@ void ShipPlayer::prepareStep(float dt) {
         }
     }
 
-    // 尾焰位置：与推力同一锚点（已含矢量偏转）⇒ 尾焰 / 伤害锥 / 遮挡一起跟随。
     if (!isWreck()) {
         sf::Vector2f nPos, nDir;
         exhaustAnchor(nPos, nDir);   // 无喷管 → 自动回退船体原点 + 船尾向
@@ -253,7 +216,6 @@ float ShipPlayer::brakeDistDeg() const {
     return std::isfinite(d) ? d : -1.f;              // NaN/Inf → 同样哨兵
 }
 
-// ============================================================
 
 TelemetrySnapshot ShipPlayer::snapshot() const {
     TelemetrySnapshot snap;
@@ -277,7 +239,6 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.position     = position;
     snap.velocity     = velocity;
 
-    // 姿态 / 角度盘（小地图圆缘）：指向 + 角速度 + 预测刹车角距
     snap.angle           = angle;
     snap.angularVelocity = angularVelocity;
     snap.brakeDist_deg   = brakeDistDeg();
@@ -321,11 +282,9 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         }
     }
 
-    // 武器组交战模式（UI 三态按钮的显示真源）
     for (int i = 0; i < kWeaponGroupCount; ++i)
         snap.weaponMode[i] = m_hardware.weaponModes[i];
 
-    // 多炮塔：每门主炮/近防炮 → TurretStatus（存活 + 当前槽 + 每槽弹量/弹种名）
     for (const auto& g : m_hardware.guns) {
         TelemetrySnapshot::TurretStatus ts;
         ts.alive       = g.isAlive();
@@ -366,12 +325,8 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     return snap;
 }
 
-// ============================================================
-// 死亡判定
-// ============================================================
 
 bool ShipPlayer::isDead() const {
-    // 乘员舱被摧毁 → 立即死亡（按 ModuleType 遍历，无字符串查找）
     for (int i = 0; i < armor.GetModuleCount(); ++i) {
         const auto* def = armor.GetModuleDef(i);
         if (def && def->type == ModuleType::Crew && armor.IsModuleDestroyed(i))

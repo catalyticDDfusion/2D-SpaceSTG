@@ -28,14 +28,8 @@ static void decGlobalBatches(unsigned long long targetId, int ownerType) {
     }
 }
 
-// ============================================================
-// 静态 ID 计数器
-// ============================================================
 int FireControl::s_nextBatchId = 1;
 
-// ============================================================
-// 构造 / 析构
-// ============================================================
 
 FireControl::FireControl(int ownerType, const CombatDef& combat)
     : m_ownerType(ownerType)
@@ -56,9 +50,6 @@ void FireControl::resetGlobalBatches() {
     s_globalBatches[1].clear();
 }
 
-// ============================================================
-// 手动锁定
-// ============================================================
 
 void FireControl::lockShip(Body* ship) {
     if (m_lockedShip == ship) {
@@ -74,9 +65,6 @@ void FireControl::unlockShip() {
     m_pendingASM.remaining = 0;
 }
 
-// ============================================================
-// 发射触发
-// ============================================================
 
 void FireControl::triggerASM(int count) {
     if (!m_lockedShip || m_lockedShip->isDead()) return;
@@ -90,9 +78,6 @@ void FireControl::triggerNuke() {
     m_nukePending = true;
 }
 
-// ============================================================
-// updateBatches — 更新所有批次状态，清理死批次
-// ============================================================
 
 void FireControl::updateBatches(const std::list<Missile>& allMissiles) {
     for (auto it = m_batches.begin(); it != m_batches.end(); ) {
@@ -106,9 +91,6 @@ void FireControl::updateBatches(const std::list<Missile>& allMissiles) {
     }
 }
 
-// ============================================================
-// evaluate — 核心：每帧评估 → 返回 Orders
-// ============================================================
 
 FireControl::Orders FireControl::evaluate(
     float dt,
@@ -119,21 +101,16 @@ FireControl::Orders FireControl::evaluate(
     (void)dt;
     Orders orders;
 
-    // ── 1. 刷新航迹 ──
     m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, combat.phi);
     m_trackStore.removeDead();
     const auto& threats = m_trackStore.threatsByTTI();
 
-    // ── 2. 更新已有批次，清理死批次 ──
     updateBatches(allMissiles);
 
-    // ── 3. CIWS 分配 ──
     orders.ciwsTarget = assignCIWS(threats, hostPos);
 
-    // ── 4. 批次拦截器分配（→ 共享拦截队列，发射管自取）──
     assignBatches(threats, allMissiles, hw);
 
-    // ── 5. 对舰导弹 ──
     if (m_pendingASM.remaining > 0) {
         if (!m_pendingASM.target || m_pendingASM.target->isDead()) {
             m_pendingASM.remaining = 0;
@@ -145,7 +122,6 @@ FireControl::Orders FireControl::evaluate(
         }
     }
 
-    // ── 6. 鼠标制导核弹（非拦截弹；指向点来自鼠标，见 FireControl::nukeAim）──
     if (m_nukePending) {
         orders.launchNuke    = true;
         orders.nukeAimPoint  = m_nukeAim;
@@ -155,16 +131,12 @@ FireControl::Orders FireControl::evaluate(
     return orders;
 }
 
-// ============================================================
-// assignCIWS — 只攻击最紧迫的（满足严格条件）
-// ============================================================
 
 Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
                                   sf::Vector2f hostPos) {
     // ★ 这里同时是「近防炮处置结论」的唯一写点（渲染侧只读）：
     //   遍历时先清零、再按门限打候选标记，故别处不需要维护它。
-    // ★ 返回值与旧版逐条提前 return 完全一致（= 第一个通过者），行为不变；
-    //   之所以走完整个列表，是为了把「近防炮威胁名单」完整标出来。
+    // ★ 返回值 = 第一个通过门限的威胁；遍历完整列表是为了把「近防炮威胁名单」全部标出。
     Missile* target = nullptr;
     for (auto* t : threats) {
         t->ciwsCandidate = false;   // 本帧重算（threats 覆盖全部航迹）
@@ -183,9 +155,6 @@ Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
     return target;
 }
 
-// ============================================================
-// assignBatches — 批次分配（按批次计数，非单发计数）
-// ============================================================
 
 void FireControl::assignBatches(
     const std::vector<SensorTrack*>& threats,
@@ -208,9 +177,6 @@ void FireControl::assignBatches(
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;
 
-        // ── 近界：来袭弹已近于此距离 → 不新建批次 ──
-        // 拦截弹来不及转向/起爆，放了是白扔；近界内交给 CIWS + 装甲。
-        // 只挡新建批次：已入队订单照发（下单时合法），避免"撤单"式浪费。
         if (t->distance < combat.interceptorMinRange_m) continue;
 
         unsigned long long targetId = t->ptr->getId();
@@ -220,7 +186,6 @@ void FireControl::assignBatches(
         if (it != m_batches.end() && it->second.isAlive())
             continue;
 
-        // 全局批次数是否已达上限？
         if (globalBatchCount(targetId, m_ownerType) >= combat.maxBatchesGlobal)
             continue;
 
@@ -229,7 +194,6 @@ void FireControl::assignBatches(
         m_batches.emplace(targetId, FireBatch(id, targetId, combat.batchSize));
         incGlobalBatches(targetId, m_ownerType);
 
-        // 批次展开为 N 个请求入共享拦截队列（发射管自取）
         for (int i = 0; i < combat.batchSize; ++i) {
             LaunchCommand cmd = base;
             cmd.target   = t->ptr;
@@ -240,14 +204,8 @@ void FireControl::assignBatches(
     }
 }
 
-// ============================================================
-// 只读查询（渲染侧）
-// ============================================================
 
 const SensorTrack* FireControl::trackFor(unsigned long long missileId) const {
-    // 航迹由本帧 evaluate 刷新；render 之前唯一的 free 点是 entityCleanup 的
-    // world.missiles.remove_if，而它之前已跑 cleanupDeadTracks
-    // → render 时残留航迹的 ptr 必定指向存活弹（本查询也只读 flags，不碰 ptr 内容）。
     for (const auto& t : m_trackStore.tracks()) {
         if (t.ptr && t.ptr->getId() == missileId) return &t;
     }
@@ -255,13 +213,9 @@ const SensorTrack* FireControl::trackFor(unsigned long long missileId) const {
 }
 
 int FireControl::interceptorCount(unsigned long long missileId) const {
-    // 批次数 → 发数：一个批次发射 batchSize 发（见 assignBatches）
     return globalBatchCount(missileId, m_ownerType) * combat.batchSize;
 }
 
-// ============================================================
-// 发射反馈
-// ============================================================
 
 void FireControl::reportASMLaunched(int count) {
     m_pendingASM.remaining -= count;

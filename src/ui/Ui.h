@@ -31,15 +31,10 @@ public:
   ReactorKinematicsPanel(float tabX, float topY);
   void bind(const TelemetrySnapshot &snap) override;
   void render(sf::RenderWindow &window) override;
-  /// HudWindow 内容事件转发入口：mouse = 内容坐标。返回 true = 已消费。
   bool handleContentEvent(const sf::Event &event, sf::Vector2f mouse);
-  /// 当前状态下内容区所需高度（供窗口内容基区尺寸）
   float contentHeight() const;
-  /// 是否已「点开」反应堆栏位（= 进入页面）。右上角车钟与它联动显示。
   bool reactorOpen() const { return m_expanded == Tab::Reactor; }
-  /// 是否悬浮在反应堆栏位上（只出预览、未点开）。车钟【同样】联动显示。
   bool reactorHovered() const { return m_hover == Tab::Reactor; }
-  /// 反应堆平衡温度（可拖动条）：有变更则【取出一次】并清脏（供 GameUI 转发成命令）
   bool takeEquilTempRequest(float& keV);
 
 private:
@@ -59,14 +54,11 @@ private:
   slider    m_equilTemp;      // 平衡温度拖动条（唯一可拖动的条；范围见 FusionEngine::EQUIL_TEMP_*）
   float     m_equilTempVal   = 20.f;    // 当前设定值 (keV)
   bool      m_equilTempDirty = false;   // 有变更待 GameUI 取走
-  // ── 运动学栏位 ──
   slider m_h2o, m_deut;       // 剩余水 / 氘余量
   LogBar m_veBar;             // 排气速度
   LogBar m_waterFlow, m_flow; // 水流率 / 合质量流率
   LogBar m_deutFlow;          // 氘流率（运动学栏位仍用对数条；反应堆栏位已改折线）
-  // ── 纯数字行（非滑动条）──
   TextRender m_numLabel, m_numValue;
-  // ── 栏位项（无底色，纯文字）──
   TextRender m_tabText;
 
   // 状态
@@ -93,13 +85,10 @@ public:
 
   void update(float deltaTime, const TelemetrySnapshot &snap);
   void render(sf::RenderWindow &window);
-  /// 返回 true = 被 UI 消费（调用方据此跳过低优先级世界交互）
   bool handleEvent(const sf::Event &event, const sf::RenderWindow &window);
 
-  /// 窗口尺寸变化时四角锚定重排所有 UI 元素（Resized 事件 + 初次构造后调用）
   void layoutForWindow(const sf::RenderWindow &window);
 
-  /// 设置帧率显示（前端渲染用）
   void setFPS(float fps);
 
   CommandQueue &getCommandQueue() { return m_cmdQueue; }

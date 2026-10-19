@@ -37,24 +37,18 @@ class PlayerCmd {
 public:
     PlayerCmd() = default;
 
-    // 换船时调用
     void bindCapabilities(const ShipCapabilities& caps) { m_defaultCaps = caps; }
     const ShipCapabilities& caps() const { return m_defaultCaps; }
 
-    // 操控手感（油门/加力区间，来自 ShipConfig::control）
     void setControl(const ControlDef& c) { m_control = c; }
 
-    // 每帧主接口
     ShipCommand build(const InputSnapshot& input,
                        const std::vector<UICommand>& uiCommands);
 
-    // 获取当前油门/加力目标 (供 ShipPlayer 执行 ramp)
     float getThrottleTarget()    const { return m_throttleTarget; }
 
-    // 供外部设置目标 (HUD/调试)
     void setThrottleTarget(float t)    { m_throttleTarget = t; }
     void setAfterburnerTarget(float ab) { m_afterburnerTarget = ab; }
-    // 引擎限幅回读: 每帧从 ShipPlayer 同步衰减后的 k
     void syncAfterburner(float actual)  { m_afterburnerTarget = actual; }
 
 private:
@@ -77,5 +71,4 @@ private:
     bool m_cWasDown       = false;
     bool m_vWasDown       = false;
     bool m_spaceWasDown   = false;
-    bool m_ecmToggleState = false;
 };

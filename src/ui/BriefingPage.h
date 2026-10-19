@@ -22,18 +22,14 @@ public:
     void onEnter() override;
     void onExit() override;
 
-    // ---- 回调设置 ----
     void setOnContinue(std::function<void()> callback);
     void setOnBack(std::function<void()> callback);
 
-    // ---- 对外触发（键盘用；与点击按钮同一路径）----
     void requestContinue();
     void requestBack();
 
-    // 要显示哪一关（查 Levels::findLevel 取名字与简报）
     void setLevelId(int levelId) { m_levelId = levelId; }
 
-    // 根据窗口大小重新布局元素
     void layoutForWindow(const sf::RenderWindow& window);
 
 private:

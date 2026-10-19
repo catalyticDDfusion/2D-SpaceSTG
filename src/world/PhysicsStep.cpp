@@ -48,7 +48,6 @@ void PhysicsStep::step(BattleWorld& world,
     };
     solidImpact::run(sim, dt);
 
-    // ── 船-船撞击（接触在步首检测 → 冲量立即施加 → 本 tick 末的推进把它体现为位移）──
     {
         // 收集可碰撞舰体（含残骸）→ 物理模块只读遍历、对称施力。玩家/敌 = 有装甲者。
         std::vector<Body*> liveShips;
@@ -61,7 +60,6 @@ void PhysicsStep::step(BattleWorld& world,
         resolveShipShipCollisions(liveShips, dt, playerInvincible);
     }
 
-    // ── 导弹制导/推力/燃料与自毁计时（位置推进不在这里 → 帧末 updateKinematics）──
     for (auto& missile : world.missiles) {
         missile.setParticles(&particles);
         missile.update(dt);
@@ -78,7 +76,6 @@ void PhysicsStep::step(BattleWorld& world,
     if (world.player->consumeDetonateNuke())   // 空格：当前位置空爆己方驾束核弹
         detonateBeamNukes(world, sim);
 
-    // ── 尾焰（残骸引擎已死 → 跳过，防幽灵功率继续烧蚀/遮挡）──
     m_exhaustOccluders.clear();
     if (!world.player->isWreck()) {
         const auto& t = world.player->m_propulsion.getTelemetry();
@@ -92,8 +89,6 @@ void PhysicsStep::step(BattleWorld& world,
             std::vector<ArmorSystem*> eArmors;
             std::vector<sf::Vector2f> eVelocities;
             for (auto& e : world.enemies) {
-                // 全体（存活 + 残骸）：尾焰烧蚀与弹丸同规则 —— 对自己阵营无效，
-                // 对敌活舰与残骸(−1)都有效。活舰自身不会进此列表。
                 eArmors.push_back(&e.armor);
                 eVelocities.push_back(e.getVelocity());
             }
@@ -115,20 +110,15 @@ void PhysicsStep::step(BattleWorld& world,
                            world.player->m_propulsion.getTanO(),
                            world.player->m_propulsion.getTanH());
 
-        // 尾焰遮挡(阴影): 由烧蚀数据(enemyCenter + sigma)重建遮挡列表
         for (const auto& d : impingement.data())
             m_exhaustOccluders.push_back(ExhaustOccluder{d.enemyCenter, d.sigma_enemy});
     }
 
-    // 块级温度散热 + 气化冲量帧末统一结算（核爆射线 + 撞击积累的一起）。
     for (auto& e : world.enemies) { e.armor.UpdateThermal(dt); e.armor.FlushNukeImpulse(); }
     if (world.player) { world.player->armor.UpdateThermal(dt); world.player->armor.FlushNukeImpulse(); }
     for (auto& m : world.missiles) { m.getArmor().UpdateThermal(dt); m.getArmor().FlushNukeImpulse(); }
 }
 
-// ============================================================
-// detonateBeamNukes — 空格：己方驾束核弹就地空爆
-// ============================================================
 
 void PhysicsStep::detonateBeamNukes(BattleWorld& world, solidImpact::World& sim) {
     // ★ 目标装甲每次调用重新装配（不缓存）：两次装配之间导弹 update / 弹丸碰撞结算会让导弹

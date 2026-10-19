@@ -32,7 +32,7 @@ constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单�
 
 // ★ 临时任务：把【玩家火控】的处置结论折算成瞄准框配色档位。
 //   优先级：近防炮当前目标 > 已派拦截弹 > 近防炮候选 > 仅在威胁名单 > 不在名单。
-//   ★ 现在是每枚弹一次线性查（O(威胁数 × 来袭弹数)）；未来应换 O(1) 查表或一次收集。
+//   ★ 当前是每枚弹一次线性查（O(威胁数 × 来袭弹数）)；后续可换 O(1) 查表或一次收集。
 ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
     const SensorTrack* tr = fc.trackFor(m.getId());
     if (!tr)                                return ThreatMark::None;
@@ -44,11 +44,6 @@ ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
 
 }  // namespace
 
-// ============================================================
-// draw — 顶层：世界空间画完 → 切 UI 视图画覆盖层
-// ============================================================
-// 两段分属不同坐标系（世界 view 随 zoom 缩放 / uiView = 窗口像素），
-// 中间那次 setView 是不可跨越的分界。
 
 void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            BattleWorld& world,
@@ -64,7 +59,6 @@ void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
 // 成员存 id；每帧：剔死 → 各组自检剔除越界成员（回落重分配）→ 新弹并入已知组/新建 → 重建查表。
 // ★ 不做强制清洗：组只在“自身出现越界成员”时被拆 —— 消除轮换清洗带来的周期性闪烁。
 void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, float zoom) {    // ★ 拉远（zoom 变大 = 米/像素变大）→ 位置阈值变大，整个聚类度量改变：清空重来。
-    //   放大（zoom 变小）不用重建：成员越界剔除会自然把大组拆开。
     if (zoom > m_lastGroupZoom * (1.f + kGroupZoomRebuildEps)) m_missileGroups.clear();
     m_lastGroupZoom = zoom;
     // 候选 = 存活反舰弹（拦截弹不参与）
@@ -106,7 +100,6 @@ void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, fl
     const float evictXY  = thXY * kGroupEvictMargin;            // 剔除阈值（滞回）
     const float evictVel = kGroupVelThresh * kGroupEvictMargin;
 
-    // 1) 各组自检：剔死 → 剔除越界成员（回落 loose）→ 剔空自删
     for (auto& g : m_missileGroups) {
         g.ids.erase(std::remove_if(g.ids.begin(), g.ids.end(),
                      [&](unsigned long long id) { return look.find(id) == look.end(); }),
@@ -142,7 +135,6 @@ void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, fl
     for (const auto& a : alive)
         if (!grouped.count(a.id)) addLoose(a.id);
 
-    // 3) 逐个与【所有已知组】比对：命中则并入并更新均值/极值，全败才新建组
     for (auto id : loose) {
         const Mv& v = alive[look[id]];
         int hit = -1;
@@ -176,15 +168,11 @@ void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, fl
         }
     }
 
-    // 4) 重建 id → 组下标（渲染查表）
     m_missileGroupOf.clear();
     for (int gi = 0; gi < static_cast<int>(m_missileGroups.size()); ++gi)
         for (auto id : m_missileGroups[gi].ids) m_missileGroupOf[id] = gi;
 }
 
-// ============================================================
-// drawWorldLayers — 世界空间（相机 view）
-// ============================================================
 
 void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                                       BattleWorld& world,
@@ -194,8 +182,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     //   故本帧画面与物理读的是同一份状态 —— 不需要“绘制前再对准一次”。
     window.setView(camera.worldView());
 
-    // ══ RenderLayer::ShipBody — 船体（不透明填充+甲带），在玩法元素背面 ══
-    world.player->draw(window);                      // 玩家船（尾焰已拆出，见 WorldEffect）
+    world.player->draw(window);                      // 玩家船（尾焰见 WorldEffect）
 
     m_enemyAimBox.beginHitFrame();
     for (auto& enemy : world.enemies) {
@@ -207,7 +194,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             sf::Vector2f(window.mapCoordsToPixel(enemy.getPosition())));
     }
 
-    // ══ RenderLayer::WorldEffect — 爆炸/粒子/尾焰/导弹（船体之上）══
+    // ══ 玩法元素层 — 爆炸/粒子/尾焰/导弹（船体之上）══
     // ★ 弹丸/破片本体不在此逐弹 draw（1 万弹 = 1 万次 draw call）；
     //   它们唯一的可见形态是下方 Bloom 层的批量曳光。
     if (!world.player->isWreck())
@@ -223,12 +210,11 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         m.draw(window);
     }
 
-    // ══ RenderLayer::Targeting — 瞄准框/锁定标记/己方位置/准星（世界最上层）══
+    // ══ 瞄准层 — 瞄准框/锁定标记/己方位置/准星（世界最上层）══
     // ★ AimBox::draw 用单目标 targetPos/targetVel（update 设置，非命中缓存），
     //   因此每帧绘制前必须重设目标，否则所有框会叠在最后遍历的敌人/导弹上。
     for (auto& enemy : world.enemies) {
         if (enemy.isWreck()) {
-            // 残骸(中立, 已死)：白方框替代敌红菱形; 死亡舰不可锁定 → 无锁标
             m_debrisBox.update(enemy.getPosition(), enemy.getVelocity(), &enemy);
             m_debrisBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
             continue;
@@ -253,7 +239,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     };
     // ★ 锁定玩家 = 本发的 m_target 就是玩家船（敌拦截弹/目标已清的弹不算）→ 只有这些才画速度箭头
     auto lockedOnPlayer = [&](const Missile& m) { return m.m_target == world.player.get(); };
-    // 组框（中性色矩形 + 组中心箭头）先画，组内三角再叠在其上；单发组不画框。
     for (const auto& g : m_missileGroups) {
         if (!groupBoxes || g.count < 2) continue;
         const float inv = 1.f / static_cast<float>(g.count);
@@ -289,7 +274,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         }
         m_enemyMissileAimBox.setNoStackBlend(false);
         m_aimTex.display();
-        // 贴回：RT 与窗口同尺寸，用 1:1 像素视图铺满，贴完还原世界视图
         window.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(winSize))));
         window.draw(sf::Sprite(m_aimTex.getTexture()));
         window.setView(worldView);
@@ -311,7 +295,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             m_playerMissileBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         }
     }
-    // 自身位置指示器：取本帧渲染用的那份船体位姿（位姿推进在 render 之后，故与船体同基准）
     m_playerBox.update(world.player->getPosition(), world.player->getVelocity());
     // 预测刹车：终点角 = 指向 + ω符号 × brakeDist；扇形张开 = min(|ω| × 1s, brakeDist)。
     //   （算法本体：ShipPlayer::brakeDistDeg —— ω²/(2α)，α 取 1 s 滑窗实测最大值）
@@ -335,9 +318,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     // ★ 自绘准星不在此处画：本层早于 UI / 结算面板，在此绘制会被面板盖住。
     //   准星统一在本函数末尾（UI 之后）绘制。
 
-    // ── 关卡目标空域（∟ 角标矩形 + 不随缩放的 ↓ 箭头）──
-    // 只有带区域参数的条件（MoveTo / OutOfArea）才画得出；其余步骤类型无区域。
-    // 已结束 → currentStep() 返回 nullptr → 自然不画。
     if (const Levels::Condition* step = level.currentStep()) {
         if (step->type == Levels::CondType::MoveTo ||
             step->type == Levels::CondType::OutOfArea) {
@@ -346,7 +326,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         }
     }
 
-    // ══ RenderLayer::Bloom — 批量光晕（additive，最后叠加）══
+    // ══ 泛光层 — 批量光晕（additive，最后叠加）══
     //   ★ 视锥剔除：世界视口外的整条曳光不生成顶点（大战场/拉远时省大量顶点与上传）。
     const sf::View bloomView = camera.worldView();
     const sf::FloatRect viewRect(bloomView.getCenter() - bloomView.getSize() * 0.5f,
@@ -358,31 +338,26 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     fx.bloom.drawBatched(window);
     fx.bloom.clear();
 
-    // ══ RenderLayer::ParticleGlow — 粒子 VFX 光晕层（世界最前端，bloom 之上）══
+    // ══ 粒子光晕层 — 粒子 VFX 光晕（世界最前端，bloom 之上）══
     // ★ 粒子尺寸是【屏幕像素】语义：成本与 zoom 解耦，放大画面不会让覆盖面积按
     //   1/zoom² 爆炸 —— 这是该层唯一的真实成本项（fill）。详见 effects.cpp。
     fx.particles.draw(window);
 }
 
-// ============================================================
-// drawOverlay — 屏幕空间（uiView，坐标 = 窗口像素，不缩放的 HUD 层）
-// ============================================================
 
 void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
                                   BattleWorld& world,
                                   const Levels::LevelSession& level,
                                   const RenderSystems& fx) {
-    // ══ RenderLayer::UI ══
+    // ══ UI 层 ══
     // ★ UI view 按【当前】窗口尺寸重建后再用，不依赖 update 里缓存的值 —— 定格时
     //   update 早退，缓存可能是旧尺寸，旧 view 铺满新窗口会把 UI/面板整体拉伸。
     camera.syncUiView(window.getSize());
     window.setView(camera.uiView());
     fx.ui.render(window);
 
-    // 小地图：HUD 之上、准星之下（准星要压在一切之上）。走 uiView = 窗口像素空间。
     drawMinimap(window, world, camera.zoom());
 
-    // 小地图【右侧】的遥测读数（独立模块，见 drawReadout）。
     drawReadout(window, world, fx.snap);
 
     drawLevelOverlay(window, level, fx);
@@ -391,7 +366,6 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     // ★ 画完留在【预览视图】上，紧接着的 setView(uiView) 负责还原（准星要 uiView）。
     drawDamagePreview(window, world);
 
-    // HUD 取景框：四角发丝角标（画在 UI 之上、准星之下）
     window.setView(camera.uiView());
     UiTheme::drawCornerMarks(window, 26.f, 24.f, UiTheme::paper(40), 1.f);
 
@@ -445,7 +419,6 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
             if (!e.isWreck()) far = std::max(far, (e.getPosition() - pl).length());
         target = (far > 0.f) ? far : m_minimapRangeM;   // 无在役敌舰 → 保持当前量程
     }
-    // 指数平滑（每帧乘常数；首帧直接就位）
     if (m_minimapRangeM <= 0.f)        m_minimapRangeM = target;
     else if (m_minimapRangeM < target) m_minimapRangeM = std::min(m_minimapRangeM * AUTO_ZOOM_IN,  target);
     else if (m_minimapRangeM > target) m_minimapRangeM = std::max(m_minimapRangeM * AUTO_ZOOM_OUT, target);
@@ -455,7 +428,6 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
     m_minimapCenter = c;
     m_minimapR      = curR;
 
-    // ── 1) 圆缘（只描边，不填充）──
     m_minimapCircle.setRadius(curR);
     m_minimapCircle.setOrigin({curR, curR});
     m_minimapCircle.setPosition(c);
@@ -528,7 +500,6 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         m_minimapScaleText.draw(window);
     }
 
-    // ── 1c) 十字准线：贯穿圆心的水平/垂直基准线（同一条旋转 90° 复用）──
     {
         m_minimapCross.setSize({curR * 2.f, CROSS_THICK});
         m_minimapCross.setOrigin({curR, CROSS_THICK * 0.5f});   // 左中点 = 圆心 ⇒ 旋转绕圆心、不偏心
@@ -608,14 +579,10 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         const sf::Vector2f d   = toMap(e.getPosition());
         const sf::Color    col = e.isWreck() ? WRECK_COLOR : ENEMY_COLOR;
         drawRelVel(c + d, e.getVelocity() - selfVel, col);
-        // 锁定目标 → 标记放大（SEL_SCALE）
         drawDiamond(c + d, col, (&e == locked) ? MinimapLayout::SEL_SCALE : 1.f);
         if (!e.isWreck()) m_minimapContacts.push_back({idx, c + d});   // 残骸不可选
     }
 
-    // ── 3) 导弹：敌方黄 / 我方绿（三角）；线段【只给玩家威胁名单里的敌弹】 ──
-    //    威胁判定走 FireControl::trackFor（稳定接口；nullptr = 不在名单），
-    //    不走临时任务那套 ThreatMark（它自己标了"未来要删"）。
     const FireControl& fc = world.player->fireControl();
     for (const Missile& m : world.missiles) {
         if (m.isDead()) continue;
@@ -627,10 +594,8 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         drawTriangle(c + d, col);
     }
 
-    // ── 4) 自己：恒在圆心，最后画 → 永远压在最上层 ──
     drawDiamond(c, SELF_COLOR);
 
-    // ── 5) 延迟单击结算 + 模式标签（圆下方左侧，无边框）──
     if (m_minimapLastClickS >= 0.f &&
         m_minimapClickClock.getElapsedTime().asSeconds() - m_minimapLastClickS > DBLCLICK_S) {
         m_minimapAuto = !m_minimapAuto;   // 0.2s 内无第二击 → 单击：切模式
@@ -653,7 +618,6 @@ bool PlayingRenderer::toggleReadout(sf::Vector2i screenPos) {
     return true;
 }
 
-// 小地图点选：几何缓存由 drawMinimap 建立、输入时消费（首帧未画过 → 不命中）
 bool PlayingRenderer::capturesMinimap(const sf::Vector2i& pixel) const {
     if (m_minimapR <= 0.f) return false;
     const sf::Vector2f p(static_cast<float>(pixel.x), static_cast<float>(pixel.y));
@@ -672,7 +636,6 @@ int PlayingRenderer::minimapHitTest(const sf::Vector2i& pixel) const {
     return best;
 }
 
-// 小地图当前显示半径 / 圆心（放大时左缘不动、向右扩；下缘贴 BOTTOM）
 float PlayingRenderer::minimapRadius() const {
     return MinimapLayout::R * (m_minimapZoom ? MinimapLayout::ZOOM_SCALE : 1.f);
 }
@@ -729,7 +692,7 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
     //   水平速度 = v_rel 垂直于连线的分量模长（恒 ≥ 0，与接近/拉开无关）
     //   最近点：t = −(r·v_rel)/|v_rel|²；d = |r + v_rel·t|（垂直距离）
     //   ★ t ≤ 0 ⇒ 最近点【已经过去】⇒ 按当前速度永远到不了 ⇒ 时间无解 = inf
-    //     （原来夹到 0 是错的：那等于谎称“最近点就是现在”）。
+    //     （夹到 0 等于谎称“最近点就是现在”）。
     //   d 用【未夹】的 t 算 ⇒ 无论最近点在将来还是过去，它都是同一个几何量
     //     （两轨迹最近能靠多近），恒有解；它回答的不是“能不能到”，而是“能靠多近”。
     //   ★ 相对静止（|v_rel| ≈ 0）：距离恒定 → d 就是当前距离（有解），t 无解 → inf。
@@ -756,7 +719,6 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
         if (vrel_mps > 1e-3f) {
             const float tRaw = -dot(r, vr) / (vrel_mps * vrel_mps);
             if (tRaw > 0.f) tCpa_s = tRaw;          // t ≤ 0（已过去）→ 保持 inf = 无解
-            // 垂距：对【任意】tRaw 都成立（最近点在过/将来都是同一个几何量）
             dCpa_m = std::hypot(r.x + vr.x * tRaw, r.y + vr.y * tRaw);
         } else {
             dCpa_m = dist_m;                         // 相对静止：距离恒定 ⇒ 最近点距离 = 当前距离
@@ -788,7 +750,6 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
     const float yBot = mc.y + curR;            // 圆下缘
     const float xVal = x + LABEL_W;
 
-    // ── 判定区（悬浮显示 + 点击锁定【共用同一块】）──
     const sf::FloatRect hitRect({x - 8.f, yBot - (ROW_H * ROW_COUNT + HANDLE_H)},
                                 {HOVER_W + 8.f, ROW_H * ROW_COUNT + HANDLE_H});
     const sf::Vector2i mp = sf::Mouse::getPosition(window);
@@ -826,7 +787,6 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
         row.value.draw(window);
     }
 
-    // ── 底部三角形（SFML 图形）：展开 = 尖端朝上 Δ；关闭 = 尖端朝下 ▽ ──
     const float cx = x + HANDLE_TRI_W * 0.5f;
     const float cy = yBot - HANDLE_H * 0.5f;
     const float hw = HANDLE_TRI_W * 0.5f, hh = HANDLE_TRI_H * 0.5f;
@@ -844,7 +804,6 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
     m_readoutTri.setFillColor(LABEL);
     window.draw(m_readoutTri);
 
-    // 锁定（常驻展开）→ 三角形【下方】加一条横线，宽 = 三角形底宽
     if (m_readoutOpen) {
         m_readoutUnderline.setSize({HANDLE_TRI_W, HANDLE_LOCK_TH});
         m_readoutUnderline.setPosition({cx - hw, cy + hh + HANDLE_LOCK_GAP});
@@ -875,7 +834,6 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
     const auto& plates = armor.GetPlates();
     if (plates.empty()) return;
 
-    // ── 本地包围盒（旋转无关）──
     sf::Vector2f lo(1e30f, 1e30f), hi(-1e30f, -1e30f);
     auto grow = [&](const sf::Vector2f& v) {
         lo.x = std::min(lo.x, v.x); lo.y = std::min(lo.y, v.y);
@@ -886,7 +844,6 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
     const float diag = std::hypot(hi.x - lo.x, hi.y - lo.y);
     if (!(diag > 0.f)) return;
 
-    // ── 面板矩形（窗口像素）──
     const sf::Vector2u ws = window.getSize();
     const float left = static_cast<float>(ws.x) - RIGHT_MARGIN - PANEL;
     const float top  = static_cast<float>(ws.y) - BOTTOM_MARGIN - PANEL;
@@ -909,7 +866,6 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
         const float cy = listBot - ROW_H * (static_cast<float>(row) + 0.5f);
         if (cy < 0.f) break;                         // 顶出窗口就停，不画半行
 
-        // 两端同色（警示红）：这一行整个都在报"这个模块没了"，名称不必再分主次
         m_dmgName.setCharacterSize(FONT);
         m_dmgName.setColor(HUDLayout::TEXT_DANGER);
         m_dmgName.setText(def->name);
@@ -919,7 +875,6 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
         m_dmgState.setCharacterSize(FONT);
         m_dmgState.setColor(HUDLayout::TEXT_DANGER);
         m_dmgState.setText("损坏");
-        // 右对齐 = 左端起在 (右缘 − 实测字宽)；宽度不给猜的列宽，字形一变就错
         m_dmgState.setLeftCentered(
             {listRight - m_dmgState.getLocalBounds().size.x, cy});
         m_dmgState.draw(window);
@@ -927,9 +882,6 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
         ++row;
     }
 
-    // ── 舰船：自建方形视图 + viewport 钉在面板矩形上 ──
-    //   中心取本地包围盒中心的【世界坐标】⇒ 该点恒落面板中心；不设旋转 ⇒ 船原样。
-    //   pxPerMeter 由 ShipRenderer 从视图推算 = PANEL / 跨度 ⇒ 甲带宽度自动跟着放大。
     sf::View pv;
     pv.setSize({diag * LOCAL_FIT, diag * LOCAL_FIT});
     pv.setCenter(armor.LocalToWorld((lo + hi) * 0.5f));
@@ -941,11 +893,6 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
     world.player->draw(window, ShipRenderStyle::DamageSchematic);
 }
 
-// ============================================================
-// drawLevelOverlay — 关卡表现：结算面板 / 教学步骤文字
-// ============================================================
-// 两者互斥：定格后只画结算面板，未定格只画当前那一步的文字。
-// uiView 是窗口像素空间，故直接用窗口尺寸定位。
 
 void PlayingRenderer::drawLevelOverlay(sf::RenderWindow& window,
                                        const Levels::LevelSession& level,
@@ -963,7 +910,6 @@ void PlayingRenderer::drawLevelOverlay(sf::RenderWindow& window,
         return;
     }
 
-    // 教学步骤：小标 OBJECTIVE + 两侧发丝线 + 步骤正文（顶部居中，避开 HUD 面板）
     if (const Levels::Condition* step = level.currentStep()) {
         const float cx = winSize.x * 0.5f;
         TextRender label;
