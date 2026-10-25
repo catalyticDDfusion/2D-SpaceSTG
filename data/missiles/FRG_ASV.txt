@@ -1,0 +1,20 @@
+[missile]
+id = FRG_ASV
+name = "FRGV"
+dryMass = 100
+propellantMass = 200
+thrust = 300000
+exhaustVelocity = 5500
+bodyMaterial = Aluminum
+bodyThickness = 0.00300000003
+bodyLength = 2
+bodyWidth = 0.200000003
+ammoPerShot = 1
+color = 255,140,60
+role = AntiShip:5, AntiMissile:5
+navGain = 12
+rcsAngAccel = 1200
+sideThrust = -1
+fuze = Proximity
+proxDist = 300
+warhead = "100kg*50破片"

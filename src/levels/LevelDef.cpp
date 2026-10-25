@@ -36,6 +36,8 @@ const std::vector<LevelDef> &allLevels() {
                  sf::Vector2f(600.f, 600.f)},
             },
             {}, // track 2：留空 —— 本关无独立结束判定，步骤走完即结束
+            {}, // 初始化选项：默认
+            {}, // 无舰队编组
         },
 
         {
@@ -56,6 +58,8 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
+            {}, // 初始化选项：默认
+            {}, // 无舰队编组
         },
         {
             3,
@@ -63,10 +67,9 @@ const std::vector<LevelDef> &allLevels() {
             "交战",     // 简报正文（占位，\n 换行）
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_remake", sf::Vector2f(2000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(2000.f, 600.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
                 {"enemy_remake", sf::Vector2f(2000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(2000.f, 000.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(2000.f, -400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+
             },
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},

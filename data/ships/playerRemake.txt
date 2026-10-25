@@ -181,10 +181,10 @@ missile = "N_ASV"
 count = 128
 [mount.slot]
 missile = "KE_IV"
-count = 256
+count = 0
 [mount.slot]
 missile = "FRG_ASV"
-count = 128
+count = 0
 [mount]
 module = "launcher_pPR"
 cx = 4.9
@@ -215,10 +215,23 @@ module = "newmodule_6"
 cx = -5.3
 cy = 32
 rotation = -110
+[mount]
+module = "newmodule_9"
+cx = 4.5
+cy = -20
+rotation = 85
+arcStart = -90
+arcEnd = 90
+[mount]
+module = "newmodule_9"
+cx = -4.5
+cy = -20
+rotation = -85
+arcStart = -90
+arcEnd = 90
 [combat]
 phi = 0.2
 ciwsMaxTime = 4
-interceptorMinRange_m = 800
 gunAlignTolerance_deg = 15
 asmSalvoCount = 4
 maxBatchesPerShip = 1

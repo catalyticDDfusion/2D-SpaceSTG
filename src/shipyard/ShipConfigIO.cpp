@@ -59,7 +59,7 @@ const EnumEntry kModuleType[]  = { {"Structure",0}, {"Attack",1}, {"PowerGen",2}
                                    {"Ammo",6} };
 const EnumEntry kRole[]        = { {"Hull",0}, {"Gun",1}, {"Launcher",2}, {"Magazine",3},
                                    {"Ciws",4}, {"Tank",5}, {"Engine",6}, {"Nozzle",7},
-                                   {"Rcs",8} };
+                                   {"Rcs",8}, {"RailLauncher",9} };
 const EnumEntry kEngineType[]  = { {"None",0}, {"Fusion",1}, {"Chemical",2} };
 const EnumEntry kFluid[]       = { {"Deut",0}, {"H2O",1} };
 
@@ -90,7 +90,7 @@ struct ParseCtx {
         Module, ModuleGun, ModuleGunSlot,
         ModuleLauncher,
         ModuleMagazine, ModuleMagazineSlot,
-        ModuleCiws, ModuleTank, ModuleEngine, ModuleRcs,
+        ModuleCiws, ModuleTank, ModuleEngine, ModuleRcs, ModuleRail,
         Combat, Control
     };
 
@@ -374,6 +374,14 @@ bool applyModuleCiws(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "color")       return setC(c, a.color, v);
     if (k == "ammoPerShot") return setI(c, a.ammoPerShot, v);
     if (k == "tracerWidth") return setF(c, a.tracerWidth, v);
+    if (k == "warhead") {
+        std::string nm;
+        if (!parseString(v, nm)) return c.fail("bad warhead name: '" + v + "'");
+        const WarheadDef* w = Warheads::byName(nm.c_str());
+        if (!w) return c.fail("unknown warhead: '" + nm + "'");
+        a.warheadId = c.intern(w->name);
+        return true;
+    }
     return c.fail("unknown [module.ciws] key: '" + k + "'");
 }
 
@@ -409,11 +417,36 @@ bool applyModuleRcs(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [module.rcs] key: '" + k + "'");
 }
 
+bool applyModuleRail(ParseCtx& c, const std::string& k, const std::string& v) {
+    RailLauncherDef& r = c.mod->rail;
+    if (k == "missile") {
+        std::string id;
+        if (!parseString(v, id)) return c.fail("bad missile id: '" + v + "'");
+        const MissileAmmoType* def = MissileRegistry::get(id.c_str());
+        if (!def) return c.fail("unknown missile type id: '" + id + "'");
+        r.missileId = c.intern(id);
+        r.ammo      = *def;
+        return true;
+    }
+    if (k == "cooldown")     return setF(c, r.cooldown_s, v);
+    if (k == "launchSpeed")  return setF(c, r.launchSpeed_mps, v);
+    if (k == "reloadTime")   return setF(c, r.reloadTime_s, v);
+    if (k == "reloads")      return setI(c, r.reloads, v);
+    if (k == "tubesAcross")  return setI(c, r.tubesAcross, v);
+    if (k == "rows")         return setI(c, r.rows, v);
+    if (k == "railLength")   return setF(c, r.railLength_m, v);
+    if (k == "railHalfWidth")return setF(c, r.railHalfWidth_m, v);
+    if (k == "rotSpeed")     return setF(c, r.rotSpeed_dps, v);
+    if (k == "firingArcStart") return setF(c, r.firingArcStart_deg, v);
+    if (k == "firingArcEnd")   return setF(c, r.firingArcEnd_deg, v);
+    return c.fail("unknown [module.rail] key: '" + k + "'");
+}
+
 bool applyCombat(ParseCtx& c, const std::string& k, const std::string& v) {
     CombatDef& cd = c.doc->cfg.combat;
     if (k == "phi")                return setF(c, cd.phi, v);
     if (k == "ciwsMaxTime")        return setF(c, cd.ciwsMaxTime, v);
-    if (k == "interceptorMinRange_m") return setF(c, cd.interceptorMinRange_m, v);
+    if (k == "interceptorMinRange_m") return true;   // 旧文件兼容：该门限已废弃
     if (k == "gunAlignTolerance_deg") return setF(c, cd.gunAlignTolerance_deg, v);
     if (k == "asmSalvoCount")      return setI(c, cd.asmSalvoCount, v);
     if (k == "maxBatchesPerShip")  return setI(c, cd.maxBatchesPerShip, v);
@@ -473,6 +506,7 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     if (name == "module.tank")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleTank; return true; }
     if (name == "module.engine")                  { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleEngine; return true; }
     if (name == "module.rcs")                     { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleRcs; return true; }
+    if (name == "module.rail")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleRail; return true; }
     if (name == "combat")                         { c.sub = ParseCtx::Sub::Combat; return true; }
     if (name == "control")                        { c.sub = ParseCtx::Sub::Control; return true; }
     return c.fail("unknown section: [" + name + "]");
@@ -495,6 +529,7 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
     case ParseCtx::Sub::ModuleTank:              return applyModuleTank(c, k, v);
     case ParseCtx::Sub::ModuleEngine:            return applyModuleEngine(c, k, v);
     case ParseCtx::Sub::ModuleRcs:               return applyModuleRcs(c, k, v);
+    case ParseCtx::Sub::ModuleRail:              return applyModuleRail(c, k, v);
     case ParseCtx::Sub::Combat:                  return applyCombat(c, k, v);
     case ParseCtx::Sub::Control:                 return applyControl(c, k, v);
     }
@@ -519,10 +554,20 @@ enum PayloadSeen : unsigned {
     PAY_TANK     = 1u << 9,
     PAY_ENGINE   = 1u << 10,
     PAY_RCS      = 1u << 11,
+    PAY_RAIL     = 1u << 12,
 };
 
 bool checkPayloadRoles(const ShipConfig& cfg,
                        const std::vector<unsigned>& seen, std::string& err) {
+    int engineCount = 0;
+    for (const auto& m : cfg.modules)
+        if (m.role == ModuleRole::Engine) ++engineCount;
+    if (engineCount > 1) {
+        err = "ship has " + std::to_string(engineCount)
+            + " Engine modules; only one is supported";
+        return false;
+    }
+
     auto label = [](const ShipModule& m) -> std::string {
         const char* nm = m.geom.name;
         return "module '" + std::string(nm && *nm ? nm : "?") + "'";
@@ -540,6 +585,7 @@ bool checkPayloadRoles(const ShipConfig& cfg,
         case ModuleRole::Tank:     allowed = PAY_TANK; break;
         case ModuleRole::Engine:   allowed = PAY_ENGINE; break;
         case ModuleRole::Rcs:      allowed = PAY_RCS; break;
+        case ModuleRole::RailLauncher: allowed = PAY_RAIL; break;
         default: break;   // Hull / Nozzle 无载荷
         }
         if (s & ~allowed) {
@@ -591,6 +637,7 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
                 else if (name == "module.tank")                    bit = PAY_TANK;
                 else if (name == "module.engine")                  bit = PAY_ENGINE;
                 else if (name == "module.rcs")                     bit = PAY_RCS;
+                else if (name == "module.rail")                    bit = PAY_RAIL;
                 payloadSeen[static_cast<size_t>(curModule)] |= bit;
             }
             if (!handleSection(ctx, name)) break;
@@ -749,6 +796,7 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
         f << "color = "       << fmtC(a.color) << "\n";
         f << "ammoPerShot = " << fmtI(a.ammoPerShot) << "\n";
         f << "tracerWidth = " << fmtF(a.tracerWidth) << "\n";
+        if (a.warheadId) f << "warhead = " << fmtS(a.warheadId) << "\n";
         break;
     }
     case ModuleRole::Tank: {
@@ -774,6 +822,20 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
         f << "exhaustVelocity = " << fmtF(m.rcs.exhaustVelocity_mps) << "\n";
         f << "fluid = "           << enumStr(kFluid, static_cast<int>(m.rcs.fluid)) << "\n";
         f << "nozzleCount = "     << fmtI(m.rcs.nozzleCount) << "\n";
+        break;
+    }
+    case ModuleRole::RailLauncher: {
+        f << "[module.rail]\n";
+        if (m.rail.missileId) f << "missile = " << fmtS(m.rail.missileId) << "\n";
+        f << "cooldown = "      << fmtF(m.rail.cooldown_s) << "\n";
+        f << "launchSpeed = "   << fmtF(m.rail.launchSpeed_mps) << "\n";
+        f << "reloadTime = "    << fmtF(m.rail.reloadTime_s) << "\n";
+        f << "reloads = "       << fmtI(m.rail.reloads) << "\n";
+        f << "tubesAcross = "   << fmtI(m.rail.tubesAcross) << "\n";
+        f << "rows = "          << fmtI(m.rail.rows) << "\n";
+        f << "railLength = "    << fmtF(m.rail.railLength_m) << "\n";
+        f << "railHalfWidth = " << fmtF(m.rail.railHalfWidth_m) << "\n";
+        f << "rotSpeed = "      << fmtF(m.rail.rotSpeed_dps) << "\n";
         break;
     }
     default:
@@ -861,6 +923,11 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
             f << "ammo = " << I(n) << "\n";
             break;
         }
+        case ModuleRole::RailLauncher: {
+            f << "arcStart = " << F(m.rail.firingArcStart_deg) << "\n";
+            f << "arcEnd = "   << F(m.rail.firingArcEnd_deg) << "\n";
+            break;
+        }
         case ModuleRole::Magazine: {
             for (const auto& s : m.magazine.slots) {
                 f << "[mount.slot]\n";
@@ -883,7 +950,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "[combat]\n";
     f << "phi = "               << F(cfg.combat.phi) << "\n";
     f << "ciwsMaxTime = "       << F(cfg.combat.ciwsMaxTime) << "\n";
-    f << "interceptorMinRange_m = " << F(cfg.combat.interceptorMinRange_m) << "\n";
     f << "gunAlignTolerance_deg = " << F(cfg.combat.gunAlignTolerance_deg) << "\n";
     f << "asmSalvoCount = "     << I(cfg.combat.asmSalvoCount) << "\n";
     f << "maxBatchesPerShip = " << I(cfg.combat.maxBatchesPerShip) << "\n";

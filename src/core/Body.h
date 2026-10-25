@@ -20,6 +20,7 @@ class Body {
 public:
     Body(sf::Vector2f pos = {0.f, 0.f}, sf::Vector2f vel = {0.f, 0.f},
          float dryMass = 1.f, float fuelMass = 0.f);
+    virtual ~Body() = default;
 
     // --- 线运动接口 ---
     // 累加力（多个子系统可同时调用）。

@@ -2,7 +2,13 @@
 #include <cassert>
 
 StateMachine::~StateMachine() {
-    clear();
+    // ★ 析构不走 clear()/flushPending()：Game 销毁后不会再驱动状态机，
+    //   必须在这里直接执行 onExit，否则状态资源/音效的退出钩子不会运行。
+    m_pending.clear();
+    while (!m_stack.empty()) {
+        m_stack.back()->onExit();
+        m_stack.pop_back();
+    }
 }
 
 // ============================================================

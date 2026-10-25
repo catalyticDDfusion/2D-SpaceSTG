@@ -24,6 +24,9 @@
 
 namespace {
 
+// 主炮自瞄：光标屏幕半径（像素）。只影响主炮 aimPos，不影响导弹/核弹/准星。
+constexpr float kAutoAimRadiusPx = 80.f;
+
 // ── 按文件名 key 加载一份舰船文档（玩家/敌舰共用）──
 // doc 必须由调用方长期持有：cfg 内的 const char*（层名/弹种名）指向 doc.strings，
 // 局部 doc 会在函数返回时销毁 → 悬空（A2）。
@@ -94,6 +97,11 @@ void PlayingState::initWorld() {
     m_level.begin(*level);
 
     spawnPlayer(*level);
+    if (!m_world.player) {
+        std::cerr << "[Level] player ship unavailable; level aborted\n";
+        return;
+    }
+
     spawnEnemies(*level);
 
     m_enemyFleets.setCommander(std::make_unique<EnemyFleetCommander>());
@@ -109,8 +117,9 @@ void PlayingState::initWorld() {
 }
 
 
-void PlayingState::spawnPlayer(const Levels::LevelDef& level) {
-    loadShipDoc(m_world.playerCfgDoc, level.player.shipFile);
+bool PlayingState::spawnPlayer(const Levels::LevelDef& level) {
+    if (!loadShipDoc(m_world.playerCfgDoc, level.player.shipFile))
+        return false;
     const ShipConfigIO::ShipDocument& playerDoc = m_world.playerCfgDoc;
 
     m_world.player = std::make_unique<ShipPlayer>(
@@ -132,6 +141,7 @@ void PlayingState::spawnPlayer(const Levels::LevelDef& level) {
 
     m_playerCmd.bindCapabilities(m_world.player->getCapabilities());
     m_playerCmd.setControl(playerDoc.cfg.control);
+    return true;
 }
 
 
@@ -207,6 +217,9 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         m_ui.layoutForWindow(window);
         m_endPanel.layoutForWindow(window);
     }
+    // 失焦期间 MouseButtonReleased 会被 Game::run 丢弃；回到前台时清掉捕获，
+    // 避免恢复后的第一次点击被 UI 吞掉。
+    if (event.is<sf::Event::FocusGained>()) m_uiMouseCaptured = false;
 
     if (m_level.frozen()) {
         if (event.is<sf::Event::KeyPressed>()) {
@@ -223,6 +236,14 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         return;
     }
 
+    // Alt 自瞄：只在按下沿切换，忽略按住产生的重复 KeyPressed；松开后才允许下一次切换。
+    if (const auto* key = event.getIf<sf::Event::KeyReleased>()) {
+        if (key->code == sf::Keyboard::Key::LAlt ||
+            key->code == sf::Keyboard::Key::RAlt) {
+            m_altHeld = false;
+        }
+    }
+
     // Esc → 暂停。★ 循环音先停再切栈：切栈后本状态可能已被 pop，
     //   而 m_thrustHandle 是玩家的成员，届时无法再访问。
     if (event.is<sf::Event::KeyPressed>()) {
@@ -237,8 +258,17 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             std::cout << "[TimeScale] x" << TimeScale::getInstance().steps() << "\n";
         }
         if (key->code == sf::Keyboard::Key::F2) {
+            m_showUi = !m_showUi;
+            std::cout << "[UI] " << (m_showUi ? "ON" : "OFF") << "\n";
+        }
+        if (key->code == sf::Keyboard::Key::F3) {
             m_debugNav = !m_debugNav;
             std::cout << "[Nav] debug print " << (m_debugNav ? "ON" : "OFF") << "\n";
+        }
+        if ((key->code == sf::Keyboard::Key::LAlt ||
+             key->code == sf::Keyboard::Key::RAlt) && !m_altHeld) {
+            m_altHeld = true;
+            m_autoAim = !m_autoAim;
         }
         if (key->scancode == sf::Keyboard::Scancode::CapsLock) m_camera.toggleLookAhead();
         if (key->code == sf::Keyboard::Key::F) {
@@ -285,7 +315,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
     if (!m_uiMouseCaptured) {
         if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
-            // 右键选中敌舰：小地图圆内只查小地图标记，否则退回主视图命中（命中即锁定/解锁）
+            // 右键选中敌舰：小地图方框内只查小地图标记，否则退回主视图命中（命中即锁定/解锁）
             if (mb->button == sf::Mouse::Button::Right && m_world.player && !m_world.player->isDead()) {
                 const sf::Vector2i px(mb->position.x, mb->position.y);
                 Body* clicked = nullptr;
@@ -325,11 +355,12 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
 void PlayingState::update(float deltaTime) {
     if (!m_world.player) return;
+    if (!m_window) return;
 
-    // ── F 单步（调试）：冻结时世界整体停摆 ──
-    //   与 m_level.frozen() 同一套做法：update / updateKinematics 各一处守卫，
-    //   保证“不推进物理”与“不推进位姿”同帧一致（否则只剩位姿在漂）。
-    //   放行的那一帧跑一个完整 tick，步长固定为 kStepDt_s（不看真实帧 dt）。
+    // 真实帧 dt（Game 已限幅）；单步模式会把 deltaTime 改成固定步长，
+    // FPS 仍要用真实帧时间，故先留一份。
+    const float frameDt = deltaTime;
+
     m_stepApply   = !m_stepMode || m_stepPending;
     m_stepPending = false;
     if (!m_stepApply) return;
@@ -357,11 +388,9 @@ void PlayingState::update(float deltaTime) {
 
     // 相机跟随。★ look-ahead 阻尼偏移每 tick 只在这里推进一次（本 tick 唯一一次）；
     //   此后只是 setView 使用它 —— 位姿推进在 render 之后，故不再需要“绘制前再对准”。
-    if (m_window) {
-        m_camera.update(m_world.player->getPosition(), deltaTime,
-                        m_window->getSize(), input.mousePixel);
-        m_window->setView(m_camera.worldView());
-    }
+    m_camera.update(m_world.player->getPosition(), deltaTime,
+                    m_window->getSize(), input.mousePixel);
+    m_window->setView(m_camera.worldView());
 
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
@@ -374,14 +403,51 @@ void PlayingState::update(float deltaTime) {
 
     m_world.player->fireControl().setNukeAim(m_mouseWorld);
 
-    // 主炮瞄准: 玩家 = 火控开 + mode0(直指鼠标, 无预瞄)。
-    // gun.fire(扣扳机) 已由 PlayerCmd.buildGunCmd 从 mouseLeft 填入。
-    // ★ aimPos 就是上面那次换算出的 m_mouseWorld —— 相机与本帧渲染读的是同一状态，
-    //   不存在“两个时刻的鼠标世界坐标”。
-    playerCmd.gun.fireControl = true;
-    playerCmd.gun.mode        = 0;
-    playerCmd.gun.aimPos      = m_mouseWorld;
+    // 主炮辅助瞄准：每帧在光标屏幕半径内重新选目标；没目标只回退鼠标直射，
+    // autoAIM 开关保持（不因丢目标自动关闭）。
+    Body* autoTarget = nullptr;
+    if (m_autoAim) {
+        const float r2 = kAutoAimRadiusPx * kAutoAimRadiusPx;
+        auto screenD2 = [&](const Body& b) {
+            const sf::Vector2i sp = m_window->mapCoordsToPixel(
+                b.getPosition(), m_camera.worldView());
+            const float dx = static_cast<float>(sp.x - input.mousePixel.x);
+            const float dy = static_cast<float>(sp.y - input.mousePixel.y);
+            return dx * dx + dy * dy;
+        };
 
+        Body* locked = m_world.player->fireControl().lockedShip();
+        if (locked) {
+            for (auto& e : m_world.enemies) {
+                if (&e == locked) {
+                    if (!e.isDead() && !e.isWreck() && screenD2(e) <= r2)
+                        autoTarget = locked;
+                    break;
+                }
+            }
+        }
+        if (!autoTarget) {
+            float best = r2;
+            for (auto& e : m_world.enemies) {
+                if (e.isDead() || e.isWreck()) continue;
+                const float d2 = screenD2(e);
+                if (d2 <= best) { best = d2; autoTarget = &e; }
+            }
+        }
+    }
+
+    // 主炮瞄准: 玩家 = 火控开 + 直指鼠标 / 自瞄时 mode1(完整预瞄)。
+    // gun.fire(扣扳机) 已由 PlayerCmd.buildGunCmd 从 mouseLeft 填入。
+    playerCmd.gun.fireControl = true;
+    if (m_autoAim && autoTarget) {
+        playerCmd.gun.mode      = 1;
+        playerCmd.gun.aimPos    = autoTarget->getPosition();
+        playerCmd.gun.targetVel = autoTarget->getVelocity();
+    } else {
+        playerCmd.gun.mode      = 0;
+        playerCmd.gun.aimPos    = m_mouseWorld;
+        playerCmd.gun.targetVel = {};
+    }
     // 3. 玩家: 存活 → 意图 → 物理阶段准备 → 开火; 死亡 → 残骸(停指令/开火)。
     //    残骸的位姿惯性漂移由帧末 updateKinematics 照常推进。
     std::vector<TelemetrySnapshot::Feedback> results;
@@ -503,7 +569,7 @@ void PlayingState::update(float deltaTime) {
     }
 
     {
-        float realDt = m_fpsClock.restart().asSeconds();
+        float realDt = frameDt;
         if (realDt > 0.5f) realDt = 0.5f;       // 暂停/失焦保护
         if (realDt <= 0.f) realDt = 0.001f;     // 防除零
         m_dtSum += realDt - m_dtRing[m_ringIdx];
@@ -521,6 +587,7 @@ void PlayingState::update(float deltaTime) {
         if (!e.isDead()) ++snap.aliveEnemies;
     }
     snap.hasLockTarget = (m_world.player->fireControl().lockedShip() != nullptr);
+    snap.autoAim = m_autoAim;
     m_ui.update(deltaTime, snap);
     m_snap = snap;   // 供 render 用（小地图圆缘角度盘）
 
@@ -589,7 +656,7 @@ void PlayingState::render(sf::RenderWindow& window) {
     if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap};
-    m_renderer.draw(window, m_camera, m_world, m_level, fx);
+    m_renderer.draw(window, m_camera, m_world, m_level, fx, m_showUi);
 
     if (m_debugNav) {
         window.setView(m_camera.worldView());

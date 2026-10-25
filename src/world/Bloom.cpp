@@ -16,14 +16,15 @@ void BloomRenderer::add(const BloomSource& src) {
         m_sources.push_back(src);
 }
 
-void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[5],
-                                     const std::uint8_t (&alpha)[5],
+void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[2],
+                                     const std::uint8_t (&alpha)[2],
                                      sf::Color color, float width) {
+    if (alpha[0] == 0) return;
     BatchedRibbon r;
-    for (int i = 0; i < 5; ++i) { r.pts[i] = pts[i]; r.alpha[i] = alpha[i]; }
+    r.pts[0] = pts[0]; r.pts[1] = pts[1];
+    r.alpha[0] = alpha[0]; r.alpha[1] = alpha[1];
     r.color = color;
     r.width = width;
-    if (r.alpha[0] == 0) return;
     m_ribbons.push_back(r);
 }
 
@@ -136,35 +137,34 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     m_batchTex.clear(sf::Color::Transparent);
 
     if (!m_ribbons.empty()) {
-        sf::VertexArray ribbons(sf::PrimitiveType::Triangles);
-        ribbons.resize(m_ribbons.size() * 2 * 6);  // 每根 2 段（顶点数为原 4 段的一半）
-        size_t vi = 0;
+        // 单段 = 6 顶点；复用成员数组。
+        m_ribbonVerts.resize(m_ribbons.size() * 6);
+        std::size_t vi = 0;
         for (const auto& rib : m_ribbons) {
             float halfW = std::max(std::sqrt(rib.width) * zoomScale * 20.f, 0.5f * zoomScale);
-            for (int s = 0; s < 2; ++s) {
-                sf::Vector2f a = rib.pts[s], b = rib.pts[s + 1];
-                float dx = b.x - a.x, dy = b.y - a.y;
-                float len = std::hypot(dx, dy);
-                if (len < 0.5f) { b = {a.x + 0.5f, a.y}; dx = 0.5f; dy = 0.f; len = 0.5f; }
-                float nx = -dy / len * halfW;
-                float ny =  dx / len * halfW;
+            const sf::Vector2f a = rib.pts[0];
+            sf::Vector2f b = rib.pts[1];
+            float dx = b.x - a.x, dy = b.y - a.y;
+            float len = std::sqrt(dx * dx + dy * dy);   // hypot 的防溢出缩放在这里多余
+            if (len < 0.5f) { b = {a.x + 0.5f, a.y}; dx = 0.5f; dy = 0.f; len = 0.5f; }
+            float nx = -dy / len * halfW;
+            float ny =  dx / len * halfW;
 
-                sf::Color cA = rib.color; cA.a = rib.alpha[s];
-                sf::Color cB = rib.color; cB.a = rib.alpha[s + 1];
+            sf::Color cA = rib.color; cA.a = rib.alpha[0];
+            sf::Color cB = rib.color; cB.a = rib.alpha[1];
 
-                ribbons[vi+0].position = {a.x - nx, a.y - ny}; ribbons[vi+0].color = cA;
-                ribbons[vi+1].position = {a.x + nx, a.y + ny}; ribbons[vi+1].color = cA;
-                ribbons[vi+2].position = {b.x - nx, b.y - ny}; ribbons[vi+2].color = cB;
-                ribbons[vi+3].position = {a.x + nx, a.y + ny}; ribbons[vi+3].color = cA;
-                ribbons[vi+4].position = {b.x + nx, b.y + ny}; ribbons[vi+4].color = cB;
-                ribbons[vi+5].position = {b.x - nx, b.y - ny}; ribbons[vi+5].color = cB;
-                vi += 6;
-            }
+            m_ribbonVerts[vi+0].position = {a.x - nx, a.y - ny}; m_ribbonVerts[vi+0].color = cA;
+            m_ribbonVerts[vi+1].position = {a.x + nx, a.y + ny}; m_ribbonVerts[vi+1].color = cA;
+            m_ribbonVerts[vi+2].position = {b.x - nx, b.y - ny}; m_ribbonVerts[vi+2].color = cB;
+            m_ribbonVerts[vi+3].position = {a.x + nx, a.y + ny}; m_ribbonVerts[vi+3].color = cA;
+            m_ribbonVerts[vi+4].position = {b.x + nx, b.y + ny}; m_ribbonVerts[vi+4].color = cB;
+            m_ribbonVerts[vi+5].position = {b.x - nx, b.y - ny}; m_ribbonVerts[vi+5].color = cB;
+            vi += 6;
         }
 
         sf::RenderStates st;
         st.blendMode = sf::BlendAdd;
-        m_batchTex.draw(ribbons, st);
+        m_batchTex.draw(m_ribbonVerts, st);
     }
 
     m_batchTex.display();

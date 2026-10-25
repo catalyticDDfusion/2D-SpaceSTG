@@ -175,6 +175,8 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModInput("cooldown",    mi, ModField::CiwsCooldown, -1);
         addModInput("closingTime", mi, ModField::CiwsClosingTime, -1);
         addModInput("capacity",    mi, ModField::CiwsCapacity, -1);
+        addModInput("ammoName",    mi, ModField::CiwsName, -1);
+        addModEnum ("warhead",     mi, ModField::CiwsWarhead, -1);
         addModEnum ("material",    mi, ModField::CiwsMat, -1);
         addModInput("radius",      mi, ModField::CiwsRadius, -1);
         addModInput("length",      mi, ModField::CiwsLength, -1);
@@ -209,6 +211,18 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModEnum ("fluid",           mi, ModField::RcsFluid, -1);
         addModEnum ("nozzleCount",     mi, ModField::RcsNozzleCount, -1);
         break;
+    case ModuleRole::RailLauncher:
+        addModEnum ("missile",       mi, ModField::RailMissile, -1);
+        addModInput("cooldown",      mi, ModField::RailCooldown, -1);
+        addModInput("launchSpeed",   mi, ModField::RailLaunchSpeed, -1);
+        addModInput("reloadTime",    mi, ModField::RailReloadTime, -1);
+        addModInput("reloads",       mi, ModField::RailReloads, -1);
+        addModInput("tubesAcross",   mi, ModField::RailTubesAcross, -1);
+        addModInput("rows",          mi, ModField::RailRows, -1);
+        addModInput("railLength",    mi, ModField::RailLength, -1);
+        addModInput("railHalfWidth", mi, ModField::RailHalfWidth, -1);
+        addModInput("rotSpeed",      mi, ModField::RailRotSpeed, -1);
+        break;
     default:   // Hull / Nozzle：仅通用字段
         break;
     }
@@ -238,6 +252,10 @@ void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
         addModInput("arcStart", mi, ModField::CiwsFiringArcStart, -1);
         addModInput("arcEnd",   mi, ModField::CiwsFiringArcEnd, -1);
         addModInput("ammo",     mi, ModField::CiwsCapacity, -1);
+        break;
+    case ModuleRole::RailLauncher:
+        addModInput("arcStart", mi, ModField::RailFiringArcStart, -1);
+        addModInput("arcEnd",   mi, ModField::RailFiringArcEnd, -1);
         break;
     case ModuleRole::Magazine:
         for (int s = 0; s < static_cast<int>(M.magazine.slots.size()); ++s) {

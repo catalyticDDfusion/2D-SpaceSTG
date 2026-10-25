@@ -1,0 +1,20 @@
+[missile]
+id = N_ASV
+name = "NASV"
+dryMass = 100
+propellantMass = 200
+thrust = 30000
+exhaustVelocity = 5000
+bodyMaterial = Aluminum
+bodyThickness = 0.00499999989
+bodyLength = 2
+bodyWidth = 0.200000003
+ammoPerShot = 1
+color = 255,255,0
+role = AntiShip:10
+navGain = 5
+rcsAngAccel = 1200
+sideThrust = -1
+fuze = Contact
+proxDist = 200
+warhead = "10kt核"

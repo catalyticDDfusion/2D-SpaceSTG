@@ -110,6 +110,9 @@ struct TelemetrySnapshot {
     //   LevelDirector 按轨道决定（教学步骤锁存 / 结束判定每帧重算），与 lastFeedbacks 同理。
     bool hasLockTarget = false;
 
+    // 玩家主炮自瞄开关（纯输入/UI 状态，由 PlayingState 填；准心快捷读数显示 ON/OFF）。
+    bool autoAim = false;
+
     bool fuelLow    = false;
     bool fusionLow  = false;
 

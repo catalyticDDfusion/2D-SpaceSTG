@@ -5,6 +5,7 @@
 #include "../system/weapon/Ciws.h"
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
+#include "../system/weapon/RailLauncher.h"
 #include "../system/propulsion/RcsSystem.h"   // RcsSystem::Nozzle (姿控喷口实例)
 #include "../cmd/ShipCapabilities.h"
 #include "../contract/EngageMode.h"   // EngageMode / WeaponGroup
@@ -32,6 +33,10 @@ struct ShipHardware {
     std::vector<Ciws> ciws;
 
     std::vector<MissileLauncher> launchers;
+
+    // 倾斜发射架 + 其订单队列（1 发/单）。水平拦截队列是 interceptorQueue。
+    std::vector<RailLauncher> railLaunchers;
+    std::deque<LaunchCommand> railQueue;
 
     bool missileLaunchCapable() const {
         if (launchers.empty()) return true;
@@ -146,6 +151,20 @@ struct ShipHardware {
 
     void updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
                          std::list<Missile>& missiles);
+
+    // 斜发：从 railQueue 拉自家订单；自家无单且水平不可用时帮水平队列。
+    // 订单退回时回到来源队列队首。
+    void updateRailLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
+                             float shipWorldAngleRad, float tolRad,
+                             std::list<Missile>& missiles);
+
+    // 系统级可用性（冷却不算不可用）：
+    //   水平 = 任一 MissileLauncher 存活；斜发 = 任一存活且不在装填。
+    // 不可用 = 无存活发射管，或拦截弹打空（水平看弹架，斜发看本仓 + 重装余量）。
+    bool horizontalUnavailable();
+    bool railUnavailable() const;
+    // 任一拦截系统还能出弹（水平有管有弹，或斜发有弹/还有重装次数）。
+    bool interceptorSystemAvailable();
 
 private:
     void selectAmmo(Mission mission, const char* id);

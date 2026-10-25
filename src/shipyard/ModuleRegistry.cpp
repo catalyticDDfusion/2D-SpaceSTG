@@ -95,6 +95,11 @@ const char* ModuleRegistry::displayName(size_t idx) {
 
 void ModuleRegistry::reload() {
     auto& inst = instance();
+    // ★ 旧定义不销毁：已解析的 ShipModule 持有指向 Def::doc.strings 的裸指针。
+    //   只把整张表移入 retired，保留字符串生命周期；编辑器反复 reload 时内存会增长，
+    //   但编辑会话结束后随注册表单例一起释放。
+    if (!inst.m_byId.empty())  inst.m_retired.push_back(std::move(inst.m_byId));
+    if (!inst.m_order.empty()) inst.m_retiredOrders.push_back(std::move(inst.m_order));
     inst.m_byId.clear();
     inst.m_order.clear();
     inst.m_loaded = false;
@@ -154,6 +159,13 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
             m.ciws.firingArcEnd_deg   = mt.arcEnd_deg;
         }
         if (!mt.ammo.empty() && mt.ammo[0] >= 0) m.ciws.capacity = mt.ammo[0];
+        break;
+    }
+    case ModuleRole::RailLauncher: {
+        if (mt.hasArc) {
+            m.rail.firingArcStart_deg = mt.arcStart_deg;
+            m.rail.firingArcEnd_deg   = mt.arcEnd_deg;
+        }
         break;
     }
     case ModuleRole::Magazine: {

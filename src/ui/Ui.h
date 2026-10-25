@@ -4,6 +4,7 @@
 #include "PieShareChart.h"
 #include "ReactorTelegraph.h"
 #include "Widget.h"
+#include "DualArcGauge.h"      // 左下：功率/加力 双弧仪表（一个组件、两个 shape）
 #include "AmmoSelectWidget.h"   // 右下：弹种切换 + 备弹显示（独立组件）
 #include "../contract/CommandQueue.h"
 #include "core/Instrument.h"
@@ -30,12 +31,14 @@ class ReactorKinematicsPanel : public Instrument {
 public:
   ReactorKinematicsPanel(float tabX, float topY);
   void bind(const TelemetrySnapshot &snap) override;
+  void update(float dt);                 // 模式列的呼吸高亮
   void render(sf::RenderWindow &window) override;
   bool handleContentEvent(const sf::Event &event, sf::Vector2f mouse);
   float contentHeight() const;
   bool reactorOpen() const { return m_expanded == Tab::Reactor; }
   bool reactorHovered() const { return m_hover == Tab::Reactor; }
   bool takeEquilTempRequest(float& keV);
+  CommandQueue& modeQueue() { return m_modeQueue; }
 
 private:
   enum class Tab { None, Reactor, Kinematics };
@@ -60,6 +63,10 @@ private:
   LogBar m_deutFlow;          // 氘流率（运动学栏位仍用对数条；反应堆栏位已改折线）
   TextRender m_numLabel, m_numValue;
   TextRender m_tabText;
+
+  // 反应堆模式列：REACTOR 栏位展开时画在折线图右侧；命令先入本地队列，GameUI 再并入总队列
+  ReactorTelegraphControl m_mode;
+  CommandQueue           m_modeQueue;
 
   // 状态
   Tab m_hover = Tab::None;
@@ -102,8 +109,8 @@ private:
   // 每个信息分组一个可拖拽窗口
   std::unique_ptr<HudWindow> m_reactorKinWin; // 左上：反应堆/运动学（合并栏位面板）
 
-  // 左下：竖版滑条（直接画在主画布上，不套信息框 —— 无需锁定/拖动/折叠）
-  VSlider m_pwrSlider, m_abSlider;
+  // 左下：功率 / 加力 双弧仪表（一个组件，内部两个独立 ArcShape；VSlider 组件仍保留备用）
+  DualArcGauge m_gauge;
   float m_pwrVal = 100.f, m_abVal = 0.f;   // 本帧值（bind 写、render 读）
 
   // 右下：弹种切换 + 备弹显示（独立组件；屏幕锚定，不进信息框）
@@ -112,8 +119,5 @@ private:
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};
 
-  std::unique_ptr<ReactorTelegraphControl>
-      m_reactorTelegraph;                          // 右上：反应堆车钟
-  ReactorKinematicsPanel *m_tabPanelObs = nullptr; // 同上：转发内容事件 / 查 contentHeight()
-  bool m_telegraphVisible = false;                 // 车钟本帧是否可见（由 update 定）
+  ReactorKinematicsPanel *m_tabPanelObs = nullptr; // 转发内容事件 / 查 contentHeight() / 取模式命令
 };

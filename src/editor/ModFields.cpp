@@ -16,11 +16,11 @@ namespace {
 constexpr ModuleRole kRoles[] = {
     ModuleRole::Hull, ModuleRole::Gun, ModuleRole::Launcher, ModuleRole::Magazine,
     ModuleRole::Ciws, ModuleRole::Tank, ModuleRole::Engine, ModuleRole::Nozzle,
-    ModuleRole::Rcs,
+    ModuleRole::Rcs, ModuleRole::RailLauncher,
 };
 constexpr const char* kRoleNames[] = {
     "Hull", "Gun", "Launcher", "Magazine", "Ciws", "Tank", "Engine", "Nozzle",
-    "Rcs",
+    "Rcs", "RailLauncher",
 };
 constexpr ModuleShape kShapes[] = { ModuleShape::Rect, ModuleShape::Trap, ModuleShape::Oct };
 constexpr const char* kShapeNames[] = { "Rect", "Trap", "Oct" };
@@ -174,6 +174,8 @@ int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
             return static_cast<int>(c->size());
         return static_cast<int>(MissileRegistry::ids().size());
     }
+    case ModField::RailMissile:    return static_cast<int>(MissileRegistry::ids().size());
+    case ModField::CiwsWarhead:    return 1 + Warheads::shellPickableCount();
     case ModField::GunSlotWarhead: return 1 + Warheads::shellPickableCount();
     case ModField::MountDef:       return static_cast<int>(ModuleRegistry::ids().size());
     case ModField::GunSlotMaterial:
@@ -186,13 +188,22 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     case ModField::Role:       return kRoleNames[idx];
     case ModField::Shape:      return kShapeNames[idx];
     case ModField::Type:       return kTypeNames[idx];
-    case ModField::Material:   return materialAt(idx)->name;
+    case ModField::Material: {
+        const Material* m = materialAt(idx);
+        return m ? m->name : "";
+    }
     case ModField::EngineType: return kEngineTypeNames[idx];
     case ModField::TankFluid:  return kFluidNames[idx];
     case ModField::RcsFluid:       return kFluidNames[idx];
     case ModField::RcsNozzleCount: return kRcsNozzleCountNames[idx];
     case ModField::MagSlotMissile: return missileIdAt(idx, magCand);
     case ModField::MagCandidateAdd: return missileIdAt(idx, nullptr);   // 候选来源=全局注册表
+    case ModField::RailMissile:    return missileIdAt(idx, nullptr);
+    case ModField::CiwsWarhead: {
+        if (idx <= 0) return "(none)";
+        const WarheadDef* w = Warheads::shellPickableAt(idx - 1);
+        return w ? w->name : "";
+    }
     case ModField::GunSlotWarhead: {
         if (idx <= 0) return "(none)";                    // 0 = 无弹头
         const WarheadDef* w = Warheads::shellPickableAt(idx - 1);
@@ -200,7 +211,10 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     }
     case ModField::MountDef:   return ModuleRegistry::displayName(static_cast<size_t>(idx));
     case ModField::GunSlotMaterial:
-    case ModField::CiwsMat:    return materialAt(idx)->name;
+    case ModField::CiwsMat: {
+        const Material* m = materialAt(idx);
+        return m ? m->name : "";
+    }
     default: return "";
     }
 }
@@ -236,6 +250,17 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
         return i < 0 ? 0 : i + 1;   // 不在可选清单 → 显示为 (none)
     }
     case ModField::CiwsMat:    return idxOfMat(M.ciws.ammo.projMaterial);
+    case ModField::CiwsWarhead: {
+        const int i = Warheads::shellPickableIndex(M.ciws.ammo.warhead());
+        return i < 0 ? 0 : i + 1;
+    }
+    case ModField::RailMissile: {
+        if (!M.rail.missileId) return 0;
+        const auto& ids = MissileRegistry::ids();
+        for (size_t i = 0; i < ids.size(); ++i)
+            if (ids[i] == M.rail.missileId) return static_cast<int>(i);
+        return 0;
+    }
     default: return 0;
     }
 }
@@ -253,8 +278,8 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
     case ModField::MountDef: {   // 只改挂载键；整块重新解析由 ModuleEditor 负责
         const auto& ids = ModuleRegistry::ids();
         if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
-        // ★ 指向 m_order 元素，reload() 后失效 —— 仅作过渡值，
-        //   调用方（ModuleEditor::applyMountDef）随即用 resolveOne 整块覆盖 *M。
+        // ★ 指向 m_order 元素；仅作过渡值，调用方（ModuleEditor::applyMountDef）
+        //   随即用 resolveOne 整块覆盖 *M，不能把该指针存进文档长期使用。
         M.geom.id = ids[static_cast<size_t>(idx)].c_str();
         return true;
     }
@@ -289,6 +314,20 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
         return false;
     }
     case ModField::CiwsMat:    M.ciws.ammo.projMaterial = kMaterials[idx]; return false;
+    case ModField::CiwsWarhead: {
+        const WarheadDef* w = (idx <= 0) ? nullptr : Warheads::shellPickableAt(idx - 1);
+        M.ciws.ammo.warheadId = w ? w->name : nullptr;
+        return false;
+    }
+    case ModField::RailMissile: {
+        const auto& ids = MissileRegistry::ids();
+        if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
+        const MissileAmmoType* def = MissileRegistry::get(ids[static_cast<size_t>(idx)].c_str());
+        if (!def) return false;
+        M.rail.missileId = def->id;
+        M.rail.ammo      = *def;
+        return false;
+    }
     default: return false;
     }
 }
@@ -375,6 +414,8 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
         }
     }
     case ModField::CiwsCooldown:   return ValueParse::formatFloat(M->ciws.cooldown_s);
+    case ModField::CiwsName:       return M->ciws.ammo.name ? M->ciws.ammo.name : "";
+    case ModField::CiwsWarhead:    return M->ciws.ammo.warheadId ? M->ciws.ammo.warheadId : "";
     case ModField::CiwsClosingTime: return ValueParse::formatFloat(M->ciws.closingTime_s);
     case ModField::CiwsCapacity:   return std::to_string(M->ciws.capacity);
     case ModField::CiwsMat:        return materialNameStr(M->ciws.ammo.projMaterial);
@@ -405,6 +446,18 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::RcsVe:          return ValueParse::formatFloat(M->rcs.exhaustVelocity_mps);
     case ModField::RcsFluid:       return eName(M->rcs.fluid, kFluids, kFluidNames);
     case ModField::RcsNozzleCount: return std::to_string(std::clamp(M->rcs.nozzleCount, 1, 3));
+    case ModField::RailMissile:      return M->rail.missileId ? M->rail.missileId : "";
+    case ModField::RailCooldown:     return ValueParse::formatFloat(M->rail.cooldown_s);
+    case ModField::RailLaunchSpeed:  return ValueParse::formatFloat(M->rail.launchSpeed_mps);
+    case ModField::RailReloadTime:   return ValueParse::formatFloat(M->rail.reloadTime_s);
+    case ModField::RailReloads:      return std::to_string(M->rail.reloads);
+    case ModField::RailTubesAcross:  return std::to_string(M->rail.tubesAcross);
+    case ModField::RailRows:         return std::to_string(M->rail.rows);
+    case ModField::RailLength:       return ValueParse::formatFloat(M->rail.railLength_m);
+    case ModField::RailHalfWidth:    return ValueParse::formatFloat(M->rail.railHalfWidth_m);
+    case ModField::RailRotSpeed:     return ValueParse::formatFloat(M->rail.rotSpeed_dps);
+    case ModField::RailFiringArcStart: return ValueParse::formatFloat(M->rail.firingArcStart_deg);
+    case ModField::RailFiringArcEnd:   return ValueParse::formatFloat(M->rail.firingArcEnd_deg);
     }
     return "";
 }
@@ -463,6 +516,7 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
         return P.i(M->magazine.slots[static_cast<size_t>(extra)].count, "count", 0);
     }
     case ModField::CiwsCooldown:   return P.f(M->ciws.cooldown_s, "cooldown", true);
+    case ModField::CiwsName:       return P.s(doc, M->ciws.ammo.name);
     case ModField::CiwsClosingTime: return P.f(M->ciws.closingTime_s, "closingTime", true);
     case ModField::CiwsCapacity:   return P.i(M->ciws.capacity, "capacity", 0);
     case ModField::CiwsRadius:     return P.f(M->ciws.ammo.projRadius_m, "radius", true);
@@ -495,12 +549,25 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::EngineGimbalLimit:  return P.f(M->engine.gimbalLimit_deg, "gimbalLimit", true);
     case ModField::RcsThrust: return P.f(M->rcs.thrustPerNozzle_N, "thrustPerNozzle", true);
     case ModField::RcsVe:     return P.f(M->rcs.exhaustVelocity_mps, "exhaustVelocity", true);
+    case ModField::RailCooldown:    return P.f(M->rail.cooldown_s, "cooldown", true);
+    case ModField::RailLaunchSpeed: return P.f(M->rail.launchSpeed_mps, "launchSpeed", false);
+    case ModField::RailReloadTime:  return P.f(M->rail.reloadTime_s, "reloadTime", false);
+    case ModField::RailReloads:     return P.i(M->rail.reloads, "reloads", 0);
+    case ModField::RailTubesAcross: return P.i(M->rail.tubesAcross, "tubesAcross", 1);
+    case ModField::RailRows:        return P.i(M->rail.rows, "rows", 1);
+    case ModField::RailLength:      return P.f(M->rail.railLength_m, "railLength", true);
+    case ModField::RailHalfWidth:   return P.f(M->rail.railHalfWidth_m, "railHalfWidth", true);
+    case ModField::RailRotSpeed:    return P.f(M->rail.rotSpeed_dps, "rotSpeed", true);
+    case ModField::RailFiringArcStart: return P.f(M->rail.firingArcStart_deg, "firingArcStart", false);
+    case ModField::RailFiringArcEnd:   return P.f(M->rail.firingArcEnd_deg, "firingArcEnd", false);
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:
     case ModField::RcsFluid: case ModField::RcsNozzleCount:
     case ModField::MagSlotMissile:
     case ModField::GunSlotMaterial: case ModField::CiwsMat:
     case ModField::GunSlotWarhead:
+    case ModField::CiwsWarhead:
+    case ModField::RailMissile:
     case ModField::MountDef: case ModField::MagCandidateAdd:
     case ModField::CanCookoff: case ModField::MagCanBeamRiding:
         err = "use button"; return false;

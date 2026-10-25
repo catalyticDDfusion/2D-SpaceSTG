@@ -5,8 +5,20 @@
 #include "../world/ShipRenderer.h"
 #include "../system/weapon/warhead/Warhead.h"   // detonateWarhead / DetonationContext
 #include <cmath>
+#include <algorithm>
 
 #include "../world/Nagv.h"
+
+namespace {
+// 角度差回绕到 [-180, 180)
+float wrapDeg180(float d) {
+    d = std::fmod(d + 180.f, 360.f);
+    if (d < 0.f) d += 360.f;
+    return d - 180.f;
+}
+
+constexpr float kSideDeadband_mps = 0.1f;   // 侧推换向死区：|v_perp| 小于此值不点火
+}  // namespace
 
 // 稳定唯一 ID 计数器
 unsigned long long Missile::s_nextId = 1;
@@ -33,12 +45,19 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , m_batchId(cmd.batchId)
     , m_bodyLength(ammo.bodyLength)
     , m_bodyWidth(ammo.bodyWidth)
+    , m_rcsAngAccel_dps2(ammo.rcsAngAccel_dps2)
+    , m_sideThrust_N(ammo.sideThrust_N)
     , m_id(s_nextId++)
 {
     shape.setRadius(1.0f);
     shape.setOrigin(sf::Vector2f(1.f, 1.f));
     shape.setFillColor(ammo.color);
     shape.setPosition(position);
+
+    // 初始弹体朝向 = 发射速度方向；RCS 从这里开始转，而不是从 0° 开始
+    const float v2 = velocity.x * velocity.x + velocity.y * velocity.y;
+    angle = (v2 > 1e-9f) ? std::atan2(velocity.y, velocity.x) * 180.f / Const::PI : 0.f;
+    angularVelocity = 0.f;
 
     m_navGain = 0.95f * ammo.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
 
@@ -64,42 +83,74 @@ void Missile::update(float deltaTime) {
         hasTarget = true;
     }
 
-    if (getPropellantMass() > 0.f) {
-        sf::Vector2f thrustDir(0.f, 0.f);
+    const bool rcsActive = m_rcsAngAccel_dps2 > 0.f;
+    const bool hasSide   = m_sideThrust_N >= 0.f;
+    const bool hasFuel   = getPropellantMass() > 0.f;
 
-        if (hasTarget) {
-            thrustDir = missileAi(position, velocity, targetPos, targetVel, m_navGain);
-        } else {
-            // ★ 驾束制导：每帧从动态源读取当前鼠标位置
-            if (m_aimSource)
-                m_aimPoint = *m_aimSource;
-            if (m_aimPoint.x != 0.f || m_aimPoint.y != 0.f)
-                thrustDir = mouseChase(position, m_aimPoint);
+    // 制导只给"意图方向"（想指向哪），不直接作为推力方向。
+    // 侧推弹：意图方向 = 目标视线（主推力只朝目标）；普通弹：nagv 的 PP+PN 方向。
+    sf::Vector2f intentDir(0.f, 0.f);
+    if (hasTarget) {
+        intentDir = hasSide ? (targetPos - position)
+                            : missileAi(position, velocity, targetPos, targetVel, m_navGain);
+    } else {
+        // ★ 驾束制导：每帧从动态源读取当前鼠标位置
+        if (m_aimSource)
+            m_aimPoint = *m_aimSource;
+        if (m_aimPoint.x != 0.f || m_aimPoint.y != 0.f)
+            intentDir = mouseChase(position, m_aimPoint);
+    }
+
+    const float dirLen2 = intentDir.x * intentDir.x + intentDir.y * intentDir.y;
+    const bool hasDir = dirLen2 > 0.0001f;
+
+    // 虚拟 RCS：先把弹体转向意图方向；主推力随后沿弹体轴（物理）。
+    if (hasDir) {
+        const float desiredDeg = std::atan2(intentDir.y, intentDir.x) * 180.f / Const::PI;
+        updateRcs(desiredDeg, deltaTime);
+    } else {
+        angularVelocity = 0.f;
+    }
+
+    const float bodyRad = angle * Const::PI / 180.f;
+    const sf::Vector2f bodyDir{ std::cos(bodyRad), std::sin(bodyRad) };
+
+    if (hasFuel && hasDir) {
+        auto result = thrust(deltaTime, 1.0f, bodyDir);
+        if (result.active && m_exhaust) {
+            SimpleExhaustState es;
+            es.nozzlePos    = position - bodyDir * 1.5f;
+            es.direction    = -bodyDir;
+            es.length       = 3.f + 8.f * (result.thrustForce_N / getMaxThrust());
+            es.halfAngleDeg = 45.f;               // 斜边与轴向 45°
+            es.opacity      = 0.8f;
+            es.color        = sf::Color::White;   // 白色（统一颜色）
+            es.active       = true;
+            m_exhaust->submit(es);
         }
+    }
 
-        float dirLen2 = thrustDir.x * thrustDir.x + thrustDir.y * thrustDir.y;
-        if (dirLen2 > 0.0001f) {
-            auto result = thrust(deltaTime, 1.0f, thrustDir);
-            // ★ 指向 = 制导方向：鼻尖沿轴向（=推力方向），导航参数决定鼻尖朝哪
-            angle = std::atan2(thrustDir.y, thrustDir.x) * 180.f / Const::PI;
-
-            if (result.active && m_exhaust) {
-                sf::Vector2f dir = thrustDir / std::sqrt(dirLen2);
-                SimpleExhaustState es;
-                es.nozzlePos    = position - dir * 1.5f;
-                es.direction    = -dir;
-                es.length       = 3.f + 8.f * (result.thrustForce_N / getMaxThrust());
-                es.halfAngleDeg = 45.f;               // 斜边与轴向 45°
-                es.opacity      = 0.8f;
-                es.color        = sf::Color::White;   // 白色（统一颜色）
-                es.active       = true;
-                m_exhaust->submit(es);
-            }
+    // 侧推导弹：主推力只朝目标，横向由弹体实际法向的侧推负责。
+    // 取目标相对速度的 LOS 垂直分量 v_perp；满侧推朝 +v_perp（减小它），死区 0.1 m/s。
+    if (hasSide && hasTarget && m_sideThrust_N > 0.f && hasDir) {
+        const float invLen = 1.f / std::sqrt(dirLen2);
+        const sf::Vector2f u{ intentDir.x * invLen, intentDir.y * invLen };
+        const sf::Vector2f vRel{ targetVel.x - velocity.x, targetVel.y - velocity.y };
+        const float vDotU = vRel.x * u.x + vRel.y * u.y;
+        const sf::Vector2f vPerp{ vRel.x - vDotU * u.x, vRel.y - vDotU * u.y };
+        const float perp2 = vPerp.x * vPerp.x + vPerp.y * vPerp.y;
+        if (perp2 >= kSideDeadband_mps * kSideDeadband_mps) {
+            const float ar = angle * Const::PI / 180.f;
+            sf::Vector2f n{ -std::sin(ar), std::cos(ar) };   // 弹体实际法向
+            if (n.x * vPerp.x + n.y * vPerp.y < 0.f) { n.x = -n.x; n.y = -n.y; }
+            ApplyRocketThrust(*this, deltaTime, 1.0f, n, m_propellantMass_kg,
+                              m_sideThrust_N, getExhaustVelocity());
         }
     }
 
     if (getPropellantMass() <= 0.f) {
         selfDestructTimer += deltaTime;
+        if (!rcsActive) angularVelocity = 0.f;   // 无 RCS 时燃尽即停转
     }
 
     if (m_targetDied) {
@@ -121,6 +172,54 @@ void Missile::update(float deltaTime) {
         }
     }
 
+}
+
+// 虚拟 RCS：无外力矩，θ̈ = α（|α| ≤ a）；按时间最优 bang-bang 解析积分。
+// 目标停在 desired、ω=0；误差 → 加速/减速切换，tick 内能停则精确落在目标。
+void Missile::updateRcs(float desiredDeg, float dt) {
+    const float a = m_rcsAngAccel_dps2;
+    if (a <= 0.f) return;   // 无 RCS：不产生角加速度，弹体朝向不变
+
+    const float delta = wrapDeg180(desiredDeg - angle);
+    const float s = (delta >= 0.f) ? 1.f : -1.f;
+    const float d = std::fabs(delta);
+    float v = angularVelocity * s;          // 朝目标方向的角速度
+
+    if (d < 1e-6f && std::fabs(v) < 1e-6f) { angularVelocity = 0.f; return; }
+
+    // 已经太快（会在目标前停不住）：先全力制动；停下后下一 tick 再回来
+    if (v > 0.f && d < v * v / (2.f * a)) {
+        const float tStop = v / a;
+        const float t = std::min(dt, tStop);
+        angle += s * (v * t - 0.5f * a * t * t);
+        v -= a * t;
+        angularVelocity = s * v;
+        return;
+    }
+
+    // 加速到切换曲线
+    const float tAccel = (-v + std::sqrt(a * d + 0.5f * v * v)) / a;
+    const float t1 = std::min(dt, tAccel);
+    float travel = v * t1 + 0.5f * a * t1 * t1;
+    v += a * t1;
+    if (dt <= tAccel) {
+        angle += s * travel;
+        angularVelocity = s * v;
+        return;
+    }
+
+    // 减速段：本 tick 能完成 → 精确落在目标
+    const float tBrake = v / a;
+    const float t2 = std::min(dt - tAccel, tBrake);
+    travel += v * t2 - 0.5f * a * t2 * t2;
+    if (t2 >= tBrake) {
+        angle = desiredDeg;
+        angularVelocity = 0.f;
+        return;
+    }
+    v -= a * t2;
+    angle += s * travel;
+    angularVelocity = s * v;
 }
 
 void Missile::updateKinematics(float deltaTime) {

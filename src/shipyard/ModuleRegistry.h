@@ -80,4 +80,9 @@ private:
     bool m_loaded = false;
     std::unordered_map<std::string, Def> m_byId;
     std::vector<std::string> m_order;
+
+    // reload 时保留旧定义：已 resolve 的 ShipModule 里存的是指向 Def::doc.strings 的
+    // const char*，直接销毁会让编辑器里的已加载舰船文档悬空。
+    std::vector<std::unordered_map<std::string, Def>> m_retired;
+    std::vector<std::vector<std::string>> m_retiredOrders;
 };

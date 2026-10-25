@@ -17,6 +17,8 @@ private:
     float selfDestructTimer = 0.f; // 燃料耗尽后的自毁计时器
     float m_bodyLength      = 2.f;  // 弹长 (m)，AABB 半宽计算用
     float m_bodyWidth       = 0.2f; // 弹宽 (m)，动能穿甲宽度 (等宽铁柱)
+    float m_rcsAngAccel_dps2 = 0.f; // 虚拟 RCS 最大角加速度 (deg/s²)；0 = 瞬时指向
+    float m_sideThrust_N   = -1.f;  // 侧推推力 (N)；-1 = 无侧推
     float m_wastedTimer   = 0.f;   // 飞越目标后的计时器 (>3s → 自毁)
     float m_noTargetTimer = 0.f;   // 目标死亡后的计时器 (>3s → 自毁)
     bool  m_destroyed = false;     // 已被摧毁 (isDead() 返回 true)
@@ -83,6 +85,9 @@ public:
     sf::FloatRect GetSweptAABB(float dt) const;
 
 private:
+    // 虚拟 RCS：无外力矩，角加速度解析积分到指定指向
+    void updateRcs(float desiredDeg, float dt);
+
     ParticleSystem* m_particles = nullptr;
     SimpleExhaustRenderer* m_exhaust = nullptr;
 };

@@ -16,8 +16,9 @@ public:
     int         batchId;      // 唯一 ID，打在所属导弹上
     unsigned long long targetId;  // ★ 目标稳定 ID（防悬空指针 + ABA）
     int         totalCount;   // 批次总发数
+    bool        horizontal;   // true = 弹架批次（占全局计数）；false = 斜发 1 发
 
-    FireBatch(int id, unsigned long long tgtId, int count);
+    FireBatch(int id, unsigned long long tgtId, int count, bool horiz);
 
     void update(const std::list<Missile>& allMissiles);
 

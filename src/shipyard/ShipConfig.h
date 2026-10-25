@@ -28,6 +28,7 @@ enum class ModuleRole {
     Engine,      // 引擎/反应堆 → PropulsionSystem 绑定（可摧毁）
     Nozzle,      // 尾焰锚点   → 记录身份，推进系统定位排焰
     Rcs,         // 姿控喷口   → 抽储罐工质（见 RcsDef）
+    RailLauncher,// 倾斜发射架 → 生成 RailLauncher（炮塔瞄准，自带弹仓/装填）
 };
 
 
@@ -146,11 +147,34 @@ struct MagazineDef {
     std::vector<Slot> slots;
 };
 
+// ── 倾斜发射架 ──
+// 炮塔式发射架：瞄向目标（不预判）后沿导轨发射 1 枚导弹。
+// 导轨矩形以模块中心为几何中心，前后各 railLength/2；弹从矩形前端出。
+// 自带弹仓：tubesAcross × rows 发；管位按横向循环；打空后计时装填，只能整体补满。
+struct RailLauncherDef {
+    const char*     missileId = nullptr;   // 引用的全局导弹 id
+    MissileAmmoType ammo;                  // 注册表解析拷贝（含弹头名）
+
+    float cooldown_s     = 0.5f;   // 两发间隔
+    float launchSpeed_mps = 0.f;   // 沿导轨赋予的初速（叠加母舰速度）
+    float reloadTime_s   = 10.f;   // 打空后装填时间（占位默认值，待定）
+    int   reloads         = 0;     // 允许的重装次数（不含初始一仓）；0 = 打完即尽
+
+    int   tubesAcross = 8;         // 每行管数 = 管位循环周期
+    int   rows        = 12;        // 每列排数；单仓弹量 = tubesAcross × rows
+
+    float railLength_m    = 1.f;   // 矩形全长；模块中心是它的几何中心
+    float railHalfWidth_m = 1.f;   // 导轨矩形半宽；管位横向均布在此宽度内
+
+    float rotSpeed_dps       = 0.f;
+    float firingArcStart_deg = 0.f;
+    float firingArcEnd_deg   = 0.f;
+};
+
 // ── 火控 / 交战规则 ──
 struct CombatDef {
     float phi              = 0.2f;   // 威胁判定角度 (rad)
     float ciwsMaxTime      = 4.f;    // CIWS 最大迎击时间 (s)
-    float interceptorMinRange_m = 800.f;   // 拦截弹近界 (m)：来袭弹近于此距离不再发射（只挡新建批次，已入队订单照发）
 
     float gunAlignTolerance_deg = 15.f;  // 主炮开火门控容差 ±deg (玩家 15 / 敌 5, 敌更严)
 
@@ -181,6 +205,7 @@ struct ShipModule {
     LauncherDef  launcher;  // role==Launcher
     MagazineDef  magazine;  // role==Magazine
     CiwsDef      ciws;      // role==Ciws
+    RailLauncherDef rail;   // role==RailLauncher
     TankDef      tank;      // role==Tank
     EngineDef    engine;    // role==Engine
     RcsDef       rcs;       // role==Rcs

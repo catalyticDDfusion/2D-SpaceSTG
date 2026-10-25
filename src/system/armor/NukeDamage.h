@@ -19,7 +19,7 @@ struct Ray {
     sf::Vector2f dir;         // 单位向量
     float maxDist   = 0.f;
     float energy0   = 0.f;    // 射线携带能量 (J)，未计传播衰减
-    float impulse0  = 0.f;    // 原点处冲量 (N·s)；口径已定，尚无消费者（留白）
+    float impulse0  = 0.f;    // 原点处冲量 (N·s)；随射线注入，经 DepositNuke 累计后由 FlushNukeImpulse 施加
     // 传播衰减系数：命中距离 r 处的能量 = energy0 × propK / r。
     //   核弹填 0.5 → 1/(2r)；与"射线含能 = E×Δθ/2π 且 Δθ ∝ 1/r"两次衰减合起来，
     //   正好是全向 1/r² 能流 E/(4πr²)。

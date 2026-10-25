@@ -3,7 +3,7 @@
 #include "ScreenFlash.h"
 #include "FireControl.h"          // ★ 临时任务：敌方导弹瞄准框的处置配色数据源
 #include "../core/Body.h"                 // 右侧读数：读锁定目标的位姿/速度（Body 接口）
-#include "../core/Constants.h"            // Const::PI（小地图圆缘角度盘）
+#include "../core/Constants.h"            // Const::PI（小地图中心十字旋转）
 #include "../ui/outputFormat.h"            // numFormat（小地图比例尺数值）
 #include "../ui/UiTheme.h"                  // 角标 / 发丝线（HUD 边框语言）
 #include "../levels/LevelSession.h"
@@ -48,9 +48,9 @@ ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
 void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            BattleWorld& world,
                            const Levels::LevelSession& level,
-                           const RenderSystems& fx) {
-    drawWorldLayers(window, camera, world, level, fx);
-    drawOverlay(window, camera, world, level, fx);
+                           const RenderSystems& fx, bool showUi) {
+    drawWorldLayers(window, camera, world, level, fx);   // 含 aimbox
+    if (showUi) drawOverlay(window, camera, world, level, fx);
 }
 
 // ============================================================
@@ -375,6 +375,9 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     window.setView(camera.uiView());
     m_mouseCrosshair.drawAt(window, 1.5f);
 
+    // 准心左下角：主炮弹种/autoAIM/备弹比 + 反舰/拦截弹种与备弹比
+    m_crosshairReadout.draw(window, fx.snap);
+
     // ── 核爆白屏：比准星还高一层（连指针一起盖住）──
     //   峰值一次反比(1 km→128，0 km→255)，0.5 s 内 (1−u)² 归零；见 ScreenFlash.h。
     if (const float flashA = ScreenFlash::getInstance().alpha(); flashA > 0.5f) {
@@ -388,8 +391,10 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
 }
 
 // ============================================================
-// drawMinimap — 正下方圆形小地图：我方恒在圆心，其余按相对位置/相对速度
+// drawMinimap — 右上角方形小地图：我方恒在中心，其余按相对位置/相对速度
 // ============================================================
+// ★ 方形边界：径向开根后按 max(|x|,|y|) 贴方框边；四角的世界距离比边中点大，
+//   数值只沿轴线严格成立（玩家不需要精确距离）。
 // ★ 取数：直接读 BattleWorld 的实体（getPosition/getVelocity），不经 TelemetrySnapshot。
 //   理由：本类本来就持有 world 的引用、且已被约定"不得写入世界"，不必为此动跨层契约。
 // ★ 频率：每帧全量重扫（enemies + missiles），无采样、无节流 —— 量程依赖 camera.zoom()，
@@ -428,23 +433,20 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
     m_minimapCenter = c;
     m_minimapR      = curR;
 
-    m_minimapCircle.setRadius(curR);
-    m_minimapCircle.setOrigin({curR, curR});
-    m_minimapCircle.setPosition(c);
-    m_minimapCircle.setFillColor(BG);   // CRT 绿底（低 alpha）
-    m_minimapCircle.setOutlineThickness(BORDER_THICK);
-    m_minimapCircle.setOutlineColor(BORDER);
-    window.draw(m_minimapCircle);
+    m_minimapSquare.setSize({curR * 2.f, curR * 2.f});
+    m_minimapSquare.setOrigin({curR, curR});
+    m_minimapSquare.setPosition(c);
+    m_minimapSquare.setFillColor(BG);   // CRT 绿底（低 alpha）
+    window.draw(m_minimapSquare);
 
     const sf::Vector2f selfPos = world.player->getPosition();
     const sf::Vector2f selfVel = world.player->getVelocity();
     const float lim = curR - EDGE_PAD;
 
-    // ── 1b) 比例尺：等距同心环 + 最内环数值 ──
-    //     ① 环在【像素】上等距；② 间距对应一个 1-2-5-10 世界距离的阶梯值，缩放时按阶梯【跳变】；
-    //     ③ 步长：自最细档往上找，取【第一个"能塞下的环数 ≤ SCALE_MAX_RINGS"】的档
-    //       ⇒ 环数尽量多、绝不超上限；★ 超标是【换更粗一档尺度】的信号，不是拒绝绘制第 N+1 环。
-    //     ★ 只标【最内环】的数值（方位 = 东偏南 SCALE_LABEL_DEG）。
+    // ── 1b) 比例尺：方形网格 + 第一条网格线数值 ──
+    //     ① 网格线在【像素】上等距；② 间距对应 1-2-5-10 世界距离阶梯，缩放时按阶梯【跳变】；
+    //     ③ 每轴总格数（含中心线 + 最外框）= 2×每半轴线数 + 2，目标 [SCALE_MIN_CELLS, SCALE_MAX_CELLS]；
+    //     ④ 超出上/下限就换档；选中后把该档能画的所有线全部画出，最外框始终画。
     {
         // 1-2-5-10 阶梯（世界米）：idx → 1,2,5,10,20,50,…（每十进制 1/2/5）
         auto ladderWorld = [](int idx) -> double {
@@ -452,57 +454,83 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
             const int    m    = idx % 3;                 // 0→1, 1→2, 2→5
             return base * (m == 0 ? 1.0 : (m == 1 ? 2.0 : 5.0));
         };
-        // 世界距离 → 像素半径：与 toMap 同一映射。★ 不钳位 —— 超量程的环该【不画】
-        //（toMap 的"贴圆缘"是标记专用，照抄会让超量程的环叠在圆缘上且令下面的 break 永不生效）。
+        // 世界距离 → 像素半径：与 toMap 同一映射（不钳位；超量程的网格线不画）
         auto pxRadius = [&](double worldM) {
             return static_cast<float>(lim * std::sqrt(worldM / static_cast<double>(rangeM)));
         };
 
-        // 环数：该步长下"能塞进圆内"的环数（与绘制同一判据，边界不会不一致）
-        auto ringsFor = [&](float px) {
-            int c = 0;
-            for (int k = 1; k <= SCALE_MAX_RINGS + 1; ++k) {
-                if (px * static_cast<float>(k) > lim) break;
-                ++c;
-            }
-            return c;   // 返回 SCALE_MAX_RINGS+1 即"超标"→ 得换更粗的一档
+        // 每轴总格数 = 2×每半轴线数 + 2（中心线 + 最外框）
+        auto cellsFor = [&](float px) {
+            if (px <= 0.f) return 0;
+            const int n = static_cast<int>(lim / px);
+            return 2 * n + 2;
         };
 
-        // 步长：自最细档往上找，取【第一个"环数 ≤ 上限"】的档（= 环数尽量多，不超上限）。
-        // ★ 超标是【换下一档尺度】的信号，**不是**拒绝绘制第 N+1 个环。
-        int stepIdx = 0;
+        // 从最细档往上找：格数在 [MIN, MAX] 内的档；选中后画该档全部线（不截断）
+        int stepIdx = -1;
         for (int i = 0; i < 40; ++i) {
-            if (ringsFor(pxRadius(ladderWorld(i))) <= SCALE_MAX_RINGS) { stepIdx = i; break; }
+            const int cells = cellsFor(pxRadius(ladderWorld(i)));
+            if (cells >= SCALE_MIN_CELLS && cells <= SCALE_MAX_CELLS) { stepIdx = i; break; }
         }
+        // 1-2-5 阶梯可能没有正好落在带内的档：取离带最近的档，而不是少画
+        if (stepIdx < 0) {
+            int best = 1000000;
+            for (int i = 0; i < 40; ++i) {
+                const int cells = cellsFor(pxRadius(ladderWorld(i)));
+                const int d = (cells < SCALE_MIN_CELLS) ? (SCALE_MIN_CELLS - cells)
+                            : (cells > SCALE_MAX_CELLS) ? (cells - SCALE_MAX_CELLS) : 0;
+                if (d < best) { best = d; stepIdx = i; }
+            }
+        }
+        if (stepIdx < 0) stepIdx = 0;
         const double stepWorld = ladderWorld(stepIdx);
         const float  stepPx    = pxRadius(stepWorld);
 
-        // 把该步长下塞得下的环全部画出（数量已由步长保证 ≤ 上限，不再截断）
-        for (int k = 1; ; ++k) {
-            const float r = stepPx * static_cast<float>(k);   // 像素等距
-            if (r > lim) break;
-            m_minimapRing.setRadius(r);
-            m_minimapRing.setOrigin({r, r});
-            m_minimapRing.setPosition(c);
-            m_minimapRing.setFillColor(sf::Color::Transparent);
-            m_minimapRing.setOutlineThickness(RING_THICK);
-            m_minimapRing.setOutlineColor(RING);
-            window.draw(m_minimapRing);
+        m_minimapGridLine.setFillColor(RING);
+        for (int k = 1; static_cast<float>(k) * stepPx <= lim + 0.001f; ++k) {
+            const float off = stepPx * static_cast<float>(k);
+            // 竖线（左右各一条）
+            m_minimapGridLine.setSize({RING_THICK, curR * 2.f});
+            m_minimapGridLine.setOrigin({RING_THICK * 0.5f, curR});
+            m_minimapGridLine.setPosition({c.x + off, c.y});
+            window.draw(m_minimapGridLine);
+            m_minimapGridLine.setPosition({c.x - off, c.y});
+            window.draw(m_minimapGridLine);
+            // 横线（上下各一条）
+            m_minimapGridLine.setSize({curR * 2.f, RING_THICK});
+            m_minimapGridLine.setOrigin({curR, RING_THICK * 0.5f});
+            m_minimapGridLine.setPosition({c.x, c.y + off});
+            window.draw(m_minimapGridLine);
+            m_minimapGridLine.setPosition({c.x, c.y - off});
+            window.draw(m_minimapGridLine);
         }
 
-        // 最内环的数值：固定标在【东偏南 SCALE_LABEL_DEG】
-        const float a = SCALE_LABEL_DEG * (Const::PI / 180.f);
+        // 最外框：用同一套网格线画在方框边缘，保证最外圈永远闭合（不是旧的粗边框）
+        m_minimapGridLine.setSize({RING_THICK, curR * 2.f});
+        m_minimapGridLine.setOrigin({RING_THICK * 0.5f, curR});
+        m_minimapGridLine.setPosition({c.x + curR, c.y});
+        window.draw(m_minimapGridLine);
+        m_minimapGridLine.setPosition({c.x - curR, c.y});
+        window.draw(m_minimapGridLine);
+        m_minimapGridLine.setSize({curR * 2.f, RING_THICK});
+        m_minimapGridLine.setOrigin({curR, RING_THICK * 0.5f});
+        m_minimapGridLine.setPosition({c.x, c.y + curR});
+        window.draw(m_minimapGridLine);
+        m_minimapGridLine.setPosition({c.x, c.y - curR});
+        window.draw(m_minimapGridLine);
+
+        // 第一条网格线的数值：标在 +x 轴第一条竖线旁
         m_minimapScaleText.setText(
             outputFormat::numFormat(stepWorld, "m", outputFormat::Style::Prefix, 4));
         m_minimapScaleText.setCharacterSize(SCALE_TEXT_SIZE);
         m_minimapScaleText.setColor(RING_TEXT);
-        m_minimapScaleText.setCentered({c.x + std::cos(a) * stepPx, c.y + std::sin(a) * stepPx});
+        m_minimapScaleText.setCentered({c.x + stepPx, c.y - SCALE_TEXT_SIZE * 0.8f});
         m_minimapScaleText.draw(window);
     }
 
     {
         m_minimapCross.setSize({curR * 2.f, CROSS_THICK});
-        m_minimapCross.setOrigin({curR, CROSS_THICK * 0.5f});   // 左中点 = 圆心 ⇒ 旋转绕圆心、不偏心
+        m_minimapCross.setOrigin({curR, CROSS_THICK * 0.5f});   // 左中点 = 中心 ⇒ 旋转绕中心、不偏心
         m_minimapCross.setPosition(c);
         m_minimapCross.setFillColor(CROSS);
         m_minimapCross.setRotation(sf::radians(0.f));
@@ -511,15 +539,16 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         window.draw(m_minimapCross);
     }
 
-    // 世界 → 小地图屏幕偏移：径向【开根】，超出量程贴圆缘（保留方位）
-    //   |结果| = lim × sqrt(min(dist / rangeM, 1))
+    // 世界 → 小地图屏幕偏移：径向【开根】，再按方框边 clamp（保方向）
+    //   |结果| = lim × sqrt(dist / rangeM)，然后 max(|x|,|y|) ≤ lim
     auto toMap = [&](const sf::Vector2f& worldPos) {
         const sf::Vector2f rel = worldPos - selfPos;
         const float dist = rel.length();
         if (dist <= 0.f) return sf::Vector2f{0.f, 0.f};
-        float t = dist / rangeM;
-        if (t > 1.f) t = 1.f;                       // 超出量程 → 贴圆缘
-        return rel / dist * (lim * std::sqrt(t));
+        sf::Vector2f p = rel / dist * (lim * std::sqrt(dist / rangeM));
+        const float m = std::max(std::abs(p.x), std::abs(p.y));
+        if (m > lim) p *= lim / m;
+        return p;
     };
 
     // 实心菱形（舰船 / 自己 / 残骸）
@@ -607,10 +636,6 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
     m_minimapModeText.setLeftCentered({c.x - curR, c.y + curR + MODE_LABEL_DY});
     m_minimapModeText.draw(window);
 }
-
-// ============================================================
-// toggleReadout — 左键点读数区底部三角形 → 切换展开/关闭
-// ============================================================
 // ★ 命中区由 drawReadout 每帧建立（同准星/锁定缓存那套：绘制时才知道窗口尺寸）。
 bool PlayingRenderer::toggleReadout(sf::Vector2i screenPos) {
     if (!m_readoutHitRect.contains(sf::Vector2f(screenPos))) return false;
@@ -621,7 +646,8 @@ bool PlayingRenderer::toggleReadout(sf::Vector2i screenPos) {
 bool PlayingRenderer::capturesMinimap(const sf::Vector2i& pixel) const {
     if (m_minimapR <= 0.f) return false;
     const sf::Vector2f p(static_cast<float>(pixel.x), static_cast<float>(pixel.y));
-    return (p - m_minimapCenter).length() <= m_minimapR;
+    const sf::Vector2f d = p - m_minimapCenter;
+    return std::abs(d.x) <= m_minimapR && std::abs(d.y) <= m_minimapR;   // 方形命中
 }
 
 int PlayingRenderer::minimapHitTest(const sf::Vector2i& pixel) const {
@@ -642,11 +668,11 @@ float PlayingRenderer::minimapRadius() const {
 
 sf::Vector2f PlayingRenderer::minimapCenter(const sf::Vector2f& winSize) const {
     const float curR = minimapRadius();
-    return sf::Vector2f(BottomCenterLayout::mapCX(winSize.x) + (curR - MinimapLayout::R),
-                        winSize.y - BottomCenterLayout::BOTTOM - curR);
+    return sf::Vector2f(winSize.x - MinimapLayout::RIGHT_MARGIN - curR,
+                        MinimapLayout::TOP_MARGIN + curR);
 }
 
-// 左键点在小地图圆内：0.2s 内第二击 = 双击（放大/还原）；否则延迟结算为单击（切模式）
+// 左键点在小地图方框内：0.2s 内第二击 = 双击（放大/还原）；否则延迟结算为单击（切模式）
 bool PlayingRenderer::minimapClick(const sf::Vector2i& pixel) {
     if (!capturesMinimap(pixel)) return false;
     const float t = m_minimapClickClock.getElapsedTime().asSeconds();
@@ -660,11 +686,11 @@ bool PlayingRenderer::minimapClick(const sf::Vector2i& pixel) {
 }
 
 // ============================================================
-// drawReadout — 小地图【右侧】的遥测读数（独立模块：直接 TextRender 到屏幕）
+// drawReadout — 底部组的遥测读数（与小地图解耦：直接 TextRender 到屏幕）
 // ============================================================
 // ★ 与小地图分开：这里的数据一半来自遥测快照（本舰加速度 / 引擎功率），一半来自
-//   火控的【锁定目标】（距离 / 相对速度 / 连线正交分解 / 最近点）；小地图一个都不用，
-//   小地图也不该反过来依赖这里的取数。两者只是【坐标挨着】。
+//   火控的【锁定目标】（距离 / 相对速度 / 连线正交分解 / 最近点）；小地图一个都不用。
+//   ★ 小地图已移到右上角，本读数固定留在底部组，不再跟随小地图位置/缩放。
 // ★ 无锁定目标 → 目标那 6 行整段不画（不是画成 inf）：没有目标就没有"目标参数"可言。
 //   其余无解才显示 inf：最近点【已过去】（时间） / 相对静止（时间） / 连线退化为零向量。
 
@@ -742,12 +768,13 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
         fmt(dCpa_m,      "m",    outputFormat::Style::Prefix),
     };
 
-    // 左缘 = 圆心 + 半径 + GAP_X；【底边】= 小地图圆【下缘】（行块自下而上堆）
-    const sf::Vector2f mc = minimapCenter(sf::Vector2f(static_cast<float>(ws.x),
-                                                       static_cast<float>(ws.y)));
-    const float curR = minimapRadius();
-    const float x    = mc.x + curR + GAP_X;    // 放大时随圆右缘右移
-    const float yBot = mc.y + curR;            // 圆下缘
+    // 左缘 = 底部组锚点 + R + GAP_X；【底边】= 底部组锚点下缘（行块自下而上堆）
+    // ★ 与小地图解耦：小地图已移到右上角，读数+竖滑条留在底部。
+    const sf::Vector2f mc(BottomCenterLayout::mapCX(static_cast<float>(ws.x)),
+                          BottomCenterLayout::mapCY(static_cast<float>(ws.y)));
+    const float curR = MinimapLayout::R;
+    const float x    = mc.x + curR + GAP_X;
+    const float yBot = mc.y + curR;
     const float xVal = x + LABEL_W;
 
     const sf::FloatRect hitRect({x - 8.f, yBot - (ROW_H * ROW_COUNT + HANDLE_H)},

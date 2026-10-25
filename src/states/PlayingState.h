@@ -22,7 +22,6 @@
 #include "../shipyard/ShipConfigIO.h"
 #include "../levels/LevelDef.h"
 #include "../levels/LevelSession.h"
-#include <SFML/System/Clock.hpp>
 #include <functional>
 #include <list>
 #include <vector>
@@ -99,7 +98,6 @@ private:
     TextRender            m_levelStepText;
     LevelEndPanel         m_endPanel;
 
-    sf::Clock m_fpsClock;         // 真实帧时间（含渲染耗时）
     float m_dtRing[20] = {};
     float m_dtSum = 0.f;
     int   m_ringIdx = 0;
@@ -113,7 +111,10 @@ private:
 
     bool m_playerInvincible = false;
 
-    bool  m_debugNav = false;
+    bool  m_showUi     = true;    // F2：截图用，关掉整个覆盖层（aimbox 在世界层，不受影响）
+    bool  m_autoAim    = false;   // Alt：主炮吸附鼠标附近敌人（完整预瞄）
+    bool  m_altHeld    = false;   // Alt 的按下沿锁存：忽略系统按键重复，松开才复位
+    bool  m_debugNav   = false;
     float m_debugNavTimer = 0.f;
 
 
@@ -125,7 +126,7 @@ private:
     sf::Vector2f m_testShotPos;           // 发射点（鼠标世界坐标，按下当帧换算）
 
     void initWorld();
-    void spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
+    bool spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
     void spawnEnemies(const Levels::LevelDef& level);  // 按关卡表逐条生成（空表 = 空场）
     void destroyWorld();
     void rebuildUiView();  // 相机视图对齐窗口 + 重建模糊 RT

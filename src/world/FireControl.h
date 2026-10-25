@@ -100,12 +100,22 @@ private:
 
     bool m_nukePending = false;
 
-    std::unordered_map<unsigned long long, FireBatch> m_batches;
+    // 每目标交战账本：水平批次（弹架）+ 斜发批次（1 发）各一
+    struct Engagement {
+        int horizontalBatchId = -1;
+        int inclinedBatchId   = -1;
+    };
+    std::unordered_map<unsigned long long, Engagement> m_engagements;
+    // 批次按 batchId 索引（同一目标可同时有水平 + 斜发两个批次）
+    std::unordered_map<int, FireBatch> m_batches;
     static int s_nextBatchId;
 
     Missile* assignCIWS(const std::vector<SensorTrack*>& threats,
                         sf::Vector2f hostPos);
-    void assignBatches(const std::vector<SensorTrack*>& threats,
-                       const std::list<Missile>& allMissiles,
-                       ShipHardware& hw);
+    void assignInterceptors(const std::vector<SensorTrack*>& threats,
+                            ShipHardware& hw);
+    bool createHorizontalBatch(Engagement& eng, unsigned long long targetId,
+                               Body* target, ShipHardware& hw);
+    void createInclinedBatch(Engagement& eng, unsigned long long targetId,
+                             Body* target, ShipHardware& hw);
 };

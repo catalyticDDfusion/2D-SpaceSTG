@@ -18,9 +18,14 @@ struct SensorTrack {
 
     float distance      = 0.f;        // 当前到本舰距离 (m)
     float closingSpeed  = 0.f;        // 接近速率 (m/s)
+    float aClosing      = 0.f;        // 连线方向速度变化率 (m/s²)，正 = 越收越快
     float sinTheta      = 0.f;        // sin(relPos, relVel 夹角)
     float timeToClosest = 1e9f;       // 抵达最近点的时间 (s)
     float closestDist   = 1e9f;       // 最近点距离 (m)
+
+    // 火控本帧分配结论（渲染只读）
+    bool horizontalAssigned = false;  // 有活水平批次
+    bool railAssigned       = false;  // 有活斜发批次
 
     // ── 本舰火控【本帧】的处置结论（渲染只读，出口见 FireControl::trackFor）──
     // ★ 语义是「本舰怎么看它」，属观察方、不属弹 —— 故随航迹走，不随弹走。

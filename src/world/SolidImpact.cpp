@@ -2,7 +2,6 @@
 #include "../system/armor/ArmorCollision.h"
 #include "music.h"  // SoundEffectPlayer (命中音)
 #include "core/Constants.h"   // Const::PI
-#include <functional>
 #include <cmath>
 #include <array>
 #include <algorithm>
@@ -234,15 +233,14 @@ void run(World& w, float dt) {
         sf::Vector2f lv  = lp2 - lp;
 
         struct Raw { float t; int idx; sf::Vector2f lp; };
-        // ★ 栈上定长缓冲：避免每颗导弹堆分配 + sort
-        std::array<Raw, 16> rawBuf;
+        std::array<Raw, 32> rawBuf;
         int nRaw = 0;
 
         const auto& plates = tgtArmor->GetPlates();
         for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
             if (plates[i].IsDestroyed()) continue;
             HitResult hr = LineSegmentIntersect(lp, lv, plates[i].localA, plates[i].localB);
-            if (hr.hit && nRaw < 16) rawBuf[nRaw++] = {hr.time, i, hr.localPoint};
+            if (hr.hit && nRaw < static_cast<int>(rawBuf.size())) rawBuf[nRaw++] = {hr.time, i, hr.localPoint};
         }
 
         if (nRaw > 0) {
@@ -304,31 +302,18 @@ void run(World& w, float dt) {
     }
 
     CollisionSystem cs;
-    std::function<bool(const Bullet&)> playerBulletFilter = [](const Bullet& b) {
-        return b.getOwnerType() == 0;
-    };
-    auto hits_playerToEnemy = cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter, dt);
+    auto playerBulletFilter = [](const Bullet& b) { return b.getOwnerType() == 0; };
+    auto enemyBulletFilter  = [](const Bullet& b) { return b.getOwnerType() != 0; };
 
-    std::function<bool(const Bullet&)> enemyBulletFilter = [](const Bullet& b) {
-        return b.getOwnerType() != 0;
-    };
-    auto hits_enemyToPlayer = cs.ProcessFrameFiltered(m_bullets, playerArmors, enemyBulletFilter, dt);
-    for (int i = 0; i < static_cast<int>(hits_enemyToPlayer.size()); ++i)
-        SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
-
-    auto hits_playerToWreck = cs.ProcessFrameFiltered(m_bullets, wreckArmors, playerBulletFilter, dt);
-    auto hits_enemyToWreck  = cs.ProcessFrameFiltered(m_bullets, wreckArmors, enemyBulletFilter, dt);
-
-    // ── 破片生成 (来自 ArmorFragmentation 物理模型) ──
-    // 合并四路命中结果（玩家/敌 × 存活/残骸）
-    // 先 reserve 再逐路 insert —— HitInfo 内嵌 fragOutput、单条较大，扩容即整份搬运。
+    // 四路命中直接追加（顺序 = 玩家→敌、敌→玩家、玩家→残骸、敌→残骸）。
     std::vector<HitInfo> allHits;
-    allHits.reserve(hits_playerToEnemy.size() + hits_enemyToPlayer.size()
-                  + hits_playerToWreck.size() + hits_enemyToWreck.size());
-    allHits.insert(allHits.end(), hits_playerToEnemy.begin(), hits_playerToEnemy.end());
-    allHits.insert(allHits.end(), hits_enemyToPlayer.begin(), hits_enemyToPlayer.end());
-    allHits.insert(allHits.end(), hits_playerToWreck.begin(), hits_playerToWreck.end());
-    allHits.insert(allHits.end(), hits_enemyToWreck.begin(), hits_enemyToWreck.end());
+    cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter, dt, allHits);
+    const std::size_t beginEnemyToPlayer = allHits.size();
+    cs.ProcessFrameFiltered(m_bullets, playerArmors, enemyBulletFilter, dt, allHits);
+    for (std::size_t i = beginEnemyToPlayer; i < allHits.size(); ++i)
+        SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
+    cs.ProcessFrameFiltered(m_bullets, wreckArmors, playerBulletFilter, dt, allHits);
+    cs.ProcessFrameFiltered(m_bullets, wreckArmors, enemyBulletFilter, dt, allHits);
 
     // ── 弹丸碰炸引信：命中点沿飞行方向后退炸高 → 引爆 ──
     // ★ 伤害已由碰撞核跳过（带弹头的弹只报命中点）；弹丸本身在核内已定格。
@@ -343,30 +328,23 @@ void run(World& w, float dt) {
 
     spawnFragmentsFrom(allHits, m_fragments, w.rng, w.bulletId);
 
-    // ── 破片 vs 装甲（同帧多轮级联）；破片 owner −2 中立全伤 → 能打双方存活 + 残骸 ──
-    //   每轮：全部破片撞一次装甲 → 把本轮命中喂回同一个生成器 → 直到某一轮不再产出新破片。
-    //   ⇒ 破片命中后的机制与弹丸完全一致；级联深度 n 由物理自己决定，不设数量闸门。
-    //   ★ 每轮重扫全部破片是安全的：存活但未命中的破片位姿在本帧内不变（位姿推进在帧末），
-    //     重扫结果必然相同（只是白跑）；已命中的破片 IsAlive()==false 会自动跳过。
+    // ── 破片 vs 装甲（同帧多轮级联，owner −2 中立全伤）──
+    // 只测本轮新增：前几轮存活破片本帧位姿不变、甲片只更破 ⇒ 重测必零命中（RNG 顺序不变）。
     if (!m_fragments.empty()) {
         CollisionSystem fragCs;
-        std::function<bool(const Bullet&)> fragFilter = [](const Bullet&) { return true; };
+        auto fragFilter = [](const Bullet&) { return true; };
         std::vector<HitInfo> fragHits;      // 跨轮复用容量
-        for (;;) {
-            const auto fragsBefore = m_fragments.size();
+        std::size_t scanFrom = 0;           // 下一轮起点 = 本轮 spawn 前的大小
+        while (scanFrom < m_fragments.size()) {
+            const std::size_t scanTo = m_fragments.size();
 
             fragHits.clear();
-            auto hitsEnemy  = fragCs.ProcessFrameFiltered(m_fragments, enemyArmors,  fragFilter, dt);
-            auto hitsPlayer = fragCs.ProcessFrameFiltered(m_fragments, playerArmors, fragFilter, dt);
-            auto hitsWreck  = fragCs.ProcessFrameFiltered(m_fragments, wreckArmors,  fragFilter, dt);
-            fragHits.reserve(hitsEnemy.size() + hitsPlayer.size() + hitsWreck.size());
-            fragHits.insert(fragHits.end(), hitsEnemy.begin(),  hitsEnemy.end());
-            fragHits.insert(fragHits.end(), hitsPlayer.begin(), hitsPlayer.end());
-            fragHits.insert(fragHits.end(), hitsWreck.begin(),  hitsWreck.end());
+            fragCs.ProcessFrameFiltered(m_fragments, enemyArmors,  fragFilter, dt, fragHits, scanFrom);
+            fragCs.ProcessFrameFiltered(m_fragments, playerArmors, fragFilter, dt, fragHits, scanFrom);
+            fragCs.ProcessFrameFiltered(m_fragments, wreckArmors,  fragFilter, dt, fragHits, scanFrom);
 
+            scanFrom = scanTo;              // 本轮新增破片从 scanTo 开始
             spawnFragmentsFrom(fragHits, m_fragments, w.rng, w.bulletId);
-
-            if (m_fragments.size() == fragsBefore) break;   // 本轮未产出新破片 → 级联结束
         }
     }
 }

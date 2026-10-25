@@ -37,6 +37,13 @@ enum class ModField : uint8_t {
     EngineType, EngineExpansionRatio, EngineMaxThrust, EngineVe,
     EngineGimbalRate, EngineGimbalLimit,
     RcsThrust, RcsVe, RcsFluid, RcsNozzleCount,
+    // 倾斜发射架
+    RailMissile, RailCooldown, RailLaunchSpeed, RailReloadTime,
+    RailReloads,
+    RailTubesAcross, RailRows, RailLength, RailHalfWidth,
+    RailRotSpeed, RailFiringArcStart, RailFiringArcEnd,
+    // 近防炮单弹种
+    CiwsName, CiwsWarhead,
 };
 struct ModFieldKey {
     int      module = -1;

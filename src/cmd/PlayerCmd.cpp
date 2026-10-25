@@ -159,10 +159,10 @@ void PlayerCmd::consumeUICommands(ShipCommand& cmd,
             cmd.gun.selectSlot = uc.intParam;
             break;
         case UICommandType::MissileSelectAmmo:
-            cmd.missile.selectAmmoId = uc.strParam;
+            cmd.missile.selectAmmoId = uc.strParam.empty() ? nullptr : uc.strParam.c_str();
             break;
         case UICommandType::InterceptorSelectAmmo:
-            cmd.missile.selectInterceptorId = uc.strParam;
+            cmd.missile.selectInterceptorId = uc.strParam.empty() ? nullptr : uc.strParam.c_str();
             break;
         case UICommandType::SetWeaponMode:
             cmd.weaponMode.group = uc.intParam;

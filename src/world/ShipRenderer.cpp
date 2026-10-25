@@ -367,6 +367,7 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
 // ============================================================
 // 炮管 — 纯视觉迷你模块 (无碰撞)
 // 矩形: 根部 root 沿 dir 伸出 length_m, 半宽 halfWidth_m; 根部枢转。
+// centered: root 是矩形几何中心 → 前后各 length_m/2（斜发）。
 // 填充 = moduleFill (模块内部同色); 轮廓 = 模块配色 4 条薄带 (1.5px 下限, 同模块视觉)。
 // 世界坐标直接发射, 不经过 armor 变换 (root 来自 GetModuleWorldCenter)。
 // ============================================================
@@ -383,9 +384,10 @@ void buildBarrels(sf::VertexArray& va, const ArmorSystem& armor,
 
         sf::Vector2f dir = norm2(b.dir);
         const sf::Vector2f n(-dir.y, dir.x);
-        const sf::Vector2f tip   = b.root + dir * b.length_m;
-        const sf::Vector2f rootA = b.root + n * b.halfWidth_m;
-        const sf::Vector2f rootB = b.root - n * b.halfWidth_m;
+        const sf::Vector2f root  = b.centered ? b.root - dir * (b.length_m * 0.5f) : b.root;
+        const sf::Vector2f tip   = root + dir * b.length_m;
+        const sf::Vector2f rootA = root + n * b.halfWidth_m;
+        const sf::Vector2f rootB = root - n * b.halfWidth_m;
         const sf::Vector2f tipA  = tip   + n * b.halfWidth_m;
         const sf::Vector2f tipB  = tip   - n * b.halfWidth_m;
 
@@ -423,7 +425,7 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor,
     if (!(pxPerMeter > 0.f) || pxPerMeter > 1e6f) pxPerMeter = 1.f;
 
     sf::VertexArray vol(sf::PrimitiveType::Triangles);        // 体积填充 (最底)
-    sf::VertexArray barrelVA(sf::PrimitiveType::Triangles);   // 炮管 (体积之上, 模块之下)
+    sf::VertexArray barrelVA(sf::PrimitiveType::Triangles);   // 炮管/发射架 (体积之上, 模块之下)
     sf::VertexArray modFills(sf::PrimitiveType::Triangles);   // 模块填充 (盖住炮管根部)
     sf::VertexArray bands(sf::PrimitiveType::Triangles);      // 甲带 (轮廓最上)
 

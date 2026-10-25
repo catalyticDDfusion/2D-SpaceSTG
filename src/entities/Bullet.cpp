@@ -15,15 +15,14 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
     , m_radius(radius_m)
     // ★ 每米质量 = ρ·π·r²（长度取 1 m，复用 Material.h 的唯一质量公式）
     , m_massPerLength(CylinderMassKg(projMat->density, radius_m, 1.f))
-    , m_tracerWidth(radius_m)   // 曳光半宽 = 弹丸半径（口径唯一，待“3px 下限”定案时改这里）
     , Id(id), ownerType(ownerType)
     , mTime(lifetime)
     , m_warhead(warhead)
     , m_burstHeight(burstHeight_m)
     , m_fuseTimer(fuseTime_s)
 {
-    // 历史预填出生点，使头几帧曳光退化为短点而非乱连
-    for (int i = 0; i < 4; ++i) past[i] = position;
+    // 预填出生点：头几帧曳光退化为短点，不会从原点乱连。
+    m_prevPos = position;
 }
 
 void Bullet::ApplyPenetration(float exitLength_m, float plateDensity, float newSpeed_mps) {
@@ -39,12 +38,10 @@ void Bullet::ApplyPenetration(float exitLength_m, float plateDensity, float newS
     else            velocity = {newSpeed_mps, 0.f};
 }
 
-// 曳光参考系同步（每 tick 由世界层对着观察者=玩家调用一次）。
-// ★ 首次调用把构造预填的【世界坐标】past 整体转为【相对坐标】；此后只换参考原点、
-//   不再动 past —— 旧段因而固定在观察者参考系里, 呈曝光痕而非世界划痕。
+// 首次把预填的世界坐标转成相对坐标；之后只换参考原点（旧段固定在观察者参考系）。
 void Bullet::setTrailOrigin(sf::Vector2f ref) {
     if (!m_trailInit) {
-        for (auto& p : past) p -= ref;
+        m_prevPos -= ref;
         m_trailInit = true;
     }
     m_trailRef = ref;
@@ -52,19 +49,18 @@ void Bullet::setTrailOrigin(sf::Vector2f ref) {
 
 void Bullet::Kill(sf::Vector2f deathWorldPos) {
     m_dying = true;
-    pushPast(position);              // 最后一个实弹位置进历史
-    position = deathWorldPos;        // 曳光延伸到命中点
+    pushPrevPos(position);           // 尾点 = 最后实弹位置
+    position = deathWorldPos;        // 头部 = 命中点
 }
 
 void Bullet::updateKinematics(float deltaTime) {
-    // ★ 本函数是弹丸位姿的唯一写点（每 tick 末一次，晚于 render）——
-    //   本帧的碰撞检测与绘制读到的都是推进前的同一份位姿。
-    // 已定格：本 tick 末退休（下一 tick 物理阶段被回收）。
+    // 位姿唯一写点（每 tick 末一次，晚于 render）：本帧的碰撞与绘制读同一份位姿。
+    // 已定格：本 tick 末退休（下一 tick 物理阶段回收）。
     if (m_dying) {
         active = false;
         return;
     }
-    pushPast(position);                  // 旧位置进入历史(t-1)
+    pushPrevPos(position);
     position += velocity * deltaTime;
     mTime -= deltaTime;
     if (mTime <= 0.f) active = false;
@@ -73,31 +69,31 @@ void Bullet::updateKinematics(float deltaTime) {
 void Bullet::addBloom(BloomRenderer& bloom, const sf::FloatRect& viewRect) const {
     if (!active) return;
     float base = (ownerType == 0) ? 2.0f : 0.7f;
-    // ★ 寿命末尾淡出：剩余寿命 <1.s 时亮度线性 1→0（乘性，适配任意初始亮度）
+    // 寿命末尾 <1s 线性淡出（乘性，适配任意初始亮度）。
     base *= std::clamp(mTime / 1.f, 0.f, 1.f);
     if (base <= 0.01f) return;
 
-    // 头部(当前位置)最亮，向 4 个历史点线性降到 0：权重 100/90/70/40/0
-    const float w[5] = {1.f, 0.9f, 0.7f, 0.4f, 0.f};
+    // 单段：头(当前位置)最亮，尾(上一 tick 位置)归零。
     const float headLevel = std::min(base, 1.f);   // 头饱和保护, 保留渐变
+    const sf::Vector2f pts[2] = {
+        position,
+        m_prevPos + m_trailRef,   // 相对偏移 → 世界坐标
+    };
+    const std::uint8_t alpha[2] = {
+        static_cast<std::uint8_t>(255.f * headLevel),
+        0
+    };
 
-    sf::Vector2f pts[5];  pts[0] = position;
-    std::uint8_t alpha[5]; alpha[0] = static_cast<std::uint8_t>(255.f * headLevel);
-    for (int i = 1; i < 5; ++i) {
-        pts[i] = past[i - 1] + m_trailRef;   // 相对偏移 → 世界坐标（加回观察者原点）
-        alpha[i] = static_cast<std::uint8_t>(255.f * headLevel * w[i]);
-    }
-
-    float minX = pts[0].x, maxX = pts[0].x, minY = pts[0].y, maxY = pts[0].y;
-    for (int i = 1; i < 5; ++i) {
-        minX = std::min(minX, pts[i].x); maxX = std::max(maxX, pts[i].x);
-        minY = std::min(minY, pts[i].y); maxY = std::max(maxY, pts[i].y);
-    }
+    // 全部在视口外才剔除。
+    const float minX = std::min(pts[0].x, pts[1].x);
+    const float maxX = std::max(pts[0].x, pts[1].x);
+    const float minY = std::min(pts[0].y, pts[1].y);
+    const float maxY = std::max(pts[0].y, pts[1].y);
     if (maxX < viewRect.position.x ||
         minX > viewRect.position.x + viewRect.size.x ||
         maxY < viewRect.position.y ||
         minY > viewRect.position.y + viewRect.size.y)
         return;
 
-    bloom.addBatchedRibbon(pts, alpha, m_color, m_tracerWidth);
+    bloom.addBatchedRibbon(pts, alpha, m_color, m_radius);   // 曳光半宽 = 弹丸半径
 }

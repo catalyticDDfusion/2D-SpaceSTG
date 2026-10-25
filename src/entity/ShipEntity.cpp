@@ -231,6 +231,7 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     }
 
     m_hardware.updateLaunchers(dt, hullOrigin(), velocity, missiles);
+    m_hardware.updateRailLaunchers(dt, hullOrigin(), velocity, shipAng, tolRad, missiles);
 
     return results;
 }

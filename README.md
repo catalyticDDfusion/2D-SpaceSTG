@@ -2,7 +2,7 @@
 
 > **UI 重做（2026-10）**：整体改为「单色纸白 + 单一信号红 + 近黑底」的指挥台风格。
 > 主菜单 / 选关 / 简报 / 暂停 / 结算 / 设置统一使用 1707×1067 逻辑画布（高 DPI 下整页等比放大）；
-> HUD 重排为细发丝线 + 小号大写标签；反应堆车钟由扇弧改为右上竖向档位表；选关卡新增 OBJECTIVES / DEPLOYMENT；
+> HUD 重排为细发丝线 + 小号大写标签；反应堆模式列并入左上 REACTOR 栏位（折线图右侧）；选关卡新增 OBJECTIVES / DEPLOYMENT；
 > 设置页移除旧 UI Palette 调试区块，改为 DISPLAY / AUDIO / CONTROLS。新增 `src/ui/UiTheme.*` 与 `src/ui/MenuList.*`。
 
 ## 项目身份
@@ -139,7 +139,7 @@ space_stg/
 │   ├── EditorMenuPage.h / .cpp    # 编辑器选择页（Ship / Module）
 │   ├── Ui.h / Ui.cpp              # ★ GameUI：HUD编排（Panel+Instrument+Control）
 │   ├── HudWindow.h / .cpp         # HUD 窗口（标题/锁定图标）
-│   ├── ReactorTelegraph.h / .cpp  # 反应堆车钟（档位游标）
+│   ├── ReactorTelegraph.h / .cpp  # 反应堆模式列（REACTOR 栏位右侧，档位游标）
 │   ├── RadialMenu.h / .cpp        # 转盘菜单
 │   ├── Widget.h / Widget.cpp      # UI组件库：TextRender、Button、slider、TextInput、LogBar
 │   ├── UiMath.h                   # ui::dirDeg / ui::easeOutCubic（去重后的公共入口）
@@ -437,7 +437,7 @@ FluidSystem (全舰流体分配)
 
 - **逐源** (glow.frag): 大光源（引擎尾焰）— Cauchy长尾, 白核→淡紫
 - **批量点** (batch_blur.frag): 数百小光源（曳光弹）— RT+3×3 Cauchy模糊
-- **批量线**: 曳光弹拖尾 — `past[4]` 相对观察者(玩家)坐标历史点连线（宽度由弹丸半径推导）
+- **批量线**: 曳光弹拖尾 — 单段条带（头部当前位置 → 上一 tick 位置，相对观察者(玩家)坐标；宽度由弹丸半径推导）
 
 ### 粒子系统（ParticleSystem / Effects）
 
@@ -643,7 +643,7 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 - [x] **射线密度对齐核弹** — 尾焰与 `ComputeRayFan` 同源（弧间距 = 甲片标准长/8，按最远甲片 8 点定标），采样数随距离有界（~130~240）；此前用"平均甲片宽/4"，比核弹密 8.75×
 - [ ] **发布检查项**：`ui/MainMenuPage.cpp` 的 `ENABLE_SHIP_EDITOR_UI` 改回 0（现为 1 = 开发期开放编辑器入口）
 - [x] **Bloom泛光** — 通用BloomRenderer替代旧Gaussian blur管线
-- [x] **曳光弹** — Bullet 自声明光晕 + `past[4]` 相对观察者(玩家)坐标历史点连线拖尾（宽度由弹丸半径推导）
+- [x] **曳光弹** — Bullet 自声明光晕 + 单段条带拖尾（头 → 上一 tick 位置，相对观察者坐标；宽度由弹丸半径推导）
 - [x] **烧蚀视觉** — ExhaustImpingement (exhaust_impinge.frag)，能流→亮度+动压→长度
 - [x] **Cmd/Entity分层** — 输入/AI→ShipCommand→Entity→TelemetrySnapshot单向数据流
 - [x] **状态机重写** — 栈式StateMachine+延迟执行+透明状态(Paused/Settings浮层)

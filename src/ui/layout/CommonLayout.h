@@ -10,7 +10,7 @@
 // 只放【多个页面都在用】的颜色。页面/组件专属配色各归其位：
 //   HUD / 信息窗 → DefaultLayout.h（namespace HUDLayout）
 //   菜单背景压暗 → 本文件（namespace CommonLayout）
-//   反应堆车钟   → TelegraphLayout.h
+//   反应堆模式列 → TelegraphLayout.h
 //   关卡选择简报 → LevelSelectLayout.h
 //   关卡结算面板 → LevelEndLayout.h
 //   Widget 组件库默认值 → WidgetLayout.h

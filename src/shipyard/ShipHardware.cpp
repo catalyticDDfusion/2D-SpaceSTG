@@ -218,6 +218,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
                          const ShipConfig& cfg, int ownerType) {
     out.guns.clear(); out.ciws.clear();
     out.launchers.clear(); out.magazines.clear();
+    out.railLaunchers.clear(); out.railQueue.clear();
     out.interceptorQueue.clear(); out.asmQueue.clear();
     out.tankSlots.clear();
     out.rcsNozzles.clear(); out.hasRcs = false;
@@ -231,7 +232,10 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
 
     {
         const int health = (ownerType == 0) ? 1 : 10;
-        for (auto& p : armor.GetPlates()) p.collisionHealth = health;
+        for (auto& p : armor.GetPlates()) {
+            p.collisionHealth    = health;
+            p.collisionHealthMax = health;
+        }
     }
 
     // ── 子系统装配 ──
@@ -275,6 +279,33 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         case ModuleRole::Launcher: {
             out.launchers.emplace_back(m.launcher.cooldown_s, ownerType);
             out.launchers.back().bindModule(&armor, i);
+            break;
+        }
+        case ModuleRole::RailLauncher: {
+            RailLauncher::Config rc;
+            rc.ammo           = &m.rail.ammo;
+            rc.cooldown_s     = m.rail.cooldown_s;
+            rc.launchSpeed_mps = m.rail.launchSpeed_mps;
+            rc.reloadTime_s   = m.rail.reloadTime_s;
+            rc.reloads        = m.rail.reloads;
+            rc.tubesAcross    = m.rail.tubesAcross;
+            rc.rows           = m.rail.rows;
+            rc.railLength_m   = m.rail.railLength_m;
+            rc.railHalfWidth_m = m.rail.railHalfWidth_m;
+            // 根部 = 上顶中心（cx, cy−hh）下移上顶半长；模块局部坐标，已随安装角旋转
+            const float topHalf = ModuleHalfWidthAt(m.geom, /*atNegY=*/true);
+            const float relY = -m.geom.hh + topHalf;
+            const float rot  = m.geom.rotation_deg * (Const::PI / 180.f);
+            rc.localRoot = { m.geom.cx - relY * std::sin(rot),
+                             m.geom.cy + relY * std::cos(rot) };
+            rc.mount.mountRotation_deg = m.geom.rotation_deg;
+            rc.mount.rotSpeed_dps      = m.rail.rotSpeed_dps;
+            rc.mount.length_m          = m.rail.railLength_m;
+            rc.mount.radius_m          = m.rail.railHalfWidth_m;
+            rc.mount.arcStart_deg      = m.rail.firingArcStart_deg;
+            rc.mount.arcEnd_deg        = m.rail.firingArcEnd_deg;
+            out.railLaunchers.emplace_back(rc, ownerType);
+            out.railLaunchers.back().bindModule(&armor, i);
             break;
         }
         case ModuleRole::Magazine: {
@@ -443,6 +474,17 @@ void ShipHardware::collectBarrels(std::vector<BarrelRenderInfo>& out,
         b.alive       = c.isAlive();
         out.push_back(b);
     }
+    for (const auto& r : railLaunchers) {
+        BarrelRenderInfo b;
+        b.root        = r.mountPoint(hullFallback);
+        b.dir         = r.railWorldDir(shipAng);
+        b.length_m    = r.railLength_m();
+        b.halfWidth_m = r.railHalfWidth_m();
+        b.moduleId    = r.boundModuleId();
+        b.alive       = r.isAlive();
+        b.centered    = true;   // 斜发矩形以模块中心为几何中心
+        out.push_back(b);
+    }
 }
 
 const MissileMagazine* ShipHardware::findBeamRidingMagazine() const {
@@ -531,10 +573,99 @@ void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f 
             if (r == PullResult::Empty || r == PullResult::Blocked)
                 r = pullFrom(*this, asmQueue, tube, hostPos, hostVel, missiles);
 
+            // 自家两个队列都空、且斜发不可用 → 帮斜发打单
+            if (r == PullResult::Empty && interceptorQueue.empty() && asmQueue.empty()
+                && railUnavailable()
+                && modeOf(WeaponGroup::Interceptor) != EngageMode::Off)
+                r = pullFrom(*this, railQueue, tube, hostPos, hostVel, missiles);
+
             if (r == PullResult::Served) { tube.spendCooldown(); continue; }
             if (r == PullResult::Discarded) continue;   // 弹出无效队首，继续找下一个
             if (r == PullResult::Empty) tube.clampTimerIdle();  // 双队列全空 → 空闲封顶防静默连发
             break;   // Blocked / Empty
+        }
+    }
+}
+
+bool ShipHardware::horizontalUnavailable() {
+    bool anyAlive = false;
+    for (const auto& l : launchers)
+        if (l.isAlive()) { anyAlive = true; break; }
+    if (!anyAlive) return true;
+    // 管还在但拦截弹打空 → 同样不可用
+    return pickSlot(Mission::AntiMissile, 1, nullptr) < 0;
+}
+
+bool ShipHardware::railUnavailable() const {
+    if (railLaunchers.empty()) return true;
+    for (const auto& r : railLaunchers)
+        if (r.isAlive() && !r.isReloading() && r.rounds() > 0) return false;
+    return true;
+}
+
+bool ShipHardware::interceptorSystemAvailable() {
+    if (!horizontalUnavailable()) return true;
+    for (const auto& r : railLaunchers)
+        if (r.isAlive() && (r.rounds() > 0 || r.reloadsLeft() > 0)) return true;
+    return false;
+}
+
+void ShipHardware::updateRailLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
+                                       float shipWorldAngleRad, float tolRad,
+                                       std::list<Missile>& missiles) {
+    const bool modeOff = (modeOf(WeaponGroup::Interceptor) == EngageMode::Off);
+    if (modeOff) {
+        // 关闭：已拉走的单退回来源队列，等重新开启后继续
+        for (auto& rl : railLaunchers) {
+            if (rl.hasOrder()) {
+                if (rl.orderFromOwnQueue()) railQueue.push_front(rl.order());
+                else                        interceptorQueue.push_front(rl.order());
+                rl.clearOrder();
+            }
+            rl.update(dt, hostPos, hostVel, shipWorldAngleRad, tolRad, missiles);
+        }
+        return;
+    }
+
+    // 目标已死/已移除的斜发单直接清掉，避免队列里永久堆积
+    railQueue.erase(std::remove_if(railQueue.begin(), railQueue.end(),
+        [&](const LaunchCommand& c) {
+            if (c.targetId == 0) return true;
+            for (const auto& m : missiles)
+                if (m.getId() == c.targetId && !m.isDead()) return false;
+            return true;
+        }), railQueue.end());
+
+    const bool horizDown = horizontalUnavailable();
+
+    for (auto& rl : railLaunchers) {
+        if (!rl.hasOrder() && !modeOff) {
+            // 自家队列：只挑目标在射界内的单
+            for (auto it = railQueue.begin(); it != railQueue.end(); ++it) {
+                if (rl.canTake(*it, shipWorldAngleRad, missiles)) {
+                    rl.takeOrder(*it, true);
+                    railQueue.erase(it);
+                    break;
+                }
+            }
+            // 自家没有可接的单、且水平不可用 → 帮水平队列
+            if (!rl.hasOrder() && horizDown) {
+                for (auto it = interceptorQueue.begin(); it != interceptorQueue.end(); ++it) {
+                    if (rl.canTake(*it, shipWorldAngleRad, missiles)) {
+                        rl.takeOrder(*it, false);
+                        interceptorQueue.erase(it);
+                        break;
+                    }
+                }
+            }
+        }
+
+        const RailLauncher::Result res =
+            rl.update(dt, hostPos, hostVel, shipWorldAngleRad, tolRad, missiles);
+
+        if (res == RailLauncher::Result::Returned) {
+            if (rl.orderFromOwnQueue()) railQueue.push_front(rl.order());
+            else                        interceptorQueue.push_front(rl.order());
         }
     }
 }

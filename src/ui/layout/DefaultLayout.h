@@ -33,6 +33,7 @@ constexpr unsigned RKP_TAB_FONT = 30;     // 栏位项字号
 constexpr float RKP_TOP_Y = 78.f;         // 栏位行顶 y（= 内容基区顶；上方留出标题栏）
 // 内容列左缘 = 栏位项【文字】左缘（含内缩）⇒ 下方图表/滑条起点与"REACTOR"文字左侧对齐
 constexpr float RKP_CONTENT_X = RKP_TAB_X + RKP_TAB_PAD_X;
+constexpr float RKP_MODE_DX = 548.f;   // 模式列相对内容左缘：460 图宽 + 88 间隙（右侧刻度也不碰）
 constexpr float RKP_CHART_GAP = 18.f;   // 图与图之间的间隙
 // 图后接【滑条行】的间隙（滑条标签浮在条上方）
 constexpr float RKP_CHART_ROW_GAP = 60.f;
@@ -91,29 +92,29 @@ inline const sf::Color TEXT_DANGER = Palette::DANGER;
 } // namespace HUDLayout
 
 // ============================================================
-// MinimapLayout — 正下方（水平居中、贴下缘）的圆形小地图
+// MinimapLayout — 右上角方形小地图
 // ============================================================
-// ★ 形态：圆形、【正下方】、【我方恒在圆心】。
+// ★ 形态：方形、右上角、【我方恒在中心】。
 //   映射 = 以玩家为原点，径向【开根】而非线性：
-//     t = |实体世界坐标 − 玩家世界坐标| / 量程   →   t' = sqrt(t)
-//     屏幕偏移 = 单位方向 × (R − EDGE_PAD) × t'
-//   量程 = 主视图【可见半对角线】× MINIMAP_RANGE_FACTOR，随滚轮缩放同步变化，
-//   故"小地图 / 视野"的比例关系恒定（不会在拉远时被视野追上）。
-//   ★ 为什么开根：线性会把近处目标全挤在圆心附近、远处堆在圆缘上，近场根本分不开；
+//     t = |实体世界坐标 − 玩家世界坐标| / 量程
+//     屏幕偏移 = 单位方向 × lim × sqrt(t)，再按 max(|x|,|y|) 贴方框边
+//   量程 = 主视图【可见半对角线】× MINIMAP_RANGE_FACTOR，随滚轮缩放同步变化。
+//   ★ 为什么开根：线性会把近处目标全挤在中心附近、远处堆在边缘，近场根本分不开；
 //     开根后 1/4 量程落在【半半径】上，近场被显著拉开（代价是远场压缩，那正是我们要的）。
-//   超出量程的实体**贴到圆缘**而不是消失 —— 保留"威胁在哪个方位"这个信息。
+//   ★ 方形四角的世界距离比边中点大；数值只沿轴线严格，玩家不需要精确距离。
+//   ★ 超出量程的实体**贴到方框边**而不是消失 —— 保留"威胁在哪个方位"这个信息。
 //
 // ★ 符号【对齐 aimBox】：主视图与小地图用同一套符号，便于一眼对应 ——
 //     舰船 / 自己 / 残骸 = 菱形（红 / 蓝 / 白，同 enemyAimBox / playerBox / debrisBox）
 //     导弹               = 三角（敌方黄 / 我方绿，同 enemyMissileAimBox / playerMissileBox）
 //     相对速度           = 无箭头线段（**与所属标记同色**）
 //   小地图空间有限 ⇒ 一律【实心】，不画空心轮廓（那需要线宽，更吃空间）。
-// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角。（比例尺 = 同心环，见下方常量）
+// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角。（比例尺 = 方形网格，见下方常量）
 namespace MinimapLayout {
 
 // ────────────────────────────────────────────────────────────
 // ★★ 两个【独立】旋钮，改其一不影响另一个：
-//    ① MAP_SCALE    —— 地图大小：圆半径 R + 跟着走的布局内缩
+//    ① MAP_SCALE    —— 小地图大小：方框半边长 R + 跟着走的布局内缩
 //    ② MARKER_SCALE —— 标记大小：菱形/三角 + 速度矢量线段的长度
 //    各值写成【基准绝对值 × 对应旋钮】，基准 = 本文件调好的那套（MAP=1.0 时 R=110）。
 //    ⇒ 旋钮一动就知道各项会变成多少，不必反算百分比。
@@ -123,8 +124,10 @@ namespace MinimapLayout {
 constexpr float MAP_SCALE    = 1.75f;  // ★ 旋钮①：地图大小（1.0 = 基准 R=110）
 constexpr float MARKER_SCALE = 1.0f;   // ★ 旋钮②：标记 / 速度线段（1.0 = 基准）
 
-constexpr float R             = 110.f * MAP_SCALE;    // 圆半径（像素）
-constexpr float EDGE_PAD      =   8.f * MAP_SCALE;    // 贴边内缩，避免标记压住圆缘
+constexpr float R             = 110.f * MAP_SCALE;    // 方框半边长（像素）
+constexpr float EDGE_PAD      =   8.f * MAP_SCALE;    // 贴边内缩，避免标记压住方框边
+constexpr float TOP_MARGIN    =  70.f;                // 方框上缘距窗口上缘（让过 FPS）
+constexpr float RIGHT_MARGIN  =  40.f;                // 方框右缘距窗口右缘
 constexpr float SHIP_DIA      =  11.f * MARKER_SCALE; // 舰船/自己/残骸 菱形对角线全长
 constexpr float MISSILE_SIZE  =   9.f * MARKER_SCALE; // 导弹 三角边长（略小于菱形 → 一眼可辨）
 constexpr float SEL_SCALE     =   2.f;                // 被锁定目标的标记放大倍数
@@ -132,23 +135,20 @@ constexpr float ZOOM_SCALE    =   2.f;                // 双击后小地图显�
 constexpr float DBLCLICK_S    =   0.2f;               // 双击判定时标（秒）
 constexpr float AUTO_ZOOM_IN  =   1.05f;              // 自动量程：需变大时每帧乘
 constexpr float AUTO_ZOOM_OUT =   0.95f;              // 自动量程：需变小时每帧乘
-constexpr float MODE_LABEL_DY =  14.f;                // “自动/手动”文字距圆下缘
+constexpr float MODE_LABEL_DY =  14.f;                // “自动/手动”文字距方框下缘
 // 小地图点选命中半径（px）：只对在役敌舰生效
 constexpr float PICK_R        =  26.f;
 
-// ★ 圆心（x / y）不是常量：由紧随本命名空间之后的 BottomCenterLayout 按窗口尺寸算出。
+// ★ 方框中心不是常量：由 PlayingRenderer::minimapCenter 按窗口尺寸算（右上角）。
 
-constexpr float BORDER_THICK = 2.f;     // 圆缘线宽（两个旋钮都不跟，见上）
-
-// ── 比例尺：等距同心环 + 最内环数值 ──
-//   ① 环在【像素】上等距；② 间距对应一个【1-2-5-10 世界距离】的阶梯值，缩放时按阶梯【跳变】；
-//   ③ 步长取"能塞下的环数 ≤ SCALE_MAX_RINGS 的最细一档" ⇒ 环数尽量多、绝不超上限；
-//   ④ 只【最内环】标数值（numFormat(v,"m",Prefix)），方位固定 = 东偏南 SCALE_LABEL_DEG。
-//   ★ 与标记同一映射 ⇒ 第 k 环像素半径 = k × 最内环半径，故其世界距离 = k² × 标注值。
-// ★ 上限是【换档信号】：能塞下的环数超过它 → 步长跳到更粗的阶梯档，**不是**拒绝绘制第 N+1 环。
-constexpr int   SCALE_MAX_RINGS  = 3;      // 环数上限（超过则换更粗的尺度）
-constexpr float SCALE_LABEL_DEG  = 30.f;   // 数值方位：东偏南 30°（0°=+x；屏幕 y 向下 = 南）
-constexpr float RING_THICK       = 1.5f;   // 环线宽（不跟旋钮，理由同圆缘）
+// ── 比例尺：方形网格 + 第一条网格线数值 ──
+//   ① 网格线在【像素】上等距；② 间距对应一个 1-2-5-10 世界距离的阶梯值，缩放时按阶梯【跳变】；
+//   ③ 每轴总格数（含中心线 + 最外框）= 2×每半轴线数 + 2；目标落在 [SCALE_MIN_CELLS, SCALE_MAX_CELLS]；
+//   ④ 超出上/下限就换下一档，选中后把该档能画的所有线全部画出（不截断），最外框永远画。
+//   ★ 方形 + 径向开根时，四角的世界距离比边中点大；数值只沿轴线严格，玩家不需要精确距离。
+constexpr int   SCALE_MIN_CELLS = 3;      // 每轴总格数下限（3 = 中心 + 外框 + 一条内线）
+constexpr int   SCALE_MAX_CELLS = 5;      // 每轴总格数上限
+constexpr float RING_THICK       = 1.5f;   // 网格线宽（不跟旋钮，理由同方框边）
 constexpr unsigned SCALE_TEXT_SIZE = 15;   // 比例尺文字字号
 
 // 量程 = 主视图可见半对角线 × 本系数。★ 这是【距离尺度】不是【尺寸】，两个旋钮都不影响它。
@@ -172,18 +172,17 @@ constexpr float VEL_START_PX = 7.f * MARKER_SCALE;    // 线段起点距标记�
 constexpr float VEL_DEADZONE_MPS = 2.f;
 
 // ── 配色 ──
-// ★ 小地图仪表盘（圆底 / 圆缘 / 比例环 / 比例数值）一律走同一纸白；
+// ★ 小地图仪表盘（方框底 / 方框边 / 网格 / 数值）一律走同一纸白；
 //   ★ 标记配色（自己/敌/残骸/导弹）仍对齐 aimBox。
 inline const sf::Color CRT_GREEN = Palette::CRT_GREEN;
 inline sf::Color crtGreen(std::uint8_t a) {
     return Palette::alpha(Palette::CRT_GREEN, a);
 }
-inline const sf::Color BG(crtGreen(Palette::A_SURFACE));       // 圆内底色（低 alpha，不遮标记）
-inline const sf::Color BORDER(crtGreen(Palette::A_EMPH));     // 圆缘
-inline const sf::Color RING(crtGreen(Palette::A_TRACE));      // 比例尺同心环
+inline const sf::Color BG(crtGreen(Palette::A_SURFACE));       // 方框内底色（低 alpha，不遮标记）
+inline const sf::Color RING(crtGreen(Palette::A_TRACE));      // 比例尺网格线
 inline const sf::Color RING_TEXT(crtGreen(Palette::A_EMPH));  // 比例尺数值文字
-// 十字准线（贯穿圆心的水平/垂直基准线）：比比例环再淡一点
-constexpr float        CROSS_THICK = 1.5f;   // 线宽（不跟旋钮，理由同圆缘）
+// 中心十字（水平/垂直基准线）：比网格再淡一点
+constexpr float        CROSS_THICK = 1.5f;   // 线宽（不跟旋钮，理由同方框边）
 inline const sf::Color CROSS(crtGreen(Palette::A_SURFACE));
 inline const sf::Color SELF_COLOR    = Palette::alpha(Palette::PLAYER_BLUE, Palette::A_EMPH); // 自己
 inline const sf::Color ENEMY_COLOR   = Palette::alpha(Palette::ENEMY_RED, Palette::A_EMPH);   // 敌舰
@@ -194,19 +193,17 @@ inline const sf::Color MISSILE_ALLY  = Palette::alpha(Palette::ALLY_MISSILE, Pal
 } // namespace MinimapLayout
 
 // ============================================================
-// BottomCenterLayout — 屏幕【下方居中】的操船仪表组
+// BottomCenterLayout — 屏幕【下方居中】的读数 + 竖滑条组
 // ============================================================
-// ★★ 【唯一锚点】= 小地图【圆心】：屏幕横向 MAP_CX_FRAC 处、下缘距窗口 BOTTOM。
-//    其余元素（两条竖滑条）一律由锚点【向左】反推 —— 挪小地图 = 整组跟着走。
-//    组内容（自左至右）：[功率竖条 Z/X] [加力竖条 LShift/LCtrl] [小地图]
+// ★★ 小地图已独立到右上角，不再作为本组锚点。
+//    本组唯一锚点 = 底部中心（MAP_CX_FRAC）；两个竖滑条由它向左反推；读数在其右侧。
 // ★ 窗口宽是运行时量，故这里是函数而非常量。
-// ★ 读数（ReadoutLayout）仍挂在小地图右侧，跟随一起移动。
 namespace BottomCenterLayout {
 
-constexpr float MAP_CX_FRAC = 0.5f;                            // 锚点横向位置（占窗口宽比例）
+constexpr float MAP_CX_FRAC = 0.5f;                            // 底部组横向锚点（占窗口宽比例）
 constexpr float BOTTOM      = HUDLayout::VSLIDER_BOTTOM_MARGIN;// 整组底边距窗口下缘
 constexpr float SLIDER_GAP  = HUDLayout::VSLIDER_COL_GAP;      // 两竖条间距
-constexpr float MAP_GAP     = 28.f;                            // 小地图 ↔ 竖条组横向间隔
+constexpr float MAP_GAP     = 28.f;                            // 读数区 ↔ 竖条组横向间隔
 constexpr float SLIDERS_W   = 2.f * HUDLayout::VSLIDER_BAR_W + SLIDER_GAP;  // 竖条组总宽
 
 inline float mapCX(float winW) { return winW * MAP_CX_FRAC; }
@@ -221,10 +218,30 @@ inline float abX(float winW)  { return slidersLeft(winW) + HUDLayout::VSLIDER_BA
 } // namespace BottomCenterLayout
 
 // ============================================================
-// ReadoutLayout — 小地图右侧的遥测读数（★ 与小地图【不是同一个模块】）
+// DualArcGaugeLayout — 底部：功率 / 加力 双弧仪表
+// ============================================================
+// ★ 一个 DualArcGauge 内部两个独立 ArcShape；0° 正上方、顺时针为正；
+//   加力 start=-150 sweep=+120；功率 start=150 sweep=-120。
+//   顶部 / 底部剩余角度与圆心留空。填充从 start 沿 sweep 方向增长。
+namespace DualArcGaugeLayout {
+
+constexpr float    DIAMETER       = 285.f;   // 190 × 1.5
+constexpr float    THICK          =   9.f;   //   6 × 1.5
+constexpr unsigned LABEL_FONT     =  27;     //  18 × 1.5
+constexpr float    ARC_LOWER_DY   =   0.8660254f;  // 弧下端相对圆心的 y 比例（cos30°）
+constexpr float    CENTER_DX      = 270.f;         // 相对旧横条组左缘的中心偏移
+
+inline const sf::Color TRACK(Palette::alpha(Palette::INSTRUMENT, Palette::A_TRACE));
+inline const sf::Color FILL(Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));
+inline const sf::Color TEXT(Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));
+
+} // namespace DualArcGaugeLayout
+
+// ============================================================
+// ReadoutLayout — 底部组的遥测读数（与小地图已解耦）
 // ============================================================
 // ★ 只画文字（每行 = 标签 + 值），直接 TextRender 到屏幕：无背板 / 无边框。
-// ★ 位置【跟小地图走】：左缘 = 圆心 x + 圆半径 + GAP_X；【底边】= 小地图圆【下缘】。
+// ★ 位置固定在底部组：左缘 = 底部锚点 x + R + GAP_X；底边 = 底部锚点 y + R。
 // ★ 行序【自下而上】：行 0 贴最底（紧贴三角形之上），倒序向上堆 —— 即原列表上下倒置。
 // ★ 展开/关闭【两种方式并行】（无动画）：
 //   · 【悬浮】读数区 → 临时展开；移开就收起。
@@ -238,7 +255,7 @@ namespace ReadoutLayout {
 
 constexpr int      ROW_COUNT = 8;      // ★ 行数（须与 LABELS 长度一致）
 constexpr int      ROW_SELF  = 2;      // 前 2 行 = 本舰（无锁定目标时【只画这 2 行】）
-constexpr float    GAP_X     = 30.f;   // 与小地图圆【右缘】的横向间隔
+constexpr float    GAP_X     = 30.f;   // 与底部组锚点的横向间隔（R 右侧）
 constexpr float    ROW_H     = 36.f;   // 行高（须 ≥ FONT × 字形高比，否则叠行）
 constexpr float    LABEL_W   = 130.f;  // 标签列宽（值自标签右缘起，两端都左对齐）
 constexpr unsigned FONT      = 22;     // 字号（TextRender 默认 24）
@@ -262,6 +279,21 @@ inline const sf::Color TARGET_LABEL(Palette::alpha(Palette::DANGER, Palette::A_L
 inline const sf::Color TARGET_VALUE(Palette::alpha(Palette::DANGER, Palette::A_EMPH));
 
 } // namespace ReadoutLayout
+
+// ============================================================
+// CrosshairReadoutLayout — 准心左下角的快捷武器读数
+// ============================================================
+// ★ 3 行：主炮（弹种 + autoAIM + 备弹比）/ 反舰 / 拦截。
+// ★ 以鼠标为锚点：DX 向左（负值），DY 向下（正值）；文字左对齐、逐行下排。
+namespace CrosshairReadoutLayout {
+
+constexpr unsigned FONT   = 15;
+constexpr float    LINE_H = 18.f;
+constexpr float    DX     = -320.f;   // 鼠标左下：左缘 = 鼠标 x + DX
+constexpr float    DY     =  18.f;    // 第一行顶 = 鼠标 y + DY
+inline const sf::Color COLOR(MinimapLayout::crtGreen(Palette::A_EMPH));
+
+} // namespace CrosshairReadoutLayout
 
 // ============================================================
 // DamagePreviewLayout — 右下角护甲/模块损伤示意图

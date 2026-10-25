@@ -335,6 +335,8 @@ slider::slider(float minV, float maxV, float initNum, float width, float height,
       currentPercent(0.f), hasIndicator(hasInd),
       labelText(lab), uppLimTxt(uLim), lowLimTxt(lLim),
       barColor(barC), backingColor(backingC), pendingColor(pendingC) {
+    if (maxValue > minValue)
+        currentPercent = std::clamp((initNum - minValue) / (maxValue - minValue), 0.f, 1.f);
     label.setText(labelText.c_str());
     uppLim.setText(uppLimTxt.c_str());
     lowLim.setText(lowLimTxt.c_str());
@@ -674,6 +676,8 @@ VSlider::VSlider(float minV, float maxV, float initNum, float width, float heigh
       currentPercent(0.f), hasIndicator(hasInd),
       labelText(lab), uppLimTxt(uLim), lowLimTxt(lLim),
       barColor(barC), backingColor(backingC), pendingColor(pendingC) {
+    if (maxValue > minValue)
+        currentPercent = std::clamp((initNum - minValue) / (maxValue - minValue), 0.f, 1.f);
     label.setText(labelText.c_str());
     uppLim.setText(uppLimTxt.c_str());
     lowLim.setText(lowLimTxt.c_str());

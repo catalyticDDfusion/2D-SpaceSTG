@@ -535,7 +535,8 @@ void ArmorSystem::ApplyImpact(int plateIdx,
 bool ArmorSystem::IsPlateFatalToModule(int plateIdx) const {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return false;
     const auto& plate = m_plates[plateIdx];
-    if (plate.moduleId < 0 || plate.blocks.empty()) return false;
+    if (plate.moduleId < 0 || plate.moduleId >= static_cast<int>(m_modules.size())
+        || plate.blocks.empty()) return false;
     float thresh = ModuleBreachThreshold(m_modules[plate.moduleId].type);
     return plate.DestroyedRatio() > thresh;
 }
@@ -742,8 +743,16 @@ void ArmorSystem::Reset() {
             b.frontErosion_m = 0.f;
             b.backErosion_m  = 0.f;
             b.destroyed      = false;
+            b.temperature    = kAmbientTemp;
         }
         p.destroyedBlocks = 0;   // 同步 O(1) 计数器
+        p.collisionHealth = p.collisionHealthMax;
+        p.nukeEnergyAcc_J = 0.f;
+        p.nukeImpulseAcc_Ns = 0.f;
+        p.nukeOverpressureAcc_Ns = 0.f;
+        p.nukeNormal = {1.f, 0.f};
+        p.nukeHitPoint = {};
+        p.maxTemperature = kAmbientTemp;
     }
     for (auto& m : m_modules) m.health = ModuleHealth::HEALTHY;
 }

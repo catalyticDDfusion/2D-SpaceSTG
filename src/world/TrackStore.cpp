@@ -10,7 +10,7 @@
 void TrackStore::refresh(const std::list<Missile>& allMissiles,
                           int selfOwnerType,
                           sf::Vector2f hostPos, sf::Vector2f hostVel,
-                          float phi) {
+                          float phi, float dt) {
     m_tracks.remove_if([](const SensorTrack& t) {
         return !t.ptr || t.ptr->isDead() || t.ptr->isInterceptor();
     });
@@ -30,6 +30,7 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         if (dist < 0.001f || relSpeed < 0.001f) {
             t.sinTheta      = 0.f;
             t.closingSpeed  = 0.f;
+            t.aClosing      = 0.f;
             t.timeToClosest = 1e9f;
             t.closestDist   = 0.f;
             continue;
@@ -37,7 +38,9 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
 
         float cross   = std::abs(relPos.x * relVel.y - relPos.y * relVel.x);
         t.sinTheta    = cross / (dist * relSpeed);
-        t.closingSpeed = -(relPos.x * relVel.x + relPos.y * relVel.y) / dist;
+        const float newClosing = -(relPos.x * relVel.x + relPos.y * relVel.y) / dist;
+        t.aClosing    = (dt > 1e-6f) ? (newClosing - t.closingSpeed) / dt : 0.f;
+        t.closingSpeed = newClosing;
 
         float dot     = relPos.x * relVel.x + relPos.y * relVel.y;
         float t_closest = -dot / relSpeed2;

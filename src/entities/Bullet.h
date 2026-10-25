@@ -7,9 +7,8 @@ class BloomRenderer;
 
 class Bullet {
 public:
-    // 曳光半宽由弹丸半径推导（见 .cpp 构造）
     // warhead：nullptr = 纯动能弹（破片/蜕皮产物/穿甲弹）。非空时 burstHeight/fuseTime 才有效。
-    // burstHeight_m：★ 发射时从弹头装订进来的值（载具自持，引爆侧不回读弹头）。
+    // burstHeight_m：发射时从弹头装订进来的值（载具自持，引爆侧不回读弹头）。
     Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
            const Material* projMat, float radius_m, float length_m,
            int ownerType, sf::Color color = sf::Color::Yellow,
@@ -61,24 +60,19 @@ public:
     bool active = true;
 
 private:
-    // 把 p 压进历史头部(past[0]=最新), 整体后移、最旧顶出。
-    // ★ 存的是【相对 m_trailRef】的偏移 —— 曳光钉在观察者参考系里, 不是世界划痕。
-    void pushPast(sf::Vector2f p) {
-        for (int i = 3; i > 0; --i) past[i] = past[i - 1];
-        past[0] = p - m_trailRef;
-    }
+    // 尾点相对 m_trailRef 存储：曳光钉在观察者参考系，不是世界划痕。
+    void pushPrevPos(sf::Vector2f p) { m_prevPos = p - m_trailRef; }
 
     sf::Vector2f position;
-    sf::Vector2f past[4];            // 近 4 格历史【相对 m_trailRef 的偏移】(past[0]最近), 曳光用
-    sf::Vector2f m_trailRef{0.f, 0.f};   // 曳光参考原点（观察者=玩家位姿, 世界系）
-    bool         m_trailInit = false;    // past 是否已由世界坐标转成相对坐标（首次同步后置真）
+    sf::Vector2f m_prevPos;              // 上一 tick 位置（相对 m_trailRef），曳光尾点
+    sf::Vector2f m_trailRef{0.f, 0.f};   // 观察者原点（玩家位姿，世界系）
+    bool         m_trailInit = false;    // m_prevPos 是否已从世界坐标转成相对坐标
     sf::Vector2f velocity;
-    sf::Color  m_color;              // 弹体颜色 (曳光用)
+    sf::Color  m_color;              // 曳光颜色
     const Material* m_material;
     float m_length;                  // 弹芯长度 (m), 穿透后缩短
-    float m_radius;                  // 弹芯半径 (m), 不变
-    float m_massPerLength;           // 每米质量 ρ·π·r² (kg/m), 构造时定; GetMass = 本值 × m_length
-    float m_tracerWidth;             // 曳光半宽 (世界单位)
+    float m_radius;                  // 弹芯半径 (m)；曳光半宽也用它
+    float m_massPerLength;           // ρ·π·r² (kg/m); GetMass = 本值 × m_length
     int   Id;
     int   ownerType;
     float mTime = 6.f;

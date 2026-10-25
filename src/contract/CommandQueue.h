@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <string>
+#include <utility>
 
 // ============================================================
 // CommandQueue — 输入控件 → cmd 的命令队列（ui → cmd 的契约）
@@ -28,17 +29,26 @@ struct UICommand {
     int  intParam  = 0;
     int  intParam2 = 0;               // 第二整型载荷（组 + 模式这类二元参数）
     float floatParam = 0.f;
-    const char* strParam = nullptr;   // 字符串载荷（点名弹种 id）；指向进程级驻留字符串
+    std::string strParam;             // 字符串载荷（点名弹种 id）；由队列拥有，避免指向控件内部字符串
 };
 
 class CommandQueue {
 public:
     void push(const UICommand& cmd) { m_queue.push_back(cmd); }
     void push(UICommandType type, int ip = 0, float fp = 0.f, const char* sp = nullptr) {
-        m_queue.push_back({type, ip, 0, fp, sp});
+        UICommand cmd;
+        cmd.type       = type;
+        cmd.intParam   = ip;
+        cmd.floatParam = fp;
+        if (sp) cmd.strParam = sp;
+        m_queue.push_back(std::move(cmd));
     }
     void push2(UICommandType type, int ip, int ip2) {
-        m_queue.push_back({type, ip, ip2, 0.f, nullptr});
+        UICommand cmd;
+        cmd.type       = type;
+        cmd.intParam   = ip;
+        cmd.intParam2  = ip2;
+        m_queue.push_back(std::move(cmd));
     }
 
     std::vector<UICommand> drain() {

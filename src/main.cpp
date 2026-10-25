@@ -42,7 +42,7 @@ extern "C" {
 // ★ 内容以实际输入代码为准，不要抄 README（README 操控表已过时）：
 //   船体旋转/推进  → src/cmd/PlayerCmd.cpp（buildRotationCmd/buildThrustCmd）
 //   开火/锁定/缩放/暂停/线框 → src/states/PlayingState.cpp（handleEvent）
-//   反应堆模式     → src/ui/ReactorTelegraph.cpp（右上角车钟扇弧，非键盘）
+//   反应堆模式     → 左上 REACTOR 栏位内的模式列（非键盘）
 // 改动键位时，本函数与上述文件需同步。
 namespace {
 
@@ -72,7 +72,7 @@ void printHelp(const char *exeName) {
       "  空格            引爆己方驾束核弹（当前位置空爆）\n"
       "\n"
       "系统:\n"
-      "  反应堆模式      点击右上角车钟扇弧切换档位\n"
+      "  反应堆模式      在左上 REACTOR 栏位内点击档位切换\n"
       "  Esc             暂停\n"
       "  F9              切换舰船渲染 / 线框调试\n"
       "  鼠标右键        调试：在光标处生成一枚敌方核导弹\n",

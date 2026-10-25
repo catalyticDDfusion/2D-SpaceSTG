@@ -20,9 +20,9 @@ static constexpr float kPlumeRadiusScale = 2.f;
 
 
 FusionEngine::FusionEngine()
-    : reactor(new Reacter(1000.0))
+    : reactor(std::make_unique<Reacter>(1000.0))
     // ★ 喷口几何不在此预设: 0 = 未配置, 由 init() 用 Nozzle 模块几何 (setExitDiameter) 填入。
-    , nozzle(new FusionNozzle(0.0, 0.85))
+    , nozzle(std::make_unique<FusionNozzle>(0.0, 0.85))
     , expansionRatio(EXPANSION)
     , deutCapacity(50000.f), h2oCapacity(450000.f)
     , deutRemain(50000.f), h2oRemain(450000.f)
@@ -30,7 +30,7 @@ FusionEngine::FusionEngine()
     , telemetry()
 {}
 
-FusionEngine::~FusionEngine() { delete reactor; delete nozzle; }
+FusionEngine::~FusionEngine() = default;
 
 void FusionEngine::init(float vol, float expR, float exitDia,
                         float deutCap, float h2oCap) {
@@ -173,7 +173,7 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
 
     float dUsed = 0.f;
     if (deutRemain > 0.f) {
-        dUsed = runReactorSteps(reactor, dt);
+        dUsed = runReactorSteps(reactor.get(), dt);
         if (dUsed > deutRemain) dUsed = deutRemain;
     } else {
         // ★ 氘耗尽 → 引擎与反应堆一同泄压（DEPRESS：a=0 停注入，逃逸继续排空等离子体）。
@@ -181,7 +181,7 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
         //   复燃被 STARTUP/STANDBY/COMBAT 入口的"无氘即拒"门锁死 —— 补满燃料后 operator 方能重启。
         if (mode != EngineMode::DEPRESS)
             cmdDepress();
-        runReactorSteps(reactor, dt);
+        runReactorSteps(reactor.get(), dt);
         dUsed = 0.f;
     }
     deutRemain -= dUsed;

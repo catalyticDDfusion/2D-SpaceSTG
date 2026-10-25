@@ -112,6 +112,7 @@ struct ArmorPlate {
     int destroyedBlocks = 0;
 
     int collisionHealth = 0;
+    int collisionHealthMax = 0;   // Build 时的初始碰撞韧性；Reset 恢复用
 
     // ── 核爆气化冲量（X 射线烧蚀路径）：每 tick 累计器，结算后由
     //   ArmorSystem::FlushNukeImpulse 传出并清零。 ──
@@ -124,15 +125,15 @@ struct ArmorPlate {
     sf::Vector2f nukeHitPoint{};            // 作用点（最新命中点，世界系；角冲量力臂）
     float        maxTemperature = 293.f;    // 甲片最高块温（渲染黑体色用，UpdateThermal 维护）
 
-    // ── destroyed 块占比 (0..1): 提取供 IsDestroyed / GetPlateColor / 模块阈值共用 ──
-    //   O(1)：读缓存计数，不再遍历 blocks（见 destroyedBlocks 注释）
+    // destroyed 块占比 (0..1)。
     float DestroyedRatio() const {
         if (blocks.empty()) return 0.f;
         return static_cast<float>(destroyedBlocks) / static_cast<float>(blocks.size());
     }
 
+    // 内层热路径：整数比较替代浮点除法（4d > 3n 等价于 d/n > 0.75）。
     bool IsDestroyed() const {
-        return DestroyedRatio() > 0.75f;
+        return destroyedBlocks * 4 > static_cast<int>(blocks.size()) * 3;
     }
 
     int GetBlockIndexAt(sf::Vector2f localPoint) const {

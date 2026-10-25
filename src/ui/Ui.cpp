@@ -93,7 +93,13 @@ bool ReactorKinematicsPanel::takeEquilTempRequest(float& keV) {
     return true;
 }
 
+void ReactorKinematicsPanel::update(float dt) {
+    m_mode.update(dt);
+}
+
 void ReactorKinematicsPanel::bind(const TelemetrySnapshot& snap) {
+    m_mode.bind(snap);
+
     m_share.bind(snap);
     m_fusionPower.bind(snap);
     m_pressure.bind(snap);
@@ -143,7 +149,10 @@ ReactorKinematicsPanel::Tab ReactorKinematicsPanel::tabAt(const sf::Vector2f& mo
 }
 
 bool ReactorKinematicsPanel::handleContentEvent(const sf::Event& event, sf::Vector2f mouse) {
-    if (m_expanded == Tab::Reactor && m_equilTemp.handleEvent(event, mouse)) return true;
+    if (m_expanded == Tab::Reactor) {
+        if (m_mode.handleContentEvent(event, mouse, m_modeQueue)) return true;
+        if (m_equilTemp.handleEvent(event, mouse)) return true;
+    }
 
     const Tab hit = tabAt(mouse);
 
@@ -253,6 +262,12 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
             y += m_fusionRate.contentHeight() + RKP_CHART_ROW_GAP;
             m_equilTemp.setPosition(sf::Vector2f(cx, y));
             m_equilTemp.render(window, m_equilTempVal);
+
+            // 反应堆模式列：折线图右侧，与首张图顶部对齐（只在展开的 REACTOR 栏位出现）
+            m_mode.layoutAt(sf::Vector2f(
+                RKP_CONTENT_X + RKP_MODE_DX,
+                m_topY + RKP_TAB_H + RKP_TAB_GAP_Y + RKP_FIRST_DY_REACTOR));
+            m_mode.render(window);
         }
     } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
         y += RKP_FIRST_DY_KINEM;   // 运动学首行偏移（独立）
@@ -290,12 +305,6 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
 
 
 GameUI::GameUI()
-    : m_pwrSlider(25.f, 400.f, 100.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "PWR", "400%", "25%",
-                  true, WidgetLayout::VSLIDER_BAR, WidgetLayout::VSLIDER_BACKING,
-                  WidgetLayout::VSLIDER_PENDING)
-    , m_abSlider(0.f, 100.f, 0.f, VSLIDER_BAR_W, VSLIDER_BAR_H, "AB", "100%", "0%",
-                 true, WidgetLayout::VSLIDER_BAR, WidgetLayout::VSLIDER_BACKING,
-                 WidgetLayout::VSLIDER_PENDING)
 {
     // 左上：可拖拽的信息框（只装只读信息）
     m_reactorKinWin = std::make_unique<HudWindow>(sf::FloatRect());
@@ -310,8 +319,7 @@ GameUI::GameUI()
             return m_tabPanelObs && m_tabPanelObs->handleContentEvent(e, p);
         });
 
-    // 反应堆车钟：右上角为圆心，交互控件，不进框（避免拖拽与点击冲突）
-    m_reactorTelegraph = std::make_unique<ReactorTelegraphControl>();
+    // 反应堆模式列已并入左上 REACTOR 栏位（Ui.cpp / ReactorKinematicsPanel）
 
     m_fpsText.setText("-- FPS");   // 位置由 layoutForWindow 右上锚定
     m_fpsText.setCharacterSize(14);
@@ -323,21 +331,12 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     m_reactorKinWin->update(deltaTime);
 
     m_reactorKinWin->panel().bind(snap);
+    if (m_tabPanelObs) m_tabPanelObs->update(deltaTime);
     m_pwrVal = snap.throttle * 100.f;       // 无量纲百分比
     m_abVal  = snap.afterburner * 100.f;
+    m_gauge.setValues(m_pwrVal, m_abVal);
     refreshAmmoSelect(snap);   // 弹种面板数据（高度随数据变 → 位置跟着重排）
     refreshWindowBases();
-
-    // 车钟：与左上角面板【联动】——点开/悬浮【反应堆】栏位才显示（运动学栏位不出钟）；
-    // ★ 实际档位未到 IDLE/FLANK（冷堆 / 启动中）时【强制显示】，到档后自行取消。
-    const char* mode = snap.reactorMode;
-    const bool  reactorUp = mode && (std::strcmp(mode, "IDLE") == 0 ||
-                                     std::strcmp(mode, "FLANK") == 0);
-    m_telegraphVisible = (mode && !reactorUp) ||
-        (m_tabPanelObs && (m_tabPanelObs->reactorOpen() ||
-                           m_tabPanelObs->reactorHovered()));
-    m_reactorTelegraph->bind(snap);
-    m_reactorTelegraph->update(deltaTime);
 }
 
 // 快照 → 弹种面板数据。组序固定 = WeaponGroup 顺序（0 主炮 / 1 反舰弹 / 2 拦截弹 / 3 CIWS）。
@@ -361,7 +360,8 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
 
     // ① 主炮（右列上）：以首门主炮槽表为准（切换是全舰统一的，显示哪门都一样）
     AmmoSelectWidget::Group gun;
-    gun.title = "主炮"; gun.column = 1; gun.mode = modeOf(WeaponGroup::Gun);
+    gun.title = "主炮";
+    gun.column = 1; gun.mode = modeOf(WeaponGroup::Gun);
     if (!snap.mainGuns.empty()) {
         const auto& t = snap.mainGuns.front();
         const bool dead = !t.alive;          // ★ 主炮多门先用首门数据：首门失能 → 本栏位标红
@@ -415,9 +415,7 @@ void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
 
 void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
-    m_pwrSlider.render(window, m_pwrVal, 0.f, m_pwrVal, "%");
-    m_abSlider.render(window, m_abVal, 0.f, m_abVal, "%");
-    if (m_telegraphVisible) m_reactorTelegraph->render(window);
+    m_gauge.draw(window);
     m_ammoSelect.render(window);
     m_fpsText.draw(window);
 }
@@ -425,12 +423,12 @@ void GameUI::render(sf::RenderWindow& window) {
 void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_winSize = window.getSize();
     m_reactorKinWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
-    m_reactorTelegraph->layoutForWindow(window);
-    // 下方居中组：两条竖滑条（功率 Z/X、加力 LShift/LCtrl），位置由 BottomCenterLayout 算
+    // 下方居中组：双弧仪表；弧下端与文字下沿统一落在旧横条下缘
     const float winW = static_cast<float>(m_winSize.x);
-    const float top  = static_cast<float>(m_winSize.y) - BCL::BOTTOM - VSLIDER_BAR_H;
-    m_pwrSlider.setPosition(sf::Vector2f(BCL::pwrX(winW), top));
-    m_abSlider .setPosition(sf::Vector2f(BCL::abX(winW),  top));
+    const float cx = BCL::pwrX(winW) + DualArcGaugeLayout::CENTER_DX;
+    const float cy = static_cast<float>(m_winSize.y) - BCL::BOTTOM
+                   - DualArcGaugeLayout::DIAMETER * 0.5f * DualArcGaugeLayout::ARC_LOWER_DY;
+    m_gauge.setPosition({cx, cy});
     refreshWindowBases();
     // FPS：右上角极淡的小字（避开中央战场与左上信息窗）
     const float fpsW = m_fpsText.getLocalBounds().size.x;
@@ -461,9 +459,6 @@ void GameUI::setFPS(float fps) {
 bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     bool used = false;   // 是否有子控件消费了本次事件
 
-    if (m_telegraphVisible && m_reactorTelegraph->handleEvent(event, window, m_cmdQueue))
-        used = true;
-
     if (const auto pick = m_ammoSelect.handleEvent(event, window)) {
         used = true;
         if (pick->kind == AmmoSelectWidget::Pick::Kind::ModeButton) {
@@ -485,6 +480,10 @@ bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     if (m_reactorKinWin->handleEvent(event, window)) used = true;
 
     if (m_tabPanelObs) {
+        // 模式列的点击先落在面板本地队列（内容事件接口没有 CommandQueue），这里并入总队列
+        for (auto& c : m_tabPanelObs->modeQueue().drain())
+            m_cmdQueue.push(c);
+
         float keV = 0.f;
         if (m_tabPanelObs->takeEquilTempRequest(keV))
             m_cmdQueue.push(UICommandType::SetReactorEquilTemp, 0, keV);

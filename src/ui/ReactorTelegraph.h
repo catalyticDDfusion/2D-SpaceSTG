@@ -5,18 +5,24 @@
 #include "Widget.h"
 
 // ============================================================
-// ReactorTelegraphControl — 反应堆档位表
+// ReactorTelegraphControl — 反应堆模式列
 // ============================================================
-// 右上角：REACTOR MODE 小标 + 四行右对齐档位；点击行向 CommandQueue 发命令。
-// 显示实际档（遥测）与目标档（UI 下过的令）的差异：实心方块 = 实际，空心 = 目标。
-// 因同时具备 Control（写命令）与 Instrument（读遥测）职责，额外提供 bind。
+// 现在作为 ReactorKinematicsPanel 的 REACTOR 栏位内容，位于折线图右侧。
+// 四行：FLANK / IDLE / STARTUP / SHUTDOWN。STARTUP 是闭循环上升过程的实际状态显示，保留。
+// 实心方块 = 实际档（遥测），空心 = 目标档（UI 下过的令）。
+// layoutAt 用内容坐标；handleContentEvent 收内容坐标鼠标，命令进 CommandQueue。
+// 旧的 layoutForWindow/handleEvent 仍保留给 UIControl 基类，右上角锚点已不再使用。
 // ============================================================
 class ReactorTelegraphControl : public UIControl {
 public:
     ReactorTelegraphControl();
 
     void bind(const TelemetrySnapshot& snap);      // 读遥测实际档位
-    void update(float dt);                          // 悬停/高亮缓动
+    void update(float dt);                          // 呼吸高亮
+
+    void layoutAt(sf::Vector2f origin);             // 内容坐标：栏位右侧
+    bool handleContentEvent(const sf::Event& event, sf::Vector2f mouse,
+                            CommandQueue& cmdQueue);
 
     bool handleEvent(const sf::Event& event, const sf::RenderWindow& window,
                      CommandQueue& cmdQueue) override;
@@ -24,6 +30,7 @@ public:
     void layoutForWindow(const sf::RenderWindow& window) override;
 
 private:
+    bool handleAt(const sf::Event& event, sf::Vector2f mouse, CommandQueue& cmdQueue);
     int  slotAtPixel(const sf::Vector2f& pixel) const;
     void drawRow(sf::RenderWindow& window, int slot);
     float rowCenterY(int slot) const;

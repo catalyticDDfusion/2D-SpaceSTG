@@ -2,8 +2,8 @@
 #include <SFML/System/Vector2.hpp>
 #include <vector>
 #include <array>
+#include <cstddef>
 #include <algorithm>
-#include <functional>
 #include "ArmorSystem.h"
 #include "ArmorFragmentation.h"
 #include "../../contract/WarheadDef.h"   // WarheadDef（带弹头的弹丸：命中即引爆）
@@ -27,8 +27,10 @@ inline HitResult LineSegmentIntersect(
     float det = segDir.x * lineVelocity.y - segDir.y * lineVelocity.x;
     if (std::abs(det) < 1e-6f) return r;  // 平行
 
-    float t = (segDir.x * diff.y - segDir.y * diff.x) / det;
-    float u = (lineVelocity.x * diff.y - lineVelocity.y * diff.x) / det;
+    // t/u 共用 1/det（内层少一次除法）。
+    const float invDet = 1.f / det;
+    float t = (segDir.x * diff.y - segDir.y * diff.x) * invDet;
+    float u = (lineVelocity.x * diff.y - lineVelocity.y * diff.x) * invDet;
     if (u >= 0.f && u <= 1.f) {
         r.hit        = true;
         r.localPoint = segA + u * segDir;
@@ -73,47 +75,62 @@ struct HitInfo {
 // ============================================================
 class CollisionSystem {
 public:
-    template<typename BulletT>
-    std::vector<HitInfo> ProcessFrameFiltered(std::vector<BulletT>& bullets,
-                                               std::vector<ArmorSystem*>& armors,
-                                               const std::function<bool(const BulletT&)>& filter,
-                                               float dt);
+    // out 追加复用（省掉每 pass 新建 vector + 搬运）。
+    // begin: 只测 [begin, size)。破片级联用 —— 前几轮破片本帧位姿不变、甲片只更破，
+    //        重测必零命中；与全扫等价，RNG 顺序不变。
+    template<typename BulletT, typename Pred>
+    void ProcessFrameFiltered(std::vector<BulletT>& bullets,
+                              const std::vector<ArmorSystem*>& armors,
+                              Pred&& filter, float dt,
+                              std::vector<HitInfo>& out,
+                              std::size_t begin = 0);
 };
 
-template<typename BulletT>
-std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
-    std::vector<BulletT>& bullets, std::vector<ArmorSystem*>& armors,
-    const std::function<bool(const BulletT&)>& filter,
-    float dt)
+template<typename BulletT, typename Pred>
+void CollisionSystem::ProcessFrameFiltered(
+    std::vector<BulletT>& bullets, const std::vector<ArmorSystem*>& armors,
+    Pred&& filter, float dt, std::vector<HitInfo>& out, std::size_t begin)
 {
-    std::vector<HitInfo> results;
+    // 空目标侧直接返回，别空扫全部弹。
+    if (armors.empty() || begin >= bullets.size()) return;
 
-    for (auto& bullet : bullets) {
+    // 每 pass 取一次 AABB，预算 l/t/r/b（位姿在一次 run 内不变）。
+    // 零面积盒必须剔除：旧 findIntersection 要求正面积，保留会让退化盒误判相交。
+    struct Box { float l, t, r, b; ArmorSystem* armor; };
+    std::vector<Box> armorBoxes;
+    armorBoxes.reserve(armors.size());
+    for (auto* armor : armors) {
+        const sf::FloatRect ab = armor->GetAABB();
+        if (ab.size.x <= 0.f || ab.size.y <= 0.f) continue;
+        armorBoxes.push_back({ab.position.x, ab.position.y,
+                              ab.position.x + ab.size.x, ab.position.y + ab.size.y,
+                              armor});
+    }
+
+    for (std::size_t bi = begin; bi < bullets.size(); ++bi) {
+        auto& bullet = bullets[bi];
         if (!bullet.IsAlive() || !filter(bullet)) continue;
 
-        // ★ 本弹的位姿与帧窗口终点只求值一次：穿透结算只改弹芯长度，不改位置/速度。
+        // 穿透只改弹芯长度，不改位置/速度 ⇒ 本弹窗口只求值一次。
         const sf::Vector2f bp  = bullet.GetPosition();
         const sf::Vector2f fwd = bp + bullet.GetVelocity() * dt;
 
-        // ★ Swept AABB 粗筛：与射线覆盖范围一致 [pos, pos+vel*dt]。
-        //   只依赖本弹 ⇒ 提到 armor 循环外只算一次，避免每个甲目标重算。
         const float x0 = std::min(bp.x, fwd.x) - 3.f;
         const float y0 = std::min(bp.y, fwd.y) - 3.f;
         const float x1 = std::max(bp.x, fwd.x) + 3.f;
         const float y1 = std::max(bp.y, fwd.y) + 3.f;
-        const sf::FloatRect swept({x0, y0}, {x1 - x0, y1 - y0});
 
         struct Raw { float t; ArmorSystem* armor; int idx; sf::Vector2f lp; };
-        // ★ 栈上定长缓冲：避免每颗子弹堆分配 + sort
-        std::array<Raw, 16> rawBuf;
+        std::array<Raw, 32> rawBuf;
         int nRaw = 0;
 
-        for (auto* armor : armors) {
-            if (!swept.findIntersection(armor->GetAABB()).has_value()) continue;
+        for (const Box& box : armorBoxes) {
+            // 盒均正面积 ⇒ 与 findIntersection 等价。
+            if (x1 <= box.l || box.r <= x0 || y1 <= box.t || box.b <= y0) continue;
 
-            // ★ 帧位移参数化：lv = vel * dt，使 t ∈ [0,1] 归一化
-            //    窗口 = 【本 tick 末运动学更新将要执行的那一步】：多一分会提前命中，
-            //    少一分会漏检 —— 不能改。
+            ArmorSystem* armor = box.armor;
+
+            // lv = vel*dt ⇒ t∈[0,1]。窗口 = 本 tick 末将执行的那一步，不能多也不能少。
             sf::Vector2f lp  = armor->WorldToLocal(bp);
             sf::Vector2f lp2 = armor->WorldToLocal(fwd);
             sf::Vector2f lv  = lp2 - lp;
@@ -123,22 +140,20 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 if (plates[i].IsDestroyed()) continue;
                 HitResult hr = LineSegmentIntersect(lp, lv,
                     plates[i].localA, plates[i].localB);
-                // ★ t ∈ [0, 1] 过滤：仅保留当前帧窗口内的命中
-                if (hr.hit && hr.time >= 0.f && hr.time <= 1.f && nRaw < 16)
+                if (hr.hit && hr.time >= 0.f && hr.time <= 1.f && nRaw < static_cast<int>(rawBuf.size()))
                     rawBuf[nRaw++] = {hr.time, armor, i, hr.localPoint};
             }
         }
 
         if (nRaw == 0) continue;
 
-        std::sort(rawBuf.begin(), rawBuf.begin() + nRaw,
-            [](const Raw& a, const Raw& b) { return a.t < b.t; });
-
-        // ── 带弹头的弹：只取【最早命中点】，不结算侵彻/伤害（伤害由弹头负责）──
-        // ★ 碰撞核里 Kill 是“只报一次”的去重机制：本弹定金后，同 tick 后续各路
-        //   命中判定读到 IsAlive()==false 自动跳过，不会重复引爆。
+        // 带弹头：只报最早命中点，不结算伤害。
+        // Kill 即去重：同 tick 后续各路读到 IsAlive()==false 自动跳过。
         if (bullet.hasWarhead()) {
-            const auto& rh = rawBuf[0];
+            int best = 0;
+            for (int k = 1; k < nRaw; ++k)
+                if (rawBuf[k].t < rawBuf[best].t) best = k;
+            const auto& rh = rawBuf[best];
             HitInfo info;
             info.armor         = rh.armor;
             info.plateIndex    = rh.idx;
@@ -151,9 +166,8 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             info.projRadius_m  = bullet.GetRadius();
             info.warhead       = bullet.warhead();
             info.burstHeight_m = bullet.burstHeight();
-            // 来向（归一化）：引爆侧据此沿飞行方向反推炸高。
-            // ★ 本路径的 impactSpeed_mps 是【绝对速率】(= |弹丸世界速度|，未减甲板速度)，
-            //   与侵彻路径的 rs（相对速率）口径不同 —— 炮弹速度远高于舰速，差值可忽略。
+            // 来向：引爆侧据此反推炸高。
+            // impactSpeed 是绝对速率（未减甲板速度），与侵彻路径的 rs 口径不同。
             sf::Vector2f inDir = bullet.GetVelocity();
             float inLen2 = inDir.x * inDir.x + inDir.y * inDir.y;
             info.incomingDir = (inLen2 > 0.0001f)
@@ -161,32 +175,38 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                              : sf::Vector2f(1.f, 0.f);
             info.impactSpeed_mps = std::sqrt(inLen2);
 
-            bullet.Kill(info.worldPoint);   // 定格在命中点（曳光延伸到此处）
-            results.push_back(info);
+            bullet.Kill(info.worldPoint);
+            out.push_back(info);
             continue;
         }
 
+        // 命中通常 1-3 条，插入排序。
+        for (int i = 1; i < nRaw; ++i) {
+            const Raw key = rawBuf[i];
+            int j = i - 1;
+            while (j >= 0 && rawBuf[j].t > key.t) { rawBuf[j + 1] = rawBuf[j]; --j; }
+            rawBuf[j + 1] = key;
+        }
+
+        // out 跨弹共享：定格只能用本弹自己的命中点。
+        const std::size_t firstHit = out.size();
         bool killed = false;
 
         for (int k = 0; k < nRaw; ++k) {
             const auto& rh = rawBuf[k];
             auto& plate = rh.armor->GetPlates()[rh.idx];
-            if (plate.IsDestroyed()) continue;
 
             sf::Vector2f rv = bullet.GetVelocity() - rh.armor->GetVelocity();
             float rs = std::sqrt(rv.x * rv.x + rv.y * rv.y);
             sf::Vector2f relDir = (rs > 1e-4f) ? rv / rs : sf::Vector2f(1.f, 0.f);
 
-            // 甲片世界法向（(-edge.y, edge.x) 的本地→世界方向）
+            // nl 已按板长归一化；LocalToWorld 保长 ⇒ wn 无需再归一化。
+            // plate.length 由构造时端点算好；SetModulePlatePoints 是保长旋转。
             const sf::Vector2f edge = plate.localB - plate.localA;
-            sf::Vector2f nl(edge.y, -edge.x);
-            float nlLen = std::sqrt(nl.x * nl.x + nl.y * nl.y);
             sf::Vector2f wn(1.f, 0.f);
-            if (nlLen > 1e-6f) {
-                nl /= nlLen;
+            if (plate.length > 1e-6f) {
+                const sf::Vector2f nl(edge.y / plate.length, -edge.x / plate.length);
                 wn = rh.armor->LocalToWorld(nl) - rh.armor->LocalToWorld(sf::Vector2f(0.f, 0.f));
-                float wl = std::sqrt(wn.x * wn.x + wn.y * wn.y);
-                if (wl > 1e-6f) wn /= wl;
             }
             const float cosA = std::abs(relDir.x * wn.x + relDir.y * wn.y);
 
@@ -205,12 +225,8 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
 
             auto fragResult = ArmorFrag::Compute(fi);
 
-            // ── 完好模块吸收 ──
-            //   ★ 判定在【施加本次伤害之前】：本发恰好把该模块打爆也照样吸收
-            //     （吸收发生在弹丸到达那一刻）。要改成"打爆它的那发不吸收"，把本行
-            //     挪到下面 DestroyModule 之后即可。
-            //   只对模块甲片生效：外壳层(−1) 与无 moduleId 的导弹装甲不受影响。
-            //   削的是【向内飞】的产量：锥的后向、冲塞、崩落；前向锥不动。
+            // 完好模块吸收内向后效（后向锥/冲塞/崩落）；外壳与导弹装甲不生效。
+            // 判定在施加本次伤害之前 ⇒ 打爆它的那发也照样吸收。
             const bool intactModule = (plate.moduleId >= 0)
                                    && !rh.armor->IsModuleDestroyed(plate.moduleId);
             if (intactModule) {
@@ -220,7 +236,7 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 fragResult.spallMass_kg    *= keep;
             }
 
-            // 弹丸世界来向 (归一化, 用于 info/生成器；孔轴用相对方向)
+            // 世界来向（孔轴走 relDir）。
             sf::Vector2f inDir = bullet.GetVelocity();
             float inLen2 = inDir.x * inDir.x + inDir.y * inDir.y;
             sf::Vector2f incomingDir = (inLen2 > 0.0001f)
@@ -255,11 +271,9 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 rh.armor->DestroyModule(plate.moduleId);
                 info.moduleDestroyed = true;
             }
-            results.push_back(info);
+            out.push_back(info);
 
-            // ── 穿透判定 ──
-            //   ★ 完好模块：【弹丸本体不穿透】—— 就地定格，不再处理更靠后的甲片
-            //     （剩下的侵彻能力连同后效一起被模块实体吃掉）。
+            // 完好模块/汽化/无残长残速 ⇒ 就地定格，不再处理更靠后的甲片。
             if (intactModule || fragResult.projectileVaporized
                 || fragResult.exitLength_m <= 0.f || fragResult.exitVelocity_mps <= 0.f) {
                 bullet.Kill(info.worldPoint);
@@ -267,7 +281,6 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
                 break;
             }
 
-            // 换算回弹丸材料长度
             float newLen = fragResult.exitLength_m * plate.material->density
                          / bullet.GetDensity();
             if (newLen >= bullet.GetLength()) {
@@ -277,9 +290,9 @@ std::vector<HitInfo> CollisionSystem::ProcessFrameFiltered(
             bullet.ApplyPenetration(fragResult.exitLength_m, plate.material->density,
                                     fragResult.exitVelocity_mps);
         }
-        if (!killed && !results.empty()) {
-            bullet.Kill(results.back().worldPoint);
+        // 命中全被跳过（打孔）时不得 Kill；也不能借用 out 里别的弹的命中点。
+        if (!killed && out.size() > firstHit) {
+            bullet.Kill(out.back().worldPoint);
         }
     }
-    return results;
 }

@@ -4,6 +4,7 @@
 #include <fstream>
 #include <filesystem>
 #include <algorithm>
+#include <cstdio>
 
 // ============================================================
 // MissileRegistry — 全局导弹类型表（data/missiles/*.txt）
@@ -13,6 +14,8 @@
 //     id/name/dryMass/...   — MissileAmmoType 各字段
 //     role = 任务:优先级,... — 使用建议：声明了才会被该任务选中（未声明 = 不可选）
 //     navGain/fuze/proxDist — 弹体表现参数（发射后由弹自读，船不覆盖）
+//     rcsAngAccel            — 虚拟 RCS 最大角加速度 (deg/s²)，必填；缺失/非法 → 跳过该弹种
+//     sideThrust             — 侧推推力 (N)；-1 = 无侧推（普通 nagv 逻辑），必填
 //     warhead = "名字"       — 弹头（引用硬编码表 Warheads；不写 = 无弹头）
 // 一个文件可含多个 [missile]。
 // ============================================================
@@ -75,6 +78,8 @@ bool applyBody(MissileAmmoType& a, const std::string& k, const std::string& v) {
     if (k == "role")            return applyRole(a, v);
 
     if (k == "navGain")         { float f; if (!parseFloat(v, f)) return false; a.navGain = f; return true; }
+    if (k == "rcsAngAccel")     { float f; if (!parseFloat(v, f)) return false; a.rcsAngAccel_dps2 = f; return true; }
+    if (k == "sideThrust")      { float f; if (!parseFloat(v, f)) return false; a.sideThrust_N = f; return true; }
     if (k == "proxDist")        { float f; if (!parseFloat(v, f)) return false; a.proxDist = f; return true; }
     if (k == "fuze") {
         const std::string s = trim(v);
@@ -127,11 +132,23 @@ int MissileRegistry::ensureLoaded() {
         if (!f) continue;
 
         bool inMissile = false;
+        bool sawRcs = false;
+        bool badRcs = false;
+        bool sawSide = false;
+        bool badSide = false;
         std::string tmpId, tmpName;
         MissileAmmoType cur;
 
         auto commit = [&]() {
             if (!inMissile || tmpId.empty()) { inMissile = false; cur = MissileAmmoType{}; return; }
+            if (!sawRcs || badRcs || !sawSide || badSide) {
+                std::fprintf(stderr,
+                    "[MissileRegistry] %s: '%s' missing/invalid rcsAngAccel or sideThrust; skipped\n",
+                    file.string().c_str(), tmpId.c_str());
+                inMissile = false;
+                cur = MissileAmmoType{};
+                return;
+            }
             cur.id   = inst.intern(tmpId);
             cur.name = tmpName.empty() ? nullptr : inst.intern(tmpName);
             std::string key = tmpId;
@@ -150,7 +167,7 @@ int MissileRegistry::ensureLoaded() {
                 size_t close = t.find(']');
                 if (close == std::string::npos) continue;
                 std::string name = t.substr(1, close - 1);
-                if (name == "missile") { commit(); inMissile = true; tmpId.clear(); tmpName.clear(); }
+                if (name == "missile") { commit(); inMissile = true; sawRcs = false; badRcs = false; sawSide = false; badSide = false; tmpId.clear(); tmpName.clear(); }
                 continue;
             }
 
@@ -166,6 +183,16 @@ int MissileRegistry::ensureLoaded() {
                 if (!ValueParse::parseString(v, w)) continue;
                 if (const WarheadDef* def = Warheads::byName(w.c_str()))
                     cur.warheadId = def->name;   // 表内驻留字面量（进程级稳定）
+                continue;
+            }
+            if (k == "rcsAngAccel") {
+                sawRcs = true;
+                if (!applyBody(cur, k, v)) badRcs = true;
+                continue;
+            }
+            if (k == "sideThrust") {
+                sawSide = true;
+                if (!applyBody(cur, k, v)) badSide = true;
                 continue;
             }
             applyBody(cur, k, v);

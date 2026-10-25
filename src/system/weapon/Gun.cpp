@@ -106,29 +106,41 @@ bool Gun::tryFire(float dt,
 // 门控: 炮口指向与目标误差 ≤ tolRad(入参, 默认±15°, 舰船层按舰传容差) 即允许开火 (沿炮口实际指向)。
 //   "乱晃鼠标不会突然停火": 容差扇形内持续开火, 无需死等 1° 对准。
 // ============================================================
+// 扫过坐标: start→0, 顺时针(+)为增大方向
+float Gun::arcSweep(float ang) const {
+    const float aStart = m_barrel.arcStart_deg * (Const::PI / 180.f);
+    float p = std::fmod(ang - aStart, Const::TWO_PI);
+    if (p < 0.f) p += Const::TWO_PI;
+    return p;                          // [0, 2π)
+}
+float Gun::arcSpan() const {
+    return arcSweep(m_barrel.arcEnd_deg * (Const::PI / 180.f));
+}
+
+bool Gun::targetInArc(float shipWorldAngleRad, float targetWorldAngleRad,
+                      float marginRad) const {
+    const float mountRad = m_barrel.mountRotation_deg * (Const::PI / 180.f);
+    const float facingWorld = shipWorldAngleRad + mountRad;
+    const float cT = arcSweep(normalizeAngle(targetWorldAngleRad - facingWorld));
+    return cT <= arcSpan() + marginRad;
+}
+
 bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad,
                       float tolRad) {
     const float DEG    = Const::PI / 180.f;
 
     const float mountRad = m_barrel.mountRotation_deg * DEG;
-    const float aStart = m_barrel.arcStart_deg * DEG;
-    const float aEnd   = m_barrel.arcEnd_deg   * DEG;
 
     // 扫过坐标: start→0, 顺时针(+)为增大方向
-    auto sweep = [&](float ang) {
-        float p = std::fmod(ang - aStart, Const::TWO_PI);
-        if (p < 0.f) p += Const::TWO_PI;
-        return p;                          // [0, 2π)
-    };
-    const float S = sweep(aEnd);           // 可用弧总跨度 ∈ (0, 2π)
+    const float S = arcSpan();             // 可用弧总跨度 ∈ (0, 2π)
 
     // 当前 bearing 夹进可用弧 (保险: 初始 localBearing=0 可能落在禁区外)
-    float cCur = std::max(0.f, std::min(S, sweep(m_localBearing)));
+    float cCur = std::max(0.f, std::min(S, arcSweep(m_localBearing)));
 
     // 目标相对炮台朝向的局部角 (每帧重算 facingWorld → 各向异性显式建模)
     const float facingWorld = shipWorldAngleRad + mountRad;
     const float tLocal      = normalizeAngle(targetWorldAngleRad - facingWorld);
-    const float cT = sweep(tLocal);
+    const float cT = arcSweep(tLocal);
 
     // 期望扫过坐标: 可达 → 对准目标; 不可达 → 最近边界
     float cDes;
@@ -147,7 +159,7 @@ bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleR
     cCur  = std::max(0.f, std::min(S, cCur));   // 数值保险
 
     // 存回 bearing (反解: sweep(t)=(t−aStart) mod 2π → t = aStart + p)
-    m_localBearing = aStart + cCur;
+    m_localBearing = m_barrel.arcStart_deg * (Const::PI / 180.f) + cCur;
 
     // 对准判定 (barrel 世界指向 vs 目标)
     const float barrelWorld = facingWorld + m_localBearing;

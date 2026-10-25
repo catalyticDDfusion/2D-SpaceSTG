@@ -64,10 +64,8 @@ int ReactorTelegraphControl::slotAtPixel(const sf::Vector2f& pixel) const {
     return (slot >= 0 && slot < kSlotCount) ? slot : -1;
 }
 
-bool ReactorTelegraphControl::handleEvent(const sf::Event& event,
-                                          const sf::RenderWindow& window,
-                                          CommandQueue& cmdQueue) {
-    const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+bool ReactorTelegraphControl::handleAt(const sf::Event& event, sf::Vector2f mouse,
+                                       CommandQueue& cmdQueue) {
     if (event.is<sf::Event::MouseMoved>()) {
         m_hover = slotAtPixel(mouse);
         return false;
@@ -84,14 +82,30 @@ bool ReactorTelegraphControl::handleEvent(const sf::Event& event,
     return false;
 }
 
-void ReactorTelegraphControl::layoutForWindow(const sf::RenderWindow& window) {
-    const float w = static_cast<float>(window.getSize().x);
-    m_origin = sf::Vector2f(w - RIGHT_MARGIN - PANEL_W, TOP_Y);
+bool ReactorTelegraphControl::handleContentEvent(const sf::Event& event, sf::Vector2f mouse,
+                                                 CommandQueue& cmdQueue) {
+    return handleAt(event, mouse, cmdQueue);
+}
+
+bool ReactorTelegraphControl::handleEvent(const sf::Event& event,
+                                          const sf::RenderWindow& window,
+                                          CommandQueue& cmdQueue) {
+    const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+    return handleAt(event, mouse, cmdQueue);
+}
+
+void ReactorTelegraphControl::layoutAt(sf::Vector2f origin) {
+    m_origin = origin;
 
     m_title.setLeftCentered(
         {m_origin.x + PANEL_W - m_title.getLocalBounds().size.x, m_origin.y + 8.f});
     m_rule.setSize({PANEL_W, 1.f});
     m_rule.setPosition({m_origin.x, m_origin.y + RULE_DY});
+}
+
+void ReactorTelegraphControl::layoutForWindow(const sf::RenderWindow& window) {
+    const float w = static_cast<float>(window.getSize().x);
+    layoutAt(sf::Vector2f(w - RIGHT_MARGIN - PANEL_W, TOP_Y));
 }
 
 void ReactorTelegraphControl::drawRow(sf::RenderWindow& window, int slot) {

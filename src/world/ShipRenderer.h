@@ -36,12 +36,13 @@ enum class ShipRenderStyle {
 // 矩形: 根部 root 沿 dir 伸出 length_m, 半宽 halfWidth_m。纯视觉, 无碰撞。
 // 由实体层从 Gun/Ciws 运行时状态组装 (mountPoint/barrelWorldDir/barrel()/模块健康)。
 struct BarrelRenderInfo {
-    sf::Vector2f root;          // 根部世界坐标 (炮台挂架点)
+    sf::Vector2f root;          // 根部/枢轴世界坐标（centered 时是矩形几何中心）
     sf::Vector2f dir;           // 炮管世界单位向量 (指向炮口)
     float        length_m    = 0.f;
     float        halfWidth_m = 0.f;
     int          moduleId    = -1;   // 所属模块 id → 模块配色; -1 = 未绑定回退
     bool         alive       = false;
+    bool         centered    = false; // true: 矩形以 root 为几何中心（斜发）
 };
 
 namespace ShipRenderer {

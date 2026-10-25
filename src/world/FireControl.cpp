@@ -41,7 +41,7 @@ FireControl::~FireControl() {
     // ★ 析构时清理本舰所有批次占用的全局计数
     //   （敌舰被击毁时 FireControl 随 ShipEnemy 析构，否则计数永久泄漏压制拦截）
     for (auto& kv : m_batches) {
-        decGlobalBatches(kv.second.targetId, m_ownerType);
+        if (kv.second.horizontal) decGlobalBatches(kv.second.targetId, m_ownerType);
     }
 }
 
@@ -83,7 +83,13 @@ void FireControl::updateBatches(const std::list<Missile>& allMissiles) {
     for (auto it = m_batches.begin(); it != m_batches.end(); ) {
         it->second.update(allMissiles);
         if (it->second.isDead()) {
-            decGlobalBatches(it->second.targetId, m_ownerType);
+            if (it->second.horizontal)
+                decGlobalBatches(it->second.targetId, m_ownerType);
+            auto e = m_engagements.find(it->second.targetId);
+            if (e != m_engagements.end()) {
+                if (e->second.horizontalBatchId == it->first) e->second.horizontalBatchId = -1;
+                if (e->second.inclinedBatchId   == it->first) e->second.inclinedBatchId   = -1;
+            }
             it = m_batches.erase(it);
         } else {
             ++it;
@@ -98,10 +104,9 @@ FireControl::Orders FireControl::evaluate(
     sf::Vector2f hostPos, sf::Vector2f hostVel,
     ShipHardware& hw)
 {
-    (void)dt;
     Orders orders;
 
-    m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, combat.phi);
+    m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, combat.phi, dt);
     m_trackStore.removeDead();
     const auto& threats = m_trackStore.threatsByTTI();
 
@@ -109,7 +114,7 @@ FireControl::Orders FireControl::evaluate(
 
     orders.ciwsTarget = assignCIWS(threats, hostPos);
 
-    assignBatches(threats, allMissiles, hw);
+    assignInterceptors(threats, hw);
 
     if (m_pendingASM.remaining > 0) {
         if (!m_pendingASM.target || m_pendingASM.target->isDead()) {
@@ -156,51 +161,111 @@ Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
 }
 
 
-void FireControl::assignBatches(
-    const std::vector<SensorTrack*>& threats,
-    const std::list<Missile>& allMissiles,
-    ShipHardware& hw)
-{
-    // 无"声明了拦截任务"的备弹 → 不创建批次（拦截能力不存在）
+namespace {
+// 分层门限（按接近时间）：>10s 水平；2–10s 斜发；<2s 只留近防炮。
+constexpr float kRailMaxTime_s = 10.f;
+constexpr float kRailMinTime_s = 2.f;
+// 已分配水平批次的目标，连线方向加速度超过此值 → 补 1 发斜发。
+constexpr float kHighClosingAccel_mps2 = 1000.f;
+}  // namespace
+
+bool FireControl::createHorizontalBatch(Engagement& eng, unsigned long long targetId,
+                                        Body* target, ShipHardware& hw) {
     MissileMagazine* mag = nullptr;
     const int slotIdx = hw.pickSlot(Mission::AntiMissile, 1, &mag);
-    if (slotIdx < 0 || !mag) return;
+    if (slotIdx < 0 || !mag) return false;   // 无拦截备弹 → 该目标没有水平层
     const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
-    if (!ammo) return;   // 拦截备弹无 → 不创建批次
+    if (!ammo) return false;
+    if (globalBatchCount(targetId, m_ownerType) >= combat.maxBatchesGlobal) return false;
 
-    // 拦截请求 = 任务主张（AntiMissile）+ 点名弹种。
-    // ★ 引信/导引率/近炸距离不在此处：它们是选中那枚弹的自我描述，发射时由弹自读。
+    const int count = (combat.batchSize > 0) ? combat.batchSize : 1;
+    const int batchId = s_nextBatchId++;
+    m_batches.emplace(batchId, FireBatch(batchId, targetId, count, true));
+    eng.horizontalBatchId = batchId;
+    incGlobalBatches(targetId, m_ownerType);
+
     LaunchCommand base;
     base.missileId = ammo->id;
     base.mission   = Mission::AntiMissile;
+    for (int i = 0; i < count; ++i) {
+        LaunchCommand cmd = base;
+        cmd.target   = target;
+        cmd.targetId = targetId;
+        cmd.batchId  = batchId;
+        hw.interceptorQueue.push_back(std::move(cmd));
+    }
+    return true;
+}
+
+void FireControl::createInclinedBatch(Engagement& eng, unsigned long long targetId,
+                                      Body* target, ShipHardware& hw) {
+    const int batchId = s_nextBatchId++;
+    m_batches.emplace(batchId, FireBatch(batchId, targetId, 1, false));
+    eng.inclinedBatchId = batchId;
+
+    // 斜发订单不带 missileId：发射架用自身弹种；水平帮忙时用弹架 pickSlot
+    LaunchCommand cmd;
+    cmd.target   = target;
+    cmd.targetId = targetId;
+    cmd.mission  = Mission::AntiMissile;
+    cmd.batchId  = batchId;
+    hw.railQueue.push_back(std::move(cmd));
+}
+
+void FireControl::assignInterceptors(
+    const std::vector<SensorTrack*>& threats,
+    ShipHardware& hw)
+{
+    const bool interceptorOn =
+        hw.modeOf(WeaponGroup::Interceptor) != EngageMode::Off;
+    const bool anySystem = hw.interceptorSystemAvailable();
 
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;
+        t->horizontalAssigned = false;
+        t->railAssigned       = false;
 
-        if (t->distance < combat.interceptorMinRange_m) continue;
+        const unsigned long long targetId = t->ptr->getId();
+        Engagement& eng = m_engagements[targetId];
 
-        unsigned long long targetId = t->ptr->getId();
+        // 批次已由 updateBatches 擦除；这里只做防御性清 id
+        if (eng.horizontalBatchId >= 0 &&
+            m_batches.find(eng.horizontalBatchId) == m_batches.end())
+            eng.horizontalBatchId = -1;
+        if (eng.inclinedBatchId >= 0 &&
+            m_batches.find(eng.inclinedBatchId) == m_batches.end())
+            eng.inclinedBatchId = -1;
 
-        // 本舰是否已有对此目标的活跃批次？
-        auto it = m_batches.find(targetId);
-        if (it != m_batches.end() && it->second.isAlive())
-            continue;
+        const bool hasH = eng.horizontalBatchId >= 0;
+        const bool hasI = eng.inclinedBatchId   >= 0;
 
-        if (globalBatchCount(targetId, m_ownerType) >= combat.maxBatchesGlobal)
-            continue;
-
-        // 创建新批次
-        int id = s_nextBatchId++;
-        m_batches.emplace(targetId, FireBatch(id, targetId, combat.batchSize));
-        incGlobalBatches(targetId, m_ownerType);
-
-        for (int i = 0; i < combat.batchSize; ++i) {
-            LaunchCommand cmd = base;
-            cmd.target   = t->ptr;
-            cmd.targetId = targetId;   // ★ 记录稳定 ID，消费时校验存活
-            cmd.batchId  = id;
-            hw.interceptorQueue.push_back(std::move(cmd));
+        if (hasH && !hasI && interceptorOn && anySystem &&
+            t->timeToClosest >= kRailMinTime_s &&
+            t->timeToClosest <  kRailMaxTime_s &&
+            t->aClosing > kHighClosingAccel_mps2) {
+            // 唯一的高加速补发条件：水平在飞，但目标收得太快，补 1 发斜发
+            createInclinedBatch(eng, targetId, t->ptr, hw);
+        } else if (!hasH && !hasI) {
+            // 首次出现 / 批次失败后：按当前接近时间选层
+            if (!anySystem) continue;
+            if (t->timeToClosest > kRailMaxTime_s) {
+                if (interceptorOn) createHorizontalBatch(eng, targetId, t->ptr, hw);
+            } else if (t->timeToClosest >= kRailMinTime_s) {
+                if (interceptorOn) createInclinedBatch(eng, targetId, t->ptr, hw);
+            }
+            // < 2s：不进导弹账本，交给近防炮
         }
+
+        t->horizontalAssigned = eng.horizontalBatchId >= 0;
+        t->railAssigned       = eng.inclinedBatchId   >= 0;
+    }
+
+    // 无任何批次的账本不保留
+    for (auto it = m_engagements.begin(); it != m_engagements.end(); ) {
+        if (it->second.horizontalBatchId < 0 && it->second.inclinedBatchId < 0)
+            it = m_engagements.erase(it);
+        else
+            ++it;
     }
 }
 
@@ -213,7 +278,16 @@ const SensorTrack* FireControl::trackFor(unsigned long long missileId) const {
 }
 
 int FireControl::interceptorCount(unsigned long long missileId) const {
-    return globalBatchCount(missileId, m_ownerType) * combat.batchSize;
+    auto e = m_engagements.find(missileId);
+    if (e == m_engagements.end()) return 0;
+    int n = 0;
+    auto add = [&](int batchId, int count) {
+        auto b = m_batches.find(batchId);
+        if (b != m_batches.end() && b->second.isAlive()) n += count;
+    };
+    add(e->second.horizontalBatchId, (combat.batchSize > 0) ? combat.batchSize : 1);
+    add(e->second.inclinedBatchId, 1);
+    return n;
 }
 
 

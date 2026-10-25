@@ -11,11 +11,10 @@ struct BloomSource {
 };
 
 
-    // 渐变曳光条带：整条线性 alpha，头(pts[0])亮→尾(pts[4])归零。
-// 用于"当前头 + 4 个历史点"的子弹曳光（alpha 沿 100/75/50/25/0）。
+// 单段曳光：pts[0]=头，pts[1]=尾。
 struct BatchedRibbon {
-    sf::Vector2f pts[5];
-    std::uint8_t alpha[5];   // 0..255, 按 pts 从新到旧排列
+    sf::Vector2f pts[2];
+    std::uint8_t alpha[2];   // 0..255, 按 pts 从头到尾排列
     sf::Color color = sf::Color::White;
     float width     = 8.f;
 };
@@ -33,8 +32,8 @@ public:
     void add(const BloomSource& src);
     void draw(sf::RenderTarget& target);
 
-    void addBatchedRibbon(const sf::Vector2f (&pts)[5],
-                          const std::uint8_t (&alpha)[5],
+    void addBatchedRibbon(const sf::Vector2f (&pts)[2],
+                          const std::uint8_t (&alpha)[2],
                           sf::Color color = sf::Color::White,
                           float width = 8.f);
 
@@ -47,6 +46,8 @@ public:
 private:
     std::vector<BloomSource> m_sources;
     std::vector<BatchedRibbon> m_ribbons;
+    // 跨帧复用（resize 缩容不释放容量）。
+    sf::VertexArray m_ribbonVerts{sf::PrimitiveType::Triangles};
 
     mutable sf::Shader m_shader;
     mutable bool       m_inited = false;

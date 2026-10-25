@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include "JetExhaust.h"          // ExhaustState
+#include <memory>
 #include <vector>
 
 class Reacter;
@@ -57,6 +58,9 @@ public:
     FusionEngine();
     ~FusionEngine();
 
+    FusionEngine(const FusionEngine&) = delete;
+    FusionEngine& operator=(const FusionEngine&) = delete;
+
     void init(float reactorVolume, float expansionRatio, float exitDiameter_m,
               float deutCapacity_kg, float h2oCapacity_kg);
 
@@ -108,8 +112,8 @@ private:
 
     void beginStartup(EngineMode target);
 
-    Reacter*      reactor;
-    FusionNozzle* nozzle;
+    std::unique_ptr<Reacter>      reactor;
+    std::unique_ptr<FusionNozzle> nozzle;
 
     EngineMode mode = EngineMode::SHUTDOWN;
     // 起堆完成后要落到哪个档(默认 IDLE); 见 beginStartup()

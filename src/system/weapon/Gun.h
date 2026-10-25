@@ -75,6 +75,9 @@ public:
     //         不会在容差处停车——越严只越晚放行(开火门控属舰船层, 由调用方按舰传容差)。
     bool trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad,
                      float tolRad = 15.f * 0.0174532925199f);
+    // 目标世界角是否落在射界内（不移动炮塔）。marginRad 用于拒绝边界抖动。
+    bool targetInArc(float shipWorldAngleRad, float targetWorldAngleRad,
+                     float marginRad = 0.f) const;
     bool isAligned() const { return m_aligned; }
     float localBearing() const { return m_localBearing; }   // rad, 相对炮台朝向
     const BarrelDef& barrel() const { return m_barrel; }
@@ -86,6 +89,9 @@ public:
     }
 
 private:
+    float arcSweep(float angRad) const;   // 扫过坐标 [0, 2π)
+    float arcSpan() const;                // 可用弧总跨度
+
     struct Slot {
         AmmoType ammoType;
         int current  = 0;

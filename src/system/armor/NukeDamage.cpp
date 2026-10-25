@@ -24,7 +24,7 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
 
     struct Hit { float t; int idx; sf::Vector2f lp; };
     // ★ 栈上定长缓冲：避免每条射线堆分配（热路径，尾焰每帧上千条射线）。
-    //   容量 64：角扫描候选 = 精确命中集合（典型 6~20），余量足够；截断会丢最近甲片。
+    //   容量 64：角扫描候选 = 精确命中集合（典型 6~20），正常不会触顶；超限时截断后续候选。
     std::array<Hit, kMaxRayHits> hitBuf;
     int nHits = 0;
     const auto& plates = armor.GetPlates();
@@ -105,7 +105,8 @@ constexpr float kPropK = 0.5f;
 void ProcessNuke(sf::Vector2f origin, float yield_J,
                  float warheadMass_kg, float eta_kinetic,
                  const std::vector<ArmorSystem*>& targets) {
-    // ★ 等离子冲量：口径已定，尚未接入任何消耗方（留白）。
+    // ★ 等离子冲量：按射线扇区分配，随 ApplyRay → DepositNuke 累计，
+    //   最终由 ArmorSystem::FlushNukeImpulse 施加。
     // I_plasma_total = warheadMass × v_debris，v_debris = √(2·yield·eta/warheadMass)
     // ∴ I_plasma_total = √(2 × yield × eta_kinetic × warheadMass)
     float I_plasma_total = std::sqrt(2.f * yield_J * eta_kinetic * warheadMass_kg);

@@ -9,6 +9,7 @@
 #include "../ui/Ui.h"
 #include "../ui/LevelEndPanel.h"
 #include "../ui/Widget.h"            // TextRender
+#include "../ui/CrosshairReadout.h"  // 准心左下角快捷武器读数
 #include "../ui/layout/DefaultLayout.h"   // ReadoutLayout（右侧遥测读数的行数 / 标签 / 配色）
 #include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/ConvexShape.hpp>
@@ -70,7 +71,7 @@ public:
     void draw(sf::RenderWindow& window, Camera& camera,
               BattleWorld& world,
               const Levels::LevelSession& level,
-              const RenderSystems& fx);
+              const RenderSystems& fx, bool showUi = true);
 
     Body* hitTest(sf::Vector2i screenPos) { return m_enemyAimBox.hitTest(screenPos); }
     bool toggleReadout(sf::Vector2i screenPos);
@@ -90,15 +91,15 @@ private:
                      BattleWorld& world,
                      const Levels::LevelSession& level,
                      const RenderSystems& fx);
-    // 正下方圆形小地图：我方恒在圆心，按相对位置/相对速度标记舰船与导弹。
+    // 右上角方形小地图：我方恒在中心，按相对位置/相对速度标记舰船与导弹。
     // ★ world 收 const：只读实体状态（getPosition/getVelocity/isWreck），不写任何字段。
     // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
     void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
-    float        minimapRadius() const;                            // 当前显示半径
-    sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前圆心（放大时向右扩）
-    // 小地图【右侧】的遥测读数：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
-    // ★ 与小地图不是同一个模块：单独取数（快照 + 火控锁定目标）、单独绘制，只是坐标挨着。
-    // ★ 【底边】对齐小地图圆【下缘】，行序自下而上（原列表上下倒置）；
+    float        minimapRadius() const;                            // 当前显示半边长
+    sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前中心（右上角，放大时向左下扩）
+    // 底部组的遥测读数：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
+    // ★ 与小地图解耦：小地图已移到右上角；读数+竖滑条留在底部组，单独取数、单独绘制。
+    // ★ 【底边】对齐底部组下缘，行序自下而上（原列表上下倒置）；
     //   展开两种方式并行（无动画）：【悬浮】临时展开、【点击】底部三角形常驻切换；
     //   三角形按当前实际是否展开画：展开 = 尖端朝上 Δ，关闭 = 尖端朝下 ▽。
     // ★ |加速度| > FORCE_ACCEL_MPS2 时强制显示「加速度」行。
@@ -136,10 +137,10 @@ private:
     MouseCrosshair     m_mouseCrosshair;
     sf::RectangleShape m_flashRect;          // 核爆白屏：全屏白幕
 
-    sf::CircleShape    m_minimapCircle;    // 圆缘（只描边，不填充）
-    sf::CircleShape    m_minimapRing;      // 比例尺同心环（只描边；逐环重设半径）
-    sf::RectangleShape m_minimapCross;     // 十字准线（同一条复用：水平原样、垂直转 90°）
-    TextRender         m_minimapScaleText; // 比例尺数值（只标最内环，方位东偏南）
+    sf::RectangleShape m_minimapSquare;    // 方形底（只填底色；外框由网格线画）
+    sf::RectangleShape m_minimapGridLine;  // 网格线（同一条复用：横/竖重设尺寸）
+    sf::RectangleShape m_minimapCross;     // 中心十字（同一条复用：水平原样、垂直转 90°）
+    TextRender         m_minimapScaleText; // 比例尺数值（只标第一条网格线）
     sf::ConvexShape    m_minimapDiamond;   // 实心菱形：舰船 / 自己 / 残骸
     sf::ConvexShape    m_minimapTriangle;  // 实心三角：导弹
     sf::RectangleShape m_minimapVelLine;   // 相对速度线段（无箭头）
@@ -161,7 +162,7 @@ private:
     sf::Clock  m_minimapClickClock;       // 单击 / 双击计时
     TextRender m_minimapModeText;         // “自动 / 手动”标签
 
-    // ── 小地图右侧的遥测读数（每行一对 TextRender）──
+    // ── 底部组的遥测读数（每行一对 TextRender）──
     // ★ 每行【各自持有】label / value：文案与字号恒定 ⇒ 只首帧写一次，
     //   之后每帧只重写会变的值。★ 同一个 TextRender 反复 setCharacterSize 会把整串字形
     //   标记为待重整形（哪怕字号没变），8 行就是白烧 8 次 —— 这正是性能事故的成因，故按行拆分。
@@ -171,6 +172,8 @@ private:
         bool       init = false;   // 字号/颜色/静态标签是否已写过
     };
     ReadoutRow m_readout[ReadoutLayout::ROW_COUNT];
+
+    CrosshairReadout m_crosshairReadout;   // 准心左下角：主炮/反舰/拦截 快捷读数
 
     // 读数底部三角形（展开/关闭指示 + 点击目标）；SFML 图形，非文字。
     sf::ConvexShape    m_readoutTri;

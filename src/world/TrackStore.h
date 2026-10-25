@@ -18,7 +18,7 @@ public:
     void refresh(const std::list<Missile>& allMissiles,
                  int selfOwnerType,
                  sf::Vector2f hostPos, sf::Vector2f hostVel,
-                 float phi);
+                 float phi, float dt);
 
     // 按 timeToClosest 升序排列（最紧迫的在前）
     // ★ 返回成员复用缓冲的 const 引用：避免每舰每帧堆分配
