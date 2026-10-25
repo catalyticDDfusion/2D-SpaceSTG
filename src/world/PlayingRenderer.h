@@ -11,6 +11,7 @@
 #include "../ui/Widget.h"            // TextRender
 #include "../ui/CrosshairReadout.h"  // 准心左下角快捷武器读数
 #include "../ui/layout/DefaultLayout.h"   // ReadoutLayout（右侧遥测读数的行数 / 标签 / 配色）
+#include "BulletLineOverlay.h"            // Tab 子弹 1px 线叠加层
 #include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/ConvexShape.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
@@ -71,7 +72,8 @@ public:
     void draw(sf::RenderWindow& window, Camera& camera,
               BattleWorld& world,
               const Levels::LevelSession& level,
-              const RenderSystems& fx, bool showUi = true);
+              const RenderSystems& fx, bool showUi = true,
+              bool showBulletLines = false);
 
     Body* hitTest(sf::Vector2i screenPos) { return m_enemyAimBox.hitTest(screenPos); }
     bool toggleReadout(sf::Vector2i screenPos);
@@ -86,7 +88,8 @@ private:
     void drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                          BattleWorld& world,
                          const Levels::LevelSession& level,
-                         const RenderSystems& fx);
+                         const RenderSystems& fx, bool showBulletLines);
+    BulletLineOverlay m_bulletLines;   // Tab 按住时的 1px 线叠加
     void drawOverlay(sf::RenderWindow& window, Camera& camera,
                      BattleWorld& world,
                      const Levels::LevelSession& level,

@@ -24,6 +24,7 @@ public:
 
     sf::Vector2f   GetPosition()         const { return position; }
     sf::Vector2f   GetVelocity()         const { return velocity; }
+    sf::Vector2f   getTrailTail()        const { return m_prevPos + m_trailRef; }
     bool           IsAlive()             const { return active && !m_dying; }
 
     // 命中即定格：把弹体钉在命中点上（曳光延伸到命中点）并标记退休。

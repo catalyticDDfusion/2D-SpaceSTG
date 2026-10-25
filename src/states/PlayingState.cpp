@@ -242,6 +242,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             key->code == sf::Keyboard::Key::RAlt) {
             m_altHeld = false;
         }
+        if (key->code == sf::Keyboard::Key::Tab) m_tabHeld = false;
     }
 
     // Esc → 暂停。★ 循环音先停再切栈：切栈后本状态可能已被 pop，
@@ -271,6 +272,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_autoAim = !m_autoAim;
         }
         if (key->scancode == sf::Keyboard::Scancode::CapsLock) m_camera.toggleLookAhead();
+        if (key->code == sf::Keyboard::Key::Tab) m_tabHeld = true;
         if (key->code == sf::Keyboard::Key::F) {
             if (!m_stepMode) m_stepMode = true;
             else             m_stepPending = true;
@@ -656,7 +658,7 @@ void PlayingState::render(sf::RenderWindow& window) {
     if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap};
-    m_renderer.draw(window, m_camera, m_world, m_level, fx, m_showUi);
+    m_renderer.draw(window, m_camera, m_world, m_level, fx, m_showUi, m_tabHeld);
 
     if (m_debugNav) {
         window.setView(m_camera.worldView());

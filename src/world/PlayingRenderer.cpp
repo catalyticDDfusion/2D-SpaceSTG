@@ -48,8 +48,9 @@ ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
 void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            BattleWorld& world,
                            const Levels::LevelSession& level,
-                           const RenderSystems& fx, bool showUi) {
-    drawWorldLayers(window, camera, world, level, fx);   // 含 aimbox
+                           const RenderSystems& fx, bool showUi,
+                           bool showBulletLines) {
+    drawWorldLayers(window, camera, world, level, fx, showBulletLines);   // 含 aimbox
     if (showUi) drawOverlay(window, camera, world, level, fx);
 }
 
@@ -177,7 +178,8 @@ void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, fl
 void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                                       BattleWorld& world,
                                       const Levels::LevelSession& level,
-                                      const RenderSystems& fx) {
+                                      const RenderSystems& fx,
+                                      bool showBulletLines) {
     // ★ 视图对准已在物理阶段开头做过一次（Camera::update）。位姿推进在 render 之后，
     //   故本帧画面与物理读的是同一份状态 —— 不需要“绘制前再对准一次”。
     window.setView(camera.worldView());
@@ -337,6 +339,9 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         frag.addBloom(fx.bloom, viewRect);
     fx.bloom.drawBatched(window);
     fx.bloom.clear();
+
+    // Tab 按住：直接子弹的 1px 线叠加（独立于 Bloom；不走 fragments）
+    if (showBulletLines) m_bulletLines.draw(window, world.bullets);
 
     // ══ 粒子光晕层 — 粒子 VFX 光晕（世界最前端，bloom 之上）══
     // ★ 粒子尺寸是【屏幕像素】语义：成本与 zoom 解耦，放大画面不会让覆盖面积按

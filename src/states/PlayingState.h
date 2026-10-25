@@ -112,6 +112,7 @@ private:
     bool m_playerInvincible = false;
 
     bool  m_showUi     = true;    // F2：截图用，关掉整个覆盖层（aimbox 在世界层，不受影响）
+    bool  m_tabHeld    = false;   // Tab 按住：子弹 1px 线叠加
     bool  m_autoAim    = false;   // Alt：主炮吸附鼠标附近敌人（完整预瞄）
     bool  m_altHeld    = false;   // Alt 的按下沿锁存：忽略系统按键重复，松开才复位
     bool  m_debugNav   = false;
