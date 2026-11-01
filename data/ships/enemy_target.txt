@@ -1,5 +1,5 @@
 # Space STG ship config (written by ShipConfigIO::save)
-version = 8
+version = 11
 prefabId = "enemy_standard"
 name = "Enemy Fighter"
 baseClass = Rocket
@@ -17,116 +17,107 @@ canRepair = false
 forceNoRadar = false
 forceNoECM = false
 reflective = REF_off
+outerLayer = 0
 [layer]
-material = Steel
+material = Aluminum
 thickness = 0.02
-[layer.section]
-yStart = -50
-yEnd = -50
-wStart = 0
-wEnd = 20
-[layer.section]
-yStart = -50
-yEnd = 50
-wStart = 20
-wEnd = 20
+[layer.plate]
+ax = 0
+ay = -50
+bx = 10
+by = -50
+mirror = true
+[layer.plate]
+ax = -10
+ay = -50
+bx = -10
+by = 50
+mirror = true
 [layer]
-material = Steel
+material = CC_composite
 thickness = 0.2
-[layer.section]
-yStart = -48
-yEnd = -48
-wStart = 0
-wEnd = 18
-[layer.section]
-yStart = -48
-yEnd = 50
-wStart = 18
-wEnd = 18
+[layer.plate]
+ax = 0
+ay = -48
+bx = 9
+by = -48
+mirror = true
+[layer.plate]
+ax = -9
+ay = -48
+bx = -9
+by = 50
+mirror = true
+[hull]
+[hull.edge]
+ax = 0
+ay = -50
+bx = 10
+by = -50
+[hull.edge]
+ax = -10
+ay = -50
+bx = -10
+by = 50
 [mount]
 module = "tank_h2o"
 cx = 0
-cy = 10
+cy = 30
 rotation = 0
 hw = 7
 hh = 20
 [mount]
 module = "engine_chem_eER"
 cx = 0
-cy = 39
-rotation = 0
-[mount]
-module = "launcher_fast_eER"
-cx = -10
-cy = -15
+cy = 42
 rotation = 0
 [mount]
 module = "mag_universal_eER"
 cx = 0
-cy = -19
+cy = -11
 rotation = 0
 [mount]
 module = "launcher_fast_eER"
-cx = 10
-cy = -15
-rotation = 0
+cx = -9.01
+cy = -14.9
+rotation = 270
+mirror = true
 [mount]
 module = "nozzle_eEG"
 cx = 0
-cy = 46
+cy = 50
 rotation = 0
 [mount]
 module = "newmodule_2"
-cx = 11
-cy = -30
-rotation = 90
-arcStart = -90
-arcEnd = 90
-[mount.slot]
-ammo = -1
-[mount]
-module = "newmodule_2"
-cx = -11
-cy = -30
-rotation = -90
+cx = 9.01
+cy = -35.09
+rotation = -270
+mirror = true
 arcStart = -90
 arcEnd = 90
 [mount.slot]
 ammo = -1
 [mount]
 module = "newmodule_7"
-cx = 10.5
-cy = 45
-rotation = 90
+cx = 10.01
+cy = 48.33
+rotation = -270
+mirror = true
 [mount]
 module = "newmodule_7"
-cx = -10.5
-cy = 45
-rotation = -90
+cx = 10.01
+cy = -47.2
+rotation = -270
+mirror = true
 [mount]
 module = "newmodule_7"
-cx = 10.5
-cy = -45
-rotation = 90
-[mount]
-module = "newmodule_7"
-cx = -10.5
-cy = -45
-rotation = -90
-[mount]
-module = "newmodule_7"
-cx = -9
-cy = -50.5
-rotation = 0
-[mount]
-module = "newmodule_7"
-cx = 9
-cy = -50.5
-rotation = 0
+cx = 9.121
+cy = -50.01
+rotation = -0
+mirror = true
 [combat]
 phi = 0.2
 ciwsMaxTime = 4
-interceptorMinRange_m = 800
 gunAlignTolerance_deg = 15
 asmSalvoCount = 4
 maxBatchesPerShip = 1

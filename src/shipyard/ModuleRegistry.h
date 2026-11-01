@@ -25,8 +25,9 @@ struct ModuleMount {
     std::string defId;              // 挂载键（模块定义 id）
     ModuleRole  role = ModuleRole::Hull;  // 由定义查得（[mount.slot] 语义据此分发）
 
-    // 通用实例参数
+    // 通用实例参数（cx,cy = 模块底部中心/安装锚点）
     float cx = 0.f, cy = 0.f, rotation_deg = 0.f;
+    bool  mirror = false;           // 对称：构建时额外生成 x=0 镜像实例
 
     // 射界（Gun / Ciws；hasArc=false → 用定义值）
     bool  hasArc = false;

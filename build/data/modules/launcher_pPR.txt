@@ -1,14 +1,14 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 6
+version = 9
 [module]
 id = "launcher_pPR"
 name = "launcher_pPR"
 role = Launcher
 shape = Rect
-hw = 1
-hh = 3
+hw = 3
+hh = 0.6
 bottomHW = 0
-material = Steel
+material = Titanium
 thickness = 0.05
 color = 200,200,200
 type = Structure

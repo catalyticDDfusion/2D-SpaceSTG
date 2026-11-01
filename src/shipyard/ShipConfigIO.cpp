@@ -11,7 +11,7 @@
 // 修改字段/格式时递增版本号，并在对应键解析处兼容旧文件。
 // ════════════════════════════════════════════════════════════
 namespace {
-constexpr int kFormatVersion = 8;
+constexpr int kFormatVersion = 11;   // 11: 新增 [hull] 独立填充轮廓；10: outerLayer
 }
 
 // ============================================================
@@ -32,7 +32,7 @@ constexpr int kFormatVersion = 8;
 //   material   → 裸 token 查材料表（Steel/Tungsten/Aluminum/Titanium）
 //
 // 节表（详见 ShipConfig.h 各 struct）：
-//   [layer] / [layer.section]
+//   [layer] / [layer.plate]       存储甲片（两端点 + mirror）
 //   [mount] / [mount.slot]        舰船文件：模块挂载（名 + 实例参数）
 //   [module] / [module.gun] / [module.gun.slot]
 //   [module.launcher]
@@ -85,7 +85,7 @@ using ValueParse::parseColor;
 
 struct ParseCtx {
     enum class Sub {
-        Top, Layer, LayerSection,
+        Top, Hull, HullEdge, Layer, LayerPlate,
         Mount, MountSlot,
         Module, ModuleGun, ModuleGunSlot,
         ModuleLauncher,
@@ -96,6 +96,7 @@ struct ParseCtx {
 
     ShipConfigIO::ShipDocument* doc = nullptr;
     HullLayerDef* layer = nullptr;
+    HullEdgeDef* hullEdge = nullptr;
     ShipModule*  mod = nullptr;
     std::vector<ModuleMount>* mounts = nullptr;   // [mount] 累积（resolve 用）
     ModuleMount* mount = nullptr;                 // 当前 [mount]
@@ -175,6 +176,7 @@ bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
         if (v == "REF_off") { s.isReflective = false; return true; }
         return c.fail("bad reflective value: '" + v + "' (REF_on / REF_off)");
     }
+    if (k == "outerLayer")  return setI(c, s.outerLayer, v);
     return c.fail("unknown top-level key: '" + k + "'");
 }
 
@@ -186,14 +188,14 @@ bool applyLayer(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [layer] key: '" + k + "'");
 }
 
-bool applySection(ParseCtx& c, const std::string& k, const std::string& v) {
-    HullSection& s = c.layer->hullSections.back();
-    if (k == "yStart")   return setF(c, s.yStart, v);
-    if (k == "yEnd")     return setF(c, s.yEnd, v);
-    if (k == "wStart")   return setF(c, s.wStart, v);
-    if (k == "wEnd")     return setF(c, s.wEnd, v);
-    if (k == "segments") return true;  // segments 键（旧文件）：忽略；段数由 BuildHull 推导
-    return c.fail("unknown [layer.section] key: '" + k + "'");
+bool applyPlate(ParseCtx& c, const std::string& k, const std::string& v) {
+    HullPlateDef& p = c.layer->plates.back();
+    if (k == "ax")     return setF(c, p.a.x, v);
+    if (k == "ay")     return setF(c, p.a.y, v);
+    if (k == "bx")     return setF(c, p.b.x, v);
+    if (k == "by")     return setF(c, p.b.y, v);
+    if (k == "mirror") return setB(c, p.mirror, v);
+    return c.fail("unknown [layer.plate] key: '" + k + "'");
 }
 
 bool applyModule(ParseCtx& c, const std::string& k, const std::string& v) {
@@ -214,6 +216,13 @@ bool applyModule(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "color")      return setC(c, g.color, v);
     if (k == "type")       { int e; if (!setE(c, e, kModuleType, v)) return false; g.type = (ModuleType)e; return true; }
     if (k == "canCookoff") return setB(c, m.canCookoff, v);
+    // 可选：炮塔/倾斜发射器的矩形弹药库/旋转结构（旧文件缺省 = 关闭）
+    if (k == "structure")          return setB(c, g.attachment.enabled, v);
+    if (k == "structureWidth")     return setF(c, g.attachment.width_m, v);
+    if (k == "structureLength")    return setF(c, g.attachment.length_m, v);
+    if (k == "structureOffset")    return setF(c, g.attachment.offset_m, v);
+    if (k == "structureMaterial")  return setM(c, g.attachment.material, v);
+    if (k == "structureThickness") return setF(c, g.attachment.thickness_m, v);
     return c.fail("unknown [module] key: '" + k + "'");
 }
 
@@ -231,6 +240,7 @@ bool applyMount(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "cx")       return setF(c, mt.cx, v);
     if (k == "cy")       return setF(c, mt.cy, v);
     if (k == "rotation") return setF(c, mt.rotation_deg, v);
+    if (k == "mirror")   return setB(c, mt.mirror, v);
     if (k == "arcStart") { if (!setF(c, mt.arcStart_deg, v)) return false; mt.hasArc = true; return true; }
     if (k == "arcEnd")   { if (!setF(c, mt.arcEnd_deg, v))   return false; mt.hasArc = true; return true; }
     if (k == "hw")       { if (!setF(c, mt.hw, v)) return false; mt.hasSize = true; return true; }
@@ -463,17 +473,36 @@ bool applyControl(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [control] key: '" + k + "'");
 }
 
+bool applyHullEdge(ParseCtx& c, const std::string& k, const std::string& v) {
+    HullEdgeDef& e = *c.hullEdge;
+    if (k == "ax") return setF(c, e.a.x, v);
+    if (k == "ay") return setF(c, e.a.y, v);
+    if (k == "bx") return setF(c, e.b.x, v);
+    if (k == "by") return setF(c, e.b.y, v);
+    return c.fail("unknown [hull.edge] key: '" + k + "'");
+}
+
 bool handleSection(ParseCtx& c, const std::string& name) {
+    if (name == "hull") {
+        c.sub = ParseCtx::Sub::Hull;
+        return true;
+    }
+    if (name == "hull.edge") {
+        c.doc->cfg.hullOutline.edges.emplace_back();
+        c.hullEdge = &c.doc->cfg.hullOutline.edges.back();
+        c.sub = ParseCtx::Sub::HullEdge;
+        return true;
+    }
     if (name == "layer") {
         c.doc->cfg.layers.emplace_back();
         c.layer = &c.doc->cfg.layers.back();
         c.sub = ParseCtx::Sub::Layer;
         return true;
     }
-    if (name == "layer.section") {
-        if (!c.layer) return c.fail("[layer.section] before any [layer]");
-        c.layer->hullSections.emplace_back();
-        c.sub = ParseCtx::Sub::LayerSection;
+    if (name == "layer.plate") {
+        if (!c.layer) return c.fail("[layer.plate] before any [layer]");
+        c.layer->plates.emplace_back();
+        c.sub = ParseCtx::Sub::LayerPlate;
         return true;
     }
     if (name == "mount") {
@@ -515,8 +544,10 @@ bool handleSection(ParseCtx& c, const std::string& name) {
 bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
     switch (c.sub) {
     case ParseCtx::Sub::Top:                     return applyTop(c, k, v);
+    case ParseCtx::Sub::Hull:                    return c.fail("unknown [hull] key: '" + k + "'");
+    case ParseCtx::Sub::HullEdge:                return applyHullEdge(c, k, v);
     case ParseCtx::Sub::Layer:                   return applyLayer(c, k, v);
-    case ParseCtx::Sub::LayerSection:            return applySection(c, k, v);
+    case ParseCtx::Sub::LayerPlate:              return applyPlate(c, k, v);
     case ParseCtx::Sub::Mount:                   return applyMount(c, k, v);
     case ParseCtx::Sub::MountSlot:               return applyMountSlot(c, k, v);
     case ParseCtx::Sub::Module:                  return applyModule(c, k, v);
@@ -735,6 +766,14 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
     f << "color = "       << fmtC(g.color) << "\n";
     f << "type = "        << enumStr(kModuleType, static_cast<int>(g.type)) << "\n";
     f << "canCookoff = "  << fmtB(m.canCookoff) << "\n";
+    if (g.attachment.enabled) {
+        f << "structure = true\n";
+        f << "structureWidth = "     << fmtF(g.attachment.width_m) << "\n";
+        f << "structureLength = "    << fmtF(g.attachment.length_m) << "\n";
+        f << "structureOffset = "    << fmtF(g.attachment.offset_m) << "\n";
+        f << "structureMaterial = "  << materialNameStr(g.attachment.material) << "\n";
+        f << "structureThickness = " << fmtF(g.attachment.thickness_m) << "\n";
+    }
 
     switch (m.role) {
     case ModuleRole::Gun: {
@@ -875,17 +914,30 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     f << "forceNoRadar = "  << B(cfg.forceNoRadar) << "\n";
     f << "forceNoECM = "    << B(cfg.forceNoECM) << "\n";
     f << "reflective = "     << (cfg.isReflective ? "REF_on" : "REF_off") << "\n";
+    f << "outerLayer = "     << I(cfg.outerLayer) << "\n";
 
     for (const auto& layer : cfg.layers) {
         f << "[layer]\n";
         f << "material = "   << materialNameStr(layer.material) << "\n";
         f << "thickness = "  << F(layer.thickness_m) << "\n";
-        for (const auto& s : layer.hullSections) {
-            f << "[layer.section]\n";
-            f << "yStart = "   << F(s.yStart) << "\n";
-            f << "yEnd = "     << F(s.yEnd) << "\n";
-            f << "wStart = "   << F(s.wStart) << "\n";
-            f << "wEnd = "     << F(s.wEnd) << "\n";
+        for (const auto& p : layer.plates) {
+            f << "[layer.plate]\n";
+            f << "ax = " << F(p.a.x) << "\n";
+            f << "ay = " << F(p.a.y) << "\n";
+            f << "bx = " << F(p.b.x) << "\n";
+            f << "by = " << F(p.b.y) << "\n";
+            if (p.mirror) f << "mirror = true\n";
+        }
+    }
+
+    if (!cfg.hullOutline.edges.empty()) {
+        f << "[hull]\n";
+        for (const auto& e : cfg.hullOutline.edges) {
+            f << "[hull.edge]\n";
+            f << "ax = " << F(e.a.x) << "\n";
+            f << "ay = " << F(e.a.y) << "\n";
+            f << "bx = " << F(e.b.x) << "\n";
+            f << "by = " << F(e.b.y) << "\n";
         }
     }
 
@@ -900,6 +952,7 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
         f << "cx = "         << F(g.cx) << "\n";
         f << "cy = "         << F(g.cy) << "\n";
         f << "rotation = "   << F(g.rotation_deg) << "\n";
+        if (m.mirror) f << "mirror = true\n";
 
         switch (m.role) {
         case ModuleRole::Gun: {

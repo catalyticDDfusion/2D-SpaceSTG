@@ -1,12 +1,12 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 6
+version = 11
 [module]
 id = "launcher_eEG"
 name = "launcher_eEG"
 role = Launcher
 shape = Rect
-hw = 1
-hh = 4
+hw = 4
+hh = 1
 bottomHW = 0
 material = Steel
 thickness = 0.05

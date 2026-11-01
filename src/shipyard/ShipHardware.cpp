@@ -1,4 +1,5 @@
 #include "ShipHardware.h"
+#include "ModuleGeometry.h"   // ModuleFootprints（船体甲片按模块占地裁剪）
 #include "core/Constants.h"   // Const::PI
 #include "../world/music.h"
 #include "../entities/Missile.h"
@@ -147,28 +148,67 @@ static int RackExpandedCount(const ShipModule& m) {
     return (m.role == ModuleRole::Tank) ? std::clamp(m.tank.rack, 1, kTankRackMax) : 1;
 }
 
-// ★ 装甲几何与硬件装配必须用同一份展开表：两侧的下标都是装甲模块 id。
-//   整排中心 = mount 的 (cx,cy)；第 i 个罐中心偏移 (i−(N−1)/2)·罐心间距（跟着 rotation 转），
-//   罐心间距 = 单罐宽 + kTankRackGap_m（相邻两罐留 5 cm 间隙）。
-//   无罐组时就是 cfg.modules 的拷贝 —— 下游不需要分支。
-static void ExpandRackModules(const std::vector<ShipModule>& in,
-                              std::vector<ShipModule>& out) {
-    out.clear();
-    for (const auto& m : in) {
-        const int n = RackExpandedCount(m);
-        if (n <= 1) { out.push_back(m); continue; }
+// ── 对称镜像：位置/朝向关于 x=0 反射；射界取反并交换 ──
+// 与现有手写左右炮数据一致（右 rot=90 arc[-95,90] ↔ 左 rot=-90 arc[-90,95]）。
+// 形状本身关于局部 y 轴对称，故 −rotation 即精确镜像；镜像实例各自独立。
+static void MirrorModuleInPlace(ShipModule& m) {
+    m.geom.cx = -m.geom.cx;
+    m.geom.rotation_deg = -m.geom.rotation_deg;
+    m.mirror = false;   // 展开表里的实例不再参与二次展开
+    auto mirrorArc = [](float& s, float& e) {
+        const float s0 = s, e0 = e;
+        s = -e0;
+        e = -s0;
+    };
+    switch (m.role) {
+    case ModuleRole::Gun:          mirrorArc(m.gun.firingArcStart_deg, m.gun.firingArcEnd_deg); break;
+    case ModuleRole::Ciws:         mirrorArc(m.ciws.firingArcStart_deg, m.ciws.firingArcEnd_deg); break;
+    case ModuleRole::RailLauncher: mirrorArc(m.rail.firingArcStart_deg, m.rail.firingArcEnd_deg); break;
+    default: break;
+    }
+}
 
+// 一个源模块在展开表里占几个 id：储罐 rack × 对称 2。
+static int ExpandedModuleCount(const ShipModule& m) {
+    return RackExpandedCount(m) * (m.mirror ? 2 : 1);
+}
+
+// ★ 装甲几何与硬件装配必须用同一份展开表：两侧的下标都是装甲模块 id。
+//   先按 rack 展开储罐，再按 mirror 追加镜像实例（源之后紧邻）。
+//   整排中心 = mount 的 (cx,cy)（底部中心/锚点）；第 i 个罐沿局部 x 偏移
+//   (i−(N−1)/2)·罐心间距，罐心间距 = 单罐宽 + kTankRackGap_m（相邻两罐留 5 cm 间隙）。
+void ShipHardware::ExpandModules(const std::vector<ShipModule>& in,
+                                 std::vector<ShipModule>& out,
+                                 std::vector<int>* sourceIndex,
+                                 std::vector<int>* mirrorFlags) {
+    out.clear();
+    if (sourceIndex) sourceIndex->clear();
+    if (mirrorFlags) mirrorFlags->clear();
+    for (int si = 0; si < static_cast<int>(in.size()); ++si) {
+        const ShipModule& m = in[static_cast<size_t>(si)];
+        const int n = RackExpandedCount(m);
         const float fac   = RackVoidFactor(n);
         const float pitch = m.geom.hw * 2.f + kTankRackGap_m;   // 罐心间距
         const float rot = m.geom.rotation_deg * Const::PI / 180.f;
         const float cr  = std::cos(rot), sr = std::sin(rot);
         for (int i = 0; i < n; ++i) {
             ShipModule t = m;
-            const float d = (static_cast<float>(i) - (n - 1) * 0.5f) * pitch;
-            t.geom.cx = m.geom.cx + d * cr;
-            t.geom.cy = m.geom.cy + d * sr;
-            t.tank.voidFactor = fac;      // 虚空容积系数：排内每个罐各一份
-            out.push_back(std::move(t));
+            if (n > 1) {
+                const float d = (static_cast<float>(i) - (n - 1) * 0.5f) * pitch;
+                t.geom.cx = m.geom.cx + d * cr;
+                t.geom.cy = m.geom.cy + d * sr;
+                t.tank.voidFactor = fac;      // 虚空容积系数：排内每个罐各一份
+            }
+            out.push_back(t);
+            if (sourceIndex) sourceIndex->push_back(si);
+            if (mirrorFlags) mirrorFlags->push_back(0);
+            if (m.mirror) {
+                ShipModule mt = t;
+                MirrorModuleInPlace(mt);
+                out.push_back(std::move(mt));
+                if (sourceIndex) sourceIndex->push_back(si);
+                if (mirrorFlags) mirrorFlags->push_back(1);
+            }
         }
     }
 }
@@ -177,26 +217,51 @@ void ShipHardware::ExpandedModuleRange(const ShipConfig& cfg, int mi, int& start
     start = 0;
     count = 1;
     if (mi < 0 || mi >= static_cast<int>(cfg.modules.size())) return;
-    for (int i = 0; i < mi; ++i) start += RackExpandedCount(cfg.modules[i]);
-    count = RackExpandedCount(cfg.modules[mi]);
+    for (int i = 0; i < mi; ++i) start += ExpandedModuleCount(cfg.modules[i]);
+    count = ExpandedModuleCount(cfg.modules[mi]);
 }
 
 
 void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg) {
     armor.SetBlockWidth(kBlockW_m);
     armor.SetSegmentLen(kSegLen_m);
+    armor.SetOuterLayer(cfg.outerLayer);
+    if (!cfg.hullOutline.edges.empty()) {
+        armor.SetOuterOutline(cfg.hullOutline);
+    } else if (cfg.outerLayer >= 0 && cfg.outerLayer < static_cast<int>(cfg.layers.size())) {
+        // 旧文件/未生成轮廓：从选定外层甲片的节点对派生一次（仍不受模块裁剪影响）。
+        HullOutline derived;
+        for (const auto& p : cfg.layers[static_cast<size_t>(cfg.outerLayer)].plates) {
+            if (!HullPlateMirrorable(p)) continue;
+            derived.edges.push_back({p.a, p.b});
+        }
+        armor.SetOuterOutline(std::move(derived));
+    } else {
+        armor.SetOuterOutline({});
+    }
+
+    // 模块先展开 → 占地多边形（本体 + 可选附带结构）；船体甲片落在其中的部分整体剔除。
+    // 这样被模块穿透的甲片不显示、不参与碰撞、不计质量；模块自身的甲片随后再建。
+    std::vector<ShipModule> mods;
+    ExpandModules(cfg.modules, mods);
+    std::vector<std::vector<sf::Vector2f>> clipPolys;
+    for (const auto& m : mods) {
+        auto fps = ModuleFootprints(m.geom);
+        for (auto& f : fps) clipPolys.push_back(std::move(f));
+    }
+
     // ★ 装配不变量: 装甲层 id = cfg.layers 下标 (按序 AddLayer, 无过滤/重排)。
     //   编辑器选中层高亮(m_selLayers 存 cfg 下标)与运行时装甲板 layerId 依赖此一一对应。
     for (size_t li = 0; li < cfg.layers.size(); ++li) {
         const auto& layer = cfg.layers[li];
         armor.AddLayer(layer.material, layer.thickness_m);
-        if (!layer.hullSections.empty())
-            armor.BuildHull(static_cast<int>(li), layer.hullSections);
+        if (!layer.plates.empty()) {
+            armor.BuildPlates(static_cast<int>(li), layer.plates,
+                              clipPolys.empty() ? nullptr : &clipPolys);
+        }
     }
     armor.SetReflective(cfg.isReflective);
     // 模块几何：顺序 = 展开后顺序 → 装甲模块索引与装配 moduleId 对齐
-    std::vector<ShipModule> mods;
-    ExpandRackModules(cfg.modules, mods);
     std::vector<ModuleSpec> specs;
     specs.reserve(mods.size());
     for (const auto& m : mods) specs.push_back(m.geom);
@@ -212,6 +277,42 @@ float ShipHardware::ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY) {
         case ModuleShape::Oct:  return std::min(g.hw, g.hh) * 0.41421356f;
     }
     return 0.f;
+}
+
+sf::Vector2f ShipHardware::RailLocalRoot(const ModuleSpec& g) {
+    // 根部 = 顶边中心向模块中心移上顶半长；已随安装角旋转（见 Build 的导轨装配）。
+    const float topHalf = ModuleHalfWidthAt(g, true);
+    const float relY    = -2.f * g.hh + topHalf;
+    const float rot     = g.rotation_deg * (Const::PI / 180.f);
+    return { g.cx - relY * std::sin(rot), g.cy + relY * std::cos(rot) };
+}
+
+bool ShipHardware::BuildPreviewBarrel(const ShipModule& m, const ArmorSystem& armor,
+                                      int moduleId, BarrelRenderInfo& out) {
+    float len = 0.f, half = 0.f;
+    switch (m.role) {
+    case ModuleRole::Gun:          len = m.gun.barrelLength_m; half = m.gun.barrelRadius_m; break;
+    case ModuleRole::Ciws:         len = m.ciws.barrelLength_m; half = m.ciws.barrelRadius_m; break;
+    case ModuleRole::RailLauncher: len = m.rail.railLength_m;  half = m.rail.railHalfWidth_m; break;
+    default: return false;
+    }
+    if (len <= 0.f || half <= 0.f) return false;
+
+    const float rot = m.geom.rotation_deg * (Const::PI / 180.f);
+    out.dir         = {std::cos(rot), std::sin(rot)};
+    out.length_m    = len;
+    out.halfWidth_m = half;
+    out.moduleId    = moduleId;
+    out.alive       = true;
+
+    if (m.role == ModuleRole::RailLauncher) {
+        out.root     = armor.LocalToWorld(RailLocalRoot(m.geom));
+        out.centered = true;    // 导轨矩形以挂架点为几何中心
+    } else {
+        out.root     = armor.GetModuleWorldCenter(moduleId);   // 炮塔/CIWS 挂架点 = 模块中心
+        out.centered = false;
+    }
+    return true;
 }
 
 void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
@@ -240,9 +341,9 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
 
     // ── 子系统装配 ──
     // ★ 遍历展开表（储罐组 → N 个独立罐）：下标 i = 装甲模块 id，
-    //   必须与 BuildArmorGeometry 同序 —— 两处都走 ExpandRackModules。
+    //   必须与 BuildArmorGeometry 同序 —— 两处都走 ExpandModules。
     std::vector<ShipModule> mods;
-    ExpandRackModules(cfg.modules, mods);
+    ExpandModules(cfg.modules, mods);
     for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
         const auto& m = mods[i];
 
@@ -292,12 +393,8 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             rc.rows           = m.rail.rows;
             rc.railLength_m   = m.rail.railLength_m;
             rc.railHalfWidth_m = m.rail.railHalfWidth_m;
-            // 根部 = 上顶中心（cx, cy−hh）下移上顶半长；模块局部坐标，已随安装角旋转
-            const float topHalf = ModuleHalfWidthAt(m.geom, /*atNegY=*/true);
-            const float relY = -m.geom.hh + topHalf;
-            const float rot  = m.geom.rotation_deg * (Const::PI / 180.f);
-            rc.localRoot = { m.geom.cx - relY * std::sin(rot),
-                             m.geom.cy + relY * std::cos(rot) };
+            // 根部 = 顶半长中心；与编辑器预览共用同一公式
+            rc.localRoot = RailLocalRoot(m.geom);
             rc.mount.mountRotation_deg = m.geom.rotation_deg;
             rc.mount.rotSpeed_dps      = m.rail.rotSpeed_dps;
             rc.mount.length_m          = m.rail.railLength_m;
@@ -326,7 +423,11 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             break;
         }
         case ModuleRole::Tank: {
-            TankSlot slot{ m.tank, i, sf::Vector2f{ m.geom.cx, m.geom.cy } };
+            // 燃料质心 = 储罐几何中心 = 锚点 + R(0,−hh)
+            const float trot = m.geom.rotation_deg * Const::PI / 180.f;
+            const sf::Vector2f tankCenter{ m.geom.cx + m.geom.hh * std::sin(trot),
+                                           m.geom.cy - m.geom.hh * std::cos(trot) };
+            TankSlot slot{ m.tank, i, tankCenter };
             // 容量 = 单罐几何容量 × 虚空容积系数（并排罐组的容积补偿）
             slot.def.capacity_kg = TankCapacityKg(m.geom.hw, m.geom.hh, slot.def.fluid)
                                  * slot.def.voidFactor;
@@ -345,11 +446,12 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             const ModuleSpec& g = m.geom;
             float rotRad = g.rotation_deg * Const::PI / 180.f;
             float cosR = std::cos(rotRad), sinR = std::sin(rotRad);
-            // 尾缘 = 模块局部 +y 边 (舰尾向); 中心绕模块中心旋转, 轴向 Rot(rotRad)·(0,1)
-            out.nozzleTailLocal = { g.cx - g.hh * sinR, g.cy + g.hh * cosR };
+            // 锚点 = 底边中心 = 局部 +y 边 (舰尾向)；轴向 Rot(rotRad)·(0,1)
+            out.nozzleTailLocal = { g.cx, g.cy };
             out.nozzleTailAxis  = { -sinR, cosR };
-            // 矢量摆动枢轴 = 顶边中点（模块局部 -y 边，船头向）= 中心 + Rot(rotRad)·(0,−hh)
-            out.nozzlePivotLocal = { g.cx + g.hh * sinR, g.cy - g.hh * cosR };
+            // 矢量摆动枢轴 = 顶边中点（局部 −y 边）= 锚点 + Rot(rotRad)·(0,−2hh)
+            out.nozzlePivotLocal = { g.cx + 2.f * g.hh * sinR,
+                                     g.cy - 2.f * g.hh * cosR };
             out.nozzleTailHalfWidth = ModuleHalfWidthAt(g, /*atNegY=*/false);
             break;
         }
@@ -364,14 +466,17 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             const float cr = std::cos(rot), sr = std::sin(rot);
             const float sideHW = (m.geom.hw + ((m.geom.bottomHW > 0.f) ? m.geom.bottomHW
                                                                        : m.geom.hw)) * 0.5f;
+            // 几何中心 = 锚点 + R(0,−hh)；喷口边中点相对几何中心给出。
+            const sf::Vector2f gc{ m.geom.cx + m.geom.hh * sr,
+                                   m.geom.cy - m.geom.hh * cr };
             for (int k = 0; k < n; ++k) {
                 const float a = (m.geom.rotation_deg + angles[k]) * Const::PI / 180.f;
                 // 边中点（相对模块中心，未旋转）：0 → −y 边；−90 → −x 边；+90 → +x 边
                 const sf::Vector2f e = (angles[k] < 0.f) ? sf::Vector2f{ -sideHW, 0.f }
                                      : (angles[k] > 0.f) ? sf::Vector2f{  sideHW, 0.f }
                                                          : sf::Vector2f{ 0.f, -m.geom.hh };
-                const sf::Vector2f p{ m.geom.cx + e.x * cr - e.y * sr,
-                                      m.geom.cy + e.x * sr + e.y * cr };
+                const sf::Vector2f p{ gc.x + e.x * cr - e.y * sr,
+                                      gc.y + e.x * sr + e.y * cr };
                 out.rcsNozzles.push_back({ i, p,
                                            { std::sin(a), -std::cos(a) },
                                            m.rcs.thrustPerNozzle_N,

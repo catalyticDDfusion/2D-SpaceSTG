@@ -140,6 +140,7 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
     m.geom.cx           = mt.cx;
     m.geom.cy           = mt.cy;
     m.geom.rotation_deg = mt.rotation_deg;
+    m.mirror            = mt.mirror;
 
     if (mt.hasSize) { m.geom.hw = mt.hw; m.geom.hh = mt.hh; }
 

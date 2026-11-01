@@ -163,7 +163,8 @@ int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
     case ModField::Role:           return static_cast<int>(sizeof(kRoles) / sizeof(kRoles[0]));
     case ModField::Shape:          return static_cast<int>(sizeof(kShapes) / sizeof(kShapes[0]));
     case ModField::Type:           return static_cast<int>(sizeof(kTypes) / sizeof(kTypes[0]));
-    case ModField::Material:       return static_cast<int>(kMatCount);
+    case ModField::Material:
+    case ModField::StructureMaterial: return static_cast<int>(kMatCount);
     case ModField::EngineType:     return static_cast<int>(sizeof(kEngineTypes) / sizeof(kEngineTypes[0]));
     case ModField::TankFluid:      return static_cast<int>(sizeof(kFluids) / sizeof(kFluids[0]));
     case ModField::RcsFluid:       return static_cast<int>(sizeof(kFluids) / sizeof(kFluids[0]));
@@ -188,7 +189,8 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     case ModField::Role:       return kRoleNames[idx];
     case ModField::Shape:      return kShapeNames[idx];
     case ModField::Type:       return kTypeNames[idx];
-    case ModField::Material: {
+    case ModField::Material:
+    case ModField::StructureMaterial: {
         const Material* m = materialAt(idx);
         return m ? m->name : "";
     }
@@ -225,6 +227,7 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
     case ModField::Shape:      return idxOf(M.geom.shape, kShapes);
     case ModField::Type:       return idxOf(M.geom.type, kTypes);
     case ModField::Material:   return idxOfMat(M.geom.material);
+    case ModField::StructureMaterial: return idxOfMat(M.geom.attachment.material);
     case ModField::EngineType: return idxOf(M.engine.type, kEngineTypes);
     case ModField::TankFluid:  return idxOf(M.tank.fluid, kFluids);
     case ModField::RcsFluid:       return idxOf(M.rcs.fluid, kFluids);
@@ -267,10 +270,17 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
 bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
                     const std::vector<const char*>* magCand) {
     switch (f) {
-    case ModField::Role:       M.role = kRoles[idx]; return true;
+    case ModField::Role:
+        M.role = kRoles[idx];
+        // 只有炮塔/倾斜发射器支持附带结构；改到其他角色时关闭，避免隐藏数据继续参与装甲。
+        if (M.role != ModuleRole::Gun && M.role != ModuleRole::Ciws &&
+            M.role != ModuleRole::RailLauncher)
+            M.geom.attachment.enabled = false;
+        return true;
     case ModField::Shape:      M.geom.shape = kShapes[idx]; return false;
     case ModField::Type:       M.geom.type = kTypes[idx]; return false;
     case ModField::Material:   M.geom.material = kMaterials[idx]; return false;
+    case ModField::StructureMaterial: M.geom.attachment.material = kMaterials[idx]; return false;
     case ModField::EngineType: M.engine.type = kEngineTypes[idx]; return true;
     case ModField::TankFluid:  M.tank.fluid = kFluids[idx]; return true;
     case ModField::RcsFluid:       M.rcs.fluid = kFluids[idx]; return false;
@@ -356,6 +366,7 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::Cx:        return ValueParse::formatFloat(M->geom.cx);
     case ModField::Cy:        return ValueParse::formatFloat(M->geom.cy);
     case ModField::Rotation:  return ValueParse::formatFloat(M->geom.rotation_deg);
+    case ModField::Mirror:    return M->mirror ? "on" : "off";
     case ModField::Hw:        return ValueParse::formatFloat(M->geom.hw);
     case ModField::Hh:        return ValueParse::formatFloat(M->geom.hh);
     case ModField::BottomHW:  return ValueParse::formatFloat(M->geom.bottomHW);
@@ -364,6 +375,12 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::Color:     return colorStr(M->geom.color);
     case ModField::Type:      return eName(M->geom.type, kTypes, kTypeNames);
     case ModField::CanCookoff: return M->canCookoff ? "true" : "false";
+    case ModField::StructureEnabled:   return M->geom.attachment.enabled ? "on" : "off";
+    case ModField::StructureWidth:     return ValueParse::formatFloat(M->geom.attachment.width_m);
+    case ModField::StructureLength:    return ValueParse::formatFloat(M->geom.attachment.length_m);
+    case ModField::StructureOffset:    return ValueParse::formatFloat(M->geom.attachment.offset_m);
+    case ModField::StructureMaterial:  return materialNameStr(M->geom.attachment.material);
+    case ModField::StructureThickness: return ValueParse::formatFloat(M->geom.attachment.thickness_m);
     case ModField::GunCooldown:   return ValueParse::formatFloat(M->gun.cooldown_s);
     case ModField::GunRotSpeed:       return ValueParse::formatFloat(M->gun.rotSpeed_dps);
     case ModField::GunBarrelLength:   return ValueParse::formatFloat(M->gun.barrelLength_m);
@@ -473,10 +490,26 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::Cx:        return P.f(M->geom.cx, "cx", false);
     case ModField::Cy:        return P.f(M->geom.cy, "cy", false);
     case ModField::Rotation:  return P.f(M->geom.rotation_deg, "rotation", false);
+    case ModField::Mirror: {
+        bool b;
+        if (!ValueParse::parseBool(text, b)) { err = "invalid mirror"; return false; }
+        M->mirror = b;
+        return true;
+    }
     case ModField::Hw:        return P.f(M->geom.hw, "hw", true);
     case ModField::Hh:        return P.f(M->geom.hh, "hh", true);
     case ModField::BottomHW:  return P.f(M->geom.bottomHW, "bottomHW", true);
     case ModField::Thickness: return P.f(M->geom.thickness, "thickness", true);
+    case ModField::StructureEnabled: {
+        bool b;
+        if (!ValueParse::parseBool(text, b)) { err = "invalid structure"; return false; }
+        M->geom.attachment.enabled = b;
+        return true;
+    }
+    case ModField::StructureWidth:     return P.f(M->geom.attachment.width_m, "structureWidth", true);
+    case ModField::StructureLength:    return P.f(M->geom.attachment.length_m, "structureLength", true);
+    case ModField::StructureOffset:    return P.f(M->geom.attachment.offset_m, "structureOffset", false);
+    case ModField::StructureThickness: return P.f(M->geom.attachment.thickness_m, "structureThickness", true);
     case ModField::Color:     return P.c(M->geom.color);
     case ModField::GunCooldown:   return P.f(M->gun.cooldown_s, "cooldown", true);
     case ModField::GunRotSpeed:       return P.f(M->gun.rotSpeed_dps, "rotSpeed", true);

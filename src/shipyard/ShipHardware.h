@@ -97,9 +97,25 @@ struct ShipHardware {
     //   mi 越界 ⇒ start=0, count=1。编辑器按它高亮"一整排罐"。
     static void ExpandedModuleRange(const ShipConfig& cfg, int mi, int& start, int& count);
 
+    // 展开表（储罐 rack × 对称 mirror）：out 与 cfg.modules 同序展开；
+    // sourceIndex 非空时写回每个展开项对应的源 cfg 下标。
+    // ★ 装甲几何、硬件装配、编辑器拾取共用这一份实现 —— 顺序/镜像规则不可分叉。
+    static void ExpandModules(const std::vector<ShipModule>& in,
+                              std::vector<ShipModule>& out,
+                              std::vector<int>* sourceIndex = nullptr,
+                              std::vector<int>* mirrorFlags = nullptr);
+
     // 模块半宽：atNegY=true 取 −y 端（Trap=hw），false 取 +y 端（Trap=bottomHW）；Rect/Oct 两端相同。
     // ★ 喷焰近端半宽 = 【喷流方向那一端】的半宽：主发喷流朝 +y（取 false）、RCS 朝 −y（取 true）。
     static float ModuleHalfWidthAt(const ModuleSpec& g, bool atNegY);
+
+    // 导轨挂架点（模块局部、已随安装角旋转）：硬件装配与编辑器预览共用同一公式。
+    static sf::Vector2f RailLocalRoot(const ModuleSpec& g);
+
+    // 静态预览：按模块挂架点/安装角生成一条 BarrelRenderInfo（不含运行时跟踪角）。
+    // 根/centered/长度/配色与 collectBarrels 一致；预览传旋转 0 的模块副本 → 炮口 +x。
+    static bool BuildPreviewBarrel(const ShipModule& m, const ArmorSystem& armor,
+                                   int moduleId, BarrelRenderInfo& out);
 
     static ShipCapabilities DeriveInstalled(const ShipConfig& cfg);
 

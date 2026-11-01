@@ -5,9 +5,11 @@
 #include "../system/armor/ArmorSystem.h"
 #include "ArmorEditor.h"
 #include "ModuleEditor.h"
+#include "EditorCanvas.h"
 #include "ShipFileIO.h"
 #include "EditorLayout.h"
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,6 +55,7 @@ private:
     void openFileList();               // 按当前模式扫描（舰船 / 模块定义）→ 显示列表
     void loadFromList(size_t idx);     // 列表选中 → 加载舰船或模块定义（按 m_listMode）
     int  hitTestFileList(sf::Vector2i pixel) const;  // 命中行号，-1 无
+    bool inCanvasArea(sf::Vector2i pixel) const;     // 预览区可交互范围（排除顶部按钮）
 
     void saveCurrent(const std::string& path);   // 序列化 → 写文件（更新 m_currentPath）
     void beginSaveAs();                          // 打开 Save As 输入弹窗（预填当前文件名）
@@ -72,30 +75,42 @@ private:
     void rebuildPreview();             // ClearGeometry + BuildArmorGeometry + 刷新重量标签
     void switchMode(EditorMode mode);  // 护甲 ⇄ 挂载 ⇄ 模块库（重选子编辑器重建）
 
+    // ── 单步撤回（Ctrl+Z）──
+    // 每次会改 cfg 的操作前把当前 cfg 抄一份（单槽，覆盖旧快照）；Ctrl+Z 还原并清空。
+    // 只快照 cfg、不碰 strings：cfg 里的 const char* 仍指向当前文档的字符串池。
+    void pushUndo();
+    void undoLastChange();
+    void clearUndo() { m_undo.reset(); }
+
     bool isLibrary() const { return m_mode == EditorMode::Library; }
     bool hasDoc() const { return isLibrary() ? m_libLoaded : m_shipLoaded; }
     ShipConfigIO::ShipDocument& activeDoc() { return isLibrary() ? m_libDoc : m_shipDoc; }
     void rebuildActiveEditor();        // 按当前模式重建子编辑器行控件
 
     ShipConfigIO::ShipDocument m_shipDoc;   // 当前加载的舰船文档（cfg 字符串指向 strings 池）
+    std::optional<ShipConfig> m_undo;       // 单槽撤回快照（cfg-only；文档切换时清空）
     ShipConfigIO::ShipDocument m_libDoc;    // 当前加载的模块定义文档（单模块）
     ArmorSystem m_armorPreview;             // 预览装甲几何（BuildArmorGeometry 构建）
+    ArmorSystem m_modulePreview;            // 模块库预览（单模块、无层；BuildModules 构建）
     bool  m_shipLoaded = false;
     bool  m_libLoaded  = false;
     std::string m_currentPath;              // 当前保存目标（加载/保存的文件路径）
     std::string m_libPath;                  // 当前定义文件的【实际路径】（模块库；随显示名重命名而移动）
     EditorKind m_kind = EditorKind::Ship;   // 编辑器种类（入口页设定）
     EditorMode m_mode = EditorMode::Armor;
-    float m_zoom = 1.f;
     sf::Vector2f m_winSize;                 // 最近窗口尺寸（layout 用）
 
     ArmorEditor  m_armor;
     ModuleEditor m_module;
+    EditorCanvas m_canvas;                  // 预览区交互（相机/拾取/绘制/拖动）
 
     TextRender m_titleText;
+    TextRender m_subtitleText;         // 标题下的小字（主页式 letter-spaced caption）
     TextRender m_hintText;             // 列表为空时的提示
-    TextRender m_statusText;           // 校验错误提示（位置取当前子编辑器 statusY）
-    sf::RectangleShape m_background;
+    TextRender m_statusText;           // 状态/提示（位置取当前子编辑器 statusY）
+    TextRender m_previewTag;           // 预览区左上角 "LIVE PREVIEW"
+    TextRender m_previewInfo;          // 预览对象名/尺寸
+    TextRender m_scaleText;            // 比例尺数值
     Button m_backButton;
     Button m_openButton;               // 右上角"打开"
     Button m_saveButton;               // 右上角"保存"

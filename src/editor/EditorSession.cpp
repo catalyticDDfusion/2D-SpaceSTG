@@ -1,5 +1,7 @@
 #include "EditorSession.h"
+#include "EditorTheme.h"
 #include "../core/Utility.h"
+#include "../ui/UiTheme.h"
 #include "../editor/ModFields.h"
 #include "../shipyard/ModuleDefIO.h"
 #include "../shipyard/ModuleRegistry.h"
@@ -8,6 +10,8 @@
 #include "../world/ShipRenderer.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -16,14 +20,40 @@
 // 右上角导航按钮（Open/Save/Save As）：同尺寸同配色，仅文字/回调不同
 // ============================================================
 namespace {
-Button makeNavButton(const char* text, std::function<void()> cb) {
+Button makeNavButton(const std::string& text, std::function<void()> cb) {
     Button b;
     b.setText(text);
-    b.setSize(sf::Vector2f(160.f, 50.f));
-    b.setColors(sf::Color(40, 70, 110, 220), sf::Color(55, 95, 150, 240),
-                sf::Color(28, 48, 80, 255));
+    b.setTextSize(16);
+    b.setSize(sf::Vector2f(160.f, 42.f));
+    b.setGhost(true);
+    b.setColors(EditorTheme::paper(52), EditorTheme::paper(236), EditorTheme::paper(170));
     b.setCallback(std::move(cb));
     return b;
+}
+
+// 世界包围盒 → 预览区视图（保持宽高比，留 pad 边距）
+sf::View fitViewToBounds(const sf::FloatRect& world, const sf::FloatRect& area,
+                         const sf::Vector2u& win, float pad) {
+    const float bw = std::max(world.size.x, 1e-3f);
+    const float bh = std::max(world.size.y, 1e-3f);
+    const float z = std::min(area.size.x / (bw * pad), area.size.y / (bh * pad));
+    const sf::Vector2f c{world.position.x + bw * 0.5f, world.position.y + bh * 0.5f};
+    sf::View v(sf::FloatRect({c.x - area.size.x * 0.5f / z,
+                              c.y - area.size.y * 0.5f / z},
+                             {area.size.x / z, area.size.y / z}));
+    v.setViewport(sf::FloatRect({area.position.x / static_cast<float>(win.x),
+                                 area.position.y / static_cast<float>(win.y)},
+                                {area.size.x / static_cast<float>(win.x),
+                                 area.size.y / static_cast<float>(win.y)}));
+    return v;
+}
+
+std::string fileStem(const std::string& path) {
+    const size_t slash = path.find_last_of("/\\");
+    std::string name = (slash == std::string::npos) ? path : path.substr(slash + 1);
+    const size_t dot = name.find_last_of('.');
+    if (dot != std::string::npos) name.resize(dot);
+    return name;
 }
 
 // 收集一个舰船文件里全部 [mount] module = "<id>" 引用。
@@ -74,46 +104,89 @@ std::string uniqueModulePath(const std::string& name, const std::string& keepPat
 
 EditorSession::EditorSession()
 {
-    m_titleText.setText("Ship Editor");
-    m_titleText.setCharacterSize(48);
-    m_hintText.setText("No files in the selected directory");
-    m_hintText.setCharacterSize(24);
-    m_statusText.setCharacterSize(16);
-    m_libHintText.setText("Module Library — Open a definition in data/modules/");
-    m_libHintText.setCharacterSize(24);
-    m_promptLabel.setText("Save As — file name:");
-    m_promptLabel.setCharacterSize(22);
-    m_confirmText.setCharacterSize(18);
+    m_titleText.setText("SHIP EDITOR");
+    m_titleText.setCharacterSize(38);
+    m_titleText.setLetterSpacing(1.08f);
+    m_titleText.setColor(EditorTheme::paper(240));
 
-    m_titleText.setColor(sf::Color::White);
-    m_hintText.setColor(sf::Color(160, 170, 190, 255));
-    m_libHintText.setColor(sf::Color(150, 165, 190, 255));
-    m_promptLabel.setColor(sf::Color(200, 210, 230, 255));
-    m_confirmText.setColor(sf::Color(240, 215, 205, 255));
+    m_subtitleText.setText("CONFIGURATION  /  LIVE PREVIEW");
+    m_subtitleText.setCharacterSize(12);
+    m_subtitleText.setLetterSpacing(1.6f);
+    m_subtitleText.setColor(EditorTheme::paper(100));
 
-    m_statusText.setColor(sf::Color(255, 120, 120, 255));
+    m_hintText.setText("NO FILES IN THIS DIRECTORY");
+    m_hintText.setCharacterSize(15);
+    m_hintText.setLetterSpacing(1.05f);
+    m_hintText.setColor(EditorTheme::paper(120));
+
+    m_statusText.setCharacterSize(14);
+    m_statusText.setLetterSpacing(1.05f);
+    m_statusText.setColor(EditorTheme::paper(170));
+
+    m_libHintText.setText("OPEN A DEFINITION FROM data/modules/");
+    m_libHintText.setCharacterSize(15);
+    m_libHintText.setLetterSpacing(1.1f);
+    m_libHintText.setColor(EditorTheme::paper(120));
+
+    m_promptLabel.setText("SAVE AS  /  FILE NAME");
+    m_promptLabel.setCharacterSize(15);
+    m_promptLabel.setLetterSpacing(1.5f);
+    m_promptLabel.setColor(EditorTheme::paper(150));
+
+    m_confirmText.setCharacterSize(16);
+    m_confirmText.setLetterSpacing(1.05f);
+    m_confirmText.setColor(EditorTheme::paper(210));
+
+    m_previewTag.setText("LIVE PREVIEW");
+    m_previewTag.setCharacterSize(12);
+    m_previewTag.setLetterSpacing(2.1f);
+    m_previewTag.setColor(EditorTheme::paper(88));
+
+    m_previewInfo.setCharacterSize(16);
+    m_previewInfo.setLetterSpacing(1.05f);
+    m_previewInfo.setColor(EditorTheme::paper(220));
+
+    m_scaleText.setCharacterSize(14);
+    m_scaleText.setLetterSpacing(1.2f);
+    m_scaleText.setColor(EditorTheme::paper(140));
 
     m_armor.setStatus([this](const std::string& s) { m_statusText.setText(s); });
     m_module.setStatus([this](const std::string& s) { m_statusText.setText(s); });
+    m_canvas.setStatus([this](const std::string& s) { m_statusText.setText(s); });
+    m_canvas.setOnSelectModule([this](int mi) {
+        if (m_mode == EditorMode::Mount) m_module.selectModule(mi);
+    });
+    m_canvas.setOnModuleEdited([this]() {
+        // 拖动结束：把 cx/cy/rotation 的文本框刷新到最新值（拖动中不重建，避免抖动）
+        if (m_mode == EditorMode::Mount && m_shipLoaded) m_module.rebuild(m_shipDoc, m_winSize);
+    });
+    // 单步撤回：三个编辑入口在写 cfg 前统一记一份快照
+    m_armor.setOnBeforeChange([this]() { pushUndo(); });
+    m_module.setOnBeforeChange([this]() { pushUndo(); });
+    m_canvas.setOnBeforeChange([this]() { pushUndo(); });
 
     auto setupModeBtn = [](Button& b, const char* text) {
         b.setText(text);
-        b.setSize(sf::Vector2f(120.f, 34.f));
-        b.setColors(sf::Color(40, 70, 110, 220), sf::Color(55, 95, 150, 240),
-                    sf::Color(28, 48, 80, 255));
+        b.setTextSize(15);
+        b.setSize(sf::Vector2f(112.f, 34.f));
+        b.setGhost(true);
+        b.setColors(EditorTheme::paper(52), EditorTheme::paper(236), EditorTheme::paper(170));
     };
-    setupModeBtn(m_modeArmorBtn, "Armor");
+    setupModeBtn(m_modeArmorBtn, "ARMOR");
     m_modeArmorBtn.setCallback([this]() { switchMode(EditorMode::Armor); });
-    setupModeBtn(m_modeMountBtn, "Mounts");
+    setupModeBtn(m_modeMountBtn, "MOUNTS");
     m_modeMountBtn.setCallback([this]() { switchMode(EditorMode::Mount); });
 
-    m_backButton.setText("Back");
-    m_backButton.setSize(sf::Vector2f(160.f, 50.f));
+    m_backButton.setText("BACK");
+    m_backButton.setTextSize(15);
+    m_backButton.setSize(sf::Vector2f(130.f, 40.f));
+    m_backButton.setGhost(true);
+    m_backButton.setColors(EditorTheme::paper(52), EditorTheme::paper(236), EditorTheme::paper(170));
     m_backButton.setCallback([this]() { if (m_onBack) m_onBack(); });
 
     // 右上角三个按钮：Save As / Save / Open
-    m_openButton = makeNavButton("Open", [this]() { openFileList(); });
-    m_saveButton = makeNavButton("Save", [this]() {
+    m_openButton = makeNavButton("OPEN", [this]() { openFileList(); });
+    m_saveButton = makeNavButton("SAVE", [this]() {
         if (!hasDoc()) return;
         if (m_mode == EditorMode::Library) {
             if (m_libDoc.cfg.modules.empty()) return;
@@ -124,61 +197,62 @@ EditorSession::EditorSession()
         if (m_currentPath.empty()) { beginSaveAs(); return; }
         saveCurrent(m_currentPath);
     });
-    m_saveAsButton = makeNavButton("Save As", [this]() {
+    m_saveAsButton = makeNavButton("SAVE AS", [this]() {
         if (hasDoc()) beginSaveAs();
     });
 
     // 模块库专属：新建定义文件 / 删除当前定义文件（仅 Library 模式绘制与响应）
-    m_newModButton = makeNavButton("New", [this]() { newModule(); });
-    m_delModButton = makeNavButton("Del", [this]() { beginDeleteModule(); });
-    m_delModButton.setColors(sf::Color(90, 40, 40, 220), sf::Color(140, 55, 55, 240),
-                             sf::Color(60, 26, 26, 255));
+    m_newModButton = makeNavButton("NEW", [this]() { newModule(); });
+    m_delModButton = makeNavButton("DEL", [this]() { beginDeleteModule(); });
+    m_delModButton.setColors(EditorTheme::danger(70), EditorTheme::danger(220),
+                             EditorTheme::danger(150));
 
     m_okButton.setText("OK");
-    m_okButton.setSize(sf::Vector2f(130.f, 44.f));
-    m_okButton.setColors(
-        sf::Color(40, 90, 60, 240),
-        sf::Color(55, 120, 80, 255),
-        sf::Color(24, 56, 38, 255));
+    m_okButton.setTextSize(14);
+    m_okButton.setSize(sf::Vector2f(116.f, 36.f));
+    m_okButton.setGhost(true);
+    m_okButton.setColors(EditorTheme::paper(70), EditorTheme::paper(240), EditorTheme::paper(170));
     m_okButton.setCallback([this]() {
         if (m_modalKind == ModalKind::ConfirmDelete) confirmDeleteModule();
         else                                         confirmSaveAs();
     });
 
-    m_cancelButton.setText("Cancel");
-    m_cancelButton.setSize(sf::Vector2f(130.f, 44.f));
-    m_cancelButton.setColors(
-        sf::Color(70, 70, 90, 240),
-        sf::Color(95, 95, 120, 255),
-        sf::Color(46, 46, 62, 255));
+    m_cancelButton.setText("CANCEL");
+    m_cancelButton.setTextSize(14);
+    m_cancelButton.setSize(sf::Vector2f(116.f, 36.f));
+    m_cancelButton.setGhost(true);
+    m_cancelButton.setColors(EditorTheme::paper(46), EditorTheme::paper(210), EditorTheme::paper(160));
     m_cancelButton.setCallback([this]() { m_modalKind = ModalKind::None; });
 
-    m_promptPanel.setFillColor(sf::Color(30, 36, 50, 245));
+    m_promptPanel.setFillColor(sf::Color(8, 9, 11, 246));
+    m_promptPanel.setOutlineThickness(1.f);
+    m_promptPanel.setOutlineColor(EditorTheme::paper(70));
 
-    m_inputBox.setSize(sf::Vector2f(420.f, 42.f));  // 实际尺寸在 layoutForWindow 覆盖
-    m_inputBox.setBorderThickness(2.f);
-    m_inputBox.setBorderColor(sf::Color(120, 140, 170, 220));
-    m_inputBox.setFillColor(sf::Color(12, 16, 24, 255));
-    m_inputBox.setTextColor(sf::Color(230, 235, 245, 255));
+    m_inputBox.setSize(sf::Vector2f(420.f, 44.f));  // 实际尺寸在 layoutForWindow 覆盖
+    m_inputBox.setBorderThickness(1.f);
+    m_inputBox.setBorderColor(EditorTheme::paper(80));
+    m_inputBox.setFillColor(EditorTheme::INPUT_FILL);
+    m_inputBox.setTextColor(EditorTheme::paper(230));
     m_inputBox.setOnConfirm([this]() {
         if (m_modalKind == ModalKind::SaveAs) confirmSaveAs();
     });
 
-    m_background.setFillColor(sf::Color(16, 20, 28, 255));  // 深蓝灰，区分设置页
 }
-
 
 void EditorSession::openFileList() {
     m_listMode = m_mode;
+    clearUndo();   // 即将重置文档/字符串池，旧快照里的 const char* 会失效
     const bool lib = (m_listMode == EditorMode::Library);
 
     // ★ 重新打开文件列表 → 清空当前工作区（预览内容、选中态、文档数据、保存目标）
     m_selectedFile = -1;
+    m_canvas.setDocument(nullptr);         // 画布不得持有即将析构/复位的文档
     m_module.clear();                      // 清掉模块编辑器（含选中模块/待执行操作）
     if (lib) {
         m_libLoaded = false;
         m_libDoc = ShipConfigIO::ShipDocument{};   // 连字符串池一起归零
         m_libPath.clear();
+        m_modulePreview.ClearGeometry();
     } else {
         m_shipLoaded = false;
         m_shipDoc = ShipConfigIO::ShipDocument{};  // 连字符串池一起归零，不留旧数据
@@ -198,18 +272,20 @@ void EditorSession::openFileList() {
         }
         TextRender row;
         row.setText(label);
-        row.setCharacterSize(24);
+        row.setCharacterSize(20);
+        row.setLetterSpacing(1.05f);
         m_fileRows.push_back(std::move(row));
     }
 
     // 列表点击区域：左栏标题下方，高 = 行数 × 行高
-    m_listArea = sf::FloatRect(sf::Vector2f(50.f, 100.f),
+    m_listArea = sf::FloatRect(sf::Vector2f(50.f, 104.f),
                                sf::Vector2f(340.f, kRowH * static_cast<float>(m_shipFiles.size())));
     m_listVisible = true;
 }
 
 void EditorSession::loadFromList(size_t idx) {
     if (idx >= m_shipFiles.size()) return;
+    clearUndo();   // 载入会重置 cfg/strings，旧快照必须丢弃
 
     if (m_listMode == EditorMode::Library) {
         const std::string path = std::string(kModuleDir) + "/" + m_shipFiles[idx];
@@ -236,8 +312,10 @@ void EditorSession::loadFromList(size_t idx) {
         m_selectedFile = static_cast<int>(idx);
         m_libPath      = path;
         m_listVisible  = false;
+        m_canvas.setDocument(nullptr);   // 模块库无舰船画布
         m_module.setMode(ModEditMode::Def);
         m_module.rebuild(m_libDoc, m_winSize);
+        rebuildPreview();                // 模块库：构建单模块预览几何
         m_statusText.setText("");
         return;
     }
@@ -253,13 +331,16 @@ void EditorSession::loadFromList(size_t idx) {
     m_selectedFile = static_cast<int>(idx);
     m_currentPath  = path;     // 保存目标 = 加载来源
     m_listVisible  = false;
-    m_zoom         = 1.f;  // 新舰船重置缩放（与游戏初始一致）
     m_armor.clearSelection();  // 新舰船清空高亮（rebuild 会保留旧选中）
 
     m_armor.rebuild(m_shipDoc, m_winSize);    // 护甲编辑器：按 cfg 重建全部行控件 + 布局
     m_module.setMode(ModEditMode::Mount);
     m_module.rebuild(m_shipDoc, m_winSize);   // 挂载编辑器：选中首个挂载
+    m_canvas.setDocument(&m_shipDoc);
+    m_canvas.setMode(m_mode == EditorMode::Mount ? EditorCanvas::Mode::Mount
+                                                 : EditorCanvas::Mode::Armor);
     rebuildPreview();                         // 新舰船 → 预览装甲
+    m_canvas.fitToDocument(m_previewArea);    // 相机落到整船
 }
 
 int EditorSession::hitTestFileList(sf::Vector2i pixel) const {
@@ -272,6 +353,13 @@ int EditorSession::hitTestFileList(sf::Vector2i pixel) const {
     return (row >= 0 && row < static_cast<int>(m_shipFiles.size())) ? row : -1;
 }
 
+bool EditorSession::inCanvasArea(sf::Vector2i pixel) const {
+    if (m_listVisible || !m_shipLoaded || m_mode == EditorMode::Library) return false;
+    if (pixel.x < static_cast<int>(kPreviewLeft)) return false;
+    if (pixel.y < static_cast<int>(kCanvasTop)) return false;   // 让开顶栏按钮
+    if (pixel.y > static_cast<int>(m_winSize.y)) return false;
+    return true;
+}
 
 void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     if (modalOpen()) {
@@ -283,6 +371,20 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
                 m_modalKind = ModalKind::None;
         return;
     }
+
+    // ── Ctrl+Z：单步撤回（在面板/画布处理之前吞掉，输入框聚焦时也能撤掉刚输入的字段）──
+    if (const auto* kp = event.getIf<sf::Event::KeyPressed>()) {
+        if (kp->code == sf::Keyboard::Key::Z &&
+            (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) ||
+             sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RControl)) &&
+            !m_listVisible && m_shipLoaded && m_mode != EditorMode::Library) {
+            undoLastChange();
+            return;
+        }
+    }
+
+    // 本次事件前是否有输入框/下拉占用：画布按压先让它们失焦/关闭，不抢同一次点击。
+    const bool uiHadInput = m_armor.isEditingText() || m_module.isEditingText();
 
     // ── 左面板编辑器（当前模式有文档时）──
     // 顺序：先按钮后输入框 → 点击按钮时已聚焦输入框先失焦提交（onBlur）。
@@ -306,11 +408,29 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
         m_delModButton.handleEvent(event, window);
     }
 
-    if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
-        if (mw->wheel == sf::Mouse::Wheel::Vertical) {
-            m_zoom *= (mw->delta > 0) ? 0.9f : 1.1f;
-            if (m_zoom < 0.04f) m_zoom = 0.04f;
-            if (m_zoom > 20.0f) m_zoom = 20.0f;
+    // ── 预览画布：缩放 / 键 / 鼠标（面板与顶栏区域不转发按压）──
+    if (!m_listVisible && m_shipLoaded && m_mode != EditorMode::Library) {
+        const int active = (m_mode == EditorMode::Armor) ? m_armor.activeLayer() : -1;
+
+        if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
+            if (mw->wheel == sf::Mouse::Wheel::Vertical) {
+                const sf::Vector2i pos(mw->position.x, mw->position.y);
+                if (inCanvasArea(pos))
+                    m_canvas.zoomAt({static_cast<float>(pos.x), static_cast<float>(pos.y)},
+                                    mw->delta, m_previewArea);
+            }
+        }
+
+        if (event.is<sf::Event::KeyPressed>() &&
+            !m_armor.isEditingText() && !m_module.isEditingText())
+            m_canvas.handleKey(event, active);
+
+        if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
+            if (!uiHadInput && inCanvasArea(sf::Vector2i(mb->position.x, mb->position.y)))
+                m_canvas.handleMouse(event, m_previewArea, active);
+        } else if (event.is<sf::Event::MouseMoved>() ||
+                   event.is<sf::Event::MouseButtonReleased>()) {
+            m_canvas.handleMouse(event, m_previewArea, active);
         }
     }
 
@@ -324,15 +444,15 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
 
     if (event.is<sf::Event::Resized>()) layoutForWindow(window);
 
-    // ★ 子编辑器变更 → 预览重建（所有路径统一在此；未加载时 rebuildPreview 空转）
-    if (m_armor.consumeNeedsPreview() || m_module.consumeNeedsPreview())
+    // ★ 子编辑器 / 画布变更 → 预览重建（所有路径统一在此；未加载时 rebuildPreview 空转）
+    if (m_armor.consumeNeedsPreview() || m_module.consumeNeedsPreview() ||
+        m_canvas.consumeNeedsPreview())
         rebuildPreview();
 }
 
 void EditorSession::update(float deltaTime) {
     (void)deltaTime;
 }
-
 
 void EditorSession::saveCurrent(const std::string& path) {
     std::string err;
@@ -384,7 +504,8 @@ void EditorSession::beginSaveAs() {
     }
     m_inputBox.setText(base);
     m_inputBox.setFocused(true);  // 打开弹窗即聚焦，可直接输入
-    m_okButton.setText("OK");     // beginDeleteModule 会把它改成 "Delete"，这里复位
+    m_okButton.setText("OK");     // beginDeleteModule 会把它改成 "DELETE"，这里复位
+    m_okButton.setColors(EditorTheme::paper(70), EditorTheme::paper(240), EditorTheme::paper(170));
     m_modalKind = ModalKind::SaveAs;
 }
 
@@ -404,7 +525,6 @@ void EditorSession::confirmSaveAs() {
     }
     m_modalKind = ModalKind::None;  // 保存完成（含失败）都关弹窗
 }
-
 
 std::vector<std::string> EditorSession::referencedModuleIds() const {
     std::vector<std::string> out;
@@ -518,7 +638,9 @@ void EditorSession::beginDeleteModule() {
         msg += "   WARNING: " + std::to_string(refs.size()) + " ship(s) still use it";
 
     m_confirmText.setText(msg);
-    m_okButton.setText("Delete");
+    m_confirmText.setColor(EditorTheme::danger(225));
+    m_okButton.setText("DELETE");
+    m_okButton.setColors(EditorTheme::danger(80), EditorTheme::danger(225), EditorTheme::danger(150));
     m_modalKind = ModalKind::ConfirmDelete;
 }
 
@@ -540,9 +662,49 @@ void EditorSession::confirmDeleteModule() {
     m_statusText.setText("Deleted " + fname);
 }
 
+// ── 单步撤回：操作前抄 cfg；Ctrl+Z 还原后重建面板/预览 ──
+// ★ 只快照 cfg，不拷贝 ShipDocument 的 strings：cfg 里的 const char* 仍指向当前
+//   文档的字符串池（deque push 不失效）；还原时也只赋 cfg，绝不整份替换文档。
+void EditorSession::pushUndo() {
+    if (!m_shipLoaded || m_mode == EditorMode::Library) return;
+    m_undo = m_shipDoc.cfg;
+}
+
+void EditorSession::undoLastChange() {
+    if (!m_shipLoaded || m_mode == EditorMode::Library) return;
+
+    // 正在编辑的字段先落盘；它若真改了，会推一份“改动前”快照，随后正好被撤掉。
+    if (m_mode == EditorMode::Armor) m_armor.commitFocused();
+    else                             m_module.commitFocused();
+    if (!m_undo) return;
+
+    m_shipDoc.cfg = *m_undo;   // cfg-only：保留 strings 池
+    m_undo.reset();
+
+    m_canvas.setDocument(&m_shipDoc);   // 重置链/选中/拖动；相机中心与缩放保留
+    rebuildActiveEditor();              // 先重建面板（会重新生成层/模块行控件）
+    rebuildPreview();                   // 再重建预览 + 每层质量标签
+    m_armor.consumeNeedsPreview();
+    m_module.consumeNeedsPreview();
+    m_canvas.consumeNeedsPreview();
+    m_statusText.setText("Undo");
+}
 
 void EditorSession::rebuildPreview() {
-    if (!m_shipLoaded || m_mode == EditorMode::Library) return;   // 模块库无舰船几何
+    if (m_mode == EditorMode::Library) {
+        m_modulePreview.ClearGeometry();
+        if (!m_libLoaded || m_libDoc.cfg.modules.empty()) return;
+        // 预览约定：本体竖直；炮塔朝右由 render 里的 BarrelRenderInfo 负责。
+        ModuleSpec g = m_libDoc.cfg.modules.front().geom;
+        g.cx = 0.f;
+        g.cy = 0.f;
+        g.rotation_deg = 0.f;
+        m_modulePreview.SetBlockWidth(ShipHardware::kBlockW_m);
+        m_modulePreview.SetSegmentLen(ShipHardware::kSegLen_m);
+        m_modulePreview.BuildModules(std::vector<ModuleSpec>{g});
+        return;
+    }
+    if (!m_shipLoaded) return;
     m_armorPreview.ClearGeometry();
     ShipHardware::BuildArmorGeometry(m_armorPreview, m_shipDoc.cfg);
 
@@ -561,12 +723,22 @@ void EditorSession::rebuildActiveEditor() {
 }
 
 void EditorSession::setKind(EditorKind k) {
+    clearUndo();
     m_kind = k;
-    m_titleText.setText(k == EditorKind::Module ? "Module Editor" : "Ship Editor");
+    m_titleText.setText(k == EditorKind::Module ? "MODULE EDITOR" : "SHIP EDITOR");
+    m_subtitleText.setText(k == EditorKind::Module
+                               ? "DEFINITION  /  LIVE PREVIEW"
+                               : "CONFIGURATION  /  LIVE PREVIEW");
     // 种类决定唯一模式：舰船 = 护甲（可切挂载）；模块 = 模块库（无页签）
     m_mode = (k == EditorKind::Module) ? EditorMode::Library : EditorMode::Armor;
     m_statusText.setText("");
     m_module.clear();
+    if (k == EditorKind::Module) {
+        m_canvas.setDocument(nullptr);
+        m_modulePreview.ClearGeometry();
+    }
+    m_canvas.setMode(k == EditorKind::Module ? EditorCanvas::Mode::Mount
+                                             : EditorCanvas::Mode::Armor);
     rebuildActiveEditor();
 }
 
@@ -575,41 +747,46 @@ void EditorSession::switchMode(EditorMode mode) {
     if (m_kind != EditorKind::Ship || mode == EditorMode::Library) return;
     m_mode = mode;
     m_statusText.setText("");
-    m_module.clear();            // 换文档 → 清掉绑定旧文档的行控件
+    // 切走的那一页要销毁行控件：否则隐藏的输入框仍 isFocused，画布按键/按压会被永久门控。
+    // 销毁前先失焦提交，避免正在编辑的字段被直接丢弃。
+    if (mode == EditorMode::Mount) { m_armor.commitFocused(); m_armor.clear(); }
+    else                           { m_module.commitFocused(); m_module.clear(); }
+    m_canvas.setMode(mode == EditorMode::Mount ? EditorCanvas::Mode::Mount
+                                               : EditorCanvas::Mode::Armor);
     rebuildActiveEditor();
     if (m_shipLoaded && mode != EditorMode::Library) rebuildPreview();
 }
 
-
 void EditorSession::render(sf::RenderWindow& window) {
-    sf::Vector2u vs = window.getSize();
-    window.setView(sf::View(sf::FloatRect({0.f, 0.f},
-                                          {static_cast<float>(vs.x), static_cast<float>(vs.y)})));
-    window.draw(m_background);
+    const sf::Vector2u vs = window.getSize();
+    const float w = static_cast<float>(vs.x);
+    const float h = static_cast<float>(vs.y);
+    const sf::View screenView(sf::FloatRect({0.f, 0.f}, {w, h}));
+    window.setView(screenView);
+
+    EditorTheme::drawBackdrop(window);
+
+    // 左栏底 + 预览区底（发丝线分隔，不用彩色块）
+    const float leftH = std::max(40.f, h - 198.f);
+    EditorTheme::drawPanel(window, sf::FloatRect({28.f, 94.f}, {402.f, leftH}),
+                           EditorTheme::PANEL_FILL, 24);
+    sf::RectangleShape pbg(m_previewArea.size);
+    pbg.setPosition(m_previewArea.position);
+    pbg.setFillColor(EditorTheme::PREVIEW_FILL);
+    window.draw(pbg);
+
+    // 标题区：主页式大标题 + 字距小标 + 发丝线
     m_titleText.draw(window);
+    m_subtitleText.draw(window);
+    UiTheme::drawHLine(window, kPanelX, kPreviewLeft - 20.f, 90.f,
+                       EditorTheme::paper(40), 1.f);
 
+    // ── 预览内容 ──
+    float previewPxPerM = 0.f;
     if (m_shipLoaded && m_mode != EditorMode::Library) {
-        sf::Vector2u win = window.getSize();
-        float w = static_cast<float>(win.x);
-        float h = static_cast<float>(win.y);
-
-        sf::RectangleShape pbg(m_previewArea.size);
-        pbg.setPosition(m_previewArea.position);
-        pbg.setFillColor(sf::Color(38, 42, 56, 255));
-        window.draw(pbg);
-
-        // 预览视图：中心 (0,0)=舰船本地原点，尺寸 = 区域 × 缩放（与游戏 view 语义一致）
-        sf::View pv(sf::FloatRect(sf::Vector2f(-m_previewArea.size.x * 0.5f * m_zoom,
-                                               -m_previewArea.size.y * 0.5f * m_zoom),
-                                  sf::Vector2f(m_previewArea.size.x * m_zoom,
-                                               m_previewArea.size.y * m_zoom)));
-        pv.setViewport(sf::FloatRect(sf::Vector2f(m_previewArea.position.x / w,
-                                                  m_previewArea.position.y / h),
-                                     sf::Vector2f(m_previewArea.size.x / w,
-                                                  m_previewArea.size.y / h)));
-        window.setView(pv);
-        // 模块模式: 预览只高亮当前编辑模块(黄绿提亮,复用模块填充/甲带换色)。
-        // 装甲模式: 预览高亮多选层。两种模式互斥,模块板不走层高亮(layerId 不可靠)。
+        // 预览视图：相机中心/缩放由画布维护（轮缩放绕光标、MMB 平移、载入时 fit）
+        window.setView(m_canvas.makeView(m_previewArea, vs));
+        // 模块模式: 预览只高亮当前编辑模块; 装甲模式: 高亮多选层。
         // ★ 储罐组占展开后的一整段 moduleId ⇒ 按展开区间整排一起亮（非罐组恒 1 个）。
         std::vector<int> selMods, emptyLayers;
         if (m_mode == EditorMode::Mount && m_module.selectedModule() >= 0) {
@@ -621,36 +798,162 @@ void EditorSession::render(sf::RenderWindow& window) {
         const std::vector<int>& selLayers =
             (m_mode == EditorMode::Armor) ? m_armor.selectedLayers() : emptyLayers;
         ShipRenderer::draw(window, m_armorPreview, selLayers, selMods);
-        window.setView(sf::View(sf::FloatRect({0.f, 0.f},
-                                              {static_cast<float>(vs.x), static_cast<float>(vs.y)})));
+        // 画布叠加：网格、端点手柄、选中甲片、正在画的链 / 模块轮廓与吸附指示
+        m_canvas.setSelectedModule(m_mode == EditorMode::Mount ? m_module.selectedModule() : -1);
+        m_canvas.renderOverlay(window, m_previewArea, m_armor.activeLayer());
+        window.setView(screenView);
+        previewPxPerM = m_canvas.pxPerMeter();
 
-        sf::RectangleShape border(m_previewArea.size);
-        border.setPosition(m_previewArea.position);
-        border.setFillColor(sf::Color::Transparent);
-        border.setOutlineColor(sf::Color(90, 110, 140, 200));
-        border.setOutlineThickness(2.f);
-        window.draw(border);
+        m_previewTag.setText("LIVE PREVIEW");
+        const std::string name = (m_shipDoc.cfg.name && *m_shipDoc.cfg.name)
+                                     ? std::string(m_shipDoc.cfg.name)
+                                     : fileStem(m_currentPath);
+        m_previewInfo.setText(name.empty() ? std::string("SHIP") : name);
+    } else if (m_mode == EditorMode::Library) {
+        m_previewTag.setText("MODULE PREVIEW");
+        if (m_libLoaded && !m_libDoc.cfg.modules.empty() &&
+            !m_modulePreview.GetPlates().empty()) {
+            const ShipModule& sm = m_libDoc.cfg.modules.front();
+            // 预览本体竖直（rotation = 0），所以炮口 = +x；挂架点/centered 走 ShipHardware 同一实现。
+            ShipModule preview = sm;
+            preview.geom.cx = 0.f;
+            preview.geom.cy = 0.f;
+            preview.geom.rotation_deg = 0.f;
+            BarrelRenderInfo barrel;
+            std::vector<BarrelRenderInfo> barrels;
+            const bool hasBarrel =
+                ShipHardware::BuildPreviewBarrel(preview, m_modulePreview, 0, barrel);
+            if (hasBarrel) barrels.push_back(barrel);
+
+            // 预览包围盒 = 本体 + 附带结构（不含炮管）；信息栏尺寸只显示本体。
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
+            for (const auto& p : m_modulePreview.GetPlates()) {
+                x0 = std::min({x0, p.localA.x, p.localB.x});
+                y0 = std::min({y0, p.localA.y, p.localB.y});
+                x1 = std::max({x1, p.localA.x, p.localB.x});
+                y1 = std::max({y1, p.localA.y, p.localB.y});
+                if (!p.attachment) {
+                    bx0 = std::min({bx0, p.localA.x, p.localB.x});
+                    by0 = std::min({by0, p.localA.y, p.localB.y});
+                    bx1 = std::max({bx1, p.localA.x, p.localB.x});
+                    by1 = std::max({by1, p.localA.y, p.localB.y});
+                }
+            }
+            const float bodyW = (bx1 > bx0) ? (bx1 - bx0) : 0.f;
+            const float bodyH = (by1 > by0) ? (by1 - by0) : 0.f;
+            sf::FloatRect wb({x0, y0}, {std::max(x1 - x0, 1e-3f), std::max(y1 - y0, 1e-3f)});
+            if (hasBarrel) {
+                const float halfLen = barrel.length_m * 0.5f;
+                const float bx0 = barrel.root.x - (barrel.centered ? halfLen : 0.f);
+                const float bx1 = barrel.root.x + (barrel.centered ? halfLen : barrel.length_m);
+                if (bx0 < wb.position.x) {
+                    wb.size.x += wb.position.x - bx0;
+                    wb.position.x = bx0;
+                }
+                wb.size.x = std::max(wb.size.x, bx1 - wb.position.x);
+                wb.position.y = std::min(wb.position.y, barrel.root.y - barrel.halfWidth_m);
+                wb.size.y = std::max(wb.size.y,
+                                     (barrel.root.y + barrel.halfWidth_m) - wb.position.y);
+            }
+
+            const float pad = 1.55f;
+            const float bw = std::max(wb.size.x, 1e-3f);
+            const float bh = std::max(wb.size.y, 1e-3f);
+            previewPxPerM = std::min(m_previewArea.size.x / (bw * pad),
+                                     m_previewArea.size.y / (bh * pad));
+            const sf::View pv = fitViewToBounds(wb, m_previewArea, vs, pad);
+            window.setView(pv);
+
+            // 世界网格（1/2/5 阶梯）在模块视图里画出比例感
+            const float step = EditorTheme::niceMeters(previewPxPerM, 64.f);
+            const sf::Vector2f vc = pv.getCenter();
+            const sf::Vector2f vhs = pv.getSize() * 0.5f;
+            const float gx0 = vc.x - vhs.x, gx1 = vc.x + vhs.x;
+            const float gy0 = vc.y - vhs.y, gy1 = vc.y + vhs.y;
+            sf::VertexArray grid(sf::PrimitiveType::Lines);
+            int guard = 0;
+            for (float x = std::ceil(gx0 / step) * step; x <= gx1 && guard < 200; x += step) {
+                const bool axis = std::abs(x) < step * 0.01f;
+                const sf::Color c = EditorTheme::paper(axis ? 34 : 8);
+                grid.append(sf::Vertex{{x, gy0}, c});
+                grid.append(sf::Vertex{{x, gy1}, c});
+                ++guard;
+            }
+            guard = 0;
+            for (float y = std::ceil(gy0 / step) * step; y <= gy1 && guard < 200; y += step) {
+                const bool axis = std::abs(y) < step * 0.01f;
+                const sf::Color c = EditorTheme::paper(axis ? 34 : 8);
+                grid.append(sf::Vertex{{gx0, y}, c});
+                grid.append(sf::Vertex{{gx1, y}, c});
+                ++guard;
+            }
+            window.draw(grid);
+
+            ShipRenderer::draw(window, m_modulePreview, {}, {}, barrels);
+            window.setView(screenView);
+
+            // 名称 / 角色 / 本体尺寸（炮管不计入尺寸）
+            const std::string role = enumOptionName(
+                ModField::Role, enumCurrentIndex(sm, ModField::Role, -1));
+            char dims[64];
+            std::snprintf(dims, sizeof(dims), "%.1f x %.1f m", bodyW, bodyH);
+            m_previewInfo.setText(std::string(sm.geom.name ? sm.geom.name : "(unnamed)") +
+                                  "  /  " + role + "  /  " + dims);
+        } else {
+            m_previewInfo.setText("NO DEFINITION OPEN");
+            m_libHintText.setCentered({m_previewArea.position.x + m_previewArea.size.x * 0.5f,
+                                       m_previewArea.position.y + m_previewArea.size.y * 0.5f});
+            m_libHintText.draw(window);
+        }
     }
 
-    if (m_listVisible) {
-        sf::RectangleShape lbg(m_listArea.size);
-        lbg.setPosition(m_listArea.position);
-        lbg.setFillColor(sf::Color(30, 34, 46, 230));
-        window.draw(lbg);
+    // 预览标签 / 对象信息 / 比例尺
+    if (m_mode == EditorMode::Library ||
+        (m_shipLoaded && m_mode != EditorMode::Library)) {
+        m_previewTag.setPosition({m_previewArea.position.x + 22.f, 78.f});
+        m_previewInfo.setPosition({m_previewArea.position.x + 22.f, 98.f});
+        m_previewTag.draw(window);
+        m_previewInfo.draw(window);
 
+        if (previewPxPerM > 0.f) {
+            const float meters = EditorTheme::niceMeters(previewPxPerM, 120.f);
+            const float len = meters * previewPxPerM;
+            const float bx = m_previewArea.position.x + 22.f;
+            const float by = h - 38.f;
+            EditorTheme::drawScaleBar(window, bx, by, len);
+            m_scaleText.setText(EditorTheme::metersLabel(meters));
+            m_scaleText.setLeftCentered({bx + len + 8.f, by});
+            m_scaleText.draw(window);
+        }
+    }
+
+    // 预览区左缘分隔线
+    UiTheme::drawVLine(window, m_previewArea.position.x, 0.f, h,
+                       EditorTheme::paper(34), 1.f);
+
+    if (m_listVisible) {
         if (m_shipFiles.empty()) {
             m_hintText.setPosition(sf::Vector2f(m_listArea.position.x + 12.f,
                                                 m_listArea.position.y + 8.f));
             m_hintText.draw(window);
         } else {
             for (size_t i = 0; i < m_fileRows.size(); ++i) {
+                const float ry = m_listArea.position.y + 8.f + kRowH * static_cast<float>(i);
+                if (static_cast<int>(i) == m_selectedFile) {
+                    sf::RectangleShape hl({m_listArea.size.x, kRowH});
+                    hl.setPosition({m_listArea.position.x + 2.f, ry - 4.f});
+                    hl.setFillColor(EditorTheme::select(16));
+                    window.draw(hl);
+                    UiTheme::drawVLine(window, m_listArea.position.x + 6.f,
+                                       ry - 1.f, ry + kRowH - 7.f,
+                                       EditorTheme::select(230), 2.f);
+                }
                 auto& t = m_fileRows[i];
                 t.setColor(static_cast<int>(i) == m_selectedFile
-                               ? sf::Color(255, 200, 80, 255)
-                               : sf::Color(200, 210, 230, 255));
-                t.setPosition(sf::Vector2f(m_listArea.position.x + 12.f,
-                                           m_listArea.position.y + 8.f
-                                               + kRowH * static_cast<float>(i)));
+                               ? EditorTheme::select(250)
+                               : EditorTheme::paper(150));
+                t.setPosition(sf::Vector2f(m_listArea.position.x + 12.f, ry));
                 t.draw(window);
             }
         }
@@ -658,8 +961,18 @@ void EditorSession::render(sf::RenderWindow& window) {
 
     if (!m_listVisible) {
         if (m_kind == EditorKind::Ship) {
+            const bool armor = (m_mode == EditorMode::Armor);
+            m_modeArmorBtn.setTextColors(armor ? EditorTheme::select(240) : EditorTheme::paper(150),
+                                         Palette::DARK_BASE);
+            m_modeMountBtn.setTextColors(armor ? EditorTheme::paper(150) : EditorTheme::select(240),
+                                         Palette::DARK_BASE);
             m_modeArmorBtn.render(window);
             m_modeMountBtn.render(window);
+            const Button& act = armor ? m_modeArmorBtn : m_modeMountBtn;
+            const sf::Vector2f bp = act.getPosition();
+            const sf::Vector2f bs = act.getSize();
+            UiTheme::drawHLine(window, bp.x, bp.x + bs.x, bp.y + bs.y + 2.f,
+                               EditorTheme::select(230), 2.f);
         }
         float sy = 0.f;   // 状态行 y：当前子编辑器内容底部（不越过 Back）
         if (m_mode == EditorMode::Armor) {
@@ -671,12 +984,6 @@ void EditorSession::render(sf::RenderWindow& window) {
         }
         m_statusText.setPosition({kPanelX + 4.f, sy});
         m_statusText.draw(window);
-
-        if (m_mode == EditorMode::Library) {
-            m_libHintText.setPosition({m_previewArea.position.x + 24.f,
-                                       m_previewArea.position.y + 24.f});
-            m_libHintText.draw(window);
-        }
     }
 
     m_openButton.render(window);
@@ -700,6 +1007,7 @@ void EditorSession::render(sf::RenderWindow& window) {
         m_cancelButton.render(window);
     }
 
+    UiTheme::drawCornerMarksIn(window, {w, h}, 28.f, 22.f, EditorTheme::paper(36), 1.f);
     m_mouseCrosshair.drawAt(window, 1.f);  // 最后画，置顶
 }
 
@@ -709,17 +1017,17 @@ void EditorSession::layoutForWindow(const sf::RenderWindow& window) {
     float w = static_cast<float>(sz.x);
     float h = static_cast<float>(sz.y);
     m_winSize = sf::Vector2f(w, h);
-    m_background.setSize(sf::Vector2f(w, h));
 
-    m_titleText.setPosition(sf::Vector2f(50.f, 24.f));
+    m_titleText.setPosition(sf::Vector2f(50.f, 14.f));
+    m_subtitleText.setPosition(sf::Vector2f(52.f, 64.f));
 
-    m_openButton.setPosition(sf::Vector2f(w - 210.f, 24.f));
-    m_saveButton.setPosition(sf::Vector2f(w - 380.f, 24.f));
-    m_saveAsButton.setPosition(sf::Vector2f(w - 550.f, 24.f));
-    m_newModButton.setPosition(sf::Vector2f(w - 720.f, 24.f));
-    m_delModButton.setPosition(sf::Vector2f(w - 890.f, 24.f));
+    m_openButton.setPosition(sf::Vector2f(w - 210.f, 20.f));
+    m_saveButton.setPosition(sf::Vector2f(w - 380.f, 20.f));
+    m_saveAsButton.setPosition(sf::Vector2f(w - 550.f, 20.f));
+    m_newModButton.setPosition(sf::Vector2f(w - 720.f, 20.f));
+    m_delModButton.setPosition(sf::Vector2f(w - 890.f, 20.f));
 
-    m_backButton.setPosition(sf::Vector2f(50.f, h - 80.f));
+    m_backButton.setPosition(sf::Vector2f(50.f, h - 70.f));
 
     // 右侧预览区：从 kPreviewLeft 到窗口右缘
     m_previewArea = sf::FloatRect(sf::Vector2f(kPreviewLeft, 0.f),
@@ -729,18 +1037,18 @@ void EditorSession::layoutForWindow(const sf::RenderWindow& window) {
     m_modeMountBtn.setPosition({kPanelX + 126.f, kModeTop});
 
     const bool  wide = (m_modalKind == ModalKind::ConfirmDelete);
-    const float pw = wide ? 660.f : 460.f, ph = 210.f;
+    const float pw = wide ? 680.f : 480.f, ph = 230.f;
     const float px = (w - pw) * 0.5f, py = (h - ph) * 0.5f;
     m_promptPanel.setSize(sf::Vector2f(pw, ph));
     m_promptPanel.setPosition(sf::Vector2f(px, py));
-    m_promptLabel.setPosition(sf::Vector2f(px + 20.f, py + 22.f));
+    m_promptLabel.setPosition(sf::Vector2f(px + 20.f, py + 20.f));
     // 输入框：水平居中于弹窗，垂直在原框区中线（size/center 中心定位）
-    const float boxW = pw - 40.f, boxH = 42.f;
+    const float boxW = pw - 40.f, boxH = 44.f;
     m_inputBox.setSize(sf::Vector2f(boxW, boxH));
-    m_inputBox.setCenter(sf::Vector2f(px + pw * 0.5f, py + 68.f + boxH * 0.5f));
-    m_confirmText.setPosition(sf::Vector2f(px + 20.f, py + 76.f));
-    m_okButton.setPosition(sf::Vector2f(px + 20.f, py + ph - 66.f));
-    m_cancelButton.setPosition(sf::Vector2f(px + pw - 150.f, py + ph - 66.f));
+    m_inputBox.setCenter(sf::Vector2f(px + pw * 0.5f, py + 70.f + boxH * 0.5f));
+    m_confirmText.setPosition(sf::Vector2f(px + 20.f, py + 78.f));
+    m_okButton.setPosition(sf::Vector2f(px + 20.f, py + ph - 60.f));
+    m_cancelButton.setPosition(sf::Vector2f(px + pw - 136.f, py + ph - 60.f));
 
     m_armor.layout(sf::Vector2f(w, h));
     m_module.layout(sf::Vector2f(w, h));

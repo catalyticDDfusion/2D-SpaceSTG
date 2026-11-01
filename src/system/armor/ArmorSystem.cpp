@@ -1,4 +1,5 @@
 #include "ArmorSystem.h"
+#include "../../shipyard/ModuleGeometry.h"  // ModuleLocalPolygon（编辑器共用）
 #include "core/Constants.h"   // Const::PI
 #include "ArmorCollision.h"  // LineSegmentIntersect
 #include <cmath>
@@ -52,45 +53,40 @@ void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     m_aabbDirty = true;   // 几何变了 → AABB 缓存失效
 }
 
-void ArmorSystem::BuildHull(int layerId, const std::vector<HullSection>& sections) {
-    auto sample = [](float y, float y0, float y1, float w0, float w1) -> float {
-        if (y1 <= y0) return w0;
-        float t = (y - y0) / (y1 - y0);
-        return w0 + t * (w1 - w0);
-    };
-
-    // ★ 零高段（yStart==yEnd）= 横向截面（cap）：平头/平尾/水平切面的唯一表达。
-    //   它不走侧腿逻辑（零高段的侧腿会塌成零向量），而是直接生成一条水平甲片：
-    //   跨度 ±max(wStart,wEnd)/2（max 消掉 start/end 顺序歧义），按装配注入的段长细分
-    //   （与侧板同粒度）。全宽 ≤0（退化）→ 跳过。
-    auto addCap = [&](const HullSection& s) {
-        float fullW = std::max(s.wStart, s.wEnd);
-        if (fullW <= 0.f) return;
-        const int segs = std::max(1, static_cast<int>(std::ceil(fullW / m_segmentLen)));
-        float hw = fullW * 0.5f;
-        for (int i = 0; i < segs; ++i) {
-            float x0 = -hw + fullW * i / segs;
-            float x1 = -hw + fullW * (i + 1) / segs;
-            AddHullPlate(layerId, {x0, s.yStart}, {x1, s.yStart});   // 横向甲片：左→右铺满边界宽度
+void ArmorSystem::BuildPlates(int layerId, const std::vector<HullPlateDef>& plates,
+                              const std::vector<std::vector<sf::Vector2f>>* clipPolys) {
+    // 一条存储甲片 → 若干等长运行期甲片（块数 = ceil(len / m_blockWidth)，与存储粒度解耦）。
+    auto addSplit = [&](sf::Vector2f a, sf::Vector2f b) {
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len <= 1e-6f) return;
+        const int segs = std::max(1, static_cast<int>(std::ceil(len / m_segmentLen)));
+        sf::Vector2f prev = a;
+        for (int i = 1; i <= segs; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(segs);
+            const sf::Vector2f p{a.x + dx * t, a.y + dy * t};
+            AddHullPlate(layerId, prev, p);
+            prev = p;
         }
     };
 
-    for (const auto& s : sections) {
-        if (s.yEnd <= s.yStart) { addCap(s); continue; }
+    // 模块占地内的部分整体剔除：只对可见段切分/建甲片。
+    auto addVisible = [&](sf::Vector2f a, sf::Vector2f b) {
+        if (!clipPolys || clipPolys->empty()) { addSplit(a, b); return; }
+        const auto vis = VisibleSegmentIntervals(a, b, *clipPolys, kModuleClipMargin_m);
+        const sf::Vector2f d = b - a;
+        for (const auto& [t0, t1] : vis)
+            addSplit(a + d * t0, a + d * t1);
+    };
 
-        // ★ 段数不配置：按段长向上取整推导（segments ≈ ceil(段纵向跨度 / 段长)，
-        //   段长统一 1m → 每片甲板固定长度，块数与尺寸无关）。
-        const int segs = std::max(1, static_cast<int>(std::ceil((s.yEnd - s.yStart) / m_segmentLen)));
-        for (int i = 0; i < segs; ++i) {
-            float y0 = s.yStart + (s.yEnd - s.yStart) * i / segs;
-            float y1 = s.yStart + (s.yEnd - s.yStart) * (i + 1) / segs;
-            float w0 = sample(y0, s.yStart, s.yEnd, s.wStart, s.wEnd);
-            float w1 = sample(y1, s.yStart, s.yEnd, s.wStart, s.wEnd);
-            float hw0 = w0 * 0.5f, hw1 = w1 * 0.5f;
-
-            AddHullPlate(layerId, {-hw0, y0}, {-hw1, y1});
-            AddHullPlate(layerId, { hw1, y1}, { hw0, y0});
-        }
+    for (const auto& p : plates) {
+        addVisible(p.a, p.b);
+        if (!p.mirror) continue;
+        // 中线竖片镜像无意义；跨中线片镜像会自重叠 —— 两者都跳过（编辑器不产生）。
+        const float ax = p.a.x, bx = p.b.x;
+        if ((ax == 0.f && bx == 0.f) || ax * bx < 0.f) continue;
+        // 端点反序：镜像片的 A→B 法向 = 原片法向关于 x=0 的反射，坑/崩落面朝向一致。
+        addVisible({-p.b.x, p.b.y}, {-p.a.x, p.a.y});
     }
 }
 
@@ -101,94 +97,48 @@ int ArmorSystem::AddModule(const char* name, sf::Color color, bool canCookoff,
 }
 
 void ArmorSystem::AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
-                                  const Material* mat, float thickness) {
+                                  const Material* mat, float thickness, bool attachment) {
     ArmorPlate p{a, b};
-    p.layerId  = (m_layers.empty() ? -1 : static_cast<int>(m_layers.size()) - 1);
-    p.moduleId = moduleId;
+    p.layerId    = (m_layers.empty() ? -1 : static_cast<int>(m_layers.size()) - 1);
+    p.moduleId   = moduleId;
+    p.attachment = attachment;
     InitPlate(p, mat, thickness);
     m_plates.push_back(p);
     m_aabbDirty = true;   // 几何变了 → AABB 缓存失效
 }
 
 void ArmorSystem::AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
-                                   const Material* mat, float thickness) {
+                                   const Material* mat, float thickness, bool attachment) {
     if (verts.size() < 2) return;
     for (size_t i = 0; i < verts.size(); ++i) {
         size_t j = (i + 1) % verts.size();
-        AddModulePlate(moduleId, verts[i], verts[j], mat, thickness);
+        AddModulePlate(moduleId, verts[i], verts[j], mat, thickness, attachment);
     }
 }
 
 void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
     for (const auto& m : specs) {
         int id = AddModule(m.name, m.color, false, m.type);
-        float cx = m.cx, cy = m.cy, hw = m.hw, hh = m.hh;
-        float rotRad = m.rotation_deg * Const::PI / 180.f;
-        float cosR = std::cos(rotRad), sinR = std::sin(rotRad);
+        const float cx = m.cx, cy = m.cy;   // 底部中心/锚点
+        const float rotRad = m.rotation_deg * Const::PI / 180.f;
+        const float cosR = std::cos(rotRad), sinR = std::sin(rotRad);
 
-        // ★ 刚体旋转(绕模块自身中心 cx,cy):
-        //   对每个角点应用 偏移 = Rot(rotation_deg) · (localPivot − center)，再加回 center。
-        auto place = [&](std::vector<sf::Vector2f> verts) {
-            for (auto& v : verts) {
-                float dx = v.x - cx, dy = v.y - cy;
-                v.x = cx + dx * cosR - dy * sinR;
-                v.y = cy + dx * sinR + dy * cosR;
-            }
-            AddModulePlates(id, verts, m.material, m.thickness);
+        // 锚点坐标系（底部中心为原点）→ 舰船本地坐标：绕锚点旋转后平移。
+        auto toShip = [&](sf::Vector2f v) {
+            const float dx = v.x, dy = v.y;
+            return sf::Vector2f{cx + dx * cosR - dy * sinR,
+                                cy + dx * sinR + dy * cosR};
         };
+        std::vector<sf::Vector2f> verts = ModuleLocalPolygon(m);
+        for (auto& v : verts) v = toShip(v);
+        AddModulePlates(id, verts, m.material, m.thickness);
 
-        if (m.shape == ModuleShape::Rect) {
-            place({
-                {cx - hw, cy - hh}, {cx + hw, cy - hh},
-                {cx + hw, cy + hh}, {cx - hw, cy + hh}
-            });
-        } else if (m.shape == ModuleShape::Oct) {
-            // 八边形(细分 8 片):
-            //   方形 (hw≈hh) → 正八边形(球), θ = 22.5°+45°k, 4 边水平/竖直。
-            //   长条 (hw≠hh) → 平头药丸: 两头各半个八边形盖子(平端朝外) + 中间矩形,
-            //     盖子半径 r 只由短边(宽度)决定, 与长度无关; 长度只拉长中段。
-            std::vector<sf::Vector2f> verts;
-            const float H   = std::max(hw, hh);
-            const float r   = std::min(hw, hh);
-            // 半个正八边形的比例 (平端朝外): 端面半宽 = r·E, 切角高 = r·(1−E)。
-            // E = tan(22.5°) = √2−1 ≈ 0.4142 (正八边形水平边相对外接半径的占比)。
-            const float E   = 0.41421356f;
-            if (std::abs(hw - hh) < 1e-4f) {
-                verts.reserve(8);
-                for (int k = 0; k < 8; ++k) {
-                    float th = (22.5f + 45.f * k) * Const::PI / 180.f;
-                    verts.emplace_back(hw * std::cos(th), hh * std::sin(th));
-                }
-            } else {
-                // 竖直平头药丸: 底盖(−H) → 右侧 → 顶盖(+H) → 左侧; 水平时转置。
-                const std::vector<sf::Vector2f> body = {
-                    {-r,         -H + r},
-                    {-r,         -H + r * (1.f - E)},
-                    {-r * E,     -H},
-                    { r * E,     -H},
-                    { r,         -H + r * (1.f - E)},
-                    { r,         -H + r},
-                    { r,          H - r},
-                    { r,          H - r * (1.f - E)},
-                    { r * E,      H},
-                    {-r * E,      H},
-                    {-r,          H - r * (1.f - E)},
-                    {-r,          H - r},
-                };
-                verts.reserve(body.size());
-                for (const auto& v : body)
-                    verts.emplace_back(hw > hh ? sf::Vector2f(v.y, v.x) : v);
-            }
-            // Oct 顶点绕原点(0,0)生成(未含安装偏移); 补平移 cx,cy 与 Rect/Trap 统一
-            // (place 的 bound = 绕 center 旋转"已含偏移"的顶点, 否则减 center 会抵消掉平移)。
-            for (auto& v : verts) { v.x += cx; v.y += cy; }
-            place(std::move(verts));
-        } else {
-            float bhw = (m.bottomHW > 0) ? m.bottomHW : hw;
-            place({
-                {cx - hw,  cy - hh}, {cx + hw,  cy - hh},
-                {cx + bhw, cy + hh}, {cx - bhw, cy + hh}
-            });
+        // 附带结构：与本体同向、同锚点；独立材质/厚度，但仍属于同一模块 id。
+        // 角色门控在模块编辑器行/定义数据层（只有炮塔/倾斜发射器提供该字段）。
+        std::vector<sf::Vector2f> att = ModuleAttachmentLocalPolygon(m);
+        if (!att.empty()) {
+            for (auto& v : att) v = toShip(v);
+            AddModulePlates(id, att, m.attachment.material, m.attachment.thickness_m, true);
         }
     }
 }
@@ -249,7 +199,8 @@ sf::Vector2f ArmorSystem::GetModuleWorldCenter(int moduleId) const {
     sf::Vector2f sum(0.f, 0.f);
     int count = 0;
     for (const auto& p : m_plates) {
-        if (p.moduleId == moduleId) {
+        // 附带结构不参与“模块中心”：炮塔/CIWS 的挂架点仍是本体中心。
+        if (p.moduleId == moduleId && !p.attachment) {
             sum += (p.localA + p.localB) * 0.5f;
             count++;
         }

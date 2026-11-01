@@ -17,7 +17,10 @@
 
 // ── 模块编辑器字段：cfg 里的每个可编辑量 ──
 enum class ModField : uint8_t {
-    Name, Role, Shape, Cx, Cy, Rotation, Hw, Hh, BottomHW, Material, Thickness, Color, Type, CanCookoff,
+    Name, Role, Shape, Cx, Cy, Rotation, Mirror, Hw, Hh, BottomHW, Material, Thickness, Color, Type, CanCookoff,
+    // 炮塔/倾斜发射器附带的矩形弹药库/旋转结构（独立材质/厚度）
+    StructureEnabled, StructureWidth, StructureLength, StructureOffset,
+    StructureMaterial, StructureThickness,
     MountDef,
     GunCooldown,
     GunRotSpeed, GunBarrelLength, GunBarrelRadius, GunFiringArcStart, GunFiringArcEnd,

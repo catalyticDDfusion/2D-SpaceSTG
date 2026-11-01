@@ -198,14 +198,14 @@ void Button::render(sf::RenderWindow& window) {
                                                                  : sf::Color::Transparent));
         background.setOutlineThickness(1.f);
         background.setOutlineColor(active ? colorHover : colorIdle);
-        label.setColor(active ? WidgetLayout::BUTTON_TEXT_ACTIVE : WidgetLayout::BUTTON_TEXT);
+        label.setColor(active ? m_textActive : m_textIdle);
     }
     window.draw(background);
     label.draw(window);
 }
 
 namespace {
-constexpr float kDropItemH = 20.f;
+constexpr float kDropItemH = 22.f;
 }
 
 void Dropdown::setPosition(const sf::Vector2f& pos) {
@@ -235,7 +235,7 @@ void Dropdown::setIndex(int i) {
 void Dropdown::refreshLabel() {
     const std::string cur = (m_index >= 0 && m_index < static_cast<int>(m_opts.size()))
                           ? m_opts[m_index] : std::string();
-    m_label.setText(cur + "  v");
+    m_label.setText(cur);
     m_label.setLeftCentered({m_pos.x + 6.f, m_pos.y + m_size.y * 0.5f});
 }
 
@@ -287,7 +287,12 @@ bool Dropdown::handleEvent(const sf::Event& event, const sf::RenderWindow& windo
 }
 
 void Dropdown::render(sf::RenderWindow& window) {
-    m_bg.setFillColor(m_open ? sf::Color(60, 72, 94, 230) : sf::Color(28, 34, 46, 200));
+    // 单色纸白 + 近黑底，与主菜单/编辑器主题一致
+    m_bg.setFillColor(m_open ? sf::Color(255, 255, 255, 16)
+                             : sf::Color(255, 255, 255, 6));
+    m_bg.setOutlineThickness(1.f);
+    m_bg.setOutlineColor(sf::Color(255, 255, 255, m_open ? 100 : 46));
+    m_label.setColor(sf::Color(237, 239, 242, 230));
     window.draw(m_bg);
     m_label.draw(window);
 }
@@ -298,19 +303,24 @@ void Dropdown::renderMenu(sf::RenderWindow& window) {
 
     sf::RectangleShape bg({m.size.x, m.size.y});
     bg.setPosition(m.position);
-    bg.setFillColor(sf::Color(18, 22, 32, 245));
+    bg.setFillColor(sf::Color(8, 9, 11, 245));
+    bg.setOutlineThickness(1.f);
+    bg.setOutlineColor(sf::Color(255, 255, 255, 70));
     window.draw(bg);
 
     for (int i = 0; i < static_cast<int>(m_opts.size()); ++i) {
         const float iy = m.position.y + static_cast<float>(i) * kDropItemH;
         sf::RectangleShape row({m.size.x, kDropItemH});
         row.setPosition({m.position.x, iy});
-        if (i == m_hover)      row.setFillColor(sf::Color(70, 92, 124, 235));
-        else if (i == m_index) row.setFillColor(sf::Color(44, 54, 70, 210));
+        if (i == m_hover)      row.setFillColor(sf::Color(255, 255, 255, 30));
+        else if (i == m_index) row.setFillColor(sf::Color(255, 255, 255, 12));
         else                   row.setFillColor(sf::Color::Transparent);
         window.draw(row);
 
         m_itemLabel.setText(m_opts[i]);
+        m_itemLabel.setColor(i == m_hover ? sf::Color(237, 239, 242, 255)
+                                : i == m_index ? sf::Color(237, 239, 242, 230)
+                                               : sf::Color(237, 239, 242, 168));
         m_itemLabel.setLeftCentered({m.position.x + 6.f, iy + kDropItemH * 0.5f});
         m_itemLabel.draw(window);
     }

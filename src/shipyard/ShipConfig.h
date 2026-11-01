@@ -1,7 +1,7 @@
 #pragma once
 #include "../contract/Material.h"      // Material, Materials
 #include "core/Constants.h"                 // Const::PI
-#include "../contract/ArmorPlate.h"    // ModuleSpec, HullSection, ModuleShape, ModuleType
+#include "../contract/ArmorPlate.h"    // ModuleSpec, HullPlateDef, ModuleShape, ModuleType
 #include "../contract/AmmoType.h"     // AmmoType, AmmoSlot
 #include "../contract/MissileAmmoType.h" // MissileAmmoType / MissileRole / Mission
 #include "../contract/FluidType.h"          // FluidType
@@ -200,6 +200,10 @@ struct ShipModule {
 
     bool canCookoff = false;
 
+    // 对称：构建时额外生成一份关于 x=0 的镜像实例（位置/朝向/射界镜像，两份各自独立）。
+    // 只影响装配展开，不写入 cfg.modules 的展开表 —— 存档始终只存源模块。
+    bool mirror = false;
+
     ModuleRole role = ModuleRole::Hull;
     GunDef       gun;       // role==Gun
     LauncherDef  launcher;  // role==Launcher
@@ -217,7 +221,7 @@ struct ShipModule {
 struct HullLayerDef {
     const Material* material;
     float thickness_m;
-    std::vector<HullSection> hullSections;
+    std::vector<HullPlateDef> plates;   // 存储甲片（每条可带 x=0 镜像）。Build 时切分成 ArmorPlate。
 };
 
 // ════════════════════════════════════════════════════════════
@@ -240,6 +244,13 @@ struct ShipConfig {
     bool isReflective = false;
 
     std::vector<HullLayerDef> layers;
+
+    // 船体填充使用的外层（cfg.layers 下标）；-1 = 自动（按 y 跨度启发式）
+    int outerLayer = -1;
+
+    // 船体填充轮廓（编辑器节点组；空 = 从外层甲片派生/自动）。
+    // 与物理甲片无关，模块裁剪不会在填充上挖洞。
+    HullOutline hullOutline;
 
     std::vector<ShipModule> modules;
 

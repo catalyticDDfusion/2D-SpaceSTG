@@ -22,7 +22,7 @@ namespace ShipPalette {
     inline constexpr sf::Color uhmwpe(206, 208, 202);          // 浅米白
     inline constexpr sf::Color materialFallback(150, 150, 160);
 
-    inline constexpr sf::Color highlight(168, 226, 60);        // 黄绿
+    inline constexpr sf::Color highlight(255, 145, 135);       // 淡红（编辑器选中提亮）
 
     inline constexpr sf::Color burn(255, 80, 40);              // 烧灼红橙（shadeDamage 顶值）
 

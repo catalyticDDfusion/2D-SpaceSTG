@@ -197,20 +197,23 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
 }
 
 bool rebuildModulePolygon(const ArmorSystem& armor, int moduleId,
-                          std::vector<sf::Vector2f>& out) {
+                          std::vector<sf::Vector2f>& out, bool attachment = false) {
     out.clear();
     const auto& plates = armor.GetPlates();
 
     // 连续去重:BuildModules 的 verts 按顺序连边,localA 首尾相接
     for (const auto& p : plates) {
-        if (p.moduleId != moduleId) continue;
+        if (p.moduleId != moduleId || p.attachment != attachment) continue;
         if (out.empty() || p.localA != out.back()) out.push_back(p.localA);
     }
 
     if (out.size() < 3) {
         std::vector<sf::Vector2f> pts;
         for (const auto& p : plates) {
-            if (p.moduleId == moduleId) { pts.push_back(p.localA); pts.push_back(p.localB); }
+            if (p.moduleId == moduleId && p.attachment == attachment) {
+                pts.push_back(p.localA);
+                pts.push_back(p.localB);
+            }
         }
         std::vector<sf::Vector2f> uniq;
         for (const auto& v : pts) {
@@ -244,13 +247,11 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
                       const std::vector<int>& highlightModules, bool wreck,
                       ShipRenderStyle style) {
     const bool schematic = (style == ShipRenderStyle::DamageSchematic);
-    std::vector<sf::Vector2f> poly;
     const int moduleCount = armor.GetModuleCount();
     std::vector<char> hm(moduleCount, 0);
     for (int M : highlightModules)
         if (M >= 0 && M < moduleCount) hm[M] = 1;
     for (int m = 0; m < moduleCount; ++m) {
-        if (!rebuildModulePolygon(armor, m, poly)) continue;
         const auto* def = armor.GetModuleDef(m);
         // 统一底色（不再是数据模块色）—— 与甲带区分开：示意图用"存活绿"，否则深灰
         sf::Color col = schematic ? ShipPalette::damageSchematic.moduleOk
@@ -278,15 +279,20 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
         }
         sf::Color cc(toU8(col.r * k), toU8(col.g * k), toU8(col.b * k), 255);
 
-        sf::Vector2f c(0.f, 0.f);
-        for (const auto& v : poly) c += v;
-        c /= static_cast<float>(poly.size());
-        for (size_t i = 0; i < poly.size(); ++i) {
-            const auto& a = poly[i];
-            const auto& b = poly[(i + 1) % poly.size()];
-            va.append(sf::Vertex{a, cc});
-            va.append(sf::Vertex{b, cc});
-            va.append(sf::Vertex{c, cc});
+        // 本体与附带结构是同一 moduleId 的两个闭合环，分别填充。
+        std::vector<sf::Vector2f> poly;
+        for (int pass = 0; pass < 2; ++pass) {
+            if (!rebuildModulePolygon(armor, m, poly, pass == 1)) continue;
+            sf::Vector2f c(0.f, 0.f);
+            for (const auto& v : poly) c += v;
+            c /= static_cast<float>(poly.size());
+            for (size_t i = 0; i < poly.size(); ++i) {
+                const auto& a = poly[i];
+                const auto& b = poly[(i + 1) % poly.size()];
+                va.append(sf::Vertex{a, cc});
+                va.append(sf::Vertex{b, cc});
+                va.append(sf::Vertex{c, cc});
+            }
         }
     }
 }
@@ -315,12 +321,50 @@ int selectEnvelopeLayer(const ArmorSystem& armor) {
 }
 
 void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
-    int layer = selectEnvelopeLayer(armor);
-    if (layer < 0) return;
+    // ── 独立轮廓填充：编辑器节点组每条边 + 中线镜像 → 等腰梯形，所有梯形求并 ──
+    // 不读运行期甲片，所以模块裁剪不会在填充上挖洞。
+    const HullOutline& outline = armor.GetOuterOutline();
+    if (!outline.edges.empty()) {
+        int tot = 0, dead = 0;
+        const int outer = armor.GetOuterLayer();
+        for (const auto& p : armor.GetPlates())
+            if (p.moduleId == -1 && p.layerId == outer)
+                for (const auto& b : p.blocks) { ++tot; if (b.destroyed) ++dead; }
+        const float k = 1.f - 0.6f * (tot > 0 ? static_cast<float>(dead) / tot : 0.f);
+        const sf::Color fillCol(toU8(ShipPalette::hullFill.r * k),
+                                toU8(ShipPalette::hullFill.g * k),
+                                toU8(ShipPalette::hullFill.b * k), 255);
+        for (const auto& e : outline.edges) {
+            const sf::Vector2f a = e.a, b = e.b;
+            if (a.x == 0.f && b.x == 0.f) continue;   // 中线竖片：镜像退化
+            if (a.x * b.x < 0.f) continue;            // 跨中线：镜像自重叠
+            if (a.y == b.y) continue;                 // 水平片：梯形面积为零
+            const sf::Vector2f am{-a.x, a.y}, bm{-b.x, b.y};
+            va.append(sf::Vertex{a, fillCol});
+            va.append(sf::Vertex{b, fillCol});
+            va.append(sf::Vertex{bm, fillCol});
+            va.append(sf::Vertex{a, fillCol});
+            va.append(sf::Vertex{bm, fillCol});
+            va.append(sf::Vertex{am, fillCol});
+        }
+        return;
+    }
 
     std::vector<const ArmorPlate*> lps;
-    for (const auto& p : armor.GetPlates())
-        if (p.moduleId == -1 && p.layerId == layer) lps.push_back(&p);
+    auto gather = [&](int L) {
+        lps.clear();
+        if (L < 0 || L >= armor.GetLayerCount()) return;
+        for (const auto& p : armor.GetPlates())
+            if (p.moduleId == -1 && p.layerId == L) lps.push_back(&p);
+    };
+
+    // 玩家指定的外层优先；未指定/越界/该层没有船体甲片时回退到旧启发式。
+    gather(armor.GetOuterLayer());
+    if (lps.empty()) {
+        const int layer = selectEnvelopeLayer(armor);
+        if (layer < 0) return;
+        gather(layer);
+    }
     if (lps.empty()) return;
 
     float y0 = 1e30f, y1 = -1e30f;

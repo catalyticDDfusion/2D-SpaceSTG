@@ -1,6 +1,7 @@
 #include "ModuleEditor.h"
 #include "EditorLayout.h"
 #include "../core/Utility.h"
+#include "../ui/UiTheme.h"
 #include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
 #include "../shipyard/MissileRegistry.h"
@@ -12,41 +13,38 @@
 // ============================================================
 namespace {
 
-constexpr float kModLabelW  = 112.f;              // 行标签宽
+constexpr float kModLabelW  = 130.f;              // 行标签宽
 constexpr float kModWidgetX = kPanelX + kModLabelW + 6.f;   // 行控件左缘
-constexpr float kModWidgetW = kPreviewLeft - kModWidgetX - 6.f;
-constexpr float kModRowH    = 22.f;               // 行高（比护甲紧凑，Magazine 字段多）
-constexpr float kModRowGap  = 2.f;
-constexpr float kModNavTop  = 150.f;              // 模块导航按钮行 y
-constexpr float kModRowTop  = 190.f;              // 字段行起始 y
+constexpr float kModWidgetW = kPreviewLeft - kModWidgetX - 14.f;  // 右侧留滚动条
+constexpr float kModRowH    = 28.f;               // 行高（比护甲紧凑，Magazine 字段多）
+constexpr float kModRowGap  = 3.f;
+constexpr float kModNavTop  = 168.f;              // 删除/新增按钮行 y
+constexpr float kModRowTop  = 208.f;              // 可滚动列表内容区上边界
+constexpr float kHeaderH    = 30.f;               // 模块标题行高
+constexpr float kScrollStep = 36.f;               // 滚轮一格滚动像素
 
 }  // namespace
 
 ModuleEditor::ModuleEditor()
 {
-    m_modTitle.setCharacterSize(18);
-    m_modTitle.setColor(sf::Color(210, 225, 245, 255));
+    m_modTitle.setCharacterSize(13);
+    m_modTitle.setLetterSpacing(1.9f);
+    m_modTitle.setColor(sf::Color(237, 239, 242, 120));
 
-    auto makeNav = [this](const char* text, float w, sf::Color idle) {
+    auto makeNav = [](const char* text, float w, bool danger) {
         Button b;
         b.setText(text);
+        b.setTextSize(12);
         b.setSize(sf::Vector2f(w, kBoxH));
-        b.setColors(idle, sf::Color(idle.r + 25, idle.g + 25, idle.b + 25, idle.a),
-                    sf::Color(idle.r - 12, idle.g - 12, idle.b - 12, 255));
+        b.setGhost(true);
+        b.setColors(danger ? sf::Color(255, 90, 78, 70) : sf::Color(255, 255, 255, 46),
+                    danger ? sf::Color(255, 90, 78, 220) : sf::Color(255, 255, 255, 230),
+                    danger ? sf::Color(255, 90, 78, 150) : sf::Color(255, 255, 255, 160));
         return b;
     };
-    m_modPrevBtn = makeNav("<", 46.f, sf::Color(60, 80, 110, 220));
-    m_modPrevBtn.setCallback([this]() {
-        if (m_selModule > 0) { --m_selModule; m_modRebuildPending = true; }
-    });
-    m_modNextBtn = makeNav(">", 46.f, sf::Color(60, 80, 110, 220));
-    m_modNextBtn.setCallback([this]() {
-        const int n = m_doc ? static_cast<int>(m_doc->cfg.modules.size()) : 0;
-        if (m_selModule + 1 < n) { ++m_selModule; m_modRebuildPending = true; }
-    });
-    m_modDelBtn = makeNav("Del", 84.f, sf::Color(90, 40, 40, 220));
+    m_modDelBtn = makeNav("DEL", 84.f, true);
     m_modDelBtn.setCallback([this]() { setModOp(ModOp::DelModule, -1); });
-    m_modAddBtn = makeNav("+Module", 92.f, sf::Color(50, 80, 110, 220));
+    m_modAddBtn = makeNav("+ MODULE", 92.f, false);
     m_modAddBtn.setCallback([this]() { setModOp(ModOp::AddModule, -1); });
 }
 
@@ -56,6 +54,12 @@ void ModuleEditor::setStatus(std::function<void(const std::string&)> cb) {
 
 void ModuleEditor::clear() {
     m_modRows.clear();
+    m_headerTexts.clear();
+    m_headerRects.clear();
+    m_headerContentY.clear();
+    m_rowY.clear();
+    m_scroll = 0.f;
+    m_contentH = 0.f;
     m_openDropdown = -1;          // 行结构重建 → 关闭任何打开的下拉
     m_selModule = -1;
     m_modRebuildPending = false;
@@ -63,31 +67,47 @@ void ModuleEditor::clear() {
     m_modOpExtra = -1;
 }
 
-// cfg → 重建当前模块全部行控件 + 布局。
+// cfg → 重建模块标题列表 + 当前选中模块的字段行 + 布局。
 // 只重建行控件，不置 needsPreview（模块结构变更不重建预览）。
-// ★ 重建前暂存 m_selModule：导航(< / >)与结构操作(AddModule/DelModule)会在
-//   回调里改 m_selModule 再置 m_modRebuildPending，若被 clear() 抹掉就会回跳
-//   到第 1 个模块（左右按钮失灵）。外部要重置选中时先调用 clear()（选中=-1），
-//   重建时自然回落到第 1 个模块。
+// ★ 暂存 m_selModule / m_scroll：结构操作(AddModule/DelModule)会在回调里改选中，
+//   clear() 会抹掉两者；外部要重置时先调用 clear()（选中=-1、滚动=0）。
 void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize) {
-    const int keepSel = m_selModule;   // 保留当前选中（导航/结构操作后不回跳）
+    const int keepSel = m_selModule;
+    const float keepScroll = m_scroll;
     clear();
     m_doc = &doc;
     m_winSize = winSize;
     m_selModule = keepSel;
-    m_rowTop = showNav() ? kModRowTop : kModNavTop;   // 库模式无导航行 → 字段上移
+    m_scroll = keepScroll;
 
     const auto& mods = m_doc->cfg.modules;
     if (mods.empty()) {
         m_selModule = -1;
         m_def = nullptr;
-        m_modTitle.setText(m_editMode == ModEditMode::Mount ? "No mounts" : "No module loaded");
+        m_modTitle.setText(m_editMode == ModEditMode::Mount ? "NO MOUNTS" : "NO MODULE LOADED");
         layoutModEditor();
         return;
     }
     if (m_selModule < 0) m_selModule = 0;
     if (m_selModule >= static_cast<int>(mods.size()))
         m_selModule = static_cast<int>(mods.size()) - 1;
+
+    // 左侧列表：每个模块一行标题（序号 + 名字 + 角色 + 对称标记）
+    m_headerTexts.reserve(mods.size());
+    for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
+        const ShipModule& M = mods[i];
+        const std::string role =
+            enumOptionName(ModField::Role, enumCurrentIndex(M, ModField::Role, -1));
+        std::string s = std::to_string(i + 1) + ". " +
+                        (M.geom.name ? M.geom.name : "(unnamed)") + "  [" + role + "]";
+        if (M.mirror) s += "  M";
+        TextRender t;
+        t.setCharacterSize(16);
+        t.setLetterSpacing(1.05f);
+        t.setText(s);
+        m_headerTexts.push_back(std::move(t));
+    }
+
     ShipModule& M = m_doc->cfg.modules[m_selModule];
     syncDerivedModule(M);
     const int mi = m_selModule;
@@ -96,14 +116,11 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
 
     if (m_editMode == ModEditMode::Mount) {
         m_def = ModuleRegistry::get(M.geom.id);
-        m_modTitle.setText("Mount " + std::to_string(mi + 1) + "/" +
-                             std::to_string(mods.size()) + "  " +
-                             (M.geom.name ? M.geom.name : "(unknown)") + "  [" + roleName + "]");
+        m_modTitle.setText("MOUNTS  ·  " + std::to_string(mods.size()));
         buildMountRows(M, mi);
     } else {
         m_def = nullptr;
-        m_modTitle.setText(std::string("Def  ") + (M.geom.name ? M.geom.name : "(unnamed)") +
-                             "  [" + roleName + "]");
+        m_modTitle.setText(std::string("DEFINITION  ·  ") + roleName);
         buildDefRows(M, mi);
     }
     layoutModEditor();
@@ -131,6 +148,17 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
     addModInput("color", mi, ModField::Color, -1);
     addModEnum ("type", mi, ModField::Type, -1);
     addModBool ("canCookoff", mi, ModField::CanCookoff, -1);
+
+    // 炮塔/倾斜发射器：可选矩形弹药库/旋转结构（独立材质/厚度；与模块同向）
+    if (M.role == ModuleRole::Gun || M.role == ModuleRole::Ciws ||
+        M.role == ModuleRole::RailLauncher) {
+        addModBool ("structure", mi, ModField::StructureEnabled, -1);
+        addModInput("structW",   mi, ModField::StructureWidth, -1);
+        addModInput("structL",   mi, ModField::StructureLength, -1);
+        addModInput("structOff", mi, ModField::StructureOffset, -1);
+        addModEnum ("structMat", mi, ModField::StructureMaterial, -1);
+        addModInput("structT",   mi, ModField::StructureThickness, -1);
+    }
 
     switch (M.role) {
     case ModuleRole::Gun: {
@@ -235,6 +263,7 @@ void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
     addModInput("cx",       mi, ModField::Cx, -1);
     addModInput("cy",       mi, ModField::Cy, -1);
     addModInput("rotation", mi, ModField::Rotation, -1);
+    addModBool ("mirror",   mi, ModField::Mirror, -1);
 
     switch (M.role) {
     case ModuleRole::Gun:
@@ -296,6 +325,7 @@ void ModuleEditor::applyMountDef(int mi, int idx) {
     mt.cx           = M->geom.cx;
     mt.cy           = M->geom.cy;
     mt.rotation_deg = M->geom.rotation_deg;
+    mt.mirror       = M->mirror;   // 换定义不改变对称开关
 
     ShipModule nm;
     std::string err;
@@ -303,6 +333,7 @@ void ModuleEditor::applyMountDef(int mi, int idx) {
         if (m_setStatus) m_setStatus(err);
         return;
     }
+    if (m_onBeforeChange) m_onBeforeChange();
     *M = std::move(nm);
     if (m_setStatus) m_setStatus("");
 }
@@ -312,12 +343,13 @@ void ModuleEditor::addModInput(const char* label, int mi, ModField f, int extra)
     r.widget = ModWidget::Input;
     r.key = ModFieldKey{mi, f, extra};
     r.label.setText(label);
-    r.label.setCharacterSize(15);
-    r.label.setColor(sf::Color(130, 145, 170, 255));
+    r.label.setCharacterSize(14);
+    r.label.setLetterSpacing(1.05f);
+    r.label.setColor(sf::Color(237, 239, 242, 105));
     r.box.setBorderThickness(1.f);
-    r.box.setBorderColor(sf::Color(100, 120, 150, 0));   // 透明：不画边框
-    r.box.setFillColor(sf::Color(14, 18, 28, 0));        // 透明：不画填充
-    r.box.setTextColor(sf::Color(225, 230, 240, 255));
+    r.box.setBorderColor(sf::Color(255, 255, 255, 0));   // 透明：不画边框
+    r.box.setFillColor(sf::Color(0, 0, 0, 0));           // 透明：不画填充
+    r.box.setTextColor(sf::Color(237, 239, 242, 225));
     r.box.setText(modFieldString(*m_doc, mi, f, extra));
     r.box.setSize(sf::Vector2f(kModWidgetW, kModRowH));
     r.box.setOnConfirm([this, key = r.key]() { commitModField(key); });
@@ -330,12 +362,15 @@ void ModuleEditor::addModEnum(const char* label, int mi, ModField f, int extra) 
     r.widget = ModWidget::EnumBtn;
     r.key = ModFieldKey{mi, f, extra};
     r.label.setText(label);
-    r.label.setCharacterSize(15);
-    r.label.setColor(sf::Color(130, 145, 170, 255));
+    r.label.setCharacterSize(14);
+    r.label.setLetterSpacing(1.05f);
+    r.label.setColor(sf::Color(237, 239, 242, 105));
     r.btn.setText(modFieldString(*m_doc, mi, f, extra));
+    r.btn.setTextSize(13);
     r.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
-    r.btn.setColors(sf::Color(60, 80, 110, 220), sf::Color(85, 115, 150, 240),
-                    sf::Color(40, 54, 78, 255));
+    r.btn.setGhost(true);
+    r.btn.setColors(sf::Color(255, 255, 255, 40), sf::Color(255, 255, 255, 225),
+                    sf::Color(255, 255, 255, 150));
     const int rowIdx = static_cast<int>(m_modRows.size());   // 本行下标（打开下拉用）
     r.btn.setCallback([this, rowIdx]() { toggleDropdown(rowIdx); });
     m_modRows.push_back(std::move(r));
@@ -346,12 +381,15 @@ void ModuleEditor::addModBool(const char* label, int mi, ModField f, int extra) 
     r.widget = ModWidget::BoolBtn;
     r.key = ModFieldKey{mi, f, extra};
     r.label.setText(label);
-    r.label.setCharacterSize(15);
-    r.label.setColor(sf::Color(130, 145, 170, 255));
+    r.label.setCharacterSize(14);
+    r.label.setLetterSpacing(1.05f);
+    r.label.setColor(sf::Color(237, 239, 242, 105));
     r.btn.setText(modFieldString(*m_doc, mi, f, extra));
+    r.btn.setTextSize(13);
     r.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
-    r.btn.setColors(sf::Color(60, 80, 110, 220), sf::Color(85, 115, 150, 240),
-                    sf::Color(40, 54, 78, 255));
+    r.btn.setGhost(true);
+    r.btn.setColors(sf::Color(255, 255, 255, 40), sf::Color(255, 255, 255, 225),
+                    sf::Color(255, 255, 255, 150));
     r.btn.setCallback([this, key = r.key]() { toggleModBool(key); });
     m_modRows.push_back(std::move(r));
 }
@@ -360,11 +398,13 @@ void ModuleEditor::addModReadOnly(const char* label, const std::string& value) {
     ModRow r;
     r.widget = ModWidget::ReadOnly;
     r.label.setText(label);
-    r.label.setCharacterSize(15);
-    r.label.setColor(sf::Color(130, 145, 170, 255));
+    r.label.setCharacterSize(14);
+    r.label.setLetterSpacing(1.05f);
+    r.label.setColor(sf::Color(237, 239, 242, 105));
     r.value.setText(value);
-    r.value.setCharacterSize(15);
-    r.value.setColor(sf::Color(190, 210, 235, 255));
+    r.value.setCharacterSize(14);
+    r.value.setLetterSpacing(1.05f);
+    r.value.setColor(sf::Color(237, 239, 242, 200));
     m_modRows.push_back(std::move(r));
 }
 
@@ -373,14 +413,17 @@ void ModuleEditor::addModOp(const char* label, const char* text, ModOp op, int m
     r.widget = ModWidget::OpBtn;
     r.key = ModFieldKey{mi, ModField::Name, extra};
     r.label.setText(label);
-    r.label.setCharacterSize(15);
-    r.label.setColor(sf::Color(130, 145, 170, 255));
+    r.label.setCharacterSize(14);
+    r.label.setLetterSpacing(1.05f);
+    r.label.setColor(sf::Color(237, 239, 242, 105));
     r.btn.setText(text);
+    r.btn.setTextSize(13);
     r.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
     const bool del = (op == ModOp::DelGunSlot || op == ModOp::DelMagSlot);
-    r.btn.setColors(del ? sf::Color(90, 40, 40, 220)  : sf::Color(50, 80, 110, 220),
-                    del ? sf::Color(140, 55, 55, 240) : sf::Color(70, 110, 150, 240),
-                    del ? sf::Color(60, 26, 26, 255)  : sf::Color(34, 54, 78, 255));
+    r.btn.setGhost(true);
+    r.btn.setColors(del ? sf::Color(255, 90, 78, 70)   : sf::Color(255, 255, 255, 40),
+                    del ? sf::Color(255, 90, 78, 220)  : sf::Color(255, 255, 255, 225),
+                    del ? sf::Color(255, 90, 78, 150)  : sf::Color(255, 255, 255, 150));
     r.btn.setCallback([this, op, extra]() { setModOp(op, extra); });
     m_modRows.push_back(std::move(r));
 }
@@ -396,6 +439,12 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
     ModRow* row = findModRow(key.module, key.field, key.extra);
     if (!row) return;
     const std::string text = row->box.getText();
+    const std::string current = modFieldString(*m_doc, key.module, key.field, key.extra);
+    if (text == current) {          // 没改动：不占掉唯一的一格撤回快照
+        row->box.setText(current);
+        return;
+    }
+    if (m_onBeforeChange) m_onBeforeChange();
 
     std::string err;
     if (!applyModField(*m_doc, key.module, key.field, key.extra, text, err)) {
@@ -408,17 +457,20 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
 
     // 反应堆 hw → 推导 hh/容积；储罐 hw/hh → 推导容量；rack → 推导虚空容积系数
     //（以上都要重建刷新只读行）；name → 标题栏显示显示名，也要重建才刷新
-    const ShipModule* M = modAt(*m_doc, key.module);
+    ShipModule* M = modAt(*m_doc, key.module);
     const bool rackChanged =
         M && M->role == ModuleRole::Tank && key.field == ModField::TankRack;
+    const bool engineHw = M && M->role == ModuleRole::Engine && key.field == ModField::Hw;
+    const bool tankSize = M && M->role == ModuleRole::Tank &&
+                          (key.field == ModField::Hw || key.field == ModField::Hh);
     const bool derivedChanged =
-        key.field == ModField::Name || rackChanged ||
-        (M && M->role == ModuleRole::Engine && key.field == ModField::Hw) ||
-        (M && M->role == ModuleRole::Tank &&
-         (key.field == ModField::Hw || key.field == ModField::Hh));
+        key.field == ModField::Name || rackChanged || engineHw || tankSize;
+
+    if (M) syncDerivedModule(*M);   // 立即落派生量：切走选中/重建行控件也不丢
     if (derivedChanged) m_modRebuildPending = true;
     else                m_needsPreview = true;
-    if (rackChanged)    m_needsPreview = true;
+    // 几何真正变化的派生字段也要重建预览（此前 rack 之外会漏刷新）
+    if (rackChanged || engineHw || tankSize) m_needsPreview = true;
 }
 
 void ModuleEditor::toggleDropdown(int rowIdx) {
@@ -428,7 +480,8 @@ void ModuleEditor::toggleDropdown(int rowIdx) {
 }
 
 sf::FloatRect ModuleEditor::dropdownRect(int rowIdx) const {
-    const float rowY = m_rowTop + rowIdx * (kModRowH + kModRowGap);
+    const float rowY = (rowIdx >= 0 && rowIdx < static_cast<int>(m_rowY.size()))
+                           ? m_rowY[static_cast<size_t>(rowIdx)] : 0.f;
     const int n = (rowIdx >= 0 && rowIdx < static_cast<int>(m_modRows.size()))
                       ? enumOptionCount(m_modRows[rowIdx].key.field, magCand()) : 0;
     float top = rowY + kModRowH;
@@ -467,14 +520,18 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
     m_openDropdown = -1;
 
     if (key.field == ModField::MountDef) {
-        applyMountDef(key.module, item);
+        if (item == enumCurrentIndex(*M, ModField::MountDef, -1, magCand())) return true;
+        applyMountDef(key.module, item);   // 内部在替换前记快照
         m_modRebuildPending = true;
         m_needsPreview = true;
         return true;
     }
 
+    if (item == enumCurrentIndex(*M, key.field, key.extra, magCand())) return true;  // 没变
+    if (m_onBeforeChange) m_onBeforeChange();
     const bool structural = enumApplyIndex(*M, key.field, key.extra, item, magCand());
     syncDerivedModule(*M);
+    m_needsPreview = true;                   // 角色/引擎类型等也影响模块库预览
     if (structural) {
         m_modRebuildPending = true;          // 行结构变化 → 事件尾部整组重建
     } else {
@@ -494,25 +551,27 @@ void ModuleEditor::drawDropdown(sf::RenderWindow& window) {
     const sf::FloatRect menu = dropdownRect(m_openDropdown);
     sf::RectangleShape panel(menu.size);
     panel.setPosition(menu.position);
-    panel.setFillColor(sf::Color(24, 30, 42, 250));
-    panel.setOutlineColor(sf::Color(110, 130, 160, 220));
+    panel.setFillColor(sf::Color(8, 9, 11, 248));
+    panel.setOutlineColor(sf::Color(255, 255, 255, 70));
     panel.setOutlineThickness(1.f);
     window.draw(panel);
 
     const int cur = enumCurrentIndex(*M, row.key.field, row.key.extra, magCand());
     const int n = enumOptionCount(row.key.field, magCand());
     for (int i = 0; i < n; ++i) {
-        if (i == cur) {                      // 当前值 → 高亮条
+        if (i == cur) {                      // 当前值 → 发丝高亮条
             sf::RectangleShape hl(sf::Vector2f(kModWidgetW, kModRowH));
             hl.setPosition({menu.position.x, menu.position.y + i * kModRowH});
-            hl.setFillColor(sf::Color(70, 100, 140, 200));
+            hl.setFillColor(sf::Color(255, 255, 255, 20));
             window.draw(hl);
         }
         TextRender t;
         t.setText(enumOptionName(row.key.field, i, magCand()));
-        t.setCharacterSize(15);
-        t.setColor(i == cur ? sf::Color(255, 205, 85, 255) : sf::Color(205, 215, 235, 255));
-        t.setPosition({menu.position.x + 8.f, menu.position.y + i * kModRowH + 3.f});
+        t.setCharacterSize(13);
+        t.setLetterSpacing(1.05f);
+        t.setColor(i == cur ? sf::Color(255, 145, 135, 250)
+                            : sf::Color(237, 239, 242, 165));
+        t.setPosition({menu.position.x + 8.f, menu.position.y + i * kModRowH + 8.f});
         t.draw(window);
     }
 }
@@ -521,11 +580,19 @@ void ModuleEditor::toggleModBool(const ModFieldKey& key) {
     if (!m_doc) return;
     ShipModule* M = modAt(*m_doc, key.module);
     if (!M) return;
+    if (key.field != ModField::CanCookoff &&
+        key.field != ModField::MagCanBeamRiding &&
+        key.field != ModField::Mirror &&
+        key.field != ModField::StructureEnabled) return;
+    if (m_onBeforeChange) m_onBeforeChange();
     switch (key.field) {
     case ModField::CanCookoff:      M->canCookoff = !M->canCookoff; break;
     case ModField::MagCanBeamRiding: M->magazine.canBeamRiding = !M->magazine.canBeamRiding; break;
+    case ModField::Mirror:          M->mirror = !M->mirror; break;
+    case ModField::StructureEnabled: M->geom.attachment.enabled = !M->geom.attachment.enabled; break;
     default: return;
     }
+    if (key.field == ModField::StructureEnabled) m_needsPreview = true;
     if (ModRow* r = findModRow(key.module, key.field, key.extra))
         r->btn.setText(modFieldString(*m_doc, key.module, key.field, key.extra));
     m_needsPreview = true;
@@ -548,6 +615,7 @@ void ModuleEditor::applyModOps() {
     auto& mods = m_doc->cfg.modules;
     switch (op) {
     case ModOp::AddModule: {
+        m_needsPreview = true;   // 新增模块 = 几何变化（此前漏置 → 预览陈旧）
         if (m_editMode == ModEditMode::Mount) {
             const auto& ids = ModuleRegistry::ids();
             if (ids.empty()) {
@@ -562,6 +630,7 @@ void ModuleEditor::applyModOps() {
                 if (m_setStatus) m_setStatus(err);
                 break;
             }
+            if (m_onBeforeChange) m_onBeforeChange();
             mods.push_back(std::move(m));
             m_selModule = static_cast<int>(mods.size()) - 1;
             m_modRebuildPending = true;
@@ -578,13 +647,16 @@ void ModuleEditor::applyModOps() {
         m.geom.color = sf::Color(200, 200, 200);
         m.geom.type = ModuleType::Structure;
         m.role = ModuleRole::Hull;
+        if (m_onBeforeChange) m_onBeforeChange();
         mods.push_back(std::move(m));
         m_selModule = static_cast<int>(mods.size()) - 1;
         m_modRebuildPending = true;
         break;
     }
     case ModOp::DelModule:
+        m_needsPreview = true;   // 删除模块 = 几何变化
         if (m_selModule >= 0 && m_selModule < static_cast<int>(mods.size())) {
+            if (m_onBeforeChange) m_onBeforeChange();
             mods.erase(mods.begin() + m_selModule);
             if (mods.empty()) m_selModule = -1;
             else if (m_selModule >= static_cast<int>(mods.size()))
@@ -594,12 +666,17 @@ void ModuleEditor::applyModOps() {
         break;
     case ModOp::AddGunSlot: {
         ShipModule* M = modAt(*m_doc, m_selModule);
-        if (M) { M->gun.slots.push_back(AmmoSlot{}); m_modRebuildPending = true; }
+        if (M) {
+            if (m_onBeforeChange) m_onBeforeChange();
+            M->gun.slots.push_back(AmmoSlot{});
+            m_modRebuildPending = true;
+        }
         break;
     }
     case ModOp::DelGunSlot: {
         ShipModule* M = modAt(*m_doc, m_selModule);
         if (M && extra >= 0 && extra < static_cast<int>(M->gun.slots.size())) {
+            if (m_onBeforeChange) m_onBeforeChange();
             M->gun.slots.erase(M->gun.slots.begin() + extra);
             m_modRebuildPending = true;
         }
@@ -618,6 +695,7 @@ void ModuleEditor::applyModOps() {
             s.ammo      = *def;
         }
         s.count = 1;
+        if (m_onBeforeChange) m_onBeforeChange();
         M->magazine.slots.push_back(std::move(s));
         m_modRebuildPending = true;
         break;
@@ -625,6 +703,7 @@ void ModuleEditor::applyModOps() {
     case ModOp::DelMagSlot: {
         ShipModule* M = modAt(*m_doc, m_selModule);
         if (M && extra >= 0 && extra < static_cast<int>(M->magazine.slots.size())) {
+            if (m_onBeforeChange) m_onBeforeChange();
             M->magazine.slots.erase(M->magazine.slots.begin() + extra);
             m_modRebuildPending = true;
         }
@@ -633,6 +712,7 @@ void ModuleEditor::applyModOps() {
     case ModOp::DelCandidate: {
         ShipModule* M = modAt(*m_doc, m_selModule);
         if (M && extra >= 0 && extra < static_cast<int>(M->magazine.candidates.size())) {
+            if (m_onBeforeChange) m_onBeforeChange();
             M->magazine.candidates.erase(M->magazine.candidates.begin() + extra);
             m_modRebuildPending = true;
         }
@@ -642,41 +722,131 @@ void ModuleEditor::applyModOps() {
     }
 }
 
+float ModuleEditor::contentTop() const { return kModRowTop; }
+
+float ModuleEditor::contentBottom() const {
+    return (m_winSize.y > 120.f) ? m_winSize.y - 100.f : kModRowTop + 10.f;
+}
+
+sf::FloatRect ModuleEditor::contentArea() const {
+    const float h = std::max(10.f, contentBottom() - contentTop());
+    return sf::FloatRect(sf::Vector2f(kPanelX, contentTop()),
+                         sf::Vector2f(kPreviewLeft - kPanelX - 14.f, h));
+}
+
+// 列表 + 手风琴：标题行依次排；选中模块的字段行紧跟其标题行；整体按 m_scroll 上移。
 void ModuleEditor::layoutModEditor() {
     m_modTitle.setPosition(sf::Vector2f(kPanelX, kModNavTop - 32.f));
     if (showNav()) {
-        m_modPrevBtn.setPosition({kPanelX, kModNavTop});
-        m_modNextBtn.setPosition({kPanelX + 52.f, kModNavTop});
-        m_modDelBtn.setPosition({kPanelX + 104.f, kModNavTop});
-        m_modAddBtn.setPosition({kPanelX + 194.f, kModNavTop});
+        m_modDelBtn.setPosition({kPanelX, kModNavTop});
+        m_modAddBtn.setPosition({kPanelX + 92.f, kModNavTop});
     }
 
-    float y = m_rowTop;
-    for (auto& r : m_modRows) {
-        r.label.setPosition({kPanelX, y + 3.f});
-        switch (r.widget) {
-        case ModWidget::Input: {
-            r.box.setSize(sf::Vector2f(kModWidgetW, kModRowH));
-            r.box.setCenter({kModWidgetX + kModWidgetW * 0.5f, y + kModRowH * 0.5f});
-            break;
+    const sf::FloatRect ca = contentArea();
+    const int n = static_cast<int>(m_headerTexts.size());
+    m_headerRects.assign(static_cast<size_t>(n), sf::FloatRect());
+    m_headerContentY.assign(static_cast<size_t>(n), 0.f);
+    m_rowY.assign(m_modRows.size(), 0.f);
+    std::vector<float> rowCY(m_modRows.size(), 0.f);
+
+    float cy = 0.f;
+    for (int i = 0; i < n; ++i) {
+        m_headerContentY[static_cast<size_t>(i)] = cy;
+        cy += kHeaderH + kModRowGap;
+        if (i == m_selModule) {
+            for (size_t r = 0; r < m_modRows.size(); ++r) {
+                rowCY[r] = cy;
+                cy += kModRowH + kModRowGap;
+            }
         }
+    }
+    m_contentH = cy;
+
+    const float viewH = ca.size.y;
+    m_scroll = std::clamp(m_scroll, 0.f, std::max(0.f, m_contentH - viewH));
+    const float top = ca.position.y - m_scroll;
+
+    for (int i = 0; i < n; ++i) {
+        const float sy = top + m_headerContentY[static_cast<size_t>(i)];
+        m_headerRects[static_cast<size_t>(i)] =
+            sf::FloatRect(sf::Vector2f(ca.position.x, sy),
+                          sf::Vector2f(ca.size.x, kHeaderH));
+        m_headerTexts[static_cast<size_t>(i)].setPosition(
+            sf::Vector2f(ca.position.x + 8.f, sy + 7.f));
+    }
+    for (size_t r = 0; r < m_modRows.size(); ++r) {
+        ModRow& row = m_modRows[r];
+        const float sy = top + rowCY[r];
+        m_rowY[r] = sy;
+        row.label.setPosition({kPanelX, sy + 7.f});
+        switch (row.widget) {
+        case ModWidget::Input:
+            row.box.setSize(sf::Vector2f(kModWidgetW, kModRowH));
+            row.box.setCenter({kModWidgetX + kModWidgetW * 0.5f, sy + kModRowH * 0.5f});
+            break;
         case ModWidget::EnumBtn:
         case ModWidget::BoolBtn:
         case ModWidget::OpBtn:
-            r.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
-            r.btn.setPosition({kModWidgetX, y});
+            row.btn.setSize(sf::Vector2f(kModWidgetW, kModRowH));
+            row.btn.setPosition({kModWidgetX, sy});
             break;
         case ModWidget::ReadOnly:
-            r.value.setPosition({kModWidgetX, y + 3.f});
+            row.value.setPosition({kModWidgetX, sy + 7.f});
             break;
         }
-        y += kModRowH + kModRowGap;
     }
-    if (m_winSize.y > 100.f) {
-        const float maxY = m_winSize.y - 96.f;
-        if (y > maxY) y = maxY;
-    }
-    m_statusY = y;
+    m_statusY = contentBottom();
+}
+
+void ModuleEditor::scrollBy(float dy) {
+    const float viewH = contentArea().size.y;
+    const float maxS = std::max(0.f, m_contentH - viewH);
+    const float s = std::clamp(m_scroll + dy, 0.f, maxS);
+    if (s == m_scroll) return;
+    m_scroll = s;
+    layoutModEditor();
+}
+
+void ModuleEditor::ensureSelectedVisible() {
+    if (m_selModule < 0 ||
+        m_selModule >= static_cast<int>(m_headerContentY.size())) return;
+    const float viewH = contentArea().size.y;
+    const float hTop = m_headerContentY[static_cast<size_t>(m_selModule)];
+    const float hBot = hTop + kHeaderH;
+    float s = m_scroll;
+    if (hTop - s < 0.f)               s = hTop;
+    else if (hBot - s > viewH)        s = hBot - viewH;
+    s = std::clamp(s, 0.f, std::max(0.f, m_contentH - viewH));
+    if (s == m_scroll) return;
+    m_scroll = s;
+    layoutModEditor();
+}
+
+void ModuleEditor::scrollSelectedToTop() {
+    if (m_selModule < 0 ||
+        m_selModule >= static_cast<int>(m_headerContentY.size())) return;
+    const float viewH = contentArea().size.y;
+    const float maxS = std::max(0.f, m_contentH - viewH);
+    const float s = std::clamp(m_headerContentY[static_cast<size_t>(m_selModule)] - 2.f,
+                               0.f, maxS);
+    if (s == m_scroll) return;
+    m_scroll = s;
+    layoutModEditor();
+}
+
+void ModuleEditor::selectFromList(int mi) {
+    if (!m_doc || mi < 0 || mi >= static_cast<int>(m_doc->cfg.modules.size())) return;
+    if (mi == m_selModule) { commitFocused(); ensureSelectedVisible(); return; }
+    commitFocused();   // 先把正在编辑的字段落盘（否则 clear() 直接销毁输入框会丢改动）
+    m_selModule = mi;
+    m_openDropdown = -1;
+    rebuild(*m_doc, m_winSize);
+    scrollSelectedToTop();
+}
+
+void ModuleEditor::commitFocused() {
+    for (auto& r : m_modRows)
+        if (r.widget == ModWidget::Input && r.box.isFocused()) r.box.setFocused(false);
 }
 
 void ModuleEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
@@ -687,21 +857,67 @@ void ModuleEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     if (m_openDropdown >= 0) consumed = handleDropdownEvent(event);
     if (!consumed) {
         if (showNav()) {
-            m_modPrevBtn.handleEvent(event, window);
-            m_modNextBtn.handleEvent(event, window);
             m_modDelBtn.handleEvent(event, window);
             m_modAddBtn.handleEvent(event, window);
         }
-        for (auto& r : m_modRows)
-            if (r.widget == ModWidget::EnumBtn || r.widget == ModWidget::BoolBtn ||
-                r.widget == ModWidget::OpBtn)
-                r.btn.handleEvent(event, window);
-        for (auto& r : m_modRows)
-            if (r.widget == ModWidget::Input)
-                r.box.handleEvent(event, window);
+
+        const sf::FloatRect ca = contentArea();
+
+        if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
+            if (mw->wheel == sf::Mouse::Wheel::Vertical) {
+                const sf::Vector2f p(static_cast<float>(mw->position.x),
+                                     static_cast<float>(mw->position.y));
+                if (ca.contains(p)) scrollBy(-mw->delta * kScrollStep);
+            }
+        }
+
+        const auto* mb = event.getIf<sf::Event::MouseButtonPressed>();
+        if (mb && mb->button == sf::Mouse::Button::Left) {
+            const sf::Vector2f p(static_cast<float>(mb->position.x),
+                                 static_cast<float>(mb->position.y));
+            if (ca.contains(p)) {
+                bool headerHit = false;
+                for (int i = 0; i < static_cast<int>(m_headerRects.size()); ++i) {
+                    if (m_headerRects[static_cast<size_t>(i)].contains(p)) {
+                        selectFromList(i);
+                        headerHit = true;
+                        break;
+                    }
+                }
+                if (!headerHit) {
+                    for (auto& r : m_modRows)
+                        if (r.widget == ModWidget::EnumBtn || r.widget == ModWidget::BoolBtn ||
+                            r.widget == ModWidget::OpBtn)
+                            r.btn.handleEvent(event, window);
+                    for (auto& r : m_modRows)
+                        if (r.widget == ModWidget::Input)
+                            r.box.handleEvent(event, window);
+                }
+            } else {
+                // 点到面板空白/画布/顶栏：只做失焦提交，不让被裁掉的隐藏控件响应
+                for (auto& r : m_modRows)
+                    if (r.widget == ModWidget::Input) r.box.setFocused(false);
+            }
+        } else {
+            // 移动/释放/键盘：字段行照常（按钮需要 release 完成点击）
+            for (auto& r : m_modRows)
+                if (r.widget == ModWidget::EnumBtn || r.widget == ModWidget::BoolBtn ||
+                    r.widget == ModWidget::OpBtn)
+                    r.btn.handleEvent(event, window);
+            for (auto& r : m_modRows)
+                if (r.widget == ModWidget::Input)
+                    r.box.handleEvent(event, window);
+        }
     }
+
+    const int selBefore = m_selModule;
     applyModOps();
-    if (m_modRebuildPending) { m_modRebuildPending = false; rebuild(*m_doc, m_winSize); }
+    if (m_modRebuildPending) {
+        m_modRebuildPending = false;
+        rebuild(*m_doc, m_winSize);
+        if (m_selModule != selBefore) scrollSelectedToTop();
+        else                          ensureSelectedVisible();
+    }
 }
 
 bool ModuleEditor::consumeNeedsPreview() {
@@ -710,14 +926,50 @@ bool ModuleEditor::consumeNeedsPreview() {
     return d;
 }
 
-void ModuleEditor::render(sf::RenderWindow& window) {
-    m_modTitle.draw(window);
-    if (showNav()) {
-        m_modPrevBtn.render(window);
-        m_modNextBtn.render(window);
-        m_modDelBtn.render(window);
-        m_modAddBtn.render(window);
+void ModuleEditor::selectModule(int mi) { selectFromList(mi); }
+
+bool ModuleEditor::isEditingText() const {
+    if (m_openDropdown >= 0) return true;
+    for (const auto& r : m_modRows)
+        if (r.widget == ModWidget::Input && r.box.isFocused()) return true;
+    return false;
+}
+
+void ModuleEditor::drawContent(sf::RenderWindow& window) {
+    const sf::FloatRect ca = contentArea();
+    if (ca.size.y <= 1.f || ca.size.x <= 1.f) return;
+
+    const sf::Vector2u ws = window.getSize();
+    const sf::View old = window.getView();
+    sf::View cv(sf::FloatRect(ca.position, ca.size));
+    cv.setViewport(sf::FloatRect(
+        sf::Vector2f(ca.position.x / static_cast<float>(ws.x),
+                     ca.position.y / static_cast<float>(ws.y)),
+        sf::Vector2f(ca.size.x / static_cast<float>(ws.x),
+                     ca.size.y / static_cast<float>(ws.y))));
+    window.setView(cv);
+
+    for (int i = 0; i < static_cast<int>(m_headerRects.size()); ++i) {
+        const sf::FloatRect& r = m_headerRects[static_cast<size_t>(i)];
+        sf::RectangleShape bg(r.size);
+        bg.setPosition(r.position);
+        bg.setFillColor(i == m_selModule ? sf::Color(255, 145, 135, 18)
+                                         : sf::Color(255, 255, 255, 4));
+        window.draw(bg);
+        if (i == m_selModule) {
+            sf::RectangleShape accent(sf::Vector2f(2.f, r.size.y));
+            accent.setPosition(r.position);
+            accent.setFillColor(sf::Color(255, 145, 135, 235));
+            window.draw(accent);
+        }
+        UiTheme::drawHLine(window, r.position.x, r.position.x + r.size.x,
+                           r.position.y + r.size.y, sf::Color(255, 255, 255, 20), 1.f);
+        m_headerTexts[static_cast<size_t>(i)].setColor(
+            i == m_selModule ? sf::Color(255, 145, 135, 250)
+                             : sf::Color(237, 239, 242, 145));
+        m_headerTexts[static_cast<size_t>(i)].draw(window);
     }
+
     for (auto& r : m_modRows) {
         r.label.draw(window);
         switch (r.widget) {
@@ -728,7 +980,39 @@ void ModuleEditor::render(sf::RenderWindow& window) {
         case ModWidget::ReadOnly: r.value.draw(window); break;
         }
     }
-    drawDropdown(window);   // 下拉菜单置顶绘制
+
+    window.setView(old);
+}
+
+void ModuleEditor::drawScrollbar(sf::RenderWindow& window) {
+    const sf::FloatRect ca = contentArea();
+    const float viewH = ca.size.y;
+    if (m_contentH <= viewH + 0.5f) return;
+    const float x = ca.position.x + ca.size.x + 2.f;
+    const float w = 4.f;
+    sf::RectangleShape track(sf::Vector2f(w, viewH));
+    track.setPosition({x, ca.position.y});
+    track.setFillColor(sf::Color(255, 255, 255, 8));
+    window.draw(track);
+
+    const float thumbH = std::max(16.f, viewH * viewH / m_contentH);
+    const float maxS = m_contentH - viewH;
+    const float t = (maxS > 0.f) ? (m_scroll / maxS) : 0.f;
+    sf::RectangleShape thumb(sf::Vector2f(w, thumbH));
+    thumb.setPosition({x, ca.position.y + t * (viewH - thumbH)});
+    thumb.setFillColor(sf::Color(237, 239, 242, 110));
+    window.draw(thumb);
+}
+
+void ModuleEditor::render(sf::RenderWindow& window) {
+    m_modTitle.draw(window);
+    if (showNav()) {
+        m_modDelBtn.render(window);
+        m_modAddBtn.render(window);
+    }
+    drawContent(window);
+    drawScrollbar(window);
+    drawDropdown(window);   // 下拉菜单置顶绘制（屏幕坐标）
 }
 
 void ModuleEditor::layout(sf::Vector2f winSize) {

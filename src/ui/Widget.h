@@ -65,12 +65,18 @@ public:
     Button();
 
     void setText(const std::string& str);
+    void setTextSize(unsigned size) { label.setCharacterSize(size); }
     void setPosition(const sf::Vector2f& pos);
     void setSize(const sf::Vector2f& size);
     sf::Vector2f getPosition() const { return background.getPosition(); }
     sf::Vector2f getSize() const { return size; }
     void setCallback(std::function<void()> callback);
     void setColors(sf::Color idle, sf::Color hover, sf::Color pressed);
+    // 常态/悬停文字色（ghost 按钮常用：未选淡、选中淡红、悬停反黑）
+    void setTextColors(sf::Color idle, sf::Color active) {
+        m_textIdle = idle;
+        m_textActive = active;
+    }
     void setGhost(bool on = true);
 
     bool handleEvent(const sf::Event& event, const sf::RenderWindow& window);
@@ -88,6 +94,8 @@ private:
     sf::Color colorIdle;
     sf::Color colorHover;
     sf::Color colorPressed;
+    sf::Color m_textIdle = WidgetLayout::BUTTON_TEXT;
+    sf::Color m_textActive = WidgetLayout::BUTTON_TEXT_ACTIVE;
 
     bool pressed = false;
     bool hovered = false;
@@ -98,6 +106,12 @@ private:
 //   选项由外部在打开前 setOptions() 刷新，静态/运行时来源均可。
 class Dropdown {
 public:
+    Dropdown() {
+        m_label.setCharacterSize(14);
+        m_label.setLetterSpacing(1.05f);
+        m_itemLabel.setCharacterSize(13);
+        m_itemLabel.setLetterSpacing(1.05f);
+    }
     void setPosition(const sf::Vector2f& pos);      // 按钮左上角
     void setSize(const sf::Vector2f& size);
     void setOptions(std::vector<std::string> opts);
@@ -302,6 +316,7 @@ public:
     std::string getText() const;
 
     void setFocused(bool focused);
+    bool isFocused() const { return m_focused; }        // 画布按键门控：输入框聚焦时不响应 X/G/Esc
     void setOnConfirm(std::function<void()> callback);  // Enter 触发
     void setOnBlur(std::function<void()> callback);     // 失焦时触发（点击外部 / Esc）
     bool handleEvent(const sf::Event& event, const sf::RenderWindow& window); // true=已消费

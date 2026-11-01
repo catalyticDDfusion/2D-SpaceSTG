@@ -13,6 +13,12 @@ thickness = 0.06
 color = 200,200,200
 type = Attack
 canCookoff = false
+structure = true
+structureWidth = 5
+structureLength = 2.5
+structureOffset = 0.2
+structureMaterial = Steel
+structureThickness = 0.06
 [module.gun]
 cooldown = 0.05
 rotSpeed = 180

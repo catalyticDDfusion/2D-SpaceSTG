@@ -13,7 +13,7 @@ endif()
 
 # 自动收集 src/ 下所有 .cpp 源文件（无需手动列出）
 # ★ GLOB 只扫 src/：仓库顶层的临时文件（如 smoke_*.cpp）不会被卷进来。
-file(GLOB_RECURSE SOURCES "src/*.cpp")
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
 
 # 聚变推进模块 (addon/fusion, 不含 main.cpp)
 list(APPEND SOURCES "addon/fusion/fusion.cpp" "addon/fusion/nozzle.cpp")

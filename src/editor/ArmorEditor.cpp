@@ -2,27 +2,21 @@
 #include "EditorLayout.h"
 #include "ModFields.h"   // materialCount / materialAt（材料下拉单选项）
 #include "../core/Utility.h"
+#include "../ui/UiTheme.h"
 #include "../shipyard/ValueParse.h"
 #include "../world/ShipRenderer.h"
 #include <algorithm>
 
 // ============================================================
-// 护甲编辑器布局常量（左面板 50..430；共享量在 EditorLayout.h）
+// 护甲层编辑布局常量（左面板 50..430；共享量在 EditorLayout.h）
 // ============================================================
 namespace {
 
-// 层行列位（相对 kPanelX）：[删层][材料][厚度]
+// 层行列位（相对 kPanelX）：[删层][材料][厚度][外层]
 constexpr float kLDelW = 50.f;
-constexpr float kLMatX = kPanelX + kLDelW + 6.f;  constexpr float kLMatW = 80.f;
-constexpr float kLThkX = kLMatX + kLMatW + 6.f;   constexpr float kLThkW = 60.f;
-
-// 段行列位（缩进）：[删点][yStart][yEnd][wStart][wEnd]  （段数程序推导，不编辑）
-constexpr float kIndent = 16.f;
-constexpr float kSDelX  = kPanelX + kIndent;   constexpr float kSDelW = 50.f;
-constexpr float kS0X    = kSDelX + kSDelW + 6.f;  constexpr float kSW = 48.f;
-constexpr float kS1X    = kS0X + kSW + 6.f;
-constexpr float kS2X    = kS1X + kSW + 6.f;
-constexpr float kS3X    = kS2X + kSW + 6.f;
+constexpr float kLMatX = kPanelX + kLDelW + 6.f;  constexpr float kLMatW = 120.f;
+constexpr float kLThkX = kLMatX + kLMatW + 6.f;   constexpr float kLThkW = 70.f;
+constexpr float kLOuterX = kLThkX + kLThkW + 6.f; constexpr float kLOuterW = 58.f;
 
 sf::Vector2f layerFieldGeom(int k) {
     switch (k) {
@@ -30,28 +24,19 @@ sf::Vector2f layerFieldGeom(int k) {
     default: return {kLThkX, kLThkW};
     }
 }
-sf::Vector2f sectionFieldGeom(int k) {
-    switch (k) {
-    case 0:  return {kS0X, kSW};
-    case 1:  return {kS1X, kSW};
-    case 2:  return {kS2X, kSW};
-    default: return {kS3X, kSW};
-    }
-}
-
-// 新建层/段的默认几何（AddLayer / AddSection 共用）
-constexpr HullSection kDefaultSection{ -10.f, 10.f, 8.f, 8.f };
 
 }  // namespace
 
 ArmorEditor::ArmorEditor()
 {
-    m_armorHint.setCharacterSize(15);
-    m_armorHint.setColor(sf::Color(130, 145, 170, 255));
+    m_armorHint.setCharacterSize(12);
+    m_armorHint.setLetterSpacing(1.05f);
+    m_armorHint.setLineSpacing(1.35f);
+    m_armorHint.setColor(sf::Color(237, 239, 242, 105));
     m_armorHint.setText(
-        "Reflective: ON = whole-ship thermal-radiation 99% reduction\n"
-        "Layer:   Del | material | thickness    (click row = highlight)\n"
-        "Segment: Del | yStart yEnd wStart wEnd   (segment count auto)");
+        "CANVAS  LMB DRAW / RMB END / X DELETE\n"
+        "SHIFT DRAG/ G GRID / M MIRROR\n"
+        "MMB PAN / WHEEL ZOOM");
 }
 
 void ArmorEditor::setStatus(std::function<void(const std::string&)> cb) {
@@ -61,12 +46,12 @@ void ArmorEditor::setStatus(std::function<void(const std::string&)> cb) {
 void ArmorEditor::clear() {
     m_armorRows.clear();
     m_delLayerBtns.clear();
-    m_delSectionBtns.clear();
-    m_addSectionBtns.clear();
+    m_outerLayerBtns.clear();
     m_weightLabels.clear();
     m_layerRowRects.clear();
     m_selLayers.clear();
     m_pendingOp = PendingOp::None;
+    m_pendingLayer = -1;
 }
 
 void ArmorEditor::clearSelection() {
@@ -84,9 +69,12 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
     auto& layers = m_doc->cfg.layers;
 
     m_reflectiveBtn.setSize(sf::Vector2f(kPanelW, kBoxH));
-    m_reflectiveBtn.setColors(sf::Color(28, 78, 84, 220), sf::Color(44, 116, 124, 240),
-                              sf::Color(18, 52, 56, 255));
+    m_reflectiveBtn.setTextSize(15);
+    m_reflectiveBtn.setGhost(true);
+    m_reflectiveBtn.setColors(sf::Color(255, 255, 255, 46), sf::Color(255, 255, 255, 230),
+                              sf::Color(255, 255, 255, 160));
     m_reflectiveBtn.setCallback([this]() {
+        if (m_onBeforeChange) m_onBeforeChange();
         m_doc->cfg.isReflective = !m_doc->cfg.isReflective;
         refreshReflectBtn();
         m_needsPreview = true;   // 重建装甲几何 → SetReflective(cfg.isReflective) 生效
@@ -94,58 +82,47 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
     refreshReflectBtn();
 
     for (int li = 0; li < static_cast<int>(layers.size()); ++li) {
-        const auto& L = layers[li];
-
         Button del;
-        del.setText("Del");
+        del.setText("DEL");
+        del.setTextSize(12);
         del.setSize(sf::Vector2f(kLDelW, kBoxH));
-        del.setColors(sf::Color(90, 40, 40, 220), sf::Color(140, 55, 55, 240),
-                      sf::Color(60, 26, 26, 255));
-        del.setCallback([this, li]() { setPending(PendingOp::DeleteLayer, li, -1); });
+        del.setGhost(true);
+        del.setColors(sf::Color(255, 90, 78, 65), sf::Color(255, 90, 78, 220),
+                      sf::Color(255, 90, 78, 150));
+        del.setCallback([this, li]() { setPending(PendingOp::DeleteLayer, li); });
         m_delLayerBtns.push_back(std::move(del));
 
-        addRow(FieldKey{li, -1, FieldKind::LayerMaterial},
-               fieldString({li, -1, FieldKind::LayerMaterial}));
-        addRow(FieldKey{li, -1, FieldKind::LayerThickness},
-               fieldString({li, -1, FieldKind::LayerThickness}));
+        Button outer;
+        outer.setTextSize(10);
+        outer.setSize(sf::Vector2f(kLOuterW, kBoxH));
+        outer.setGhost(true);
+        outer.setCallback([this, li]() { setOuterLayer(li); });
+        m_outerLayerBtns.push_back(std::move(outer));
+
+        addRow(FieldKey{li, FieldKind::LayerMaterial},
+               fieldString(FieldKey{li, FieldKind::LayerMaterial}));
+        addRow(FieldKey{li, FieldKind::LayerThickness},
+               fieldString(FieldKey{li, FieldKind::LayerThickness}));
 
         m_weightLabels.emplace_back();
-        m_weightLabels.back().setCharacterSize(18);
-        m_weightLabels.back().setColor(sf::Color(190, 210, 235, 255));
-
-        for (int si = 0; si < static_cast<int>(L.hullSections.size()); ++si) {
-            Button ds;
-            ds.setText("Del");
-            ds.setSize(sf::Vector2f(kSDelW, kBoxH));
-            ds.setColors(sf::Color(90, 40, 40, 220), sf::Color(140, 55, 55, 240),
-                         sf::Color(60, 26, 26, 255));
-            ds.setCallback([this, li, si]() { setPending(PendingOp::DeleteSection, li, si); });
-            m_delSectionBtns.push_back(std::move(ds));
-
-            addRow(FieldKey{li, si, FieldKind::SecYStart},   fieldString({li, si, FieldKind::SecYStart}));
-            addRow(FieldKey{li, si, FieldKind::SecYEnd},     fieldString({li, si, FieldKind::SecYEnd}));
-            addRow(FieldKey{li, si, FieldKind::SecWStart},   fieldString({li, si, FieldKind::SecWStart}));
-            addRow(FieldKey{li, si, FieldKind::SecWEnd},     fieldString({li, si, FieldKind::SecWEnd}));
-        }
-
-        Button as;
-        as.setText("+Vert");
-        as.setSize(sf::Vector2f(84.f, kBoxH));
-        as.setColors(sf::Color(50, 80, 110, 220), sf::Color(70, 110, 150, 240),
-                     sf::Color(34, 54, 78, 255));
-        as.setCallback([this, li]() { setPending(PendingOp::AddSection, li, -1); });
-        m_addSectionBtns.push_back(std::move(as));
+        m_weightLabels.back().setCharacterSize(14);
+        m_weightLabels.back().setLetterSpacing(1.05f);
+        m_weightLabels.back().setColor(sf::Color(237, 239, 242, 135));
     }
 
-    m_addLayerBtn.setText("+Layer");
+    m_addLayerBtn.setText("+ LAYER");
+    m_addLayerBtn.setTextSize(13);
     m_addLayerBtn.setSize(sf::Vector2f(120.f, kBoxH));
-    m_addLayerBtn.setColors(sf::Color(50, 80, 110, 220), sf::Color(70, 110, 150, 240),
-                            sf::Color(34, 54, 78, 255));
-    m_addLayerBtn.setCallback([this]() { setPending(PendingOp::AddLayer, -1, -1); });
+    m_addLayerBtn.setGhost(true);
+    m_addLayerBtn.setColors(sf::Color(255, 255, 255, 46), sf::Color(255, 255, 255, 230),
+                            sf::Color(255, 255, 255, 160));
+    m_addLayerBtn.setCallback([this]() { setPending(PendingOp::AddLayer, -1); });
 
+    refreshOuterBtns();
     layoutArmorEditor();
     m_needsPreview = true;
 
+    // 单选：保留旧的活动层（删层时重排下标）；无效则回落到第 0 层。
     m_selLayers.clear();
     const int n = static_cast<int>(layers.size());
     for (int s : prevSel) {
@@ -154,15 +131,49 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
             if (s == deletedLayer) continue;
             if (s > deletedLayer) --idx;
         }
-        if (idx >= 0 && idx < n) m_selLayers.push_back(idx);
+        if (idx >= 0 && idx < n) { m_selLayers.push_back(idx); break; }
     }
+    if (m_selLayers.empty() && n > 0) m_selLayers.push_back(0);
 }
 
 void ArmorEditor::refreshReflectBtn() {
     if (!m_doc) return;
-    m_reflectiveBtn.setText(m_doc->cfg.isReflective
-                                ? "REF_on"
-                                : "REF_off");
+    m_reflectiveBtn.setText(m_doc->cfg.isReflective ? "REFLECT  ON" : "REFLECT  OFF");
+}
+
+void ArmorEditor::refreshOuterBtns() {
+    for (size_t i = 0; i < m_outerLayerBtns.size(); ++i) {
+        const bool on = m_doc && m_doc->cfg.outerLayer == static_cast<int>(i);
+        Button& b = m_outerLayerBtns[i];
+        b.setText(on ? "OUTER" : "SET");
+        if (on) {
+            b.setColors(sf::Color(255, 145, 135, 55), sf::Color(255, 145, 135, 140),
+                        sf::Color(255, 145, 135, 190));
+            b.setTextColors(sf::Color(255, 145, 135, 245), sf::Color(10, 11, 13, 230));
+        } else {
+            b.setColors(sf::Color(255, 255, 255, 26), sf::Color(255, 255, 255, 110),
+                        sf::Color(255, 255, 255, 150));
+            b.setTextColors(sf::Color(237, 239, 242, 150), sf::Color(10, 11, 13, 230));
+        }
+    }
+}
+
+void ArmorEditor::setOuterLayer(int li) {
+    if (!m_doc || li < 0 || li >= static_cast<int>(m_doc->cfg.layers.size())) return;
+    if (m_onBeforeChange) m_onBeforeChange();
+    m_doc->cfg.outerLayer = li;
+
+    // 独立填充轮廓：从该层节点对生成（跨中线/纯中线竖片镜像退化，跳过）。
+    HullOutline outline;
+    for (const auto& p : m_doc->cfg.layers[li].plates) {
+        if (p.a.x == 0.f && p.b.x == 0.f) continue;
+        if (p.a.x * p.b.x < 0.f) continue;
+        outline.edges.push_back({p.a, p.b});
+    }
+    m_doc->cfg.hullOutline = std::move(outline);
+
+    refreshOuterBtns();
+    m_needsPreview = true;
 }
 
 void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
@@ -178,13 +189,17 @@ void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
             if (text == materialAt(i)->name) { r.drop.setIndex(i); break; }
         r.drop.setOnPick([this, key](int idx) {
             const Material* m = materialAt(idx);
-            if (m_doc && m) { m_doc->cfg.layers[key.layer].material = m; m_needsPreview = true; }
+            if (m_doc && m && m_doc->cfg.layers[key.layer].material != m) {
+                if (m_onBeforeChange) m_onBeforeChange();
+                m_doc->cfg.layers[key.layer].material = m;
+                m_needsPreview = true;
+            }
         });
     } else {
         r.box.setBorderThickness(1.f);
-        r.box.setBorderColor(sf::Color(100, 120, 150, 0));   // 透明：不画边框
-        r.box.setFillColor(sf::Color(14, 18, 28, 0));        // 透明：不画填充
-        r.box.setTextColor(sf::Color(225, 230, 240, 255));
+        r.box.setBorderColor(sf::Color(255, 255, 255, 0));   // 透明：不画边框
+        r.box.setFillColor(sf::Color(0, 0, 0, 0));           // 透明：不画填充
+        r.box.setTextColor(sf::Color(237, 239, 242, 225));
         r.box.setText(text);
         r.box.setSize(sf::Vector2f(48.f, kBoxH));   // 实际尺寸/位置在 layoutArmorEditor 按 key 覆盖
         r.box.setOnConfirm([this, key]() { commitField(key); });
@@ -193,8 +208,8 @@ void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
     m_armorRows.push_back(std::move(r));
 }
 
-// 按 (layer, section, kind) 把每个控件摆到面板上；尺寸也按字段类型定。
-// 列序必须与 addRow 创建顺序一致：层 2 字段 → 每段 4 字段。
+// 按 (layer, kind) 把每个控件摆到面板上；尺寸也按字段类型定。
+// 列序必须与 addRow 创建顺序一致：每层 2 字段（材料、厚度）。
 void ArmorEditor::layoutArmorEditor() {
     if (!m_doc) return;
     const auto& layers = m_doc->cfg.layers;
@@ -204,7 +219,7 @@ void ArmorEditor::layoutArmorEditor() {
     m_armorHint.setPosition({kPanelX + 4.f, kEditorTop + kBoxH + kRowGap});
     const float hintH = m_armorHint.getLocalBounds().size.y + 4.f;
     float y = kEditorTop + kBoxH + kRowGap + hintH + 6.f;
-    size_t rowIdx = 0, secBtn = 0, addSecBtn = 0, delBtn = 0, wgtIdx = 0;
+    size_t rowIdx = 0, delBtn = 0, outerBtn = 0, wgtIdx = 0;
 
     auto placeBox = [&](size_t ri, sf::Vector2f geom) {
         if (ri >= m_armorRows.size()) return;
@@ -219,12 +234,13 @@ void ArmorEditor::layoutArmorEditor() {
     };
 
     for (int li = 0; li < static_cast<int>(layers.size()); ++li) {
-        const auto& L = layers[li];
-
         m_layerRowRects.push_back(sf::FloatRect(sf::Vector2f(kPanelX, y),
                                                 sf::Vector2f(kPanelW, kBoxH)));
-        if (delBtn  < m_delLayerBtns.size())  m_delLayerBtns[delBtn].setPosition({kPanelX, y});
+        if (delBtn < m_delLayerBtns.size()) m_delLayerBtns[delBtn].setPosition({kPanelX, y});
         ++delBtn;
+        if (outerBtn < m_outerLayerBtns.size())
+            m_outerLayerBtns[outerBtn].setPosition({kLOuterX, y});
+        ++outerBtn;
         for (int k = 0; k < 2; ++k) placeBox(rowIdx++, layerFieldGeom(k));
         y += kBoxH + kRowGap;
 
@@ -232,25 +248,12 @@ void ArmorEditor::layoutArmorEditor() {
             m_weightLabels[wgtIdx].setPosition({kPanelX + 4.f, y});
         ++wgtIdx;
         y += kWeightH;
-
-        for (int si = 0; si < static_cast<int>(L.hullSections.size()); ++si) {
-            if (secBtn < m_delSectionBtns.size())
-                m_delSectionBtns[secBtn].setPosition({kSDelX, y});
-            ++secBtn;
-            for (int k = 0; k < 4; ++k) placeBox(rowIdx++, sectionFieldGeom(k));
-            y += kBoxH + kRowGap;
-        }
-
-        if (addSecBtn < m_addSectionBtns.size())
-            m_addSectionBtns[addSecBtn].setPosition({kSDelX, y});
-        ++addSecBtn;
-        y += kBoxH + 10.f;
     }
 
     m_addLayerBtn.setPosition({kPanelX, y});
     y += kBoxH + 8.f;
     if (m_winSize.y > 100.f) {
-        const float maxY = m_winSize.y - 96.f;
+        const float maxY = m_winSize.y - 100.f;
         if (y > maxY) y = maxY;
     }
     m_statusY = y;
@@ -266,16 +269,15 @@ void ArmorEditor::updateWeightLabels(const ShipConfigIO::ShipDocument& doc,
         layerMass[static_cast<size_t>(p.layerId)] += ArmorPlateMassKg(p);
     }
     for (size_t i = 0; i < layers.size() && i < m_weightLabels.size(); ++i)
-        m_weightLabels[i].setText("Mass " + ValueParse::formatFloat(layerMass[i]) + " kg");
+        m_weightLabels[i].setText("MASS " + ValueParse::formatFloat(layerMass[i]) + " kg");
 }
 
 void ArmorEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     if (!m_doc) return;
 
     m_reflectiveBtn.handleEvent(event, window);
-    for (auto& b : m_delLayerBtns)    b.handleEvent(event, window);
-    for (auto& b : m_addSectionBtns)  b.handleEvent(event, window);
-    for (auto& b : m_delSectionBtns)  b.handleEvent(event, window);
+    for (auto& b : m_delLayerBtns) b.handleEvent(event, window);
+    for (auto& b : m_outerLayerBtns) b.handleEvent(event, window);
     m_addLayerBtn.handleEvent(event, window);
     bool dropOpen = false;
     for (auto& r : m_armorRows) {
@@ -292,7 +294,7 @@ void ArmorEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) 
                 const sf::Vector2f p(static_cast<float>(mb->position.x),
                                      static_cast<float>(mb->position.y));
                 for (int li = 0; li < static_cast<int>(m_layerRowRects.size()); ++li)
-                    if (m_layerRowRects[li].contains(p)) { toggleSelLayer(li); break; }
+                    if (m_layerRowRects[li].contains(p)) { selectLayer(li); break; }
             }
         }
     }
@@ -313,20 +315,22 @@ void ArmorEditor::render(sf::RenderWindow& window) {
         const sf::FloatRect& r = m_layerRowRects[li];
         sf::RectangleShape hl(sf::Vector2f(r.size.x, r.size.y));
         hl.setPosition(sf::Vector2f(r.position.x, r.position.y));
-        // 行底色调暗（≈55%）并降 alpha，避免盖过文字；黄绿基色与预览提亮同源
-        const sf::Color hr = ShipRenderer::highlightColor();
-        hl.setFillColor(sf::Color(hr.r * 55 / 100, hr.g * 55 / 100, hr.b * 55 / 100, 95));
+        hl.setFillColor(sf::Color(255, 145, 135, 18));
         window.draw(hl);
+        UiTheme::drawVLine(window, r.position.x + 2.f, r.position.y + 4.f,
+                           r.position.y + r.size.y - 4.f, sf::Color(255, 145, 135, 230), 2.f);
     }
     for (auto& t : m_weightLabels) t.draw(window);
-    for (auto& b : m_delLayerBtns)   b.render(window);
-    for (auto& b : m_addSectionBtns) b.render(window);
-    for (auto& b : m_delSectionBtns) b.render(window);
+    for (auto& b : m_delLayerBtns) b.render(window);
+    for (auto& b : m_outerLayerBtns) b.render(window);
     m_addLayerBtn.render(window);
     for (auto& r : m_armorRows) {
         if (r.useDrop) r.drop.render(window);
         else           r.box.render(window);
     }
+    for (const auto& r : m_layerRowRects)
+        UiTheme::drawHLine(window, r.position.x, r.position.x + r.size.x,
+                           r.position.y + r.size.y + 2.f, sf::Color(255, 255, 255, 18), 1.f);
     for (auto& r : m_armorRows)
         if (r.useDrop) r.drop.renderMenu(window);
 }
@@ -342,21 +346,9 @@ std::string ArmorEditor::fieldString(const FieldKey& key) const {
     if (key.layer < 0 || key.layer >= static_cast<int>(layers.size())) return "";
     const HullLayerDef& L = layers[key.layer];
 
-    if (key.section < 0) {
-        switch (key.kind) {
-        case FieldKind::LayerMaterial:  return materialNameStr(L.material);
-        case FieldKind::LayerThickness: return ValueParse::formatFixed(L.thickness_m, 3);
-        default: return "";
-        }
-    }
-    const auto& secs = L.hullSections;
-    if (key.section >= static_cast<int>(secs.size())) return "";
-    const HullSection& s = secs[key.section];
     switch (key.kind) {
-    case FieldKind::SecYStart:   return ValueParse::formatFloat(s.yStart);
-    case FieldKind::SecYEnd:     return ValueParse::formatFloat(s.yEnd);
-    case FieldKind::SecWStart:   return ValueParse::formatFloat(s.wStart);
-    case FieldKind::SecWEnd:     return ValueParse::formatFloat(s.wEnd);
+    case FieldKind::LayerMaterial:  return materialNameStr(L.material);
+    case FieldKind::LayerThickness: return ValueParse::formatFixed(L.thickness_m, 3);
     default: return "";
     }
 }
@@ -365,14 +357,11 @@ void ArmorEditor::commitField(const FieldKey& key) {
     if (!m_doc) return;
     const auto& layers = m_doc->cfg.layers;
     if (key.layer < 0 || key.layer >= static_cast<int>(layers.size())) return;
-    if (key.section >= static_cast<int>(layers[key.layer].hullSections.size())) return;
 
     // 定位输入框
     RowInput* row = nullptr;
     for (auto& r : m_armorRows)
-        if (r.key.layer == key.layer && r.key.section == key.section && r.key.kind == key.kind) {
-            row = &r; break;
-        }
+        if (r.key.layer == key.layer && r.key.kind == key.kind) { row = &r; break; }
     if (!row) return;
     const std::string text = row->box.getText();
 
@@ -380,30 +369,20 @@ void ArmorEditor::commitField(const FieldKey& key) {
     std::string err;
     HullLayerDef& L = m_doc->cfg.layers[key.layer];
 
-    if (key.section < 0) {
-        switch (key.kind) {
-        case FieldKind::LayerThickness: {
-            float v;
-            if (!ValueParse::parseFloat(text, v)) { ok = false; err = "invalid thickness"; }
-            else L.thickness_m = std::max(0.f, v);
-            break;
+    switch (key.kind) {
+    case FieldKind::LayerThickness: {
+        float v;
+        if (!ValueParse::parseFloat(text, v)) { ok = false; err = "invalid thickness"; }
+        else {
+            const float nv = std::max(0.f, v);
+            if (nv != L.thickness_m) {
+                if (m_onBeforeChange) m_onBeforeChange();
+                L.thickness_m = nv;
+            }
         }
-        default: ok = false;
-        }
-    } else {
-        HullSection& s = L.hullSections[key.section];
-        const auto setF = [&](float& dst, const std::string& val, const char* name) {
-            float v;
-            if (!ValueParse::parseFloat(val, v)) { ok = false; err = std::string("invalid ") + name; }
-            else dst = v;
-        };
-        switch (key.kind) {
-        case FieldKind::SecYStart:   setF(s.yStart, text, "yStart");   break;
-        case FieldKind::SecYEnd:     setF(s.yEnd,   text, "yEnd");     break;
-        case FieldKind::SecWStart:   setF(s.wStart, text, "wStart");   break;
-        case FieldKind::SecWEnd:     setF(s.wEnd,   text, "wEnd");     break;
-        default: ok = false;
-        }
+        break;
+    }
+    default: ok = false; break;
     }
 
     if (!ok) {
@@ -413,66 +392,65 @@ void ArmorEditor::commitField(const FieldKey& key) {
     }
 
     if (m_setStatus) m_setStatus("");
-    row->box.setText(fieldString(key));          // 规范化显示（%.9g 无损格式）
+    row->box.setText(fieldString(key));          // 规范化显示
     m_needsPreview = true;
 }
 
-void ArmorEditor::setPending(PendingOp op, int layer, int section) {
+void ArmorEditor::setPending(PendingOp op, int layer) {
     m_pendingOp = op;
     m_pendingLayer = layer;
-    m_pendingSection = section;
 }
 
 // 结构变更统一在此执行（handleEvent 尾部调用，防按钮回调里 erase 迭代器失效）
 void ArmorEditor::applyPendingOp() {
     if (m_pendingOp == PendingOp::None) return;
     const PendingOp op = m_pendingOp;
-    const int li = m_pendingLayer, si = m_pendingSection;
+    const int li = m_pendingLayer;
     m_pendingOp = PendingOp::None;
+    m_pendingLayer = -1;
     if (!m_doc) return;
 
     auto& layers = m_doc->cfg.layers;
     switch (op) {
     case PendingOp::DeleteLayer:
         if (li >= 0 && li < static_cast<int>(layers.size())) {
+            if (m_onBeforeChange) m_onBeforeChange();
+            if (m_doc->cfg.outerLayer == li) m_doc->cfg.outerLayer = -1;
+            else if (m_doc->cfg.outerLayer > li) --m_doc->cfg.outerLayer;
             layers.erase(layers.begin() + li);
             rebuild(*m_doc, m_winSize, li);   // 传被删层号 → 高亮下标重排
         }
         break;
-    case PendingOp::DeleteSection:
-        if (li >= 0 && li < static_cast<int>(layers.size()) &&
-            si >= 0 && si < static_cast<int>(layers[li].hullSections.size())) {
-            layers[li].hullSections.erase(layers[li].hullSections.begin() + si);
-            rebuild(*m_doc, m_winSize);
-        }
-        break;
     case PendingOp::AddLayer: {
+        if (m_onBeforeChange) m_onBeforeChange();
         HullLayerDef d;
         d.material = &Materials::STEEL;
         d.thickness_m = 0.1f;
-        d.hullSections.push_back(kDefaultSection);
         layers.push_back(std::move(d));
+        m_selLayers = {static_cast<int>(layers.size()) - 1};   // 新层 = 当前绘制层
         rebuild(*m_doc, m_winSize);
         break;
     }
-    case PendingOp::AddSection:
-        if (li >= 0 && li < static_cast<int>(layers.size())) {
-            const auto& secs = layers[li].hullSections;
-            // 有段则复制最后一段（便于连续建模），无段用默认
-            HullSection s = secs.empty() ? kDefaultSection : secs.back();
-            layers[li].hullSections.push_back(s);
-            rebuild(*m_doc, m_winSize);
-        }
-        break;
     default:
         break;
     }
 }
 
-void ArmorEditor::toggleSelLayer(int li) {
-    // 点选层行 → 切换该层高亮：在集合则移除，不在则加入（可多选）。
-    // 仅记录选中（视觉消费在 render 左面板底 + 预览 draw 参数），不改 cfg。
-    auto it = std::find(m_selLayers.begin(), m_selLayers.end(), li);
-    if (it != m_selLayers.end()) m_selLayers.erase(it);
-    else m_selLayers.push_back(li);
+void ArmorEditor::selectLayer(int li) {
+    // 点选层行 = 设为当前绘制层（单选）。仅记录选中，不改 cfg。
+    m_selLayers.clear();
+    m_selLayers.push_back(li);
+}
+
+void ArmorEditor::commitFocused() {
+    for (auto& r : m_armorRows)
+        if (!r.useDrop && r.box.isFocused()) r.box.setFocused(false);
+}
+
+bool ArmorEditor::isEditingText() const {
+    for (const auto& r : m_armorRows) {
+        if (r.useDrop) { if (r.drop.isOpen()) return true; }
+        else if (r.box.isFocused()) return true;
+    }
+    return false;
 }

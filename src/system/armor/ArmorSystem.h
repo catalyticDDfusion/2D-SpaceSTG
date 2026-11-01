@@ -4,7 +4,7 @@
 // ★ 此处不用 `#pragma once`：本头被 30+ 文件包含，而 MinGW 下 `#pragma once` 对
 //   “刚被外部工具改写过”的头文件会偶发失效（同一 TU 内体被处理两次 → 重定义报错）。
 //   经典 include guard 无此问题。
-#include "../../contract/ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullSection
+#include "../../contract/ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullPlateDef
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <string>
@@ -23,16 +23,25 @@ public:
     int  AddLayer(const Material* mat, float thickness);
     void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射 99% 减免，船级）
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
+    // 船体填充使用的外层（cfg.layers 下标）；-1 = 自动选择
+    void SetOuterLayer(int layer) { m_outerLayer = layer; }
+    int  GetOuterLayer() const { return m_outerLayer; }
+    // 独立填充轮廓（编辑器节点组）。填充用它构造梯形，不再读被模块裁过的运行期甲片。
+    void SetOuterOutline(HullOutline outline) { m_outerOutline = std::move(outline); }
+    const HullOutline& GetOuterOutline() const { return m_outerOutline; }
 
     void AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b);
-    void BuildHull(int layerId, const std::vector<HullSection>& sections);
+    // 存储甲片 → 运行期甲片：按 m_segmentLen 等长切分；mirror 片额外生成 x=0 镜像。
+    // clipPolys 非空时，线段落在这些凸多边形内的部分被剔除（不显示/不碰撞/不计质量）。
+    void BuildPlates(int layerId, const std::vector<HullPlateDef>& plates,
+                     const std::vector<std::vector<sf::Vector2f>>* clipPolys = nullptr);
 
     int  AddModule(const char* name, sf::Color color, bool canCookoff = false,
                    ModuleType type = ModuleType::Structure);
     void AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
-                        const Material* mat, float thickness);
+                        const Material* mat, float thickness, bool attachment = false);
     void AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
-                         const Material* mat, float thickness);
+                         const Material* mat, float thickness, bool attachment = false);
     void BuildModules(const std::vector<ModuleSpec>& specs);
     // 就地覆写某模块全部甲片的端点（顺序 = AddModulePlates 的边顺序；顶点数不符则不动几何）。
     // ★ 仅限【保长变形】（刚体旋转）：length/blocks/destroyedBlocks 原地继续有效
@@ -155,6 +164,8 @@ private:
     float m_blockWidth = 0.1f;
     float m_segmentLen = 10.f;
     bool  m_reflective = false;  // 整船反射开关（热辐射 99% 减免；残余穿透率见 ArmorSystem.cpp 的 kReflectiveTransmit）
+    int   m_outerLayer = -1;     // 船体填充外层；-1 = 自动
+    HullOutline m_outerOutline;   // 独立填充轮廓（编辑器节点组）
     sf::Vector2f m_pos;
     float        m_rot = 0.f;
     sf::Vector2f m_vel;

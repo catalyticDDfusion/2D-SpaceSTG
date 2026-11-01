@@ -97,6 +97,7 @@ struct ArmorPlate {
     const Material* material = &Materials::STEEL;
     int   layerId     = -1;        // 所属层索引
     int   moduleId    = -1;        // -1=外壳, >=0=模块
+    bool  attachment  = false;     // true = 模块附带的矩形弹药库/旋转结构
     float length      = 0.f;       // |localB - localA| 边长
 
     std::vector<BlockInfo> blocks;          // 动态甲块数组
@@ -166,15 +167,35 @@ struct ArmorPlate {
 };
 
 // ============================================================
-// 声明式舰船配置结构
+// 存储甲片（编辑器画布直接操作的对象；Build 时切分成 ArmorPlate）
 // ============================================================
-struct HullSection {
-    float yStart, yEnd;       // 纵向范围 (船头=负)
-    float wStart, wEnd;       // 全宽范围 (BuildHull 取半宽 ±w/2 生成左右侧缘板)
-    // segments 不配置：BuildHull 按装配时注入的段长（全船统一 1m）向上取整推导。
-    //   零高段（yStart==yEnd）= 横向截面：生成一条水平甲片（跨度 ±max(wStart,wEnd)/2，
-    //   按 armorSegmentLen 细分），用于表达平头/平尾/水平切面，不再是两根零长侧腿。
-    //   尖头由侧腿随宽度收敛到 0 自然成形，无需零高段。尾部默认不封口（喷管/排气/尾焰需开口）。
+// 一条甲片 = 两个无序端点；运行期由 BuildPlates 按段长切分后交给 ArmorSystem。
+// mirror=true：构建时额外生成关于 x=0 的镜像片（数据只存一侧）。
+//   两端都在 x=0 上（中线竖片）镜像无意义；端点跨 x=0 的片会自重叠——两者都不允许开镜像。
+struct HullPlateDef {
+    sf::Vector2f a, b;      // 两个端点（无序）
+    bool mirror = false;    // 是否自动生成 x=0 镜像片
+};
+
+// 独立船体填充轮廓（编辑器节点组）。
+// 只用于船体 fill 的梯形并集，不参与装甲/碰撞/质量；与 HullPlateDef 物理甲片完全解耦。
+struct HullEdgeDef {
+    sf::Vector2f a, b;
+};
+struct HullOutline {
+    std::vector<HullEdgeDef> edges;
+};
+
+// 炮塔/倾斜发射器附带的矩形弹药库/旋转结构。
+// 局部坐标：模块锚点为原点、底边为 y=0、模块本体在 −y；矩形在 +y 侧（下沿之外）。
+// 与模块本体同向、随模块安装角旋转；尺寸/偏移/材质/装甲厚度各自独立。
+struct ModuleAttachment {
+    bool enabled = false;
+    float width_m = 0.f;      // 沿模块底边的横向宽度
+    float length_m = 0.f;     // 从矩形上边向下的长度
+    float offset_m = 0.f;     // 矩形上边到模块底边（炮塔下沿）的距离
+    const Material* material = &Materials::STEEL;
+    float thickness_m = 0.05f;
 };
 
 struct ModuleSpec {
@@ -183,14 +204,15 @@ struct ModuleSpec {
                                   //   与 name 解耦：改 name 不动 id，引用不会断。
                                   //   空则回退文件名主干（ModuleRegistry::ensureLoaded 回填）。
     ModuleShape shape;
-    float cx, cy;             // 中心 (本地坐标) — 也是旋转枢轴
+    float cx, cy;             // 底部中心 = 安装锚点（旋转枢轴）。几何中心 = 锚点 + R(rotation)·(0,−hh)
     float rotation_deg = 0.f; // 安装朝向: 取舰首(-y)为 0°、顺时针为正。
-                              //   绕模块自身中心(cx,cy)刚体旋转整个形状;
-                              //   0 = 不旋转 (= 现有数据逐点一致, 中心不漂移)。★ 除法线外, 角点原地转, 形状不变形。
+                              //   绕锚点(cx,cy)刚体旋转整个形状;
+                              //   0 = 不旋转。★ 除法线外, 角点原地转, 形状不变形。
     float hw, hh;             // 半宽, 半高 (或梯形顶部半宽/半高)
     float bottomHW = 0;       // 梯形底部半宽 (Rect=0)
     const Material* material = &Materials::STEEL;  // 模块专用材料
     float thickness = 0.1f;   // 模块专用厚度 (m)
     sf::Color color;
     ModuleType type = ModuleType::Structure;
+    ModuleAttachment attachment;   // 可选：炮塔/倾斜发射器的矩形弹药库/旋转结构
 };
