@@ -6,7 +6,6 @@
 
 class Reacter;
 class FusionNozzle;
-class BloomRenderer;
 
 // ============================================================
 // 引擎遥测数据 (供 HUD 读取)
@@ -100,7 +99,6 @@ public:
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
     void setExhaustOccluders(const std::vector<ExhaustOccluder>* occluders) { m_exhaust.setOccluders(occluders); }
     void drawExhaust(sf::RenderTarget& target);
-    void setBloom(BloomRenderer* b) { m_exhaust.setBloom(b); }
     float getTanO() const;
     float getTanH() const;
 

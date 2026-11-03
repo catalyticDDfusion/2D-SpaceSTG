@@ -282,6 +282,41 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         }
     }
 
+    // 模块实例表：id 即 armor moduleId；对称对共享 pairId。
+    snap.modules.clear();
+    snap.modules.reserve(static_cast<size_t>(armor.GetModuleCount()));
+    for (int i = 0; i < armor.GetModuleCount(); ++i) {
+        TelemetrySnapshot::ModuleStatus ms;
+        ms.id = i;
+        if (i < static_cast<int>(m_hardware.moduleInstances.size())) {
+            const auto& mi = m_hardware.moduleInstances[static_cast<size_t>(i)];
+            ms.pairId   = mi.pairId;
+            ms.mirrored = mi.mirrored;
+        } else {
+            ms.pairId = i;
+        }
+        if (const ModuleDef* def = armor.GetModuleDef(i))
+            ms.name = def->name.c_str();
+        snap.modules.push_back(ms);
+    }
+
+    // 倾斜发射器：逐发射架（HUD 按 modules[].pairId 组对）
+    snap.railLaunchers.clear();
+    for (const auto& r : m_hardware.railLaunchers) {
+        TelemetrySnapshot::RailAmmoStatus rs;
+        rs.moduleId    = r.boundModuleId();
+        rs.rounds      = r.rounds();
+        rs.capacity    = r.capacity();
+        rs.reloads     = r.reloadsLeft();
+        rs.reloadsMax  = r.reloadsMax();
+        rs.tubesAcross = r.tubesAcross();
+        rs.rows        = r.rows();
+        rs.alive       = r.isAlive();
+        rs.reloading   = r.isReloading();
+        rs.reloadProgress = r.reloadProgress01();
+        snap.railLaunchers.push_back(rs);
+    }
+
     for (int i = 0; i < kWeaponGroupCount; ++i)
         snap.weaponMode[i] = m_hardware.weaponModes[i];
 

@@ -321,6 +321,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.launchers.clear(); out.magazines.clear();
     out.railLaunchers.clear(); out.railQueue.clear();
     out.interceptorQueue.clear(); out.asmQueue.clear();
+    out.moduleInstances.clear();
     out.tankSlots.clear();
     out.rcsNozzles.clear(); out.hasRcs = false;
     out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
@@ -343,7 +344,18 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     // ★ 遍历展开表（储罐组 → N 个独立罐）：下标 i = 装甲模块 id，
     //   必须与 BuildArmorGeometry 同序 —— 两处都走 ExpandModules。
     std::vector<ShipModule> mods;
-    ExpandModules(cfg.modules, mods);
+    std::vector<int> sourceIdx, mirrorFlags;
+    ExpandModules(cfg.modules, mods, &sourceIdx, &mirrorFlags);
+
+    // 保留展开期的对称信息：源后紧跟镜像 ⇒ 镜像 pairId = 前一个实例。
+    out.moduleInstances.resize(mods.size());
+    for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
+        out.moduleInstances[i].sourceConfigIndex = sourceIdx[i];
+        out.moduleInstances[i].mirrored          = (mirrorFlags[i] != 0);
+        out.moduleInstances[i].pairId            = out.moduleInstances[i].mirrored
+                                                   ? i - 1 : i;
+    }
+
     for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
         const auto& m = mods[i];
 

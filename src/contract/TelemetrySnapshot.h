@@ -88,6 +88,30 @@ struct TelemetrySnapshot {
     };
     std::vector<MissileTypeStatus> missiles;   // 每弹型一槽
 
+    // ── 模块实例（通用表；武器只引用 moduleId）──
+    struct ModuleStatus {
+        int         id       = -1;   // armor moduleId
+        int         pairId   = -1;   // 对称对共享；非对称 = 自己
+        bool        mirrored = false;
+        const char* name     = "";   // 指向 ModuleDef::name，生命周期同 ArmorSystem
+    };
+    std::vector<ModuleStatus> modules;
+
+    // ── 倾斜发射器（只给 HUD 弹药展示用；当前只消费第一组）──
+    struct RailAmmoStatus {
+        int  moduleId    = -1;  // 查 modules[moduleId]
+        int  rounds      = 0;   // 当前格数
+        int  capacity    = 0;   // 总格数
+        int  reloads     = 0;   // 剩余重装次数
+        int  reloadsMax  = 0;   // 初始重装次数（底部分段条总段数）
+        int  tubesAcross = 0;   // 列数
+        int  rows        = 0;   // 行数
+        bool  alive      = false;
+        bool  reloading  = false;
+        float reloadProgress = 0.f;   // 0..1，换弹滑动条
+    };
+    std::vector<RailAmmoStatus> railLaunchers;
+
     EngageMode weaponMode[kWeaponGroupCount] = {
         EngageMode::Auto, EngageMode::Auto, EngageMode::Auto, EngageMode::Auto };
 

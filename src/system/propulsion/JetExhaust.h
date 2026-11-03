@@ -3,8 +3,6 @@
 #include <array>
 #include <vector>
 
-class BloomRenderer;
-
 // ============================================================
 // ExhaustState — 引擎→渲染 数据桥
 // ============================================================
@@ -70,19 +68,11 @@ public:
     sf::Color purpleCore{180, 60, 255, 255};
     sf::Color purpleTip {120, 30, 200,   0};
 
-    float bloomScale         = 4.0f;
-    float bloomRadiusBase    = 1.f;
-    float bloomRadiusPerUnit = 10.f;
-    float bloomBlurBase      = 10.f;
-    float bloomBlurPerUnit   = 15.f;
-    float bloomZoomPower     = -0.2f;
-
     float occHalfDist = 1500.f;   // 纵向二次反比衰减的半强度距离 (m): 离开敌舰中心 s=occHalfDist 处遮挡减半
 
     void setState(const ExhaustState& s);
     void setOccluders(const std::vector<ExhaustOccluder>* occluders) { m_occluders = occluders; }
     void draw(sf::RenderTarget& target);
-    void setBloom(BloomRenderer* b) { m_bloom = b; }
     float getTanO() const { return m_k_tan_O; }  // 小角度≈发散半角(rad)
     float getTanH() const { return m_k_tan_H; }
 
@@ -106,8 +96,6 @@ private:
     float m_alpha_Br = 0.f;   // Brem 层核心 alpha
 
     static float calcLength(float I0, float p, float k_tan, float R_e, float I_min);
-
-    mutable BloomRenderer* m_bloom = nullptr;
 
     mutable sf::Shader m_plumeShader;
     mutable bool       m_plumeInited = false;

@@ -1,5 +1,5 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 9
+version = 11
 [module]
 id = "newmodule_9"
 name = "luncherTest"
@@ -24,9 +24,9 @@ missile = "KE_IV"
 cooldown = 0.05
 launchSpeed = 500
 reloadTime = 5
-reloads = 0
+reloads = 3
 tubesAcross = 8
-rows = 12
+rows = 6
 railLength = 2
 railHalfWidth = 0.6
 rotSpeed = 180

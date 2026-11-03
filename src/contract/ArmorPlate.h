@@ -103,6 +103,10 @@ struct ArmorPlate {
     std::vector<BlockInfo> blocks;          // 动态甲块数组
     float blockWidth_m      = 0.f;          // 甲块宽度 (m)
     float originalThickness_m = 0.f;        // 原始板厚 (m), 用于 crater 深度判断
+    // 计算用最大厚度 (m)：初值 = 原始板厚，只随核爆升华减小。
+    //   子弹 crater 只改 blocks 的 front/backErosion_m，不写回本值；
+    //   局部甲块厚度 = min(remaining_m(originalThickness_m), maxThickness_m)。
+    float maxThickness_m    = 0.f;
 
     // ★ 已毁块计数缓存（唯一真源仍是 blocks[i].destroyed）。
     //   IsDestroyed()/DestroyedRatio() 被放在「每射线 × 每甲片」与「每子弹 × 每甲片」
@@ -117,6 +121,7 @@ struct ArmorPlate {
 
     // ── 核爆气化冲量（X 射线烧蚀路径）：每 tick 累计器，结算后由
     //   ArmorSystem::FlushNukeImpulse 传出并清零。 ──
+    float        nukeIncidentAcc_J = 0.f;   // 本 tick 到达该片、尚未被吸收的入射能量 (J)
     float        nukeEnergyAcc_J   = 0.f;   // 本 tick 累计沉积能量 (J)
     float        nukeImpulseAcc_Ns = 0.f;   // 甲片/船体冲量 (N·s；气体按 0.1/0.5 份额，核爆全额)
     // 核爆超压途径的累计冲量：气体只有全额 ≥100kN·s 才累进（省算力）；
@@ -152,7 +157,7 @@ struct ArmorPlate {
     }
 
     float GetBlockThicknessAt(sf::Vector2f localPoint) const {
-        if (blocks.empty()) return originalThickness_m;
+        if (blocks.empty()) return maxThickness_m;
         sf::Vector2f segDir = localB - localA;
         float segLen2 = segDir.x * segDir.x + segDir.y * segDir.y;
         if (segLen2 < 1e-12f) return 0.f;
@@ -162,7 +167,8 @@ struct ArmorPlate {
         int idx = static_cast<int>(std::floor(hitDist / blockWidth_m));
         if (idx < 0) idx = 0;
         if (idx >= static_cast<int>(blocks.size())) idx = static_cast<int>(blocks.size()) - 1;
-        return blocks[idx].remaining_m(originalThickness_m);
+        return std::max(0.f, std::min(blocks[idx].remaining_m(originalThickness_m),
+                                      maxThickness_m));
     }
 };
 

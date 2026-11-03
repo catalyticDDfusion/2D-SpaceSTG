@@ -46,7 +46,18 @@ public:
     int  rounds()      const { return m_rounds; }
     int  capacity()    const { return m_capacity; }
     int  reloadsLeft() const { return m_reloads; }
+    int  reloadsMax()  const { return (m_cfg.reloads > 0) ? m_cfg.reloads : 0; }
+    int  tubesAcross() const { return m_cfg.tubesAcross; }   // UI 网格列数
+    int  rows()        const { return m_cfg.rows; }          // UI 网格行数
     int  boundModuleId() const { return m_module.moduleId; }
+
+    // 换弹进度 0..1（仅 UI 滑动条用；不参与发射逻辑）
+    float reloadProgress01() const {
+        if (!m_reloading) return 0.f;
+        const float total = (m_cfg.reloadTime_s > 0.f) ? m_cfg.reloadTime_s : 1.f;
+        const float p = m_reloadTimer / total;
+        return (p < 0.f) ? 0.f : (p > 1.f ? 1.f : p);
+    }
 
     sf::Vector2f mountPoint(sf::Vector2f fallback) const {
         return m_module.bound() ? m_module.armor->LocalToWorld(m_cfg.localRoot) : fallback;

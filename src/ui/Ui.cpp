@@ -336,6 +336,9 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     m_abVal  = snap.afterburner * 100.f;
     m_gauge.setValues(m_pwrVal, m_abVal);
     refreshAmmoSelect(snap);   // 弹种面板数据（高度随数据变 → 位置跟着重排）
+
+    updateRailAmmo(snap);      // 倾斜发射器弹药格（只取第一个）
+    updateGunAmmo(snap);       // 主炮弹种竖条
     refreshWindowBases();
 }
 
@@ -417,6 +420,8 @@ void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
     m_gauge.draw(window);
     m_ammoSelect.render(window);
+    renderRailAmmo(window);
+    renderGunAmmo(window);
     m_fpsText.draw(window);
 }
 

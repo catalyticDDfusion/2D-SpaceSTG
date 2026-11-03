@@ -19,7 +19,8 @@ static constexpr float kAmbientTemp4     = kAmbientTemp * kAmbientTemp * kAmbien
 static constexpr float kStefanBoltzmann  = 5.67e-8f; // σ (W/(m²·K⁴))
 static constexpr float kEmissivity       = 1.0f;     // 黑体
 
-static constexpr float kNukeLambda_m = 0.02f;   // 硬 X 沉积层厚（半衰减距离，20 mm）
+// 核爆 X 射线的半衰距离见 ArmorSystem.h：统一 4 g/cm²（面密度），
+//   线性半衰厚度由材料密度换算，不再使用固定 20 mm。
 // 气体→核爆超压途径的算力门：气体总冲 I_gas < 100 kN·s 时不累进
 //   nukeOverpressureAcc（跳过核爆超压计算）；甲片/船体份额（0.1/0.5）不受此门影响。
 static constexpr float kGasNukeOverpressureGate_NS = 100000.f;
@@ -31,6 +32,7 @@ void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness)
 
     p.blockWidth_m = m_blockWidth;
     p.originalThickness_m = thickness;
+    p.maxThickness_m = thickness;   // 只随核爆升华减小；子弹 crater 不写回
     int blockCount = static_cast<int>(std::ceil(p.length / m_blockWidth));
     if (blockCount < 1) blockCount = 1;
     p.blocks.resize(static_cast<size_t>(blockCount));
@@ -502,31 +504,106 @@ void ArmorSystem::FlushFrameImpulse() {
 // ============================================================
 // 核爆气化冲量（X 射线烧蚀路径）
 // ============================================================
-// 每射线命中一次调用：累计能量/冲量 → 算气化反冲冲量 → 超阈值即整片粉碎。
-//   ★ 阈值判定用【累计值】，所以判死后后续射线自然穿透（IsDestroyed 跳过）。
-void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
+// 每射线命中一次调用：只累计入射/沉积能量与冲量，不在命中时结算。
+//   气化深度、过热、削薄、断裂统一在帧末 FlushNukeImpulse → SettleNukePlate。
+void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float incident_J,
+                              float impulse_Ns,
                               sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
     if (p.IsDestroyed() || p.blocks.empty()) return;
-    const Material* s = p.material;
-    if (!s || s->density <= 0.f) return;
 
-    p.nukeNormal   = NukeNormal(p, rayDirWorld);
-    p.nukeHitPoint = worldHitPoint;
-    if (!m_reflective) p.nukeEnergyAcc_J += energy_J;   // 反射舰 100% 辐射免疫
+    // 冲量方向/力臂只由首次命中写入；后续穿透片 impulse=0，不覆盖。
+    if (impulse_Ns > 0.f) {
+        p.nukeNormal   = NukeNormal(p, rayDirWorld);
+        p.nukeHitPoint = worldHitPoint;
+    }
+    if (!m_reflective) {   // 反射舰 100% 辐射免疫
+        p.nukeIncidentAcc_J += std::max(0.f, incident_J);
+        p.nukeEnergyAcc_J   += std::max(0.f, energy_J);
+    }
     p.nukeImpulseAcc_Ns += impulse_Ns;
     p.nukeOverpressureAcc_Ns += impulse_Ns;   // 核爆自身冲量：全额进超压途径，无 100k 门
+}
 
-    // 气化冲量（由累计能量现算，不累进）
-    const float A     = std::max(p.length * 1.f, 1e-6f);
-    const float d     = std::min(kNukeLambda_m, p.originalThickness_m);
-    const float e_vap = (s->eVapor > 0.f) ? s->eVapor : 1.f;
-    const float m     = std::min(s->density * A * d, p.nukeEnergyAcc_J / e_vap);
-    const float v     = (m > 0.f)
-        ? std::sqrt(2.f * std::max(0.f, p.nukeEnergyAcc_J - m * e_vap) / m) : 0.f;
+// ============================================================
+// 核爆帧末结算：气化深度 / 能量三分 / 过热 / 削薄 / 断裂
+// ============================================================
+// 只在本 tick 全部射线累计完后调用一次，避免同一批能量被逐次气化。
+void ArmorSystem::SettleNukePlate(int plateIdx) {
+    if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
+    auto& p = m_plates[plateIdx];
+    if (p.IsDestroyed() || p.blocks.empty()) return;
 
-    if (NukeOverThreshold(plateIdx, m * v)) CrumplePlate(plateIdx);
+    const float E_inc = p.nukeIncidentAcc_J;
+    const float E_acc = p.nukeEnergyAcc_J;
+    if (!(E_inc > 0.f) || !(E_acc > 0.f)) {
+        // 纯冲量命中（反射舰 / 无沉积能量）：仍按当前厚度判定冲量碎板。
+        if (p.nukeOverpressureAcc_Ns > 0.f &&
+            NukeOverThreshold(plateIdx, 0.f, p.maxThickness_m))
+            CrumplePlate(plateIdx);
+        return;
+    }
+
+    const Material* s = p.material;
+    if (!s || !(s->density > 0.f)) return;
+
+    const float A = std::max(p.length * 1.f, 1e-6f);
+    const float t = p.maxThickness_m;
+    if (!(t > 0.f)) { CrumplePlate(plateIdx); return; }
+
+    const float rho = s->density;
+    const float eV  = (s->eVapor > 0.f) ? s->eVapor : 1.f;
+    const float ln2 = std::log(2.f);
+    const float L   = kNukeHalfMassThickness_kgpm2 / rho;
+
+    const float T     = NukeTransmission(t, rho);
+    const float T_use = (T < kNukePenetrationStopT) ? 0.f : T;
+
+    // 入射面能流 → 升华阈值深度；x 以当前最大厚度为上限。
+    const float Phi = E_inc / A;
+    const float arg = Phi * ln2 / (eV * kNukeHalfMassThickness_kgpm2);
+    float x = (arg > 1.f) ? L * std::log2(arg) : 0.f;
+    x = std::clamp(x, 0.f, t);
+
+    // 能量三分：潜热 / 低于阈值的显热 / 高于阈值的多余动能。
+    const float E_lat = rho * A * x * eV;
+    float E_heat = 0.f;
+    if (x < t)
+        E_heat = A * Phi * (std::exp2(-x / L) - T_use);
+    E_heat = std::max(0.f, E_heat);
+    float E_kin = E_acc - E_lat - E_heat;
+    if (E_kin < 0.f) E_kin = 0.f;
+
+    const float m     = rho * A * x;
+    const float v     = (m > 1e-9f && E_kin > 0.f)
+                        ? std::sqrt(2.f * E_kin / m) : 0.f;
+    const float I_vap = m * v;
+
+    // 过热：低于升华阈值的能量按结算前最大厚度（原始质量口径）平均。
+    const float c     = (s->specificHeat > 0.f) ? s->specificHeat : 450.f;
+    const float meltT = (s->meltTemp > 0.f) ? s->meltTemp : 0.f;
+    float T0 = kAmbientTemp;
+    for (const auto& b : p.blocks)
+        if (!b.destroyed && b.temperature > T0) T0 = b.temperature;
+    const float dT = E_heat / (rho * A * t * c);
+
+    const float tRem = std::max(0.f, t - x);
+    const bool breakFull    = (tRem <= 0.f);
+    const bool breakImpulse = NukeOverThreshold(plateIdx, I_vap, tRem);
+    const bool breakHeat    = (meltT > 0.f && (T0 + dT) > meltT);
+
+    if (breakFull || breakImpulse || breakHeat) {
+        CrumplePlate(plateIdx);
+        return;
+    }
+
+    p.maxThickness_m = tRem;
+    if (dT > 0.f) {
+        for (auto& b : p.blocks)
+            if (!b.destroyed) b.temperature += dT;
+        p.maxTemperature = std::max(p.maxTemperature, T0 + dT);
+    }
 }
 
 void ArmorSystem::AddNukeImpulse(int plateIdx, float impulse_Ns, float fullImpulse_Ns,
@@ -546,7 +623,7 @@ void ArmorSystem::AddNukeImpulse(int plateIdx, float impulse_Ns, float fullImpul
 
     AddImpactHeat(plateIdx, worldHitPoint, heat_J);
 
-    if (NukeOverThreshold(plateIdx, 0.f)) CrumplePlate(plateIdx);
+    if (NukeOverThreshold(plateIdx, 0.f, p.maxThickness_m)) CrumplePlate(plateIdx);
 }
 
 void ArmorSystem::AddImpactHeat(int plateIdx, sf::Vector2f worldHitPoint, float heat_J) {
@@ -557,10 +634,11 @@ void ArmorSystem::AddImpactHeat(int plateIdx, sf::Vector2f worldHitPoint, float 
     if (!s || s->density <= 0.f) return;
     int bi = p.GetBlockIndexAt(WorldToLocal(worldHitPoint));
     if (bi < 0 || bi >= static_cast<int>(p.blocks.size())) return;
+    if (!(p.maxThickness_m > 0.f)) return;
     auto& blk = p.blocks[bi];
     if (blk.destroyed) return;
     float c = (s->specificHeat > 0.f) ? s->specificHeat : 450.f;
-    float mBlk = s->density * (p.blockWidth_m * 1.f) * p.originalThickness_m;
+    float mBlk = s->density * (p.blockWidth_m * 1.f) * p.maxThickness_m;
     blk.temperature += heat_J / (mBlk * c);
 }
 
@@ -575,24 +653,32 @@ sf::Vector2f ArmorSystem::NukeNormal(const ArmorPlate& p, sf::Vector2f rayDir) c
     return wn;
 }
 
-bool ArmorSystem::NukeOverThreshold(int plateIdx, float extraImpulse) const {
+bool ArmorSystem::NukeOverThreshold(int plateIdx, float extraImpulse,
+                                    float thickness_m) const {
     const auto& p = m_plates[plateIdx];
     if (p.IsDestroyed()) return false;
     const Material* s = p.material;
     if (!s || s->overpressureQ <= 0.f) return false;
+    if (thickness_m <= 0.f) return true;
 
     // 预设超压：q = 单位体积冲量 (N·s/m³)，手动填。
-    // 阈值 = 板长 × 1m × 原始厚度 × q；超过即整板碎裂。
+    // 阈值 = 板长 × 1m × 当前厚度 × q；超过即整板碎裂。
     const float A = std::max(p.length * 1.f, 1e-6f);
-    const float threshold = A * p.originalThickness_m * s->overpressureQ;
+    const float threshold = A * thickness_m * s->overpressureQ;
     const float impulse   = p.nukeOverpressureAcc_Ns + extraImpulse;
     return impulse >= threshold;
 }
 
 void ArmorSystem::FlushNukeImpulse() {
-    for (auto& p : m_plates) {
+    for (int i = 0; i < static_cast<int>(m_plates.size()); ++i) {
+        auto& p = m_plates[i];
+
+        // 先结算气化/过热/削薄/断裂，再施加本 tick 冲量。
+        SettleNukePlate(i);
+
         if (p.nukeImpulseAcc_Ns > 0.f && onImpulse)
             onImpulse(p.nukeNormal * p.nukeImpulseAcc_Ns, p.nukeHitPoint);
+        p.nukeIncidentAcc_J = 0.f;
         p.nukeEnergyAcc_J   = 0.f;
         p.nukeImpulseAcc_Ns = 0.f;
         p.nukeOverpressureAcc_Ns = 0.f;
@@ -606,9 +692,10 @@ void ArmorSystem::UpdateThermal(float dt) {
         if (p.blocks.empty()) continue;
         const Material* s = p.material;
         if (!s || s->density <= 0.f) continue;
+        if (!(p.maxThickness_m > 0.f)) continue;
         const float c     = (s->specificHeat > 0.f) ? s->specificHeat : 450.f;
         const float meltT = (s->meltTemp > 0.f) ? s->meltTemp : 1e9f;
-        const float mBlk  = s->density * (p.blockWidth_m * 1.f) * p.originalThickness_m;
+        const float mBlk  = s->density * (p.blockWidth_m * 1.f) * p.maxThickness_m;
         const float A     = p.blockWidth_m * 1.f;   // 单面散热面积
 
         float maxT = kAmbientTemp;
@@ -698,6 +785,8 @@ void ArmorSystem::Reset() {
         }
         p.destroyedBlocks = 0;   // 同步 O(1) 计数器
         p.collisionHealth = p.collisionHealthMax;
+        p.maxThickness_m = p.originalThickness_m;   // 升华削薄复位
+        p.nukeIncidentAcc_J = 0.f;
         p.nukeEnergyAcc_J = 0.f;
         p.nukeImpulseAcc_Ns = 0.f;
         p.nukeOverpressureAcc_Ns = 0.f;

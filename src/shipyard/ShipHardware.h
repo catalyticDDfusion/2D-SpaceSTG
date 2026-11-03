@@ -38,6 +38,15 @@ struct ShipHardware {
     std::vector<RailLauncher> railLaunchers;
     std::deque<LaunchCommand> railQueue;
 
+    // 装配实例元数据：下标 = armor moduleId；对称对共享 pairId。
+    //   sourceConfigIndex = cfg.modules 下标；mirrored = 是否为镜像实例。
+    struct ModuleInstance {
+        int  sourceConfigIndex = -1;
+        int  pairId            = -1;
+        bool mirrored          = false;
+    };
+    std::vector<ModuleInstance> moduleInstances;
+
     bool missileLaunchCapable() const {
         if (launchers.empty()) return true;
         for (const MissileLauncher& l : launchers)

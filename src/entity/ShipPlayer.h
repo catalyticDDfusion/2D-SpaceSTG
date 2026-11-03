@@ -8,7 +8,6 @@
 class Bullet;
 class Missile;
 class ShipEnemy;
-class BloomRenderer;
 
 // ============================================================
 // ShipPlayer — 玩家飞船 (执行层)
@@ -38,8 +37,6 @@ public:
     bool  isDead() const override;
 
     int m_thrustHandle = -1;
-
-    void setBloom(BloomRenderer* b) { m_propulsion.setBloom(b); }
 
     PropulsionSystem m_propulsion;
 

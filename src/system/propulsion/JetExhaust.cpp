@@ -1,6 +1,5 @@
 #include "JetExhaust.h"
 #include "core/Constants.h"   // Const::PI
-#include "../../world/Bloom.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
@@ -207,28 +206,4 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     plumeStates.shader    = &m_plumeShader;
     plumeStates.blendMode = sf::BlendAdd;
     target.draw(va, plumeStates);
-
-    // ==========================================================
-    // Step 9: Bloom 泛光 (通用 BloomRenderer) —— 未注入则不画
-    // ==========================================================
-    // ★ m_bloom 由外部注入（唯一注入点：PlayingState 给玩家船 setBloom）；未注入则不画泛光。
-    //   不要在这里造函数级 static —— 那会绕开生命周期管理，且与注入实例变成两个。
-    if (m_bloom) {
-        float bloomSum = m_I0_H + m_I0_O + m_I0_Br;
-        float bloomMax = (bloomSum > 0.f) ? std::log10(1.f + bloomSum) : 0.f;
-        if (bloomMax > 0.f) {
-            // 光晕亮度绑定尾焰可见度: 无尾焰 → 无光晕
-            float plumeAlpha = (m_alpha_Br + m_alpha_O + m_alpha_H) / 3.f;
-
-            BloomSource src;
-            src.worldPos   = m_state.nozzlePos;
-            src.brightness = bloomScale * std::sqrt(bloomMax) * plumeAlpha;
-            src.radius     = bloomRadiusBase + bloomRadiusPerUnit * bloomMax;
-            src.tint       = sf::Color{180, 130, 255, 255};   // 淡紫辉光
-
-            m_bloom->add(src);
-            m_bloom->draw(target);
-            m_bloom->clear();
-        }
-    }
 }

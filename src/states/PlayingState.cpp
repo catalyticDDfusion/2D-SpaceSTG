@@ -127,7 +127,6 @@ bool PlayingState::spawnPlayer(const Levels::LevelDef& level) {
 
     m_world.player->setSpawnAngle(level.player.angleDeg);
 
-    m_world.player->setBloom(&m_bloom);
     m_world.player->setExhaustRenderer(&m_simpleExhaust);
     m_world.player->m_propulsion.setExhaustOccluders(&m_physics.exhaustOccluders());
 

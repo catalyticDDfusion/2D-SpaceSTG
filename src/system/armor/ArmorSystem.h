@@ -6,6 +6,7 @@
 //   经典 include guard 无此问题。
 #include "../../contract/ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullPlateDef
 #include <SFML/Graphics.hpp>
+#include <cmath>
 #include <vector>
 #include <string>
 #include <functional>
@@ -79,6 +80,16 @@ public:
 
     void  SetSegmentLen(float l) { m_segmentLen = l; }
 
+    // ── 核爆 X 射线衰减（单一真源）──
+    static constexpr float kNukeHalfMassThickness_kgpm2 = 60.f;
+    // 透射率低于该值 → 按完全沉积处理，射线停止穿透。
+    static constexpr float kNukePenetrationStopT = 0.2f;
+    static float NukeTransmission(float thickness_m, float density_kgpm3) {
+        if (!(thickness_m > 0.f) || !(density_kgpm3 > 0.f)) return 0.f;
+        return std::exp2(-density_kgpm3 * thickness_m /
+                         kNukeHalfMassThickness_kgpm2);
+    }
+
     // ---- 范围伤害 (热辐射: 只剥蚀【受照面】那一侧甲块) ----
     //   worldIncomingDir = 辐射来向 (由辐射源指向甲片, 不要求归一化)。
     void AccumulateDamage(int plateIdx, float energy_J,
@@ -86,10 +97,13 @@ public:
     void FlushFrameImpulse();
 
     // ---- 核爆气化冲量（X 射线烧蚀路径，与热剥蚀并列）----
-    //   累计能量/冲量 → 算气化反冲冲量 → 单位面积冲量 ≥ 阈值即整片粉碎。
+    //   逐命中只累计能量/冲量；帧末 FlushNukeImpulse 统一结算气化/过热/削薄/断裂。
     //   rayDirWorld = 射线方向(世界单位向量)；用于取【受照面】法向（朝爆心）。
     //   ★ 反射舰(IsReflective)：不沉积能量（无气化），只吃自带冲量。
-    void DepositNuke(int plateIdx, float energy_J, float impulse_Ns,
+    //   energy_J   = 本片实际沉积能量（已扣透射）
+    //   incident_J = 到达本片的入射能量（未扣透射；用于帧末气化深度）
+    void DepositNuke(int plateIdx, float energy_J, float incident_J,
+                     float impulse_Ns,
                      sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint);
     // 撞击：气化冲量(已算好) + 沉积热直接累计，不重算气化。
     //   impulse_Ns      = 甲片/船体拿到的份额（未穿透 0.5·I_gas，穿透 0.1·I_gas）
@@ -152,7 +166,10 @@ private:
     sf::Color GetPlateColor(const ArmorPlate& plate) const;
     void OnPlateDestroyed(int plateId);
     sf::Vector2f NukeNormal(const ArmorPlate& p, sf::Vector2f rayDir) const;
-    bool NukeOverThreshold(int plateIdx, float extraImpulse) const;
+    bool NukeOverThreshold(int plateIdx, float extraImpulse,
+                           float thickness_m) const;
+    // 帧末统一结算：气化深度、能量三分、过热、削薄、断裂。
+    void SettleNukePlate(int plateIdx);
 
     void InitPlate(ArmorPlate& p, const Material* mat, float thickness);
 

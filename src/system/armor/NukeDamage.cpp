@@ -10,8 +10,10 @@
 namespace NukeDamage {
 
 // ============================================================
-// 单条射线处理：命中第一片甲即结算（无穿透）
+// 单条射线处理
 // ============================================================
+// 热射线：命中第一片甲即沉积（保持原行为）。
+// 核爆射线：按面密度透射率逐片穿透；能量低于当前 20% 时全沉积并停止。
 // ★ 命中甲片只【报告】出来（outEvents），发不发粒子由调用方决定。
 // ============================================================
 
@@ -51,48 +53,71 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
     std::sort(hitBuf.begin(), hitBuf.begin() + nHits,
         [](const Hit& a, const Hit& b) { return a.t < b.t; });
 
-    float E_remain = ray.energy0;  // 剩余能量 (J)
-    int   nOut     = 0;            // 已写入 outEvents 的条数
+    int nOut = 0;   // 已写入 outEvents 的条数
+
+    // ── 热射线：第一片非毁甲沉积后停止（保持原行为）──
+    if (ray.thermal) {
+        const auto& h = hitBuf[0];
+        auto& plate = armor.GetPlates()[h.idx];
+        float E_deposit = ray.energy0;
+        const float hitDist = h.t * ray.maxDist;
+        if (ray.propK > 0.f && hitDist > 1e-3f)
+            E_deposit *= (ray.propK / hitDist);
+
+        armor.AccumulateDamage(h.idx, E_deposit, ray.dir);
+
+        if (outEvents && E_deposit > 1.f && nOut < kMaxRayHits) {
+            sf::Vector2f localCenter = (plate.localA + plate.localB) * 0.5f;
+            outEvents[nOut++] = {armor.LocalToWorld(localCenter), E_deposit, plate.length};
+        }
+        if (plate.IsDestroyed() && plate.moduleId >= 0)
+            armor.DestroyModule(plate.moduleId);
+        return nOut;
+    }
+
+    // ── 核爆射线：逐片透射 ──
+    //   E_hit 用「源能量 × 1/r × 已穿片透射率乘积」计算，
+    //   不能对剩余能量重复乘 1/r（否则每穿一片就多衰减一次）。
+    const float E0 = ray.energy0;
+    float trans = 1.f;
+    bool  first = true;
 
     for (int k = 0; k < nHits; ++k) {
         const auto& h = hitBuf[k];
         auto& plate = armor.GetPlates()[h.idx];
         if (plate.IsDestroyed()) continue;
 
-        // 传播衰减 1/(2r)：能量随命中距离掉。propK=0（尾焰）→ 不衰减。
-        //   r 沿射线量取 = t × maxDist。
-        float E_deposit = E_remain;
-        if (ray.propK > 0.f) {
-            const float hitDist = h.t * ray.maxDist;
-            if (hitDist > 1e-3f)
-                E_deposit = E_remain * (ray.propK / hitDist);
-        }
+        const float hitDist = h.t * ray.maxDist;
+        const float E_hit = (ray.propK > 0.f && hitDist > 1e-3f)
+            ? E0 * (ray.propK / hitDist) * trans
+            : E0 * trans;
+        if (!(E_hit > 0.f)) break;
 
-        // 按 tag 分流：热射线走升华热剥蚀；核爆走气化冲量（累计 + 阈值粉碎）。
-        if (ray.thermal) {
-            armor.AccumulateDamage(h.idx, E_deposit, ray.dir);
-        } else {
-            armor.DepositNuke(h.idx, E_deposit, ray.impulse0,
+        // 反射舰：100% 辐射免疫；只吃首次冲量，不沉积、不穿透。
+        if (armor.IsReflective()) {
+            armor.DepositNuke(h.idx, 0.f, 0.f,
+                              first ? ray.impulse0 : 0.f,
                               ray.dir, armor.LocalToWorld(h.lp));
-        }
-        // 无穿透：命中第一片甲即止（E_remain 递减为将来留白）
-        float absorbed = E_remain;
-
-        if (outEvents && E_deposit > 1.f && nOut < kMaxRayHits) {
-            sf::Vector2f localCenter = (plate.localA + plate.localB) * 0.5f;
-            outEvents[nOut++] = {armor.LocalToWorld(localCenter), E_deposit, plate.length};
-        }
-
-        if (plate.IsDestroyed()) {
-            E_remain -= absorbed;
-            if (plate.moduleId >= 0)
-                armor.DestroyModule(plate.moduleId);
-        } else {
-            E_remain = 0.f;
             break;
         }
 
-        if (E_remain <= 0.f) break;
+        const float rho = plate.material ? plate.material->density : 0.f;
+        const float T   = ArmorSystem::NukeTransmission(plate.maxThickness_m, rho);
+        const float T_use = (T < ArmorSystem::kNukePenetrationStopT) ? 0.f : T;
+        const float E_dep = E_hit * (1.f - T_use);
+
+        armor.DepositNuke(h.idx, E_dep, E_hit,
+                          first ? ray.impulse0 : 0.f,
+                          ray.dir, armor.LocalToWorld(h.lp));
+
+        if (outEvents && E_dep > 1.f && nOut < kMaxRayHits) {
+            sf::Vector2f localCenter = (plate.localA + plate.localB) * 0.5f;
+            outEvents[nOut++] = {armor.LocalToWorld(localCenter), E_dep, plate.length};
+        }
+
+        first = false;
+        if (T_use <= 0.f) break;   // 透射 < 20% → 全沉积，停止
+        trans *= T_use;
     }
     return nOut;
 }

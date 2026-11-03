@@ -6,6 +6,8 @@
 #include "Widget.h"
 #include "DualArcGauge.h"      // 左下：功率/加力 双弧仪表（一个组件、两个 shape）
 #include "AmmoSelectWidget.h"   // 右下：弹种切换 + 备弹显示（独立组件）
+#include "RailAmmoWidget.h"     // 左侧中部：倾斜发射器弹药格
+#include "GunAmmoWidget.h"      // 斜发下方：主炮弹种竖条
 #include "../contract/CommandQueue.h"
 #include "core/Instrument.h"
 #include "core/Panel.h"
@@ -103,6 +105,10 @@ public:
 private:
   void refreshWindowBases(); // 按窗口尺寸/内容重算各窗口内容基区
   void refreshAmmoSelect(const TelemetrySnapshot &snap); // 快照 → 弹种面板数据
+  void updateRailAmmo(const TelemetrySnapshot &snap);    // 倾斜发射器弹药格数据
+  void renderRailAmmo(sf::RenderWindow &window);         // 左侧中部锚定 + 绘制
+  void updateGunAmmo(const TelemetrySnapshot &snap);     // 主炮弹种竖条数据
+  void renderGunAmmo(sf::RenderWindow &window);          // 斜发下方锚定 + 绘制
 
   CommandQueue m_cmdQueue;
 
@@ -115,6 +121,11 @@ private:
 
   // 右下：弹种切换 + 备弹显示（独立组件；屏幕锚定，不进信息框）
   AmmoSelectWidget m_ammoSelect;
+
+  // 左侧中部：倾斜发射器弹药格（纯视觉，只取第一个发射架）
+  RailAmmoWidget m_railAmmo;
+  // 斜发前端下方：主炮弹种竖条（前端测试）
+  GunAmmoWidget m_gunAmmo;
 
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};

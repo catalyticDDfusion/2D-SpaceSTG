@@ -89,9 +89,5 @@ void PropulsionSystem::drawExhaust(sf::RenderTarget& target) {
     engine.drawExhaust(target);
 }
 
-void PropulsionSystem::setBloom(BloomRenderer* b) {
-    engine.setBloom(b);
-}
-
 float PropulsionSystem::getTanO() const { return engine.getTanO(); }
 float PropulsionSystem::getTanH() const { return engine.getTanH(); }
