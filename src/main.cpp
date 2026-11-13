@@ -1,5 +1,6 @@
 #include "Game.h"
 #include "core/GameSettings.h"
+#include "core/Icon.h"      // [TEST] 图标测试绘制
 #include "core/Palette.h"   // 配色引导（非 GCC 回退用）
 #include "core/RedNoise.h"   // 引擎推力音：程序生成红噪声（不走 assets/thrust.ogg）
 #include "world/music.h"
@@ -80,6 +81,26 @@ void printHelp(const char *exeName) {
 }
 
 } // namespace
+
+// ============================================================
+// [TEST] 图标测试：把锁 / 兜底符号画在窗口中心偏右下，供肉眼验收。
+// ============================================================
+void drawIconTest(sf::RenderWindow& window) {
+  const sf::Vector2f winSize(static_cast<float>(window.getSize().x),
+                             static_cast<float>(window.getSize().y));
+  const sf::View saved = window.getView();
+  window.setView(sf::View(sf::FloatRect({0.f, 0.f}, winSize)));   // 回到屏幕像素坐标
+
+  const sf::Color color = Palette::alpha(Palette::WHITE, Palette::A_EMPH);
+  const float x = winSize.x * 0.5f + 200.f;   // 中心偏右
+  const float y = winSize.y * 0.5f + 120.f;   // 中心偏下
+
+  UiIcon::draw(window, "boosted_intercepter", {x, y + 140.f}, color, 48.f);
+  UiIcon::draw(window, "boosted_intercepter", {x + 50.f, y + 140.f}, color, 20.f);
+
+
+  window.setView(saved);
+}
 
 int main(int argc, char **argv) {
 #ifdef _WIN32

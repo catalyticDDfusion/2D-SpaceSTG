@@ -13,7 +13,6 @@
 
 using namespace HUDLayout;
 using namespace AmmoSelectLayout;   // 右下弹种面板常量
-namespace BCL = BottomCenterLayout; // 屏幕下方居中组（竖滑条 + 小地图）
 
 // ============================================================
 // ReactorKinematicsPanel（左上角：反应堆 / 运动学 两栏位）
@@ -428,12 +427,12 @@ void GameUI::render(sf::RenderWindow& window) {
 void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_winSize = window.getSize();
     m_reactorKinWin->panel().layoutForWindow(window);   // 内容自身布局（不变）
-    // 下方居中组：双弧仪表；弧下端与文字下沿统一落在旧横条下缘
+    // 底部：两根横条并排、整体水平居中；条下缘距窗口下缘 BOTTOM_MARGIN，作用名在其下方
     const float winW = static_cast<float>(m_winSize.x);
-    const float cx = BCL::pwrX(winW) + DualArcGaugeLayout::CENTER_DX;
-    const float cy = static_cast<float>(m_winSize.y) - BCL::BOTTOM
-                   - DualArcGaugeLayout::DIAMETER * 0.5f * DualArcGaugeLayout::ARC_LOWER_DY;
-    m_gauge.setPosition({cx, cy});
+    const float winH = static_cast<float>(m_winSize.y);
+    m_gauge.setCenter({winW * 0.5f,
+                       winH - DualBarGaugeLayout::BOTTOM_MARGIN
+                            - DualBarGaugeLayout::BAR_H * 0.5f});
     refreshWindowBases();
     // FPS：右上角极淡的小字（避开中央战场与左上信息窗）
     const float fpsW = m_fpsText.getLocalBounds().size.x;

@@ -4,7 +4,7 @@
 #include "PieShareChart.h"
 #include "ReactorTelegraph.h"
 #include "Widget.h"
-#include "DualArcGauge.h"      // 左下：功率/加力 双弧仪表（一个组件、两个 shape）
+#include "DualBarGauge.h"      // 底部：功率/加力 双横条仪表（一个组件、两根条）
 #include "AmmoSelectWidget.h"   // 右下：弹种切换 + 备弹显示（独立组件）
 #include "RailAmmoWidget.h"     // 左侧中部：倾斜发射器弹药格
 #include "GunAmmoWidget.h"      // 斜发下方：主炮弹种竖条
@@ -115,8 +115,8 @@ private:
   // 每个信息分组一个可拖拽窗口
   std::unique_ptr<HudWindow> m_reactorKinWin; // 左上：反应堆/运动学（合并栏位面板）
 
-  // 左下：功率 / 加力 双弧仪表（一个组件，内部两个独立 ArcShape；VSlider 组件仍保留备用）
-  DualArcGauge m_gauge;
+  // 底部：功率 / 加力 双横条仪表（左加力、右功率；条内百分比、条下作用名）
+  DualBarGauge m_gauge;
   float m_pwrVal = 100.f, m_abVal = 0.f;   // 本帧值（bind 写、render 读）
 
   // 右下：弹种切换 + 备弹显示（独立组件；屏幕锚定，不进信息框）

@@ -12,6 +12,9 @@
 #include "../world/music.h"
 #include "Utility.h"
 
+// [TEST] 图标测试绘制（定义在 main.cpp），验收完删除
+void drawIconTest(sf::RenderWindow& window);
+
 // ============================================================
 // 构造
 // ============================================================
@@ -121,8 +124,6 @@ void Game::initStateMachine() {
     buildMainMenu();
 
     // 启动背景音乐
-    // ★ 先按持久化设置决定是否出声：音乐开关关掉并存盘后，下次启动仍保持静音
-    //   （门控在 MusicPlayer 内部，故 main.cpp 里那次 play() 也不会出声）
     MusicPlayer& bgm = MusicPlayer::getInstance();
     bgm.setEnabled(GameSettings::getInstance().musicEnabled());
     bgm.play("assets/bgm.ogg", true);
@@ -158,6 +159,7 @@ void Game::run() {
 
             m_window.clear();
             m_fsm.render(m_window);
+            drawIconTest(m_window);   // [TEST] 图标测试
             m_window.display();
 
             // ---- 运动学推进（本 tick 末尾）----
@@ -171,6 +173,7 @@ void Game::run() {
             }
             m_window.clear();
             m_fsm.render(m_window);
+            drawIconTest(m_window);   // [TEST] 图标测试
             m_window.display();
         }
     }

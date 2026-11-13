@@ -94,33 +94,8 @@ inline const sf::Color TEXT_DANGER = Palette::DANGER;
 // ============================================================
 // MinimapLayout — 右上角方形小地图
 // ============================================================
-// ★ 形态：方形、右上角、【我方恒在中心】。
-//   映射 = 以玩家为原点，径向【开根】而非线性：
-//     t = |实体世界坐标 − 玩家世界坐标| / 量程
-//     屏幕偏移 = 单位方向 × lim × sqrt(t)，再按 max(|x|,|y|) 贴方框边
-//   量程 = 主视图【可见半对角线】× MINIMAP_RANGE_FACTOR，随滚轮缩放同步变化。
-//   ★ 为什么开根：线性会把近处目标全挤在中心附近、远处堆在边缘，近场根本分不开；
-//     开根后 1/4 量程落在【半半径】上，近场被显著拉开（代价是远场压缩，那正是我们要的）。
-//   ★ 方形四角的世界距离比边中点大；数值只沿轴线严格，玩家不需要精确距离。
-//   ★ 超出量程的实体**贴到方框边**而不是消失 —— 保留"威胁在哪个方位"这个信息。
-//
-// ★ 符号【对齐 aimBox】：主视图与小地图用同一套符号，便于一眼对应 ——
-//     舰船 / 自己 / 残骸 = 菱形（红 / 蓝 / 白，同 enemyAimBox / playerBox / debrisBox）
-//     导弹               = 三角（敌方黄 / 我方绿，同 enemyMissileAimBox / playerMissileBox）
-//     相对速度           = 无箭头线段（**与所属标记同色**）
-//   小地图空间有限 ⇒ 一律【实心】，不画空心轮廓（那需要线宽，更吃空间）。
-// ★ 不画：炮弹（数量最大且无信息量）、舰船朝向三角。（比例尺 = 方形网格，见下方常量）
 namespace MinimapLayout {
 
-// ────────────────────────────────────────────────────────────
-// ★★ 两个【独立】旋钮，改其一不影响另一个：
-//    ① MAP_SCALE    —— 小地图大小：方框半边长 R + 跟着走的布局内缩
-//    ② MARKER_SCALE —— 标记大小：菱形/三角 + 速度矢量线段的长度
-//    各值写成【基准绝对值 × 对应旋钮】，基准 = 本文件调好的那套（MAP=1.0 时 R=110）。
-//    ⇒ 旋钮一动就知道各项会变成多少，不必反算百分比。
-//    ★ 线宽【两个旋钮都不跟】—— 保住 1px/1.5px 才能在任意尺寸下清晰；
-//      按比例缩会在尺寸变小时得到亚像素的糊线。
-// ────────────────────────────────────────────────────────────
 constexpr float MAP_SCALE    = 1.75f;  // ★ 旋钮①：地图大小（1.0 = 基准 R=110）
 constexpr float MARKER_SCALE = 1.0f;   // ★ 旋钮②：标记 / 速度线段（1.0 = 基准）
 
@@ -138,14 +113,6 @@ constexpr float AUTO_ZOOM_OUT =   0.95f;              // 自动量程：需变�
 constexpr float MODE_LABEL_DY =  14.f;                // “自动/手动”文字距方框下缘
 // 小地图点选命中半径（px）：只对在役敌舰生效
 constexpr float PICK_R        =  26.f;
-
-// ★ 方框中心不是常量：由 PlayingRenderer::minimapCenter 按窗口尺寸算（右上角）。
-
-// ── 比例尺：方形网格 + 第一条网格线数值 ──
-//   ① 网格线在【像素】上等距；② 间距对应一个 1-2-5-10 世界距离的阶梯值，缩放时按阶梯【跳变】；
-//   ③ 每轴总格数（含中心线 + 最外框）= 2×每半轴线数 + 2；目标落在 [SCALE_MIN_CELLS, SCALE_MAX_CELLS]；
-//   ④ 超出上/下限就换下一档，选中后把该档能画的所有线全部画出（不截断），最外框永远画。
-//   ★ 方形 + 径向开根时，四角的世界距离比边中点大；数值只沿轴线严格，玩家不需要精确距离。
 constexpr int   SCALE_MIN_CELLS = 3;      // 每轴总格数下限（3 = 中心 + 外框 + 一条内线）
 constexpr int   SCALE_MAX_CELLS = 5;      // 每轴总格数上限
 constexpr float RING_THICK       = 1.5f;   // 网格线宽（不跟旋钮，理由同方框边）
@@ -156,24 +123,13 @@ constexpr unsigned SCALE_TEXT_SIZE = 15;   // 比例尺文字字号
 constexpr float MINIMAP_RANGE_FACTOR = 5.f;
 
 // ── 相对速度线段（无箭头）──
-// ★ 长度【不随缩放变】：用自己的 m/s→px 尺度，与位置映射（px/m 随 zoom）无关。
-//   否则拉远时线段一起缩短 → 快慢根本读不出来。
-// ★ 开根 + 封顶：t = min(|v_rel| / VEL_FULL_MPS, 1)，len = VEL_MAX_PX × sqrt(t)。
-//   低速仍能看出快慢差异，高速封顶不会捅出圆外。
 constexpr float VEL_FULL_MPS = 1000.f;    // 到达满长所需的相对速度 (m/s)
 constexpr float VEL_MAX_PX   = 40.f * MARKER_SCALE;   // 满长（跟标记尺寸）
 constexpr float VEL_LINE_THICK = 1.6f;    // 线宽（两个旋钮都不跟）
-// ★ 线段从标记【外缘】起画，而不是从中心起画：低速时线段本就只有几个像素，
-//   从中心起会被菱形/三角整个盖住 → 等于没有。
-//   从外缘起则几个像素也能露出来，且不必再塞一个"最小长度"的假常量。
 constexpr float VEL_START_PX = 7.f * MARKER_SCALE;    // 线段起点距标记中心的距离
-// 相对速度低于此值就不画线段。【标记本身不受影响】—— 慢速目标照样有菱形/三角，
-// 不会因为"线短到看不见"而在小地图上消失。
 constexpr float VEL_DEADZONE_MPS = 2.f;
 
 // ── 配色 ──
-// ★ 小地图仪表盘（方框底 / 方框边 / 网格 / 数值）一律走同一纸白；
-//   ★ 标记配色（自己/敌/残骸/导弹）仍对齐 aimBox。
 inline const sf::Color CRT_GREEN = Palette::CRT_GREEN;
 inline sf::Color crtGreen(std::uint8_t a) {
     return Palette::alpha(Palette::CRT_GREEN, a);
@@ -218,39 +174,40 @@ inline float abX(float winW)  { return slidersLeft(winW) + HUDLayout::VSLIDER_BA
 } // namespace BottomCenterLayout
 
 // ============================================================
-// DualArcGaugeLayout — 底部：功率 / 加力 双弧仪表
+// DualBarGaugeLayout — 底部：功率 / 加力 双横条仪表
 // ============================================================
-// ★ 一个 DualArcGauge 内部两个独立 ArcShape；0° 正上方、顺时针为正；
-//   加力 start=-150 sweep=+120；功率 start=150 sweep=-120。
-//   顶部 / 底部剩余角度与圆心留空。填充从 start 沿 sweep 方向增长。
-namespace DualArcGaugeLayout {
+// ★ 两根粗横条【并排、整体水平居中】：左 = 加力，右 = 功率。
+//   条内左对齐 = 百分比；条下方左对齐 = 作用名。
+// ★ 映射与旧弧一致：加力 0..100，功率 25..400（= 节流 0.25..4.0 ×100）。
+namespace DualBarGaugeLayout {
 
-constexpr float    DIAMETER       = 285.f;   // 190 × 1.5
-constexpr float    THICK          =   9.f;   //   6 × 1.5
-constexpr unsigned LABEL_FONT     =  27;     //  18 × 1.5
-constexpr float    ARC_LOWER_DY   =   0.8660254f;  // 弧下端相对圆心的 y 比例（cos30°）
-constexpr float    CENTER_DX      = 270.f;         // 相对旧横条组左缘的中心偏移
+constexpr float    BAR_W         = 220.f;   // 单条宽
+constexpr float    BAR_H         =  40.f;   // 单条厚（"粗"条）
+constexpr float    BAR_GAP       =  40.f;   // 两条件间距
+constexpr float    BOTTOM_MARGIN =  40.f;   // 条下缘距窗口下缘（作用名占这段余量）
+constexpr float    LABEL_GAP     =   8.f;   // 作用名距条下缘
+constexpr float    PCT_PAD_X     =  16.f;   // 百分比距条左缘（左对齐）
+constexpr unsigned PCT_FONT      =  28;     // 百分比字号
+constexpr unsigned LABEL_FONT    =  20;     // 作用名字号
 
-inline const sf::Color TRACK(Palette::alpha(Palette::INSTRUMENT, Palette::A_TRACE));
-inline const sf::Color FILL(Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));
-inline const sf::Color TEXT(Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));
+// 封口（与备弹条/竖滑条同一套语言）：两端 = 条厚 × 1.1，当前位置 = 条厚 × 1.1，线宽 4px
+constexpr float BAR_CAP_SIDE  = 1.1f;
+constexpr float BAR_CAP_VALUE = 1.1f;
+constexpr float BAR_CAP_W     = 4.f;
 
-} // namespace DualArcGaugeLayout
+// 常态色；数值无变化时各降一档（见 DualBarGauge.cpp 的 oneStepDown）
+inline const sf::Color TRACK(Palette::alpha(Palette::INSTRUMENT, Palette::A_SURFACE)); // 衬底
+inline const sf::Color FILL (Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL));   // 填充
+inline const sf::Color MARK (Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));    // 两端堵头
+inline const sf::Color MARK_VALUE(Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL)); // 中间刻度（当前位置）：比堵头浅一档
+inline const sf::Color TEXT (Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));    // 百分比
+inline const sf::Color LABEL(Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL));   // 作用名
+
+} // namespace DualBarGaugeLayout
 
 // ============================================================
 // ReadoutLayout — 底部组的遥测读数（与小地图已解耦）
 // ============================================================
-// ★ 只画文字（每行 = 标签 + 值），直接 TextRender 到屏幕：无背板 / 无边框。
-// ★ 位置固定在底部组：左缘 = 底部锚点 x + R + GAP_X；底边 = 底部锚点 y + R。
-// ★ 行序【自下而上】：行 0 贴最底（紧贴三角形之上），倒序向上堆 —— 即原列表上下倒置。
-// ★ 展开/关闭【两种方式并行】（无动画）：
-//   · 【悬浮】读数区 → 临时展开；移开就收起。
-//   · 【点击】→ 常驻切换锁定/解锁；★ 点击判定范围 = 悬浮范围（同一块矩形）。
-//   实际是否展开 = 常驻态 || 悬浮。三角形按【当前实际是否展开】画：
-//   展开 = 尖端朝上（Δ）；关闭 = 尖端朝下（▽）。
-//   ★ 锁定（常驻展开）时，三角形【下方】再加一条横线，宽 = 三角形底宽。
-// ★ 强制行：|加速度| > FORCE_ACCEL_MPS2 时，即使未展开也画出「加速度」那一行。
-// ★ 增删行 = 改 ROW_COUNT + LABELS + 绘制处的取值列表，布局自己排。
 namespace ReadoutLayout {
 
 constexpr int      ROW_COUNT = 8;      // ★ 行数（须与 LABELS 长度一致）
@@ -283,8 +240,6 @@ inline const sf::Color TARGET_VALUE(Palette::alpha(Palette::DANGER, Palette::A_E
 // ============================================================
 // CrosshairReadoutLayout — 准心左下角的快捷武器读数
 // ============================================================
-// ★ 3 行：主炮（弹种 + autoAIM + 备弹比）/ 反舰 / 拦截。
-// ★ 以鼠标为锚点：DX 向左（负值），DY 向下（正值）；文字左对齐、逐行下排。
 namespace CrosshairReadoutLayout {
 
 constexpr unsigned FONT   = 15;
@@ -298,14 +253,6 @@ inline const sf::Color COLOR(MinimapLayout::crtGreen(Palette::A_EMPH));
 // ============================================================
 // DamagePreviewLayout — 右下角护甲/模块损伤示意图
 // ============================================================
-// ★ 与主视图【同一个渲染器】，只是换了意图（ShipRenderStyle::DamageSchematic）：
-//   全套换色（甲带 绿-黄-红 / 模块与煰管 绿-红），不压暗、不混烧灼；
-//   背景（体积填充）配色照旧。
-// ★ 视图【只平移、不旋转】：船保持自身朝向，枢轴框在面板中心 → 原模原样。
-//   （视图绕中心转会画出圆弧 —— 枢轴不是几何中心，转起来就晃。）
-// ★ 显示范围 = 甲方【本地包围盒对角线】× LOCAL_FIT：本地量旋转无关 ⇒ 转起来不"呼吸"，
-//   且任意朝向都塞得下。方形面板 + 方形视图 ⇒ 不拉伸。
-// ★ 无背板、无边框：直接叠在场景上（只有船体本身）。
 namespace DamagePreviewLayout {
 
 constexpr float PANEL         = 420.f;   // 面板边长（正方形）
@@ -321,9 +268,7 @@ constexpr unsigned FONT     = 20;     // 字号（TextRender 默认 24）
 } // namespace DamagePreviewLayout
 // ============================================================
 // AmmoSelectLayout — 右下角：弹种切换 + 备弹显示（AmmoSelectWidget）
-// ============================================================
-// ★ 放在【左下角】：左缘距窗口左缘 LEFT_MARGIN，底边距窗口下缘 BOTTOM_MARGIN；向上展开。
-// ★ 每条 = 裬底（半透明）+ 填充 = 余量/容量；头行另带"数目/总数"与"比例%"文字。
+// ============================================================字。
 namespace AmmoSelectLayout {
 
 constexpr float WIDTH         = 380.f;  // 【列】宽（= 大条宽）
