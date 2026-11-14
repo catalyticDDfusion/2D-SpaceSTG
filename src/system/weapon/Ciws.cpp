@@ -2,7 +2,7 @@
 #include "../../entities/Missile.h"
 #include "../../entities/Bullet.h"
 #include "../../world/Nagv.h"        // perpPropUnitVector (比例导引) / predictiveInterceptVector
-#include "../../world/music.h"
+#include "core/audio/music.h"
 #include <cmath>
 #include <algorithm>
 
@@ -24,7 +24,7 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
                   float shipWorldAngleRad, Missile* target,
                   std::vector<Bullet>& bullets, int& bulletId) {
     if (!target || target->isDead()) return;
-    if (!isAlive()) return;   // 绑定模块后含模块摧毁检查
+    if (!isAlive()) return;
 
     if (m_module.bound()) hostPos = m_module.center();
 
@@ -50,8 +50,6 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
     if (aimDir.x == 0.f && aimDir.y == 0.f) return;
 
     // —— 炮塔步进（射界随船头转 → 各向异性）；门控通过才开火 ——
-    // 开火沿炮管实际世界指向（与主炮一致）；炮管在跟踪精确拦截点, 门控宽只是早开火,
-    // 命中率由旋转速度决定（能及时对准拦截点）。
     float targetAng = std::atan2(aimDir.y, aimDir.x);
     if (!gun.trackTurret(deltaTime, shipWorldAngleRad, targetAng)) return;  // ±15° 门控
 
@@ -59,8 +57,6 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
     sf::Vector2f fireDir = gun.barrelWorldDir(shipWorldAngleRad);
 
     // —— 定时引信装订时间（只对带战斗部的 CIWS 弹种有意义；其余弹种是死值）——
-    //   口径与主炮一致：|拦截向量| = 弹速 × t_hit（见 ShipEntity::fireWeapons），
-    //   再减去提前量 → 爆点落在预计命中点之前。
     float fuseT = 0.f;
     if (const AmmoType* at = gun.getAmmoTypePtr(); at && at->warhead()) {
         const sf::Vector2f iv = predictiveInterceptVector(

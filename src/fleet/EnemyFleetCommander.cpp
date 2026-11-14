@@ -2,9 +2,6 @@
 #include "../core/Constants.h"   // Const::PI / TWO_PI
 #include <cmath>
 
-// ============================================================
-// 参数（常数集中处，便于调）
-// ============================================================
 namespace {
 constexpr float kOrbitRadius = 12000.f;   // 环绕半径 = 对炮距离 (m)
 constexpr float kOrbitOmega  = 0.03f;     // 环绕角速度 (rad/s) → 切向速度 ≈ 360 m/s

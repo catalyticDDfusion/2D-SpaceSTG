@@ -6,7 +6,7 @@
 
 namespace {
 
-// 条填充比 = (值 − 下限) / (上限 − 下限)，与旧弧（加力 0..100 / 功率 25..400）同一映射
+// 条填充比
 float fillRatio(float v, float lo, float hi) {
     if (hi <= lo) return 0.f;
     return std::clamp((v - lo) / (hi - lo), 0.f, 1.f);
@@ -49,7 +49,7 @@ void DualBarGauge::setCenter(const sf::Vector2f& center) { m_center = center; }
 
 void DualBarGauge::setValues(float powerPercent, float afterburnerPercent) {
     auto feed = [](Bar& bar, float v) {
-        bar.changed   = !bar.hasLast || (v != bar.lastValue);   // 数值无变化 → 降档
+        bar.changed   = !bar.hasLast || (v != bar.lastValue);
         bar.value     = v;
         bar.lastValue = v;
         bar.hasLast   = true;
@@ -66,7 +66,7 @@ void DualBarGauge::drawBar(sf::RenderWindow& window, Bar& bar, float x, float y)
     const bool  bright = bar.changed;   // 有变化 = 常态，无变化 = 整套降一档
     auto shade = [bright](const sf::Color& c) { return bright ? c : dimmed(c); };
 
-    // 衬底段与填充段【互斥】：各占各的宽度，避免半透明填充被衬底垫亮
+    // 衬底段与填充段互斥
     if (BAR_W - fillW > 0.5f) {
         m_rect.setSize({BAR_W - fillW, BAR_H});
         m_rect.setPosition({x + fillW, y});
@@ -93,7 +93,7 @@ void DualBarGauge::drawBar(sf::RenderWindow& window, Bar& bar, float x, float y)
     drawCap(x + BAR_W, sideLen, MARK);
     drawCap(x + fillW, valueLen, MARK_VALUE);
 
-    // 百分比：条内左对齐（整数截断，与旧弧一致）
+    // 百分比：条内左对齐
     char buf[16];
     std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(bar.value));
     bar.pct.setText(buf);

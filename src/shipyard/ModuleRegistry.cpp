@@ -6,8 +6,6 @@
 // ============================================================
 // ModuleRegistry — 模块定义表（data/modules/*.txt）
 // ============================================================
-// 每个定义文件 = 一个 [module] 块（ShipConfig 文本格式子集）→ 直接复用
-// ShipConfigIO::load 解析（文件其余顶层字段取默认值，无副作用）。
 // 挂载键取 [module] 的 id（必填；缺 id 的定义无法被引用 → 跳过）。文件名不参与身份。
 // ============================================================
 
@@ -47,12 +45,11 @@ int ModuleRegistry::ensureLoaded() {
     for (const auto& file : files) {
         Def def;
         std::string err;
-        if (!ShipConfigIO::load(def.doc, file.string(), &err)) continue;   // 坏定义文件跳过
+        if (!ShipConfigIO::load(def.doc, file.string(), &err)) continue;
         if (def.doc.cfg.modules.empty()) continue;
 
         def.module = def.doc.cfg.modules.front();
 
-        // 引用键 = id（必填）。无 id 的定义无法被 [mount] 引用 → 跳过。
         const char* idv = def.module.geom.id;
         if (!idv || !*idv) continue;
         const std::string key = idv;
@@ -109,8 +106,6 @@ void ModuleRegistry::reload() {
 // ============================================================
 // resolve — 挂载实例 → 完整 ShipModule
 // ============================================================
-// 定义拷贝 + 实例覆盖。未指定的实例参数保留定义值（射界/长宽/初始备弹）。
-// 弹架：实例槽整体替换定义的槽列表，且必须落在定义的候选清单内。
 bool ModuleRegistry::resolve(ShipConfigIO::ShipDocument& doc,
                              const std::vector<ModuleMount>& mounts,
                              std::string* err) {
@@ -136,7 +131,7 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
         return false;
     }
 
-    ShipModule m = *def;                 // 定义拷贝（含载荷与弹种表）
+    ShipModule m = *def;
     m.geom.cx           = mt.cx;
     m.geom.cy           = mt.cy;
     m.geom.rotation_deg = mt.rotation_deg;

@@ -21,19 +21,14 @@ sf::Vector2f propUnitVector(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f
     float dist = std::sqrt(dir.x * dir.x + dir.y * dir.y);
     if (dist == 0.f) return sf::Vector2f(0.f, 0.f);
 
-    // 视线方向的单位向量
     sf::Vector2f u = dir / dist;
 
-    // 相对速度
     sf::Vector2f v_rel = toV - fromV;
 
-    // 相对速度在视线方向上的投影
     float v_rel_dot_u = v_rel.x * u.x + v_rel.y * u.y;
 
-    // 相对速度在垂直于视线方向上的分量
     sf::Vector2f v_perp = v_rel - v_rel_dot_u * u;
 
-    // 除以距离得到角速度
     sf::Vector2f angularVelocity = v_perp / std::max(dist, 0.1f);
     return angularVelocity;
 }
@@ -43,10 +38,8 @@ sf::Vector2f missileAi(sf::Vector2f fromP, sf::Vector2f fromV, sf::Vector2f toP,
 
     nagvProp = std::max(0.f, nagvProp);
 
-    // 线性插值混合 PP 和 PN
     sf::Vector2f mixed = pp + pn * nagvProp;
 
-    // 归一化返回
     float length = std::sqrt(mixed.x * mixed.x + mixed.y * mixed.y);
     if (length > 0.0001f) {
         return mixed / length;
@@ -118,16 +111,11 @@ float wrapPiDeg(float deg) {
 }
 
 // 期望加速度：速度指令 + PD + 制动距离限速。
-// ① 位置误差 → 期望相对速度（比例）；② 用制动距离上限 vCap=√(2·aMax·|e_p|) 限速
-//   —— 保证任何距离都刹得住（否则饱和下会冲过头/绕圈/甩飞，且狂烧燃料）；
-// ③ 速度误差 → 期望加速度，按 aMax 限幅。
-// 无 vCap 时线性临界阻尼（Kd=2√Kp）无超调；但执行器饱和会破坏该假设，故必须限速。
 sf::Vector2f guidanceAccel(sf::Vector2f p, sf::Vector2f v, const Station& g,
                            float aMax, const NavTuning& tune) {
     sf::Vector2f e_p = g.pos - p;
     float d = std::sqrt(e_p.x * e_p.x + e_p.y * e_p.y);
 
-    // 位置 → 期望【相对】速度
     sf::Vector2f vRel = tune.Kp * e_p;
 
     // 制动距离限速（相对速度上限）
@@ -137,7 +125,6 @@ sf::Vector2f guidanceAccel(sf::Vector2f p, sf::Vector2f v, const Station& g,
     float vr = std::sqrt(vRel.x * vRel.x + vRel.y * vRel.y);
     if (vr > vCap && vr > 1e-6f) vRel *= (vCap / vr);
 
-    // 速度指令 → 期望加速度（对站速度做前导）
     sf::Vector2f v_des = g.vel + vRel;
     sf::Vector2f a = g.accel + tune.Kd * (v_des - v);
 
@@ -148,7 +135,6 @@ sf::Vector2f guidanceAccel(sf::Vector2f p, sf::Vector2f v, const Station& g,
     return a;
 }
 
-// 姿态仲裁：|aDes| 小于死区 → 船头对敌；否则船头朝期望加速度方向。
 sf::Vector2f arbitrateNoseDir(sf::Vector2f aimDir, sf::Vector2f aDes, const NavTuning& tune) {
     // aimDir 归一化（零向量兜底 +x）
     float aimLen = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
@@ -156,7 +142,7 @@ sf::Vector2f arbitrateNoseDir(sf::Vector2f aimDir, sf::Vector2f aDes, const NavT
                                         : sf::Vector2f(1.f, 0.f);
 
     float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
-    if (aLen < tune.aDead) return aim;      // 不推进 → 纯对敌
+    if (aLen < tune.aDead) return aim;
 
-    return aDes / aLen;                     // 机动 → 船头朝推力方向
+    return aDes / aLen;
 }

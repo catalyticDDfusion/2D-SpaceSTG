@@ -8,9 +8,6 @@
 // 储罐几何 —— 硬件定义容量
 // ============================================================
 // 储罐容量 = 胶囊体积(模块宽×长) × 密度（唯一推导式；配置里没有容量键）。
-// ShipHardware::Build 装配时按模块几何推导；编辑器同样用它显示只读容量。
-// FluidType / FluidDensityKgM3 属于配置词汇，定义在 contract/FluidType.h；
-// 本文件只负责"储罐怎么算"的几何。
 // ============================================================
 // 胶囊体积 (m³)：两头半球(直径=宽 width) + 中间圆柱(长 length − 宽)。
 // V = (w/2)³·4π/3 + (l−w)·π·(w/2)² ；矮罐 (l<w) 按纯球处理
@@ -26,7 +23,6 @@ inline float TankCapacityKg(float halfWidth, float halfHeight, FluidType fluid) 
 }
 
 // 并排罐组：相邻两罐的【间隙】(m) —— 罐心间距 = 单罐宽 + 本值（两罐不贴在一起）。
-// 只影响展开时的中心偏移，不影响容量（容量口径见 RackVoidFactor）。
 inline constexpr float kTankRackGap_m = 0.05f;
 
 inline float RackVoidFactor(int rack) {

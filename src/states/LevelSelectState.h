@@ -6,10 +6,6 @@
 // ============================================================
 // LevelSelectState — 关卡选择状态
 // ============================================================
-// 包装 LevelSelectPage，通过回调驱动 StateMachine：
-//   - 选中关卡 → onSelectLevel(levelId)（由 Game 接去 push 简报）
-//   - Return 按钮 / Esc → onBack（pop 回主菜单）
-// ============================================================
 
 class LevelSelectState : public IGameState {
 public:

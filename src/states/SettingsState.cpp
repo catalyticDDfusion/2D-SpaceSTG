@@ -1,7 +1,7 @@
 #include "SettingsState.h"
 #include "UiTheme.h"
 #include "GameSettings.h"
-#include "../world/music.h"
+#include "core/audio/music.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

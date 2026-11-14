@@ -27,7 +27,6 @@ bool ShipFileIO::save(const ShipConfig& cfg, const std::string& path, std::strin
 bool ShipFileIO::normalizeSaveName(const std::string& raw, std::string& out) {
     std::string name = ValueParse::trim(raw);
 
-    // 去掉多余 ".txt" 后缀（"foo.txt" → "foo"；末尾无则保持）
     static const std::string kExt = ".txt";
     if (name.size() > kExt.size() &&
         name.compare(name.size() - kExt.size(), kExt.size(), kExt) == 0)

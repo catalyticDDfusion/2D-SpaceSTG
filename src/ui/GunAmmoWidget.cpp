@@ -8,8 +8,8 @@
 namespace {
 
 // ── 视觉口径（屏幕像素）──
-constexpr float kBarW      = 44.f;            // 原 22 的 2x
-constexpr float kBarH      = 103.2f;          // 原 86 的 1.2x
+constexpr float kBarW      = 44.f;
+constexpr float kBarH      = 103.2f;
 constexpr float kChamfer   = kBarW / 3.f;     // 短边（宽）的 1/3
 constexpr float kBarGap    = 10.f;
 constexpr float kNameH     = 18.f;
@@ -37,8 +37,6 @@ void setPentagon(sf::ConvexShape& s, float x, float y, float w, float h, float c
     s.setPoint(4, {x, y + c});
 }
 
-// 从底部裁切内缩后的五边形，得到按余量高度填充的凸形。
-//   inset = 外轮廓与填充之间的留白；填充不碰外边框。
 void setFillShape(sf::ConvexShape& s, float x, float y, float w, float h,
                   float c, float inset, float ratio, const sf::Color& color) {
     ratio = std::clamp(ratio, 0.f, 1.f);
@@ -60,9 +58,9 @@ void setFillShape(sf::ConvexShape& s, float x, float y, float w, float h,
 
     // 内缩后的左上斜边端点；45° 斜边向内平移 d 后，x/y 各退 d*(√2-1)。
     const float kDiag = d * 0.41421356f;   // √2 - 1
-    const float ax = x + c + kDiag;        // 内斜边上端 x
-    const float ay = it;                   // 内斜边上端 y
-    const float ey = y + c + kDiag;        // 内斜边下端 y（x = il）
+    const float ax = x + c + kDiag;
+    const float ay = it;
+    const float ey = y + c + kDiag;
 
     const float fy = ib - ih * ratio;
     if (fy >= ib) {
@@ -152,7 +150,6 @@ void GunAmmoWidget::render(sf::RenderWindow& window) {
                      ratio, fill);
         if (fillShape.getPointCount() > 0) window.draw(fillShape);
 
-        // 描边再画一次，防止填充盖住内缘
         sf::ConvexShape border;
         setPentagon(border, x, y, kBarW, kBarH, kChamfer);
         border.setFillColor(sf::Color::Transparent);

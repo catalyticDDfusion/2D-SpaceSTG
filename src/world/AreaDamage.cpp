@@ -36,12 +36,11 @@ inline float exhaustShape(float theta, float halfThetaH) {
 // 烧蚀粒子：AbsorbEvent（哪片甲吸收了多少）→ ParticleSystem::emit
 // ============================================================
 //   sim 只报告“哪片甲吸收了 absorbed_J”，这里负责把它变成画面。
-//   数量抖动保留原算式（期望值 nP = E×1e-6，小数部分按概率补 1，上限 5）。
 void emitAblationParticles(ParticleSystem& ps, const NukeDamage::AbsorbEvent* evs,
                            int nEv, sf::Vector2f rayOrigin, sf::Vector2f enemyVel) {
     for (int e = 0; e < nEv; ++e) {
         const NukeDamage::AbsorbEvent& ev = evs[e];
-        if (ev.plateLength_m <= 0.f) continue;   // 退化甲片：原逻辑即不发粒子
+        if (ev.plateLength_m <= 0.f) continue;
 
         float pExpect = ev.absorbed_J * 1e-6f;
         int nP = static_cast<int>(pExpect);
@@ -71,8 +70,7 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
                     const std::vector<ArmorSystem*>& targets,
                     const std::vector<sf::Vector2f>& targetVelocities,
                     ParticleSystem* particles) {
-    // ★ 无功率 / 无锥角 ⇒ 无尾焰伤害。防 0×∞=NaN 污染剥蚀
-    //   （引擎关闭或尾焰未活跃时 tan=0；此处显式兜底，不依赖调用方）
+    // ★ 无功率 / 无锥角 ⇒ 无尾焰伤害。
     if (!(power_W > 0.f) || !std::isfinite(power_W) ||
         !(halfRadH > 0.f) || !std::isfinite(halfRadH))
         return;
@@ -101,7 +99,6 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
         const float crsAT = axisX * toTarget.y - axisY * toTarget.x;
         const float signedTarget = std::atan2(crsAT, dotAT);
 
-        // 粗筛：|中心角| <= theta_H + 2.5×船半张角，否则整船在锥外
         const float cullHalf = kCullHalfScale * shipHalfAng;
         if (signedTarget - cullHalf > halfRadH || signedTarget + cullHalf < -halfRadH)
             continue;
@@ -133,8 +130,6 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
             angleSweep::build(sw, armor->GetPlates(), lp, lbase, wLo, wHi);
         }
 
-        // ★ 吸收事件缓冲必须在射线循环【外】：AbsorbEvent 有非平凡默认构造，
-        //   放进循环会让编译器每条射线都刷一遍这 64 项。
         NukeDamage::AbsorbEvent evs[NukeDamage::kMaxRayHits];
 
         for (int i = 0; i < nRays; ++i) {
@@ -152,7 +147,6 @@ void ProcessExhaust(sf::Vector2f origin, sf::Vector2f thrustDir,
             // 尾焰：纯热辐射（thermal tag → 走升华热剥蚀），无冲量、无传播衰减
             NukeDamage::Ray r{origin, d, maxD, E_ray, 0.f, 0.f, true};
 
-            // sim 算伤害并回报吸收事件 → 这里把它变成烧蚀粒子
             int nEv = NukeDamage::ApplyRay(
                 *armor, r, sw.active.data(), static_cast<int>(sw.active.size()),
                 particles ? evs : nullptr);

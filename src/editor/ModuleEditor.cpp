@@ -60,7 +60,7 @@ void ModuleEditor::clear() {
     m_rowY.clear();
     m_scroll = 0.f;
     m_contentH = 0.f;
-    m_openDropdown = -1;          // 行结构重建 → 关闭任何打开的下拉
+    m_openDropdown = -1;
     m_selModule = -1;
     m_modRebuildPending = false;
     m_modOp = ModOp::None;
@@ -69,8 +69,6 @@ void ModuleEditor::clear() {
 
 // cfg → 重建模块标题列表 + 当前选中模块的字段行 + 布局。
 // 只重建行控件，不置 needsPreview（模块结构变更不重建预览）。
-// ★ 暂存 m_selModule / m_scroll：结构操作(AddModule/DelModule)会在回调里改选中，
-//   clear() 会抹掉两者；外部要重置时先调用 clear()（选中=-1、滚动=0）。
 void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize) {
     const int keepSel = m_selModule;
     const float keepScroll = m_scroll;
@@ -92,7 +90,6 @@ void ModuleEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize
     if (m_selModule >= static_cast<int>(mods.size()))
         m_selModule = static_cast<int>(mods.size()) - 1;
 
-    // 左侧列表：每个模块一行标题（序号 + 名字 + 角色 + 对称标记）
     m_headerTexts.reserve(mods.size());
     for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
         const ShipModule& M = mods[i];
@@ -138,7 +135,7 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
     if (M.role != ModuleRole::Tank) {          // 储罐长宽是实例参数
         addModInput("hw", mi, ModField::Hw, -1);
         if (M.role == ModuleRole::Engine)
-            addModReadOnly("hh", "= hw (square)");   // 反应堆长=宽，只读
+            addModReadOnly("hh", "= hw (square)");
         else
             addModInput("hh", mi, ModField::Hh, -1);
     }
@@ -325,7 +322,7 @@ void ModuleEditor::applyMountDef(int mi, int idx) {
     mt.cx           = M->geom.cx;
     mt.cy           = M->geom.cy;
     mt.rotation_deg = M->geom.rotation_deg;
-    mt.mirror       = M->mirror;   // 换定义不改变对称开关
+    mt.mirror       = M->mirror;
 
     ShipModule nm;
     std::string err;
@@ -347,8 +344,8 @@ void ModuleEditor::addModInput(const char* label, int mi, ModField f, int extra)
     r.label.setLetterSpacing(1.05f);
     r.label.setColor(sf::Color(237, 239, 242, 105));
     r.box.setBorderThickness(1.f);
-    r.box.setBorderColor(sf::Color(255, 255, 255, 0));   // 透明：不画边框
-    r.box.setFillColor(sf::Color(0, 0, 0, 0));           // 透明：不画填充
+    r.box.setBorderColor(sf::Color(255, 255, 255, 0));
+    r.box.setFillColor(sf::Color(0, 0, 0, 0));
     r.box.setTextColor(sf::Color(237, 239, 242, 225));
     r.box.setText(modFieldString(*m_doc, mi, f, extra));
     r.box.setSize(sf::Vector2f(kModWidgetW, kModRowH));
@@ -371,7 +368,7 @@ void ModuleEditor::addModEnum(const char* label, int mi, ModField f, int extra) 
     r.btn.setGhost(true);
     r.btn.setColors(sf::Color(255, 255, 255, 40), sf::Color(255, 255, 255, 225),
                     sf::Color(255, 255, 255, 150));
-    const int rowIdx = static_cast<int>(m_modRows.size());   // 本行下标（打开下拉用）
+    const int rowIdx = static_cast<int>(m_modRows.size());
     r.btn.setCallback([this, rowIdx]() { toggleDropdown(rowIdx); });
     m_modRows.push_back(std::move(r));
 }
@@ -440,7 +437,7 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
     if (!row) return;
     const std::string text = row->box.getText();
     const std::string current = modFieldString(*m_doc, key.module, key.field, key.extra);
-    if (text == current) {          // 没改动：不占掉唯一的一格撤回快照
+    if (text == current) {
         row->box.setText(current);
         return;
     }
@@ -455,8 +452,6 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
     if (m_setStatus) m_setStatus("");
     row->box.setText(modFieldString(*m_doc, key.module, key.field, key.extra));
 
-    // 反应堆 hw → 推导 hh/容积；储罐 hw/hh → 推导容量；rack → 推导虚空容积系数
-    //（以上都要重建刷新只读行）；name → 标题栏显示显示名，也要重建才刷新
     ShipModule* M = modAt(*m_doc, key.module);
     const bool rackChanged =
         M && M->role == ModuleRole::Tank && key.field == ModField::TankRack;
@@ -466,10 +461,9 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
     const bool derivedChanged =
         key.field == ModField::Name || rackChanged || engineHw || tankSize;
 
-    if (M) syncDerivedModule(*M);   // 立即落派生量：切走选中/重建行控件也不丢
+    if (M) syncDerivedModule(*M);
     if (derivedChanged) m_modRebuildPending = true;
     else                m_needsPreview = true;
-    // 几何真正变化的派生字段也要重建预览（此前 rack 之外会漏刷新）
     if (rackChanged || engineHw || tankSize) m_needsPreview = true;
 }
 
@@ -499,10 +493,10 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
     }
     if (const auto* kp = event.getIf<sf::Event::KeyPressed>()) {
         if (kp->code == sf::Keyboard::Key::Escape) m_openDropdown = -1;
-        return true;                        // 菜单打开时吞掉所有键盘输入
+        return true;
     }
-    if (event.is<sf::Event::MouseWheelScrolled>()) return true;  // 吞掉滚轮（防缩放）
-    if (event.is<sf::Event::MouseMoved>()) return false;         // 悬停高亮照常
+    if (event.is<sf::Event::MouseWheelScrolled>()) return true;
+    if (event.is<sf::Event::MouseMoved>()) return false;
     const auto* mb = event.getIf<sf::Event::MouseButtonPressed>();
     if (!mb || mb->button != sf::Mouse::Button::Left) return true;
 
@@ -510,7 +504,7 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
     const ModFieldKey& key = m_modRows[rowIdx].key;
     sf::FloatRect menu = dropdownRect(rowIdx);
     const sf::Vector2f p(static_cast<float>(mb->position.x), static_cast<float>(mb->position.y));
-    if (!menu.contains(p)) { m_openDropdown = -1; return true; }   // 点菜单外 → 关闭
+    if (!menu.contains(p)) { m_openDropdown = -1; return true; }
 
     int item = static_cast<int>((p.y - menu.position.y) / kModRowH);
     if (item < 0 || item >= enumOptionCount(key.field, magCand())) { m_openDropdown = -1; return true; }
@@ -521,19 +515,19 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
 
     if (key.field == ModField::MountDef) {
         if (item == enumCurrentIndex(*M, ModField::MountDef, -1, magCand())) return true;
-        applyMountDef(key.module, item);   // 内部在替换前记快照
+        applyMountDef(key.module, item);
         m_modRebuildPending = true;
         m_needsPreview = true;
         return true;
     }
 
-    if (item == enumCurrentIndex(*M, key.field, key.extra, magCand())) return true;  // 没变
+    if (item == enumCurrentIndex(*M, key.field, key.extra, magCand())) return true;
     if (m_onBeforeChange) m_onBeforeChange();
     const bool structural = enumApplyIndex(*M, key.field, key.extra, item, magCand());
     syncDerivedModule(*M);
-    m_needsPreview = true;                   // 角色/引擎类型等也影响模块库预览
+    m_needsPreview = true;
     if (structural) {
-        m_modRebuildPending = true;          // 行结构变化 → 事件尾部整组重建
+        m_modRebuildPending = true;
     } else {
         if (ModRow* r = findModRow(key.module, key.field, key.extra))
             r->btn.setText(modFieldString(*m_doc, key.module, key.field, key.extra));
@@ -559,7 +553,7 @@ void ModuleEditor::drawDropdown(sf::RenderWindow& window) {
     const int cur = enumCurrentIndex(*M, row.key.field, row.key.extra, magCand());
     const int n = enumOptionCount(row.key.field, magCand());
     for (int i = 0; i < n; ++i) {
-        if (i == cur) {                      // 当前值 → 发丝高亮条
+        if (i == cur) {
             sf::RectangleShape hl(sf::Vector2f(kModWidgetW, kModRowH));
             hl.setPosition({menu.position.x, menu.position.y + i * kModRowH});
             hl.setFillColor(sf::Color(255, 255, 255, 20));
@@ -615,7 +609,7 @@ void ModuleEditor::applyModOps() {
     auto& mods = m_doc->cfg.modules;
     switch (op) {
     case ModOp::AddModule: {
-        m_needsPreview = true;   // 新增模块 = 几何变化（此前漏置 → 预览陈旧）
+        m_needsPreview = true;
         if (m_editMode == ModEditMode::Mount) {
             const auto& ids = ModuleRegistry::ids();
             if (ids.empty()) {
@@ -654,7 +648,7 @@ void ModuleEditor::applyModOps() {
         break;
     }
     case ModOp::DelModule:
-        m_needsPreview = true;   // 删除模块 = 几何变化
+        m_needsPreview = true;
         if (m_selModule >= 0 && m_selModule < static_cast<int>(mods.size())) {
             if (m_onBeforeChange) m_onBeforeChange();
             mods.erase(mods.begin() + m_selModule);
@@ -686,7 +680,6 @@ void ModuleEditor::applyModOps() {
         ShipModule* M = modAt(*m_doc, m_selModule);
         if (!M) break;
         MagazineDef::Slot s;
-        // 挂载模式：默认取定义候选清单首项（保证落在候选内）
         const char* id = nullptr;
         if (const std::vector<const char*>* cand = magCand()) id = cand->front();
         else if (!MissileRegistry::ids().empty()) id = MissileRegistry::ids().front().c_str();
@@ -837,7 +830,7 @@ void ModuleEditor::scrollSelectedToTop() {
 void ModuleEditor::selectFromList(int mi) {
     if (!m_doc || mi < 0 || mi >= static_cast<int>(m_doc->cfg.modules.size())) return;
     if (mi == m_selModule) { commitFocused(); ensureSelectedVisible(); return; }
-    commitFocused();   // 先把正在编辑的字段落盘（否则 clear() 直接销毁输入框会丢改动）
+    commitFocused();
     m_selModule = mi;
     m_openDropdown = -1;
     rebuild(*m_doc, m_winSize);
@@ -852,7 +845,6 @@ void ModuleEditor::commitFocused() {
 void ModuleEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
     if (!m_doc) return;
 
-    // 下拉菜单打开 → 模态优先：菜单可能覆盖下方行控件，防误触发
     bool consumed = false;
     if (m_openDropdown >= 0) consumed = handleDropdownEvent(event);
     if (!consumed) {
@@ -894,12 +886,10 @@ void ModuleEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window)
                             r.box.handleEvent(event, window);
                 }
             } else {
-                // 点到面板空白/画布/顶栏：只做失焦提交，不让被裁掉的隐藏控件响应
                 for (auto& r : m_modRows)
                     if (r.widget == ModWidget::Input) r.box.setFocused(false);
             }
         } else {
-            // 移动/释放/键盘：字段行照常（按钮需要 release 完成点击）
             for (auto& r : m_modRows)
                 if (r.widget == ModWidget::EnumBtn || r.widget == ModWidget::BoolBtn ||
                     r.widget == ModWidget::OpBtn)

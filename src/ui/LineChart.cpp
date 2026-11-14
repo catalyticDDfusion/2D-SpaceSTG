@@ -43,7 +43,6 @@ void LineChart::updateRange() {
     }
     if (!got) return;
 
-    // 数据接近常数 → 以中值为中心撑到最小跨度，免得把浮点抖动放大成满屏噪声
     const float mid  = (dataLo + dataHi) * 0.5f;
     float span = dataHi - dataLo;
     const float minSpan = std::max(std::abs(mid) * MIN_SPAN_REL, MIN_SPAN_ABS);
@@ -57,7 +56,7 @@ void LineChart::updateRange() {
     const float nLo  = std::floor(dataLo / step) * step;
     const float nHi  = std::ceil(dataHi / step) * step;
 
-    if (!m_ranged) {                              // 首帧直接落档
+    if (!m_ranged) {
         m_lo = nLo;
         m_hi = nHi;
         m_ranged = true;
@@ -65,16 +64,15 @@ void LineChart::updateRange() {
     }
 
     const float curSpan   = m_hi - m_lo;
-    const bool  mustGrow  = (dataLo < m_lo) || (dataHi > m_hi);        // 越界：立即换
-    const bool  canShrink = (nLo <= dataLo && nHi >= dataHi)           // 新档仍包住数据
-                         && (nHi - nLo < curSpan * RANGE_SHRINK);      // 且明显更紧
+    const bool  mustGrow  = (dataLo < m_lo) || (dataHi > m_hi);
+    const bool  canShrink = (nLo <= dataLo && nHi >= dataHi)
+                         && (nHi - nLo < curSpan * RANGE_SHRINK);
     if (mustGrow || canShrink) { m_lo = nLo; m_hi = nHi; }
-    // 否则保持当前量程 —— 这就是滞回
 }
 
 void LineChart::drawPlot(sf::RenderWindow& window, const sf::FloatRect& inner) {
     for (const Series& s : m_series) {
-        if (s.count < 2) continue;               // 一个点连不成线
+        if (s.count < 2) continue;
 
         const std::size_t cap = s.samples.size();
         const std::size_t fst = firstIndex(s);

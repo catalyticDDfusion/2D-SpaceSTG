@@ -6,7 +6,6 @@
 using namespace AmmoSelectLayout;
 
 namespace {
-// 条填充比 = 余量 / 容量，clamp 到 [0,1]（容量 <= 0 → 0）
 float fillRatio(const AmmoSelectWidget::Item& it) {
     if (it.cap <= 0.f) return 0.f;
     return std::clamp(it.ammo / it.cap, 0.f, 1.f);
@@ -78,7 +77,7 @@ void AmmoSelectWidget::layout() {
         float h = 0.f;
         for (int g = 0; g < static_cast<int>(m_groups.size()); ++g)
             if (m_groups[static_cast<size_t>(g)].column == col) h += gh + GROUP_GAP;
-        colH[col] = (h > 0.f) ? (h - GROUP_GAP) : 0.f;   // 去掉末尾多余的组间距
+        colH[col] = (h > 0.f) ? (h - GROUP_GAP) : 0.f;
     }
     m_height = std::max(colH[0], colH[1]);
 
@@ -100,11 +99,11 @@ void AmmoSelectWidget::layout() {
                     Row b;
                     b.group = g; b.item = big; b.isBig = true; b.collapsed = true;
                     b.segmented = grp.segmented;
-                    b.nameY = gy;                    // 头行
+                    b.nameY = gy;
                     b.barY  = gy + TITLE_H;
                     b.barH  = BIG_H;
                     b.barX  = colX;
-                    b.barW  = bigW;                  // 右侧让位给模式按钮
+                    b.barW  = bigW;
                     m_rows.push_back(b);
                 }
                 m_btns.push_back({g, sf::FloatRect(
@@ -119,16 +118,13 @@ void AmmoSelectWidget::layout() {
                 Row b;
                 b.group = g; b.item = big; b.isBig = true;
                 b.segmented = grp.segmented;
-                b.nameY = gy;                        // 头行
+                b.nameY = gy;
                 b.barY  = gy + TITLE_H + LINE_H;
                 b.barH  = BIG_H;
                 b.barX  = colX;
                 b.barW  = bigW;
                 m_rows.push_back(b);
 
-                // 小条：并排一行、左对齐，hitbox 之间无空隙。
-                // hitbox 宽 = min(列宽 / 小条数, 列宽 × 上限)；条宽 = hitbox 宽 × (1 − 安全余量)。
-                // 分段组（CIWS）：所有项都进了大条 → 不画小条行。
                 const int smallCount = grp.segmented ? 0 : n - 1;
                 if (smallCount > 0) {
                     const float hitW = std::min(WIDTH / static_cast<float>(smallCount),
@@ -138,7 +134,7 @@ void AmmoSelectWidget::layout() {
                     int sc = 0;
                     for (int i = 0; i < n; ++i) {
                         if (i == big) continue;
-                        const float cx = colX + static_cast<float>(sc) * hitW;  // hitbox 左缘（紧邻上一个）
+                        const float cx = colX + static_cast<float>(sc) * hitW;
                         Row r;
                         r.group = g;
                         r.item  = i;
@@ -171,14 +167,13 @@ void AmmoSelectWidget::growSlots(std::vector<TextSlot>& v, int n) {
 void AmmoSelectWidget::writeSlot(TextSlot& s, unsigned size, sf::Color color,
                                  const char* str, float x, float cy, bool rightAlign) {
     if (s.last != str || s.size != size || s.color != color) {
-        s.r.setText(str);                  // const char* 重载：不额外构 std::string
+        s.r.setText(str);
         s.r.setCharacterSize(size);
         s.r.setColor(color);
         s.last  = str;
         s.size  = size;
         s.color = color;
     }
-    // 位置每帧重算（局部坐标 + m_pos 会随窗口/布局变）；空/未变时 getLocalBounds 命中缓存，不重排。
     const float tw = s.r.getLocalBounds().size.x;
     s.r.setLeftCentered({rightAlign ? (x - tw) : x, cy});
 }
@@ -198,10 +193,8 @@ void AmmoSelectWidget::writeSlotCentered(TextSlot& s, unsigned size, sf::Color c
 
 void AmmoSelectWidget::drawBar(sf::RenderWindow& window, float ax, float ay,
                                float w, float h, float ratio, sf::Color fill, sf::Color backing) {
-    // ★ 填充段与衬底段【互斥】：各占各的宽度，不再"衬底整宽 + 填充叠上去"，
-    //   否则半透明填充会被衬底垫亮，alpha 档位就不等于观感。
-    const float fw = w * ratio;      // 填充段宽
-    const float bw = w - fw;         // 衬底段宽（未填充部分）
+    const float fw = w * ratio;
+    const float bw = w - fw;
 
     if (fw > 0.5f) {
         m_fill.setSize({fw, h});
@@ -216,9 +209,6 @@ void AmmoSelectWidget::drawBar(sf::RenderWindow& window, float ax, float ay,
         window.draw(m_backing);
     }
 
-    // ── 两端堵头 + 当前位置封口 ──
-    //   ★ 与竖滑条同一套刻度语言：两端 = 条厚 × 1.5，当前值 = 条厚 × 1.2，
-    //     中心压在条的上/下边缘之外，颜色取【当前条色】⇒ 常态/闪烁/失能都自动跟。
     const float sideLen = h * BAR_CAP_SIDE;
     const float midLen  = h * BAR_CAP_VALUE;
     const float sideY   = ay - (sideLen - h) * 0.5f;
@@ -239,7 +229,6 @@ void AmmoSelectWidget::drawBar(sf::RenderWindow& window, float ax, float ay,
 void AmmoSelectWidget::render(sf::RenderWindow& window) {
     const float top = m_pos.y - m_height;   // ★ m_pos = 【左下角】 ⇒ 换算成顶部
 
-    // 数值变化高亮：FLASH_SECONDS 内该 (组,项) 用强调色
     const float now = m_clock.getElapsedTime().asSeconds();
     auto flashing = [&](int g, int i) {
         return g >= 0 && g < static_cast<int>(m_flashUntil.size())
@@ -247,7 +236,6 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
             && now < m_flashUntil[static_cast<size_t>(g)][static_cast<size_t>(i)];
     };
 
-    // 分段大条（CIWS）：逐段各自衬底，空隙直接露底 → 一眼看分了几门
     auto drawSegs = [&](const Row& r, float ax, float ay) {
         const std::vector<Item>& items = m_groups[r.group].items;
         const int   n    = static_cast<int>(items.size());
@@ -269,7 +257,7 @@ void AmmoSelectWidget::render(sf::RenderWindow& window) {
 
         if (r.isBig) {
             const std::vector<Item>& items = m_groups[r.group].items;
-            const float cyHdr = top + r.nameY + TITLE_H * 0.5f;   // 头行中线
+            const float cyHdr = top + r.nameY + TITLE_H * 0.5f;
             // 头行高亮 / 失能：分段组看任一段，普通组看选中项（与"条"同一口径）
             bool fl   = flashing(r.group, r.item);
             bool dead = it.dead;

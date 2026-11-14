@@ -41,23 +41,20 @@ RcsSystem::Result RcsSystem::apply(float tauReq_Nm, float dt, sf::Vector2f com) 
     Result out;
     m_plumes.clear();
 
-    // 指令为 0 ⇒ 关阀。★ 勿改设绝对门槛（α·dt 之类）：那个量随权限线性缩小会把重舰整个挡死，
-    //   且门槛 = 常数/dt 会随帧率漂移。「该不该修正」由控制器判，本层只认 0/非 0。
     if (tauReq_Nm == 0.f || dt <= 0.f) return out;
 
     const float sign   = (tauReq_Nm > 0.f) ? 1.f : -1.f;
     const float tauMax = torqueMax(sign, com);
-    if (tauMax <= 0.f) return out;                                  // 该方向无可用喷口（全毁/力臂不达标）
+    if (tauMax <= 0.f) return out;
     const float k = std::min(1.f, std::abs(tauReq_Nm) / tauMax);    // 连续节流：远离目标 → 1
 
     for (const auto& n : *m_nozzles) {
         if (n.moduleId < 0 || m_armor->IsModuleDestroyed(n.moduleId)) continue;
         if (n.thrust_N <= 0.f || n.ve_mps <= 0.f) continue;
         const float c = armCoeff(n, com);
-        if (c * sign <= 0.f) continue;                             // 这口产生的力矩方向不对
-        if (std::abs(c) < kArmMin_m) continue;                     // 力臂太短
+        if (c * sign <= 0.f) continue;
+        if (std::abs(c) < kArmMin_m) continue;
 
-        // 抽多少算多少（与主发 applyThrustFromFluid 同构）：耗尽 → 平滑衰减，不是二元开关
         const float drawn = m_fluid->draw(n.fluid, n.thrust_N * k / n.ve_mps * dt);
         if (drawn <= 0.f) continue;
         const float thrust = (drawn / dt) * n.ve_mps;

@@ -50,7 +50,6 @@ int SoundEffectPlayer::playLooped(const std::string& name, float volume, float p
     auto it = buffers_.find(name);
     if (it == buffers_.end())
         return -1;
-    // 清理已停止的 looped sound，并找空闲槽位
     int freeSlot = -1;
     for (size_t i = 0; i < loopedSounds_.size(); ++i) {
         if (loopedSounds_[i] && loopedSounds_[i]->getStatus() == sf::SoundSource::Status::Stopped) {
@@ -99,10 +98,8 @@ MusicPlayer& MusicPlayer::getInstance() {
 }
 
 void MusicPlayer::play(const std::string& filename, bool loop) {
-    m_loop = loop;   // 记住循环标志（总开关重新打开时按此恢复）
+    m_loop = loop;
 
-    // ★ 总开关关闭：不出声，但记住"请求过这个文件"，重新启用时自动恢复。
-    //   这样启动流程 / 关卡流程里那些 play() 调用点在音乐关闭时都不会出声。
     if (!m_enabled) {
         currentFile_ = filename;
         if (music_.getStatus() != sf::SoundSource::Status::Stopped)
@@ -118,7 +115,7 @@ void MusicPlayer::play(const std::string& filename, bool loop) {
 
     if (music_.openFromFile(filename)) {
         currentFile_ = filename;
-        music_.setLooping(loop);   // SFML 3 中 setLooping 是推荐方法
+        music_.setLooping(loop);
         music_.play();
     } else {
         currentFile_.clear();
@@ -131,7 +128,6 @@ void MusicPlayer::pause() {
 }
 
 void MusicPlayer::resume() {
-    // ★ 总开关关闭时，任何"恢复"调用（如暂停浮层退出）都不出声
     if (!m_enabled) return;
     if (music_.getStatus() == sf::SoundSource::Status::Paused)
         music_.play();
@@ -147,7 +143,7 @@ void MusicPlayer::setVolume(float volume) {
 }
 
 void MusicPlayer::setLoop(bool loop) {
-    music_.setLooping(loop);   // 转发到 setLooping
+    music_.setLooping(loop);
 }
 
 bool MusicPlayer::isPlaying() const {
@@ -166,17 +162,12 @@ std::string MusicPlayer::getCurrentMusicName() const {
     return currentFile_;
 }
 
-// ★ 音乐总开关实现：
-//   关闭 → 用 stop() 而不是 pause()：SFML 3 文档（SoundStream.hpp）说明 stop() 会
-//          "reset the playing position (unlike pause())" 并结束流的推进 ⇒ 释放流/缓冲，
-//          更省资源；currentFile_ 保留为"请求过的文件"，供重新打开时用。
-//   打开 → 重新 play()（openFromFile 会把位置归零）⇒ 必然从头播。
 void MusicPlayer::setEnabled(bool on) {
     if (m_enabled == on) return;
     m_enabled = on;
 
     if (!m_enabled) {
-        music_.stop();     // 不是 pause()：见上方说明
+        music_.stop();
         return;
     }
 
@@ -186,7 +177,7 @@ void MusicPlayer::setEnabled(bool on) {
 
 
 namespace {
-constexpr float kMusicBaseVolume = 10.f;    // 未调音量时的现状基准
+constexpr float kMusicBaseVolume = 10.f;
 constexpr float kSfxBaseVolume   = 100.f;
 }
 

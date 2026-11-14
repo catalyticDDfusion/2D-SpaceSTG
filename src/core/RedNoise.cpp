@@ -8,8 +8,6 @@
 namespace {
 
 // 白噪声：均匀分布 [-1, 1]。
-// 复用 main() 里 std::srand(std::time) 播下的种子（与项目既有随机用法一致）。
-// 每次启动噪声序列不同；红噪声的听感不依赖具体序列，无需固定种子。
 float whiteNoise() {
     const float u = static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX);
     return u * 2.f - 1.f;
@@ -22,8 +20,6 @@ namespace RedNoise {
 std::vector<std::int16_t> makeSamples() {
     const std::size_t total = static_cast<std::size_t>(SAMPLE_RATE * DURATION_SEC);
     const std::size_t xfade = static_cast<std::size_t>(SAMPLE_RATE * LOOP_XFADE_SEC);
-    // ★ 参数守卫：上面几个常数由用户调，若把 DURATION_SEC 调到接近 LOOP_XFADE_SEC，
-    //   下面的 total - xfade 会下溢并越界写 looped[]。此处直接拒绝退化参数（返回空 → 静音）。
     if (total <= xfade * 2) return {};
 
     std::vector<float> raw(total, 0.f);

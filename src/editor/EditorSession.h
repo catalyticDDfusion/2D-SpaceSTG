@@ -21,22 +21,10 @@ enum class EditorMode : uint8_t {
 };
 
 // 编辑器种类（由入口页决定，会话生命周期内不变）
-//   Ship   = 舰船编辑器：护甲 + 挂载两个页签
-//   Module = 模块编辑器：只有模块定义（无页签）
 enum class EditorKind : uint8_t { Ship, Module };
 
 // ============================================================
 // EditorSession — 舰船编辑器后端（文档 + 预览 + 子编辑器 + 文件 IO + 渲染）
-// ============================================================
-// states/EditorState 只保留 IGameState 接口壳，全部实现收拢于此。
-//
-// 数据流（单向，与游戏一致）：
-//   cfg ←→ 子编辑器行控件；结构/字段变更 → 子编辑器置 needsPreview
-//   → 事件尾部会话统一 rebuildPreview()（ClearGeometry + BuildArmorGeometry + 刷新重量标签）。
-//
-// 组件分层（避免循环引用）：
-//   EditorSession → { ArmorEditor, ModuleEditor, ModFields, ShipFileIO, EditorLayout }
-//   子编辑器只持 cfg 借用指针（m_shipDoc 成员地址稳定），不持有会话、不回头 include。
 // ============================================================
 
 class EditorSession {
@@ -76,8 +64,6 @@ private:
     void switchMode(EditorMode mode);  // 护甲 ⇄ 挂载 ⇄ 模块库（重选子编辑器重建）
 
     // ── 单步撤回（Ctrl+Z）──
-    // 每次会改 cfg 的操作前把当前 cfg 抄一份（单槽，覆盖旧快照）；Ctrl+Z 还原并清空。
-    // 只快照 cfg、不碰 strings：cfg 里的 const char* 仍指向当前文档的字符串池。
     void pushUndo();
     void undoLastChange();
     void clearUndo() { m_undo.reset(); }

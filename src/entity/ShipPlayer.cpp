@@ -2,7 +2,7 @@
 #include "core/Constants.h"   // Const::PI
 #include "Bullet.h"
 #include "Missile.h"
-#include "../world/music.h"
+#include "core/audio/music.h"
 #include "../world/effects.h"
 #include "../world/exhaust.h"   // 尾焰伤害/声音统一出口 (thrustSoundActive)
 #include <cmath>
@@ -106,14 +106,10 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     float targetAngVel = cmd.turnRequest * m_maxAngVel;
     float error = targetAngVel - angularVelocity;
 
-    // 直接计算所需角加速度，clamp 到物理上限
-    // ★ 防极端帧时间除零（dt=0 → 0/0=NaN 污染运动状态）
     float alpha = (dt > 1e-6f) ? error / dt : error * 1e6f;
     if (alpha >  m_maxAngAccel) alpha =  m_maxAngAccel;
     if (alpha < -m_maxAngAccel) alpha = -m_maxAngAccel;
 
-    // ★ 精度门：无转向需求且转速低于 kRotValveDeadband_dps → 不再发指令，
-    //   否则会逐帧追落地残差（喷口量化/矢量耦合）⇒ RCS 常亮微喷。
     if (cmd.turnRequest == 0.f && std::abs(angularVelocity) < kRotValveDeadband_dps) alpha = 0.f;
 
     applyAttitudeTorque(alpha, dt);
@@ -196,10 +192,6 @@ void ShipPlayer::prepareStep(float dt) {
 // ============================================================
 // brakeDistDeg — 全力反转后还会多转多少度才停住
 // ============================================================
-// ★ α 取自【实测滑动窗】（见 executeCommand 里的采样），不碰任何硬件参数。
-//   这样能自动把喷管矢量、RCS 权限、推力大小等全部算进去 —— 零重复实现。
-// ★ 刻意不取 ShipEnemy::executeRotation 那套定变分（它还要算喷管换向段），
-//   圆缘指示器要的是"大概会不会转过头"，不值得为此拖入数值积分。
 
 float ShipPlayer::brakeDistDeg() const {
     const float w = angularVelocity;                 // deg/s
@@ -212,7 +204,7 @@ float ShipPlayer::brakeDistDeg() const {
     //   这里【不做除法也不返回 0】，而是返回哨兵 -1 = "不可用"，由渲染侧走 1s 兜底。
     if (aMax < kAngAccelMin_dps2) return -1.f;
 
-    const float d = (w * w) / (2.f * aMax);          // ω² / (2α)
+    const float d = (w * w) / (2.f * aMax);
     return std::isfinite(d) ? d : -1.f;              // NaN/Inf → 同样哨兵
 }
 

@@ -13,12 +13,9 @@
 
 namespace {
 
-constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄甲/远距仍可读的 1px 下限 (维持不变)
+constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄甲/远距仍可读的 1px 下限
 constexpr int   SAMP        = 48;          // 体积填充 y 采样数
 // 颜色全部取自 ShipPalette（统一配色单一真源）。填充不透明（alpha=255）。
-
-// 线框开关:必须在本匿名命名空间(每 TU 一份会不同步)。
-bool g_wireframe = false;
 
 uint8_t toU8(float v) {
     return static_cast<uint8_t>(std::clamp(v, 0.f, 255.f));
@@ -81,12 +78,7 @@ void emitQuad(sf::VertexArray& va,
 }
 
 // ============================================================
-// 甲带 — 每块板独立成带 (无环/无链/无拓扑重建)
-// 每块板 = 沿甲线段的一串四边形:
-//   ★ 带宽 = 厚度(m) × 缩放(px/m) 物理真实, 随缩放变化、无上限; 1px 下限保可读;
-//   ★ 外边缘 = 甲板线段本身, 全带宽压在船内 (enclosing 轮廓, 拐角锐利);
-//   块毁 → 该块留缺口; 损伤只用颜色表达 (剩余越薄越红橙), 不做几何描边。
-//   不再分组建链/转角均值 —— 块与块之间独立, 无邻居可配错 (根治方向错配类瑕疵)。
+// 甲带 — 每块板独立成带
 // ============================================================
 
 static sf::Vector2f norm2(const sf::Vector2f& v) {
@@ -101,7 +93,7 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
     const auto& plates = armor.GetPlates();
     const bool schematic = (style == ShipRenderStyle::DamageSchematic);
 
-    // 高亮查找表（每层/每模块一次标记，板内 O(1) 判断，避免逐板线性查找）
+    // 高亮查找表
     const int layerCount = armor.GetLayerCount();
     std::vector<char> hl(layerCount, 0);
     for (int L : highlightLayers)
@@ -155,11 +147,6 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
         else if (p.moduleId >= 0 && p.moduleId < moduleCount && hm[p.moduleId])
             colBase = highlightTint(colBase);        // 模块高亮
         // ★ 残骸：不再因"模块被标记为毁"而变红 —— 与模块填充同一口径（见 buildModuleFills）。
-        //   模块甲带不是细描边：带宽 = 板厚×pxPerMeter 朝内压，Rect 模块四条带几乎铺满整块，
-        //   所以这条 burn 在残骸上看起来就是"死亡模块整体是红的"。
-        //   ★ 但 rem(甲块剩余厚度)驱动的受击红渐变保留 —— 那是真实损伤，与外壳甲片同一套表达；
-        //     模块被 DestroyModule 标记时甲块并未被打掉（只写 health），故此处关掉 burn
-        //     不会误伤"被打薄"的视觉。
         const bool burn = p.IsDestroyed()
                        || (!wreck && p.moduleId >= 0 && armor.IsModuleDestroyed(p.moduleId));
 
@@ -170,7 +157,6 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
         }
 
         // 按块切段 → 连续存活块合并成 run → 每 run 一个四边形。
-        // 块毁 → 缺口; 颜色按 run 内平均剩余厚度红渐变 (同原 shadeDamage)。
         const int nb = static_cast<int>(p.blocks.size());
         int runStart = -1;                 // run 内首个块 (含)
         float runRem = 0.f;                // run 内剩余厚度和
@@ -253,13 +239,12 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
         if (M >= 0 && M < moduleCount) hm[M] = 1;
     for (int m = 0; m < moduleCount; ++m) {
         const auto* def = armor.GetModuleDef(m);
-        // 统一底色（不再是数据模块色）—— 与甲带区分开：示意图用"存活绿"，否则深灰
+        // 统一底色 —— 与甲带区分开：示意图用"存活绿"，否则深灰
         sf::Color col = schematic ? ShipPalette::damageSchematic.moduleOk
                                   : ShipPalette::moduleFill;
         if (m < moduleCount && hm[m]) col = highlightTint(col);   // 选中模块 → 黄绿提亮（换色，复用填充）
         float k = 1.f;
         // ★ 残骸：Realistic 下跳过健康度配色 → 模块填充恢复原色（不加烧毁红、不压暗）；
-        //   残骸的整体破碎已由甲带缺口 + 甲片损伤色表达（那边不受影响）。
         //   ★ 示意图【不走这条豁免】—— 标出"哪破了"就是它的全部意义。
         if (def && (schematic || !wreck)) {
             switch (def->health) {
@@ -322,7 +307,6 @@ int selectEnvelopeLayer(const ArmorSystem& armor) {
 
 void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
     // ── 独立轮廓填充：编辑器节点组每条边 + 中线镜像 → 等腰梯形，所有梯形求并 ──
-    // 不读运行期甲片，所以模块裁剪不会在填充上挖洞。
     const HullOutline& outline = armor.GetOuterOutline();
     if (!outline.edges.empty()) {
         int tot = 0, dead = 0;
@@ -358,7 +342,6 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
             if (p.moduleId == -1 && p.layerId == L) lps.push_back(&p);
     };
 
-    // 玩家指定的外层优先；未指定/越界/该层没有船体甲片时回退到旧启发式。
     gather(armor.GetOuterLayer());
     if (lps.empty()) {
         const int layer = selectEnvelopeLayer(armor);
@@ -374,7 +357,6 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
     }
     if (y1 - y0 < 1e-6f) return;
 
-    // 包络层块毁比例 → 体积填充 RGB 损伤键控 (不透明, 原 alpha 衰减因子 0.6 保留)
     int tot = 0, dead = 0;
     for (const auto* p : lps)
         for (const auto& b : p->blocks) { ++tot; if (b.destroyed) ++dead; }
@@ -413,7 +395,6 @@ void buildVolumeFill(sf::VertexArray& va, const ArmorSystem& armor) {
 // 矩形: 根部 root 沿 dir 伸出 length_m, 半宽 halfWidth_m; 根部枢转。
 // centered: root 是矩形几何中心 → 前后各 length_m/2（斜发）。
 // 填充 = moduleFill (模块内部同色); 轮廓 = 模块配色 4 条薄带 (1.5px 下限, 同模块视觉)。
-// 世界坐标直接发射, 不经过 armor 变换 (root 来自 GetModuleWorldCenter)。
 // ============================================================
 void buildBarrels(sf::VertexArray& va, const ArmorSystem& armor,
                   const std::vector<BarrelRenderInfo>& barrels,
@@ -424,7 +405,7 @@ void buildBarrels(sf::VertexArray& va, const ArmorSystem& armor,
     for (const auto& b : barrels) {
         if (!b.alive) continue;
         if (b.length_m <= 1e-4f || b.halfWidth_m <= 0.f) continue;
-        if (b.moduleId >= 0 && armor.IsModuleDestroyed(b.moduleId)) continue;  // 双保险
+        if (b.moduleId >= 0 && armor.IsModuleDestroyed(b.moduleId)) continue;
 
         sf::Vector2f dir = norm2(b.dir);
         const sf::Vector2f n(-dir.y, dir.x);
@@ -439,7 +420,6 @@ void buildBarrels(sf::VertexArray& va, const ArmorSystem& armor,
                  schematic ? ShipPalette::damageSchematic.moduleOk : ShipPalette::moduleFill);
 
         // 轮廓 4 条薄带 (模块配色; 同模块 1.5px 视觉)
-        //   示意图：填充=moduleOk(暗绿)、轮廓=plateOk(鲜绿) —— 复用现成两色，留出明度台阶
         const sf::Color col = schematic ? ShipPalette::damageSchematic.plateOk
                                         : moduleColor(armor, b.moduleId);
         const sf::Vector2f nw = n * w2;
@@ -479,9 +459,6 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor,
     buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules, wreck, style);
 
     // ★ 本地 → 世界交给 model-view 矩阵：每颗只建一次 Transform。
-    //   逐顶点调用 LocalToWorld 会为每个顶点新建 sf::Transform 并重算 sin/cos
-    //   （372 颗 × ~324 顶点 ≈ 12 万次/帧）。
-    //   RenderStates 会把该变换与当前 view 复合，与逐顶点结果等价。
     const sf::Transform xf = armor.getTransform();
 
     target.draw(vol,      xf);
@@ -489,8 +466,5 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor,
     target.draw(modFills, xf);
     target.draw(bands,    xf);
 }
-
-bool isWireframe() { return g_wireframe; }
-void toggleWireframe() { g_wireframe = !g_wireframe; }
 
 }  // namespace ShipRenderer

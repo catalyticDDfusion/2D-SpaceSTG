@@ -4,9 +4,6 @@
 // ============================================================
 // ShipPalette.h — 统一配色（单一真源）
 // ============================================================
-// 所有舰船渲染颜色在此定义。ShipRenderer（主渲染）、ArmorSystem（线框）
-// 及编辑器共用。用户调整配色只改这里。
-// ============================================================
 
 namespace ShipPalette {
 
@@ -27,9 +24,6 @@ namespace ShipPalette {
     inline constexpr sf::Color burn(255, 80, 40);              // 烧灼红橙（shadeDamage 顶值）
 
     // ── 损伤示意图（ShipRenderStyle::DamageSchematic）专用：绿-黄-红 ──
-    // ★ 只给示意图用：全套换色（甲带/煰管/模块填充）且【不压暗、不混烧灼】——
-    //   示意图要的是"一眼看出哪破了"，不是质感。
-    //   ★ 背景（体积填充 hullFill）不受影响，仍走上一条配色。
     struct SchematicPalette {
         sf::Color plateOk, plateMid, plateDead;   // 甲片三档（按剩余厚度【连续】插值）
         sf::Color moduleOk, moduleDead;           // 模块填充 / 煰管

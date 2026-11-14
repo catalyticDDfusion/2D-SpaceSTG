@@ -3,32 +3,24 @@
 namespace Levels {
 
 namespace {
-// 玩家船：当前只有 data/ships/playerRemake.txt 一条
 constexpr const char *kPlayerShip = "playerRemake";
 } // namespace
 
 // ============================================================
 // 关卡表 —— 硬编码，直接在此增删关卡
 // ============================================================
-// 玩家条目：shipFile = 文件名 key，pos 世界坐标，vel 初速(m/s)，angleDeg 朝向(0 = 船头朝 +x)。
-// 敌人条目：同上，数组为空即空场（PlayingState 已能处理空列表）。
-// 步骤 / 结束判定：语义见 LevelDef.h 顶部「条件双轨」——
-//   steps 有序、条件锁存（做过即过）；endConds 每帧重算、任一成立即结束；两轨都可留空。
-// ★ 新增关卡后选关页会自动多出一个按钮（按钮由本表生成，无需改 UI 代码）；
-//   顺序即选关页的排列顺序，与 id 无关。
 
 const std::vector<LevelDef> &allLevels() {
     static const std::vector<LevelDef> kLevels = {
 
         {
             1,
-            "Level 01",                   // 占位名，可改
-            "基础移动\n熟悉推进、转向。", // 简报正文（占位，\n 换行）
+            "Level 01",
+            "基础移动\n熟悉推进、转向。",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
-            {}, // 不生成敌人
+            {},
             {
                 {CondType::ReactorStart, "先启动反应堆", {}, {}},
-                // 目标空域：中心 + 长宽（全宽/全高）。600×600 与原 radius=300 的覆盖面相当。
                 {CondType::MoveTo,
                  "qe转向, w启动加力,\nshift ctrl调整加力\nz x调整反应堆功率\n飞到标记点",
                  sf::Vector2f(9000.f, 400.f), sf::Vector2f(600.f, 600.f)},
@@ -36,18 +28,18 @@ const std::vector<LevelDef> &allLevels() {
                  sf::Vector2f(600.f, 600.f)},
             },
             {}, // track 2：留空 —— 本关无独立结束判定，步骤走完即结束
-            {}, // 初始化选项：默认
-            {}, // 无舰队编组
+            {},
+            {},
         },
 
         {
             2,
-            "Level 02", // 占位名，可改
-            "武器操作", // 简报正文（占位，\n 换行）
+            "Level 02",
+            "武器操作",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
                 {"enemy_target", sf::Vector2f(1000.f, 400.f), sf::Vector2f(0.f, 0.f),
-                 0.f}, // 玩家(800,400) + 偏移 (200, 0)
+                 0.f},
             },
             {
                 {CondType::FireGun, "左键开火", {}, {}},
@@ -58,13 +50,13 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
-            {}, // 初始化选项：默认
-            {}, // 无舰队编组
+            {},
+            {},
         },
         {
             3,
-            "Level 03", // 占位名，可改
-            "交战",     // 简报正文（占位，\n 换行）
+            "Level 03",
+            "交战",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
                 {"enemy_remake", sf::Vector2f(2000.f, 600.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
@@ -82,8 +74,8 @@ const std::vector<LevelDef> &allLevels() {
         },
         {
             4,
-            "Level 04",   // 占位名，可改
-            "高难度交战", // 简报正文（占位，\n 换行）
+            "Level 04",
+            "高难度交战",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
                 {"enemy_remake", sf::Vector2f(20000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
@@ -122,7 +114,7 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
             },
-            {}, // 初始化选项：默认
+            {},
             {
                 {1, FleetRole::Flag},
                 {2, FleetRole::Support},

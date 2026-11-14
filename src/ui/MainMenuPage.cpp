@@ -72,7 +72,7 @@ MainMenuPage::~MainMenuPage() = default;   // 见头文件：unique_ptr 需完�
 // ============================================================
 
 void MainMenuPage::onEnter() {
-    loadRandomPreviewShip();   // 每次进入主菜单重新随机一艘
+    loadRandomPreviewShip();
     m_menu.setSelected(0);
 }
 
@@ -115,7 +115,6 @@ void MainMenuPage::loadRandomPreviewShip() {
         m_previewAngle = 0.f;
         m_previewReady = true;
 
-        // 预览取景：按装甲几何包围盒自适应 —— 原代码固定 8 px/m 会把大船拉出转台。
         const auto& plates = m_previewArmor.GetPlates();
         sf::Vector2f lo(1e30f, 1e30f), hi(-1e30f, -1e30f);
         for (const auto& p : plates) {

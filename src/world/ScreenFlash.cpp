@@ -27,12 +27,11 @@ void ScreenFlash::trigger(sf::Vector2f nukePos) {
     const float dy = nukePos.y - m_observer.y;
     const float d  = std::sqrt(dx * dx + dy * dy);
 
-    // 一次反比 + 夹断：1 km → 128，越近越亮直到全白 255
     const float peak = std::clamp(kRefAlpha1km * kRefDist_m / std::max(d, kMinDist_m),
                                   0.f, 255.f);
 
     m_peak = std::max(m_peak, peak);   // 连爆取更亮者
-    m_t0Us = nowUs;                    // 并重新计时
+    m_t0Us = nowUs;
 }
 
 float ScreenFlash::alpha() const {

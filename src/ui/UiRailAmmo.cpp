@@ -5,8 +5,6 @@
 // ============================================================
 // 倾斜发射器弹药格 — UI 集成（第一组对称对 / 单块）
 // ============================================================
-// 数据/绘制都在 RailAmmoWidget；这里按 snapshot.modules[].pairId 组对。
-// ============================================================
 
 void GameUI::updateRailAmmo(const TelemetrySnapshot& snap) {
     const auto& rails = snap.railLaunchers;

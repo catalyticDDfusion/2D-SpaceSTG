@@ -8,9 +8,6 @@
 // ============================================================
 // 可调参数
 // ============================================================
-// 反射层（整船开关）对热辐射的【残余穿透率】：1% 进入甲片 = 99% 免疫。
-//   0 = 完全免疫；1 = 完全无减伤。想调强弱改这一个数。
-//   适用范围 = 所有走 AccumulateDamage 的热辐射伤害（核弹射线 / 尾焰射线）。
 static constexpr float kReflectiveTransmit = 0.0f;   // 反射舰 = 100% 辐射免疫（原 1% 透过）
 
 // 块级温度
@@ -19,10 +16,6 @@ static constexpr float kAmbientTemp4     = kAmbientTemp * kAmbientTemp * kAmbien
 static constexpr float kStefanBoltzmann  = 5.67e-8f; // σ (W/(m²·K⁴))
 static constexpr float kEmissivity       = 1.0f;     // 黑体
 
-// 核爆 X 射线的半衰距离见 ArmorSystem.h：统一 4 g/cm²（面密度），
-//   线性半衰厚度由材料密度换算，不再使用固定 20 mm。
-// 气体→核爆超压途径的算力门：气体总冲 I_gas < 100 kN·s 时不累进
-//   nukeOverpressureAcc（跳过核爆超压计算）；甲片/船体份额（0.1/0.5）不受此门影响。
 static constexpr float kGasNukeOverpressureGate_NS = 100000.f;
 
 void ArmorSystem::InitPlate(ArmorPlate& p, const Material* mat, float thickness) {
@@ -52,12 +45,11 @@ void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     p.moduleId = -1;
     InitPlate(p, layer.defaultMaterial, layer.defaultThickness);
     m_plates.push_back(p);
-    m_aabbDirty = true;   // 几何变了 → AABB 缓存失效
+    m_aabbDirty = true;
 }
 
 void ArmorSystem::BuildPlates(int layerId, const std::vector<HullPlateDef>& plates,
                               const std::vector<std::vector<sf::Vector2f>>* clipPolys) {
-    // 一条存储甲片 → 若干等长运行期甲片（块数 = ceil(len / m_blockWidth)，与存储粒度解耦）。
     auto addSplit = [&](sf::Vector2f a, sf::Vector2f b) {
         const float dx = b.x - a.x, dy = b.y - a.y;
         const float len = std::sqrt(dx * dx + dy * dy);
@@ -72,7 +64,6 @@ void ArmorSystem::BuildPlates(int layerId, const std::vector<HullPlateDef>& plat
         }
     };
 
-    // 模块占地内的部分整体剔除：只对可见段切分/建甲片。
     auto addVisible = [&](sf::Vector2f a, sf::Vector2f b) {
         if (!clipPolys || clipPolys->empty()) { addSplit(a, b); return; }
         const auto vis = VisibleSegmentIntervals(a, b, *clipPolys, kModuleClipMargin_m);
@@ -84,7 +75,6 @@ void ArmorSystem::BuildPlates(int layerId, const std::vector<HullPlateDef>& plat
     for (const auto& p : plates) {
         addVisible(p.a, p.b);
         if (!p.mirror) continue;
-        // 中线竖片镜像无意义；跨中线片镜像会自重叠 —— 两者都跳过（编辑器不产生）。
         const float ax = p.a.x, bx = p.b.x;
         if ((ax == 0.f && bx == 0.f) || ax * bx < 0.f) continue;
         // 端点反序：镜像片的 A→B 法向 = 原片法向关于 x=0 的反射，坑/崩落面朝向一致。
@@ -106,7 +96,7 @@ void ArmorSystem::AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
     p.attachment = attachment;
     InitPlate(p, mat, thickness);
     m_plates.push_back(p);
-    m_aabbDirty = true;   // 几何变了 → AABB 缓存失效
+    m_aabbDirty = true;
 }
 
 void ArmorSystem::AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
@@ -135,8 +125,6 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
         for (auto& v : verts) v = toShip(v);
         AddModulePlates(id, verts, m.material, m.thickness);
 
-        // 附带结构：与本体同向、同锚点；独立材质/厚度，但仍属于同一模块 id。
-        // 角色门控在模块编辑器行/定义数据层（只有炮塔/倾斜发射器提供该字段）。
         std::vector<sf::Vector2f> att = ModuleAttachmentLocalPolygon(m);
         if (!att.empty()) {
             for (auto& v : att) v = toShip(v);
@@ -145,7 +133,6 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
     }
 }
 
-// 就地覆写某模块甲片端点（顶点顺序 = 建片顺序：第 k 片 = (pts[k], pts[(k+1)%n])）。
 void ArmorSystem::SetModulePlatePoints(int moduleId,
                                        const std::vector<sf::Vector2f>& pts) {
     const size_t n = pts.size();
@@ -154,7 +141,7 @@ void ArmorSystem::SetModulePlatePoints(int moduleId,
     size_t count = 0;
     for (const auto& p : m_plates)
         if (p.moduleId == moduleId) ++count;
-    if (count != n) return;   // 顶点数必须与该模块甲片数一一对应，否则不动几何
+    if (count != n) return;
 
     size_t k = 0;
     for (auto& p : m_plates) {
@@ -217,14 +204,14 @@ sf::Transform ArmorSystem::getTransform() const {
         t.translate(m_pos);
         t.rotate(sf::degrees(m_rot));
         m_xf      = t;
-        m_xfInv   = t.getInverse();   // 一并算好，WorldToLocal 直接用
+        m_xfInv   = t.getInverse();
         m_xfDirty = false;
     }
     return m_xf;
 }
 
 sf::Transform ArmorSystem::getInverseTransform() const {
-    if (m_xfDirty) getTransform();   // 重建正向时一并重建逆向
+    if (m_xfDirty) getTransform();
     return m_xfInv;
 }
 
@@ -237,8 +224,6 @@ sf::Vector2f ArmorSystem::LocalToWorld(sf::Vector2f l) const {
 }
 
 sf::FloatRect ArmorSystem::GetAABB() const {
-    // ★ 惰性缓存：本函数遍历全部甲片，却被碰撞粗筛按【弹数 × 甲目标数】调用
-    //   （SolidImpact 每帧 7 趟）⇒ 位姿/几何不变时只算一次。
     if (!m_aabbDirty) return m_aabbCache;
     m_aabbDirty = false;
 
@@ -264,9 +249,8 @@ void ArmorSystem::CrumplePlate(int plateIdx) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
     for (auto& b : p.blocks) b.destroyed = true;   // >75% 块毁 → IsDestroyed() → 碰撞/渲染自动跳过
-    p.destroyedBlocks = static_cast<int>(p.blocks.size());   // 同步 O(1) 计数器
+    p.destroyedBlocks = static_cast<int>(p.blocks.size());
 
-    // ★ 塌板 → 模块判定（与子弹/热路径同语义）：整板毁 → 必超 ModuleBreachThreshold。
     if (p.moduleId >= 0 && IsPlateFatalToModule(plateIdx))
         DestroyModule(p.moduleId);
 }
@@ -283,10 +267,6 @@ int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth
     // 角向跨度（由扇区弧宽换算；小角度下 ≈ fanWidth / dist）
     const float angularSpan = 2.f * std::atan2(fanWidth * 0.5f, dist);
 
-    // 密度与核弹 ComputeRayFan 同源：弧间距 = 甲片标准长/8，按"最远甲片"定标
-    //   ⇒ 最远那片正面朝射线时拿到 8 个采样点（平行于射线时自然不足 8，属预期）。
-    //   ★ 与核弹的唯一差别是最远距离的取法：这里 dist + 半船长（O(1)，不遍历甲片）；
-    //     核弹遍历甲片取"质心 → 最远端点"的真值。
     const float farDist = dist + 0.5f * std::max(aabb.size.x, aabb.size.y);
     const float dTheta  = (m_segmentLen * 0.125f) / farDist;   // 0.125 = 1/8
     if (!(dTheta > 0.f)) return 0;                             // 退化 ⇒ 调用方跳过
@@ -298,14 +278,6 @@ int ArmorSystem::ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth
 // ============================================================
 // 射线扇区 (核弹)
 // ============================================================
-// 目标：最远那片甲也拿到 ~8 个交点。为此：
-//   1) 参考点取【物理质心】(m_comLocal)：距离衰减的基准
-//   2) 保守半径 R = 质心到最远甲片端点的距离（≈半船长）
-//   3) 角间距 Δθ = (dx/8)/(d+R)，dx = 甲片标准长度 (全船统一 1m)：
-//      按最远甲片距离定弧间距，保证最远处也摊到 8 条射线（近处自然更密）。
-//      甲片越平行于射线，交点自然不足 8，属预期，不补偿。
-//   4) 扇区角宽 = 2R/d（小角度一阶近似），中心线指向质心；上限 2π（内爆时整圈）
-//   5) 射线数 = span / Δθ
 ArmorSystem::RayFan ArmorSystem::ComputeRayFan(sf::Vector2f worldOrigin) const {
     RayFan f;
 
@@ -324,7 +296,6 @@ ArmorSystem::RayFan ArmorSystem::ComputeRayFan(sf::Vector2f worldOrigin) const {
     const sf::Vector2f toCenter = GetCenterOfMassWorld() - worldOrigin;
     const float d = std::sqrt(toCenter.x * toCenter.x + toCenter.y * toCenter.y);
 
-    // 射线夹角：以最远甲片距离为准
     const float dTheta = (m_segmentLen * 0.125f) / (d + R);   // 0.125 = 1/8
     if (!(dTheta > 0.f)) return f;                            // 段长/半径退化 → nRays=0，调用方跳过
 
@@ -349,8 +320,6 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J,
 
     if (!(energy_J > 0.f) || !std::isfinite(energy_J)) return;   // 拒绝 NaN/Inf
 
-    // ★ 反射层（整船开关）：仍按 kReflectiveTransmit(1%) 打进甲片 —— 对反射舰
-    //   是"慢速侵蚀"，不是 100% 免疫。
     if (m_reflective)
         energy_J *= kReflectiveTransmit;
 
@@ -359,7 +328,7 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J,
     const sf::Vector2f edge = p.localB - p.localA;
     sf::Vector2f n(-edge.y, edge.x);
     const float nl = std::sqrt(n.x * n.x + n.y * n.y);
-    if (!(nl > 1e-9f)) return;            // 零长甲片 → 无面可谈
+    if (!(nl > 1e-9f)) return;
     n /= nl;
     const sf::Vector2f localDir = WorldToLocal(GetPosition() + worldIncomingDir)
                                 - WorldToLocal(GetPosition());
@@ -371,10 +340,9 @@ void ArmorSystem::AccumulateDamage(int idx, float energy_J,
         for (auto& blk : p.blocks) {
             if (blk.destroyed) continue;
             (toFront ? blk.frontErosion_m : blk.backErosion_m) += removed;
-            // 总厚度 − 两侧 ≤ 0 → 甲块归零
             if (blk.remaining_m(p.originalThickness_m) <= 0.f) {
                 blk.destroyed = true;
-                ++p.destroyedBlocks;   // 同步 O(1) 计数器
+                ++p.destroyedBlocks;
             }
         }
     }
@@ -389,8 +357,6 @@ static float hitDistance(const ArmorPlate& plate, sf::Vector2f localHitPoint) {
     return std::clamp(tHit, 0.f, 1.f) * plate.length;
 }
 
-// 孔在甲片上的水平投影：s≤R 全深，R<s≤R2 线性收到 0。
-// ★ 每块取两端较深的一侧（用户口径："两侧取 max"），再从当前面累加。
 static void applyHoleProfile(ArmorPlate& plate, float hitDist,
                              float radius_m, float outerRadius_m,
                              float depth_m, bool toFront) {
@@ -484,7 +450,6 @@ void ArmorSystem::ApplyImpact(int plateIdx,
     applySpallProfile(plate, hitDist, spallRadius_m, spallDepth_m, !fromFront);
 }
 
-// 单甲片击穿是否足以摧毁所属模块 (按模块类型阈值 ModuleBreachThreshold; 非模块甲片 → false)
 bool ArmorSystem::IsPlateFatalToModule(int plateIdx) const {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return false;
     const auto& plate = m_plates[plateIdx];
@@ -504,8 +469,6 @@ void ArmorSystem::FlushFrameImpulse() {
 // ============================================================
 // 核爆气化冲量（X 射线烧蚀路径）
 // ============================================================
-// 每射线命中一次调用：只累计入射/沉积能量与冲量，不在命中时结算。
-//   气化深度、过热、削薄、断裂统一在帧末 FlushNukeImpulse → SettleNukePlate。
 void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float incident_J,
                               float impulse_Ns,
                               sf::Vector2f rayDirWorld, sf::Vector2f worldHitPoint) {
@@ -529,7 +492,6 @@ void ArmorSystem::DepositNuke(int plateIdx, float energy_J, float incident_J,
 // ============================================================
 // 核爆帧末结算：气化深度 / 能量三分 / 过热 / 削薄 / 断裂
 // ============================================================
-// 只在本 tick 全部射线累计完后调用一次，避免同一批能量被逐次气化。
 void ArmorSystem::SettleNukePlate(int plateIdx) {
     if (plateIdx < 0 || plateIdx >= static_cast<int>(m_plates.size())) return;
     auto& p = m_plates[plateIdx];
@@ -724,57 +686,6 @@ void ArmorSystem::UpdateThermal(float dt) {
     }
 }
 
-sf::Color ArmorSystem::GetPlateColor(const ArmorPlate& plate) const {
-    if (plate.IsDestroyed()) return sf::Color(0, 0, 0, 0);   // ★ 甲片整体摧毁(>75%块) → 透明 (alpha=0)
-
-    sf::Color base = sf::Color(200, 200, 200);
-    if (plate.moduleId >= 0 && plate.moduleId < static_cast<int>(m_modules.size()))
-        base = m_modules[plate.moduleId].color;
-
-    float blockRatio = plate.DestroyedRatio();
-    float f = 1.0f - 0.65f * blockRatio;
-
-    sf::Color c;
-    if (blockRatio > 0.5f) {
-        c = sf::Color(static_cast<uint8_t>(255.f * f),
-                      static_cast<uint8_t>(60.f * f),
-                      static_cast<uint8_t>(60.f * f));
-    } else if (blockRatio > 0.f) {
-        c = sf::Color(static_cast<uint8_t>(255.f * f),
-                      static_cast<uint8_t>(220.f * f),
-                      static_cast<uint8_t>(60.f * f));
-    } else if (plate.moduleId >= 0) {
-        c = sf::Color(static_cast<uint8_t>(base.r * f),
-                      static_cast<uint8_t>(base.g * f),
-                      static_cast<uint8_t>(base.b * f), base.a);
-    } else {
-        c = sf::Color(200, 200, 200);
-    }
-
-    float a = std::clamp(plate.maxTemperature / 15.f, 0.f, 255.f) / 255.f;
-    if (a > 0.f) {
-        float ht  = std::clamp((plate.maxTemperature - 700.f) / 1100.f, 0.f, 1.f);
-        float bbG = 255.f * ht;
-        float bbB = 255.f * std::max(0.f, ht - 0.5f) * 2.f;
-        c.r = static_cast<uint8_t>(c.r * (1.f - a) + 255.f * a);
-        c.g = static_cast<uint8_t>(c.g * (1.f - a) + bbG * a);
-        c.b = static_cast<uint8_t>(c.b * (1.f - a) + bbB * a);
-    }
-    return c;
-}
-
-void ArmorSystem::Draw(sf::RenderWindow& window) const {
-    sf::Transform t = getTransform();
-    for (const auto& p : m_plates) {
-        sf::Vertex line[2];
-        line[0].position = t.transformPoint(p.localA);
-        line[0].color    = GetPlateColor(p);
-        line[1].position = t.transformPoint(p.localB);
-        line[1].color    = GetPlateColor(p);
-        window.draw(line, 2, sf::PrimitiveType::Lines);
-    }
-}
-
 void ArmorSystem::Reset() {
     for (auto& p : m_plates) {
         for (auto& b : p.blocks) {
@@ -783,9 +694,9 @@ void ArmorSystem::Reset() {
             b.destroyed      = false;
             b.temperature    = kAmbientTemp;
         }
-        p.destroyedBlocks = 0;   // 同步 O(1) 计数器
+        p.destroyedBlocks = 0;
         p.collisionHealth = p.collisionHealthMax;
-        p.maxThickness_m = p.originalThickness_m;   // 升华削薄复位
+        p.maxThickness_m = p.originalThickness_m;
         p.nukeIncidentAcc_J = 0.f;
         p.nukeEnergyAcc_J = 0.f;
         p.nukeImpulseAcc_Ns = 0.f;
@@ -802,5 +713,5 @@ void ArmorSystem::ClearGeometry() {
     m_modules.clear();
     m_layers.clear();
     m_reflective = false;
-    m_aabbDirty  = true;   // 几何变了 → AABB 缓存失效
+    m_aabbDirty  = true;
 }

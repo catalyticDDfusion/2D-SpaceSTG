@@ -14,7 +14,6 @@ enum class AngularMode {
 
 // ============================================================
 // Body — 纯运动学基类
-// 只负责运动状态维护，不产生力、不消耗燃料、不渲染
 // ============================================================
 class Body {
 public:
@@ -23,11 +22,9 @@ public:
     virtual ~Body() = default;
 
     // --- 线运动接口 ---
-    // 累加力（多个子系统可同时调用）。
     // ★ 累加器跨帧存活，直到 commitStep() 消费并清零 —— 力在【施加它的那一 tick 的末尾】生效。
     void applyForce(sf::Vector2f force);
     // 在作用点施力：产生线加速度 + 由力臂产生的力矩（刚体力学核心）
-    // 力臂 = (worldPoint − position)，τ_z = r.x·F.y − r.y·F.x（position 即质心）
     void applyForceAt(sf::Vector2f force, sf::Vector2f worldPoint);
     // 瞬时冲量施加在作用点：线冲量 + 角冲量（Δω = (r×J)/I）。碰撞力矩机制核心。
     void applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint);
@@ -52,8 +49,7 @@ public:
     float getTotalMass() const;
 
     // --- 运动学推进（★ 每 tick 末唯一写点）---
-    // 加速度积分到速度/位置，角加速度积分到角速度/角度，然后清零累加器。
-    // ★ 非虚：已无子类重写（原 Missile::update 是唯一重写者，已拆成“制导 + 本函数”）。
+    // ★ 非虚：无子类重写。
     void commitStep(float deltaTime);
 
     sf::Vector2f getPosition() const;
@@ -69,7 +65,6 @@ public:
     virtual const ArmorSystem* getArmorSystem() const { return nullptr; }
 
     // --- 碰撞阵营 (船-船) ---
-    // 返回阵营标识，碰撞层以 == 判同阵营跳过（PlayingState.cpp 逐对比较）。
     // ShipEntity 用 m_ownerType: 0=玩家 / 1=敌 / -1=残骸(停活动但保留碰撞)。无装甲体(默认)=0。子类重写。
     virtual int getCollisionType() const { return 0; }
 

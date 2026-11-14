@@ -5,7 +5,6 @@ namespace Levels {
 namespace {
 
 // 一门炮的全部槽：Σ(装填量 − 当前余量) = 该炮累计消耗发数。
-// 含主炮与 CIWS —— 两者内部都是 Gun，共用这一段。
 void addGunConsumption(const Gun& gun, SideStats& s) {
     for (int i = 0; i < gun.getSlotCount(); ++i) {
         const int used = gun.getAmmoCapacity(i) - gun.getAmmoCount(i);

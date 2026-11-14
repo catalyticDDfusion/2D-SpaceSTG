@@ -2,7 +2,7 @@
 #include "core/Constants.h"   // Const::PI
 #include "../world/ShipRenderer.h"
 #include "../world/SimpleExhaustRenderer.h"   // RCS 尾焰（与主发共用形状工厂）
-#include "../world/music.h"    // SoundEffectPlayer (开火音, 仅玩家播)
+#include "core/audio/music.h"    // SoundEffectPlayer (开火音, 仅玩家播)
 #include "../world/Nagv.h"     // predictiveInterceptVector (mode1 逐炮现算提前量)
 #include <cmath>
 #include <algorithm>   // std::clamp
@@ -44,7 +44,6 @@ void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
     m_maxAngAccel = cfg.angularAccel_dps2;
     dryMass = m_mass.build(armor.GetPlates(), cfg.structureMass_kg);   // 甲片表 = 质量真源
     recomputeMassFromFuel();       // 初始满罐 → 推满载质心/惯量
-    // 配置显式给出 reactionWheelTorque_Nm 则以其为准，否则用调用方给的阵营默认。
     // ★ 装了 RCS 的船（hasRcs）全程不读 m_wheelTorque —— 玩家默认已置 0（见 ShipPlayer ctor）。
     m_wheelTorque = (cfg.reactionWheelTorque_Nm > 0.f)
         ? cfg.reactionWheelTorque_Nm
@@ -57,8 +56,6 @@ void ShipEntity::initMassModel(const ShipConfig& cfg, float wheelDefaultNm) {
 // 1) 燃料消耗/储罐损毁 → 实时移动质心 / 降低转动惯量（权威量来自 FluidSystem）
 // 2) 运动学积分 (Body::commitStep)
 // 3) 装甲世界态同步
-// 子类 prepareStep 在物理阶段把【引擎推力喂给】与【尾焰几何喂出】做完 ——
-// 两者读的都是推进前的状态（= 本帧渲染用的那一份），故不必关心调用序。
 
 void ShipEntity::recomputeMassFromFuel() {
     // 权威量直取：存活罐的质量/质心/绕质心惯量（唯一求和见 FluidSystem::getMassAggregate）
@@ -77,9 +74,6 @@ void ShipEntity::syncVisuals() {
     armor.SetCenterOfMassLocal(getComLocal());
 }
 
-// 出生定向：直写 Body::angle（public，Body.h「子类/友元可读写」段）+ 同步装甲世界位姿。
-// 必须 sync：装甲位姿由 hullOrigin()/angle 推导，不 sync 则首帧渲染/碰撞用的是旧位姿。
-// 玩家船构造函数不调 syncVisuals，此处顺带补上其出生位姿。
 void ShipEntity::setSpawnAngle(float deg) {
     angle = deg;
     syncVisuals();
@@ -211,10 +205,6 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
         }
 
         // 驾束核弹 — 入 asmQueue（beam-riding 弹架）
-        // ★ 走弹架能力（canBeamRiding）而非任务选弹：无实体目标 → 不制导，
-        //   且 resolveProximityFuse 需要 m_target（无目标直接 false）→ 引信值无读取点；
-        //   引爆走空格（PlayingState::detonateBeamNukes）。
-        //   因此这里只给"驾束指向源 + 弹种"两项，其余留 LaunchCommand 兜底值。
         if (fcOrders.launchNuke) {
             if (const MissileMagazine* mag = m_hardware.findBeamRidingMagazine()) {
                 const MissileAmmoType* ammo = mag->getSlotAmmo(0);   // 驾束弹架首槽（弹种由数据决定）
@@ -241,8 +231,6 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
 // ============================================================
 
 void ShipEntity::draw(sf::RenderWindow& window, ShipRenderStyle style) {
-    if (ShipRenderer::isWireframe()) { armor.Draw(window); return; }
-
     std::vector<BarrelRenderInfo> barrels;
     m_hardware.collectBarrels(barrels, hullOrigin(), angle);
 
@@ -325,7 +313,6 @@ void ShipEntity::initNozzleGimbal() {
 }
 
 // 偏转：目标角 = −turnRequest × 半角上限，按 gimbalRate_dps 限速逼近；turnRequest=0 → 回中。
-// 角度变化才重建几何（静止时零开销）。
 void ShipEntity::updateNozzleGimbal(float turnRequest, float dt) {
     if (m_nozzleRelVerts.empty()) return;
 

@@ -8,8 +8,6 @@
 // 构造
 // ============================================================
 
-// 绝对速度上限：防止远距离接近把速度推到极高（Δv 巨大 → 烧光工质 → 回不来）。
-// 制动距离限速 √(2·a·d) 还会随推力变大而放宽，故必须有这个"硬上限"。
 EnemyCmd::EnemyCmd() {
     m_tuning.vMax = 600.f;   // m/s；可调
 }
@@ -43,7 +41,6 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                                       self.maxAccel_mps2, m_tuning);
 
     // ── 1a. 前向锥约束（飞掠）：把 aDes 夹到 coneDir 周围 ±cone 半角内。
-    //   反向（along<=0）→ 归零（不反向推）；横向超限 → 按锥边界缩回（不横船）。
     if (station.forwardCone) {
         const float along = aDes.x * station.coneDir.x + aDes.y * station.coneDir.y;
         if (along <= 0.f) {

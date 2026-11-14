@@ -57,8 +57,6 @@ std::string fileStem(const std::string& path) {
 }
 
 // 收集一个舰船文件里全部 [mount] module = "<id>" 引用。
-// ★ 故意用文本扫描而非 ShipFileIO::load：已经悬空的引用也要算"仍被引用"——
-//   "新建时把仍被引用的 id 视为已占用"这条规则就靠它兜住。
 std::vector<std::string> mountRefsIn(const std::string& path) {
     std::vector<std::string> out;
     std::ifstream in(path);
@@ -69,9 +67,9 @@ std::vector<std::string> mountRefsIn(const std::string& path) {
         if (eq == std::string::npos) continue;
         std::string k = line.substr(0, eq);
         const size_t b = k.find_first_not_of(" \t");
-        if (b == std::string::npos) continue;          // 纯空白行
+        if (b == std::string::npos) continue;
         k = k.substr(b, k.find_last_not_of(" \t") - b + 1);
-        if (k != "module") continue;                   // 只认 [mount] 的 module 键
+        if (k != "module") continue;
         std::string v;
         if (!ValueParse::parseString(line.substr(eq + 1), v) || v.empty()) continue;
         out.push_back(v);
@@ -86,8 +84,6 @@ std::string lowerCopy(std::string s) {
     return s;
 }
 
-// 显示名 → 唯一文件路径。文件名不参与身份（引用键是文件里的 id），
-// 这里只保证不覆盖别的定义：撞名就追加 " (2)"、" (3)"…（keepPath = 当前文件，不算撞）。
 std::string uniqueModulePath(const std::string& name, const std::string& keepPath) {
     std::string path = ModuleDefIO::pathForName(name);
     if (path.empty()) return path;
@@ -157,7 +153,6 @@ EditorSession::EditorSession()
         if (m_mode == EditorMode::Mount) m_module.selectModule(mi);
     });
     m_canvas.setOnModuleEdited([this]() {
-        // 拖动结束：把 cx/cy/rotation 的文本框刷新到最新值（拖动中不重建，避免抖动）
         if (m_mode == EditorMode::Mount && m_shipLoaded) m_module.rebuild(m_shipDoc, m_winSize);
     });
     // 单步撤回：三个编辑入口在写 cfg 前统一记一份快照
@@ -247,18 +242,18 @@ void EditorSession::openFileList() {
     // ★ 重新打开文件列表 → 清空当前工作区（预览内容、选中态、文档数据、保存目标）
     m_selectedFile = -1;
     m_canvas.setDocument(nullptr);         // 画布不得持有即将析构/复位的文档
-    m_module.clear();                      // 清掉模块编辑器（含选中模块/待执行操作）
+    m_module.clear();
     if (lib) {
         m_libLoaded = false;
-        m_libDoc = ShipConfigIO::ShipDocument{};   // 连字符串池一起归零
+        m_libDoc = ShipConfigIO::ShipDocument{};
         m_libPath.clear();
         m_modulePreview.ClearGeometry();
     } else {
         m_shipLoaded = false;
-        m_shipDoc = ShipConfigIO::ShipDocument{};  // 连字符串池一起归零，不留旧数据
+        m_shipDoc = ShipConfigIO::ShipDocument{};
         m_currentPath.clear();
-        m_armorPreview.ClearGeometry();        // 彻底清几何，不留上一艘船
-        m_armor.clear();                       // 清掉护甲编辑器的行控件
+        m_armorPreview.ClearGeometry();
+        m_armor.clear();
     }
 
     m_shipFiles = lib ? ModuleDefIO::scan(kModuleDir) : ShipFileIO::scanShips(kShipDir);
@@ -302,7 +297,6 @@ void EditorSession::loadFromList(size_t idx) {
             return;
         }
         // ★ 补齐 id/name：缺 id 时回落到文件名主干。
-        //   不补的话 geom.id 是 nullptr，保存会失败、挂载解析也查不到这个定义。
         if (!ModuleDefIO::fillIdentity(m_libDoc.cfg.modules.front(), m_libDoc, path, &err)) {
             std::cerr << "[Editor] definition identity failed: " << path << " : " << err << "\n";
             m_statusText.setText(err);
@@ -312,10 +306,10 @@ void EditorSession::loadFromList(size_t idx) {
         m_selectedFile = static_cast<int>(idx);
         m_libPath      = path;
         m_listVisible  = false;
-        m_canvas.setDocument(nullptr);   // 模块库无舰船画布
+        m_canvas.setDocument(nullptr);
         m_module.setMode(ModEditMode::Def);
         m_module.rebuild(m_libDoc, m_winSize);
-        rebuildPreview();                // 模块库：构建单模块预览几何
+        rebuildPreview();
         m_statusText.setText("");
         return;
     }
@@ -329,18 +323,18 @@ void EditorSession::loadFromList(size_t idx) {
 
     m_shipLoaded   = true;
     m_selectedFile = static_cast<int>(idx);
-    m_currentPath  = path;     // 保存目标 = 加载来源
+    m_currentPath  = path;
     m_listVisible  = false;
-    m_armor.clearSelection();  // 新舰船清空高亮（rebuild 会保留旧选中）
+    m_armor.clearSelection();
 
-    m_armor.rebuild(m_shipDoc, m_winSize);    // 护甲编辑器：按 cfg 重建全部行控件 + 布局
+    m_armor.rebuild(m_shipDoc, m_winSize);
     m_module.setMode(ModEditMode::Mount);
-    m_module.rebuild(m_shipDoc, m_winSize);   // 挂载编辑器：选中首个挂载
+    m_module.rebuild(m_shipDoc, m_winSize);
     m_canvas.setDocument(&m_shipDoc);
     m_canvas.setMode(m_mode == EditorMode::Mount ? EditorCanvas::Mode::Mount
                                                  : EditorCanvas::Mode::Armor);
-    rebuildPreview();                         // 新舰船 → 预览装甲
-    m_canvas.fitToDocument(m_previewArea);    // 相机落到整船
+    rebuildPreview();
+    m_canvas.fitToDocument(m_previewArea);
 }
 
 int EditorSession::hitTestFileList(sf::Vector2i pixel) const {
@@ -356,7 +350,7 @@ int EditorSession::hitTestFileList(sf::Vector2i pixel) const {
 bool EditorSession::inCanvasArea(sf::Vector2i pixel) const {
     if (m_listVisible || !m_shipLoaded || m_mode == EditorMode::Library) return false;
     if (pixel.x < static_cast<int>(kPreviewLeft)) return false;
-    if (pixel.y < static_cast<int>(kCanvasTop)) return false;   // 让开顶栏按钮
+    if (pixel.y < static_cast<int>(kCanvasTop)) return false;
     if (pixel.y > static_cast<int>(m_winSize.y)) return false;
     return true;
 }
@@ -383,13 +377,9 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
         }
     }
 
-    // 本次事件前是否有输入框/下拉占用：画布按压先让它们失焦/关闭，不抢同一次点击。
     const bool uiHadInput = m_armor.isEditingText() || m_module.isEditingText();
 
     // ── 左面板编辑器（当前模式有文档时）──
-    // 顺序：先按钮后输入框 → 点击按钮时已聚焦输入框先失焦提交（onBlur）。
-    // 结构变更（护甲删层/删点/加层/加顶点；模块增删/槽位增删/换定义）延迟到本事件
-    // 处理尾部执行，防迭代器失效。
     if (!m_listVisible) {
         if (m_kind == EditorKind::Ship) {   // 页签只属于舰船编辑器
             m_modeArmorBtn.handleEvent(event, window);
@@ -444,7 +434,6 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
 
     if (event.is<sf::Event::Resized>()) layoutForWindow(window);
 
-    // ★ 子编辑器 / 画布变更 → 预览重建（所有路径统一在此；未加载时 rebuildPreview 空转）
     if (m_armor.consumeNeedsPreview() || m_module.consumeNeedsPreview() ||
         m_canvas.consumeNeedsPreview())
         rebuildPreview();
@@ -470,7 +459,7 @@ void EditorSession::saveCurrent(const std::string& path) {
             std::filesystem::remove(m_libPath, ec);
         }
         m_libPath = path;
-        ModuleRegistry::reload();   // 定义变了 → 挂载解析取到新值
+        ModuleRegistry::reload();
         return;
     }
 
@@ -480,7 +469,7 @@ void EditorSession::saveCurrent(const std::string& path) {
         std::cerr << "[Editor] save failed: " << path << " : " << err << "\n";
         return;
     }
-    m_currentPath = path;  // 保存目标与文件名同步
+    m_currentPath = path;
 }
 
 void EditorSession::beginSaveAs() {
@@ -503,7 +492,7 @@ void EditorSession::beginSaveAs() {
             base.erase(base.size() - 4);
     }
     m_inputBox.setText(base);
-    m_inputBox.setFocused(true);  // 打开弹窗即聚焦，可直接输入
+    m_inputBox.setFocused(true);
     m_okButton.setText("OK");     // beginDeleteModule 会把它改成 "DELETE"，这里复位
     m_okButton.setColors(EditorTheme::paper(70), EditorTheme::paper(240), EditorTheme::paper(170));
     m_modalKind = ModalKind::SaveAs;
@@ -513,7 +502,7 @@ void EditorSession::confirmSaveAs() {
     std::string name;
     if (!ShipFileIO::normalizeSaveName(m_inputBox.getText(), name)) {
         std::cerr << "[Editor] invalid file name: '" << m_inputBox.getText() << "'\n";
-        return;  // 保持弹窗打开，让用户改正
+        return;
     }
     if (m_mode == EditorMode::Library) {
         if (!m_libDoc.cfg.modules.empty()) {
@@ -547,9 +536,6 @@ std::vector<std::string> EditorSession::shipsReferencing(const std::string& id) 
 }
 
 // 从 slug 派生唯一 id：小写；非字母数字 → '_'；空 → "module"。
-// 已占用则扫 <slug>_<n> 取 max(n)+1 —— ★ 递增不复用，不填空缺。
-// 为什么"不复用"很关键：删掉被引用的 id 后，引用它的舰船会**响亮地**加载失败；
-// 若新模块捡回同一个 id，那艘船就会**静默地**绑到一个完全不同的模块上。
 std::string EditorSession::genModuleId(const std::string& baseSlug) const {
     std::string slug;
     for (char ch : baseSlug) {
@@ -560,14 +546,13 @@ std::string EditorSession::genModuleId(const std::string& baseSlug) const {
     while (!slug.empty() && slug.back() == '_') slug.pop_back();
     if (slug.empty()) slug = "module";
 
-    ModuleRegistry::reload();   // 目录可能被外部改过 → 重扫拿最新 id（文件名不再参与身份）
+    ModuleRegistry::reload();
     std::vector<std::string> taken;
     for (const auto& id : ModuleRegistry::ids()) taken.push_back(lowerCopy(id));
     for (const auto& id : referencedModuleIds()) taken.push_back(lowerCopy(id));
 
     if (std::find(taken.begin(), taken.end(), slug) == taken.end()) return slug;
 
-    // slug 本身被占用 → 它算作 _1 的占用者，所以下一个从 _2 起
     const std::string prefix = slug + "_";
     int maxN = 1;
     for (const auto& t : taken) {
@@ -582,15 +567,12 @@ std::string EditorSession::genModuleId(const std::string& baseSlug) const {
 void EditorSession::newModule() {
     if (m_mode != EditorMode::Library) return;
 
-    const std::string id = genModuleId("NewModule");     // 唯一引用键（与文件名无关）
-    // 文件落在显示名上；撞名自动加后缀，显示名跟着走（两者保持可辨认）
+    const std::string id = genModuleId("NewModule");
     const std::string path = uniqueModulePath("New Module", "");
     if (path.empty()) return;
     const std::string fname = std::filesystem::path(path).filename().string();
     const std::string name  = std::filesystem::path(path).stem().string();
 
-    // 默认定义：Hull 角色（不带载荷，避免角色/载荷校验），与 +Module 的默认值一致。
-    // id/name 是局部量，save() 立即写出，无需驻留。
     ShipModule m;
     m.geom.id        = id.c_str();
     m.geom.name      = name.c_str();
@@ -613,8 +595,8 @@ void EditorSession::newModule() {
         return;
     }
 
-    ModuleRegistry::reload();   // 新定义 → 挂载下拉立刻可见
-    openFileList();             // 重扫（会清掉当前文档与选中态）
+    ModuleRegistry::reload();
+    openFileList();
     auto it = std::find(m_shipFiles.begin(), m_shipFiles.end(), fname);
     if (it != m_shipFiles.end())
         loadFromList(static_cast<size_t>(it - m_shipFiles.begin()));
@@ -629,8 +611,6 @@ void EditorSession::beginDeleteModule() {
     const std::vector<std::string> refs = (idp && *idp) ? shipsReferencing(idp)
                                                         : std::vector<std::string>{};
 
-    // 删文件是真实的运行时破坏：引用它的舰船会在 PlayingState 加载时整艘被跳过，
-    // 所以把引用数直接写进确认文案，而不是留一句泛泛的"确定吗"。
     std::string msg = "Delete " + fname + " ?";
     if (refs.empty())
         msg += "   (no ship references it)";
@@ -657,7 +637,7 @@ void EditorSession::confirmDeleteModule() {
     }
 
     ModuleRegistry::reload();
-    openFileList();             // 清空文档 + 重扫列表（被删的行随之消失）
+    openFileList();
     m_selectedFile = -1;
     m_statusText.setText("Deleted " + fname);
 }
@@ -673,7 +653,6 @@ void EditorSession::pushUndo() {
 void EditorSession::undoLastChange() {
     if (!m_shipLoaded || m_mode == EditorMode::Library) return;
 
-    // 正在编辑的字段先落盘；它若真改了，会推一份“改动前”快照，随后正好被撤掉。
     if (m_mode == EditorMode::Armor) m_armor.commitFocused();
     else                             m_module.commitFocused();
     if (!m_undo) return;
@@ -681,9 +660,9 @@ void EditorSession::undoLastChange() {
     m_shipDoc.cfg = *m_undo;   // cfg-only：保留 strings 池
     m_undo.reset();
 
-    m_canvas.setDocument(&m_shipDoc);   // 重置链/选中/拖动；相机中心与缩放保留
-    rebuildActiveEditor();              // 先重建面板（会重新生成层/模块行控件）
-    rebuildPreview();                   // 再重建预览 + 每层质量标签
+    m_canvas.setDocument(&m_shipDoc);
+    rebuildActiveEditor();
+    rebuildPreview();
     m_armor.consumeNeedsPreview();
     m_module.consumeNeedsPreview();
     m_canvas.consumeNeedsPreview();
@@ -708,7 +687,6 @@ void EditorSession::rebuildPreview() {
     m_armorPreview.ClearGeometry();
     ShipHardware::BuildArmorGeometry(m_armorPreview, m_shipDoc.cfg);
 
-    // 刷新每层重量标签（用预览甲片表，与运行时质量同口径）
     m_armor.updateWeightLabels(m_shipDoc, m_armorPreview.GetPlates());
 }
 
@@ -729,7 +707,6 @@ void EditorSession::setKind(EditorKind k) {
     m_subtitleText.setText(k == EditorKind::Module
                                ? "DEFINITION  /  LIVE PREVIEW"
                                : "CONFIGURATION  /  LIVE PREVIEW");
-    // 种类决定唯一模式：舰船 = 护甲（可切挂载）；模块 = 模块库（无页签）
     m_mode = (k == EditorKind::Module) ? EditorMode::Library : EditorMode::Armor;
     m_statusText.setText("");
     m_module.clear();
@@ -747,8 +724,6 @@ void EditorSession::switchMode(EditorMode mode) {
     if (m_kind != EditorKind::Ship || mode == EditorMode::Library) return;
     m_mode = mode;
     m_statusText.setText("");
-    // 切走的那一页要销毁行控件：否则隐藏的输入框仍 isFocused，画布按键/按压会被永久门控。
-    // 销毁前先失焦提交，避免正在编辑的字段被直接丢弃。
     if (mode == EditorMode::Mount) { m_armor.commitFocused(); m_armor.clear(); }
     else                           { m_module.commitFocused(); m_module.clear(); }
     m_canvas.setMode(mode == EditorMode::Mount ? EditorCanvas::Mode::Mount
@@ -786,7 +761,6 @@ void EditorSession::render(sf::RenderWindow& window) {
     if (m_shipLoaded && m_mode != EditorMode::Library) {
         // 预览视图：相机中心/缩放由画布维护（轮缩放绕光标、MMB 平移、载入时 fit）
         window.setView(m_canvas.makeView(m_previewArea, vs));
-        // 模块模式: 预览只高亮当前编辑模块; 装甲模式: 高亮多选层。
         // ★ 储罐组占展开后的一整段 moduleId ⇒ 按展开区间整排一起亮（非罐组恒 1 个）。
         std::vector<int> selMods, emptyLayers;
         if (m_mode == EditorMode::Mount && m_module.selectedModule() >= 0) {
@@ -798,7 +772,6 @@ void EditorSession::render(sf::RenderWindow& window) {
         const std::vector<int>& selLayers =
             (m_mode == EditorMode::Armor) ? m_armor.selectedLayers() : emptyLayers;
         ShipRenderer::draw(window, m_armorPreview, selLayers, selMods);
-        // 画布叠加：网格、端点手柄、选中甲片、正在画的链 / 模块轮廓与吸附指示
         m_canvas.setSelectedModule(m_mode == EditorMode::Mount ? m_module.selectedModule() : -1);
         m_canvas.renderOverlay(window, m_previewArea, m_armor.activeLayer());
         window.setView(screenView);
@@ -865,7 +838,6 @@ void EditorSession::render(sf::RenderWindow& window) {
             const sf::View pv = fitViewToBounds(wb, m_previewArea, vs, pad);
             window.setView(pv);
 
-            // 世界网格（1/2/5 阶梯）在模块视图里画出比例感
             const float step = EditorTheme::niceMeters(previewPxPerM, 64.f);
             const sf::Vector2f vc = pv.getCenter();
             const sf::Vector2f vhs = pv.getSize() * 0.5f;

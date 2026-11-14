@@ -149,7 +149,6 @@ void ReactorTelegraphControl::render(sf::RenderWindow& window) {
 
     for (int i = 0; i < kSlotCount; ++i) drawRow(window, i);
 
-    // 实际档的呼吸短线（1×14），贴在整列左侧：提示“当前状态在这里”
     const float cy = rowCenterY(m_actualSlot);
     const float a = 70.f + 70.f * (0.5f + 0.5f * std::sin(m_pulse));
     sf::RectangleShape pulse({1.f, 16.f});

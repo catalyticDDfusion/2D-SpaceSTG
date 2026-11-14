@@ -14,13 +14,6 @@ struct ShipHardware;
 // ============================================================
 // FireControl — 火控总指挥（每舰一个实例）
 // ============================================================
-// 职责：
-//   1. 维护 TrackStore（威胁航迹，theta-angle 判定）
-//   2. CIWS 目标分配（威胁最大且满足严格条件）
-//   3. 批次拦截：批次全灭才补发，全局批次数限制
-//   4. 对舰导弹 — 玩家手动锁定 + 按预设方案批量投送
-//   5. 鼠标制导核弹 — 玩家鼠标指向方向（驾束，无实体目标）
-// 交战规则来自 ShipConfig::combat（CombatDef），不再内置硬编码默认值。
 // ============================================================
 
 class FireControl {
@@ -57,10 +50,6 @@ public:
     };
 
     // 主评估接口：刷新航迹 → 批次管理 → 返回 Orders。
-    // ★ 拦截批次直接入 hw.interceptorQueue（高优先级队列），
-    //   由任意存活发射管自取发射（互为备份）。
-    // ★ 拦截请求只带任务（AntiMissile）；弹种选型与引信/导引率由弹自己提供
-    //   （弹种声明了 AntiMissile 才会被选中）。
     Orders evaluate(float dt,
                     const std::list<Missile>& allMissiles,
                     sf::Vector2f hostPos, sf::Vector2f hostVel,
@@ -81,8 +70,6 @@ public:
     const SensorTrack* trackFor(unsigned long long missileId) const;
 
     /// 本舰已派给某来袭弹的拦截弹发数（0 = 未分配）。
-    /// ★ 直接读全局批次表（键 = targetId）折算，不落任何新状态：
-    ///   本舰一个 FireControl ⇒ 本舰批次 ≡ 本 ownerType 的全局批次数。
     int interceptorCount(unsigned long long missileId) const;
 
 private:

@@ -9,10 +9,10 @@
 #include "EditorMenuState.h"
 #include "GameSettings.h"
 #include "TimeScale.h"
-#include "../world/music.h"
+#include "core/audio/music.h"
 #include "Utility.h"
 
-// [TEST] 图标测试绘制（定义在 main.cpp），验收完删除
+// [TEST] 图标测试绘制（定义在 main.cpp）
 void drawIconTest(sf::RenderWindow& window);
 
 // ============================================================
@@ -28,23 +28,15 @@ Game::Game(sf::RenderWindow& window)
 Game::~Game() = default;
 
 
-// 创建主菜单状态并接好全部回调（静态：主菜单启动与"暂停→回到主菜单"共用这份装配，
-// 避免两处各自手写接线导致遗漏（如 Ship Editor 按钮）。回调引用捕获常驻的
-// StateMachine 与 RenderWindow —— 它们都是 Game 的成员，生命周期 > 状态机栈内容。）
+// 创建主菜单状态并接好全部回调
 void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
     auto mainMenu = std::make_unique<MainMenuState>();
     mainMenu->setWindow(&window);
     mainMenu->setOnStartGame([&fsm, &window]() {
-        // Start Game → 关卡选择(压栈) → 选关 → 出击页(浮层) → 清栈进 Playing。
-        // 出击页 = 进游戏前的配置宿主：Continue / Enter 进入关卡，Back / Esc 回选关页。
-        // Return / Esc 由各状态 onBack 处理：pop 回上一层。
         auto levelSelect = std::make_unique<LevelSelectState>();
         levelSelect->setWindow(&window);
         levelSelect->setOnBack([&fsm]() { fsm.pop(); });   // 选关 Esc/Return → 回主菜单
 
-        // 进入关卡：清空"主菜单 / 选关 / 简报"整栈后，Playing 作为根状态进入游戏。
-        // 局部 lambda —— 按【值】拷贝给各回调；它捕获的是 Game 成员的引用（fsm / window 常驻），
-        // 因此外层装配函数返回后依然有效。
         auto enterLevel = [&fsm, &window](int levelId) {
             fsm.clear();
             auto playing = std::make_unique<PlayingState>();
@@ -52,10 +44,6 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
             playing->setLevelId(levelId);   // 在 push(延迟执行) 前设置：对象已构造
 
             // ── Playing 的导航接线 ──
-            // ★ Playing 自己不认识 StateMachine / Game / PausedState，只上报"想暂停 /
-            //   想回主菜单"，怎么切栈在这里决定 —— 与主菜单、选关、编辑器同一套模式。
-            //   回调引用捕获常驻的 fsm/window（Game 成员，生命周期 > 状态机栈内容），
-            //   因此"pop 会销毁 Playing"波及不到回调本身。
             playing->setOnPause([&fsm, &window]() {
                 auto paused = std::make_unique<PausedState>();
                 paused->setOnResume([&fsm]() { fsm.pop(); });   // Paused → Playing
@@ -94,8 +82,6 @@ void Game::buildMainMenu(StateMachine& fsm, sf::RenderWindow& window) {
     mainMenu->setOnEditor([&fsm, &window]() {
         // ★ 主菜单入口的开关在 MainMenuPage.cpp 的 ENABLE_SHIP_EDITOR_UI；
         //   为 0 时该入口不出现。此处接线在入口启用时使用。
-        // Editor → 编辑器选择页(压栈) → Ship/Module → 编辑器(压栈)。
-        // 返回：编辑器的 Back / Esc pop 回选择页；选择页的 Return / Esc pop 回主菜单。
         auto editorMenu = std::make_unique<EditorMenuState>();
         editorMenu->setWindow(&window);
         editorMenu->setOnBack([&fsm]() { fsm.pop(); });
@@ -123,7 +109,6 @@ void Game::initStateMachine() {
 
     buildMainMenu();
 
-    // 启动背景音乐
     MusicPlayer& bgm = MusicPlayer::getInstance();
     bgm.setEnabled(GameSettings::getInstance().musicEnabled());
     bgm.play("assets/bgm.ogg", true);
@@ -150,9 +135,6 @@ void Game::run() {
         m_clock.restart();
 
         // ---- 时间加速：整数子步快进 ----
-        // ★ 每个子步仍用【真实帧 dt】→ 物理步长不变、稳定；只是每帧多算几步。
-        //   渲染仍每帧一次。steps==1 时走原路径，保持"update→render→updateKinematics"
-        //   的原始时序契约不变。
         const int steps = TimeScale::getInstance().steps();
         if (steps <= 1) {
             m_fsm.update(deltaTime);
@@ -164,7 +146,6 @@ void Game::run() {
 
             // ---- 运动学推进（本 tick 末尾）----
             // ★ 顺序即契约：update 算力 + render 画完【本 tick 的状态】之后，才推进位姿。
-            //   于是本帧的物理与绘制读的是同一份状态，不存在“有的读本帧、有的读上帧”。
             m_fsm.updateKinematics(deltaTime);
         } else {
             for (int i = 0; i < steps; ++i) {

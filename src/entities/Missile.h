@@ -28,7 +28,6 @@ private:
 public:
     int ownerType;
     // 弹头：指向硬编码表项 Warheads（进程级稳定，不拷贝、无悬空风险）。
-    // 发射时按弹种引用查表（见 Missile 构造）。无实例/无虚函数。
     const WarheadDef* m_warhead = nullptr;
 
     // 制导 & 引信（构造时从弹种快照 —— 弹的自我描述，船不覆盖）
@@ -55,8 +54,6 @@ public:
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
     /// 本发的任务是否为拦截（决定飞越自毁 / 是否成为威胁 / 粒子配色）。
-    /// ★ 由"本次任务"决定，不是弹的能力标签 —— 双角色弹（反舰+拦截共用一种弹）
-    ///   被当反舰弹发射时必须不带拦截弹行为。
     bool isInterceptor() const { return m_mission == Mission::AntiMissile; }
     unsigned long long getId() const { return m_id; }
     bool isDoomed()      const { return m_targetDied || m_wastedTimer > 0.f; }

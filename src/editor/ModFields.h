@@ -5,14 +5,7 @@
 #include <string>
 
 // ============================================================
-// ModFields — 模块编辑器"字段映射层"（纯数据转换，不含 SFML 控件）
-// ============================================================
-// 职责：在 ShipConfig (cfg) 与编辑器字段 (ModField) 之间的双向转换 ——
-//   * cfg → 规范字符串  (modFieldString)
-//   * 文本 → cfg 写回   (applyModField)
-//   * 枚举下拉：选项数/名称/当前下标/应用选择 (enumOptionCount/Name/CurrentIndex/ApplyIndex)
-//   * 枚举序表（与 ShipConfigIO 的枚举表同源，单一来源）
-// 这是从 EditorState 抽出的模型层：EditorState 只负责 UI 编排。
+// ModFields — 模块编辑器"字段映射层"
 // ============================================================
 
 // ── 模块编辑器字段：cfg 里的每个可编辑量 ──

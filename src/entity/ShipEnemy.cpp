@@ -13,7 +13,6 @@
 namespace {
 
 // ── EngineDef → 推进参数（敌舰不从 Rocket 继承，自行存参数并调共享推进例程）──
-// 推进剂从储罐抽取；此处只取推力/排气速度。
 Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     Rocket::Config c;
     if (const EngineDef* e = ShipHardware::FindEngine(cfg)) {
@@ -41,8 +40,6 @@ ShipEnemy::ShipEnemy(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel)
     // ★ 装了 RCS 的敌舰动量轮归零（姿控交给喷口）；没装的保留轮子，否则无推力时转不动。
     initMassModel(cfg, m_hardware.hasRcs ? 0.f : 5e6f);
 
-    // ★ 装甲世界位姿由构造期直接推导（不依赖“推进过一次”）——出生帧就会被渲染，
-    //   而渲染读的就是这个位姿。活船下一次 updateKinematics 会照常覆盖它。
     syncVisuals();
 }
 

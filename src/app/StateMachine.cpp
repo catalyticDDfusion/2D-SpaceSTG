@@ -2,8 +2,6 @@
 #include <cassert>
 
 StateMachine::~StateMachine() {
-    // ★ 析构不走 clear()/flushPending()：Game 销毁后不会再驱动状态机，
-    //   必须在这里直接执行 onExit，否则状态资源/音效的退出钩子不会运行。
     m_pending.clear();
     while (!m_stack.empty()) {
         m_stack.back()->onExit();
@@ -27,9 +25,6 @@ void StateMachine::replace(std::unique_ptr<IGameState> state,
 }
 
 void StateMachine::push(std::unique_ptr<IGameState> state) {
-    // ★ C5：允许 push 不透明状态（编辑器 → 测试 PlayingState，pop 后回到编辑器）。
-    //   透明浮层（Paused/Settings）仍是主流用法，但 update/render 对栈顶不透明
-    //   状态本就正确（只更新栈顶、从栈顶起渲染），无需 assert 限制。
     state->setStateMachine(this);
     PendingAction a;
     a.action = Action::Push;
@@ -123,12 +118,9 @@ void StateMachine::flushPending() {
 
 
 void StateMachine::handleEvent(const sf::Event& event, sf::RenderWindow& window) {
-    flushPending();  // 处理上一帧遗留的动作
+    flushPending();
     if (m_stack.empty()) return;
 
-    // 事件只投递给最顶层状态。
-    // 透明状态（Paused/Settings）覆盖时不应穿透到下层，否则下层
-    // 会与浮层同时响应（如 Esc 同时被 Paused 与 Playing 处理）。
     m_stack.back()->handleEvent(event, window);
     flushPending();
 }
@@ -145,8 +137,6 @@ void StateMachine::update(float deltaTime) {
 
     if (m_stack.empty()) return;
 
-    // 只更新栈顶状态。透明状态（如 Paused）可覆盖下层渲染，
-    // 但不让下层继续更新 → 游戏冻结。
     m_stack.back()->update(deltaTime);
     flushPending();
 }

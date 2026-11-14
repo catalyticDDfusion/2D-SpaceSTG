@@ -1,6 +1,6 @@
 #include "RailLauncher.h"
 #include "../../entities/Missile.h"
-#include "../../world/music.h"
+#include "core/audio/music.h"
 #include <cmath>
 #include <algorithm>
 
@@ -73,7 +73,7 @@ RailLauncher::Result RailLauncher::update(float dt, sf::Vector2f hostPos,
         if (m_reloadTimer >= m_cfg.reloadTime_s) {
             m_rounds = m_capacity;
             m_nextTube = 0;
-            --m_reloads;               // 一次重装消耗一次配额；归零后打空即尽
+            --m_reloads;
             m_reloading = false;
             m_reloadTimer = 0.f;
         }

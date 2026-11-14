@@ -13,7 +13,6 @@
 
 // 配色：一律走 core/Palette.h（唯一真源）—— 阵营 / 威胁处置 / 中性色都在那里，
 //   本文件不写字面量（也不在此列色值，避免与真源脱节）。
-// ============================================================
 
 bool AimBox::getOffScreenEdge(const sf::View& view, sf::Vector2f& edgePos, sf::Vector2f& dir, float paddingTarget) const {
     sf::Vector2f center = view.getCenter();
@@ -78,7 +77,6 @@ sf::Color fade(const sf::Color& c, float t) {
 
 // ── 相对速度箭头 ──
 // 箭头长度 = kRelVelArrowTime × |Vrel|（【固定屏幕像素】，不随缩放变化）。
-// ★ 长度只影响箭头视觉，不影响预瞄框位置——框取的是直线交点。调箭头长短只改这个数。
 constexpr float kRelVelArrowTime = 0.2f;
 
 constexpr float kLeadNearAabbPx = 60.f;
@@ -89,15 +87,10 @@ constexpr float kNonThreatThickScale = 0.75f;
 // ── 同色不叠色混合（黄/青两组各用一次，配合离屏 RT）──
 // 用 max 方程：dst = max(src, dst)。写进【清成全透明的离屏 RT】时，同色重叠像素的
 //   color/alpha 都取 max → 不再累加；透明填充(max(dst,0)=dst)也不会擦掉已有内容。
-//   单张效果与普通 alpha 混合等价（RT 记为 (C, a)，贴回时按 a 只混一次）。
 const sf::BlendMode kNoStackBlend(
     sf::BlendMode::Factor::One, sf::BlendMode::Factor::One, sf::BlendMode::Equation::Max,
     sf::BlendMode::Factor::One, sf::BlendMode::Factor::One, sf::BlendMode::Equation::Max);
 
-// ★ 临时任务：敌方来袭弹的处置配色（按 ThreatMark 选基础色，再走 fade 统一淡化）。
-//   黄(现状)=没人管 / 橙=已被判为威胁 / 紫=进了近防炮射程 /
-//   青=已派拦截弹 / 品红=近防炮当前目标（最紧迫）。
-//   未来重写时连 ThreatMark 一起删。
 sf::Color threatMarkColor(ThreatMark m) {
     switch (m) {
         case ThreatMark::Tracked:       return Palette::alpha(Palette::THREAT_TRACKED, 196);        // 橙
@@ -176,9 +169,7 @@ void drawEdgeMarker(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
 void drawRegionCorners(sf::RenderTarget& w, sf::Vector2f center,
                        float halfW, float halfH, float len, float thickness,
                        sf::Color color) {
-    // ★ 竖臂余段长度 = armLen - thickness，必须非负：缩得很小时臂长会被压到笔画粗
-    //   以下（见调用方的臂长上限），那时竖臂会朝【反方向】长到矩形外面去。
-    //   兜一层，最坏退化成角上的一个小块。
+    // ★ 竖臂余段长度 = armLen - thickness，必须非负
     const float armLen = std::max(len, thickness);
 
     for (int sx = -1; sx <= 1; sx += 2) {
@@ -244,7 +235,6 @@ void drawRelVelArrow(sf::RenderTarget& w, sf::Vector2f origin, sf::Vector2f dir,
 }
 
 // 屏内态统一编排：主框(空心多边形) + 相对速度箭头 + 命中提前量(宿主同形，略小)
-// ★ showArrow=false：组内成员不画逐个箭头（箭头改由组框在组中心画一次）。
 // ★ 提前量标记只在鼠标靠近目标框（AABB 距离 ≤ kLeadNearAabbPx）时才画。
 void drawHostAndLead(sf::RenderTarget& w, float zoom, const ShipEntity& player,
                      sf::Vector2f targetPos, sf::Vector2f targetVel,
@@ -265,7 +255,6 @@ void drawHostAndLead(sf::RenderTarget& w, float zoom, const ShipEntity& player,
     }
 
     // 鼠标到宿主框 AABB 的距离（世界单位，宿主框半长 = hostRadius×zoom）：
-    //   框外取到边界的距离，框内为 0；免 sqrt（比平方）。
     const float halfW = hostRadius * zoom;
     const float dx = std::max(std::abs(mouseWorldPos.x - targetPos.x) - halfW, 0.f);
     const float dy = std::max(std::abs(mouseWorldPos.y - targetPos.y) - halfW, 0.f);
@@ -321,7 +310,6 @@ void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
 void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
                           const ShipEntity& player, sf::Vector2f mouseWorldPos) {
     sf::Vector2f edgePos, dir;
-    // ★ 临时任务：颜色随处置状态变（见 threatMarkColor / ThreatMark）
     const sf::Color col = fade(threatMarkColor(m_threatMark), transparency);
 
     // 组渲染（离屏 RT）：用 max 混合，使同色重叠不叠 alpha
@@ -331,7 +319,6 @@ void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom, rs);
     } else {
-        // ★ 非威胁弹（不在玩家威胁名单）→ 弱化：三角半径 ×0.5、线宽 ×0.75
         const bool  nonThreat = (m_threatMark == ThreatMark::None);
         const float hostR = 10.f * (nonThreat ? kNonThreatScale : 1.f);
         const float hostT =  2.f * (nonThreat ? kNonThreatThickScale : 1.f);
@@ -360,7 +347,6 @@ void missileGroupBox::draw(sf::RenderTarget& window, float zoom,
     rect.setOutlineThickness(2.f * zoom);
     window.draw(rect);
 
-    // 组中心相对速度箭头（组内成员的箭头已由 drawHostAndLead 关闭）
     sf::Vector2f relVel = targetVel - player.getVelocity();
     float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
     if (relSpeed > 1e-4f) {
@@ -398,9 +384,9 @@ void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
         drawEdgeMarker(window, edgePos, dir, col, zoom);
     } else {
         drawHollowY(window, targetPos, col, zoom,
-                    5.f  * kPlayerMissileThickScale,   // 线宽 75%
-                    14.f * kPlayerMissileScale,        // 臂长 1/2
-                    10.f * kPlayerMissileScale);       // 内隙 1/2
+                    5.f  * kPlayerMissileThickScale,
+                    14.f * kPlayerMissileScale,
+                    10.f * kPlayerMissileScale);
     }
 }
 
@@ -439,14 +425,9 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
 
     // ── 预测刹车：近程扇形 + 终点窄扇形（仅 1 s 内转不到终点时） ──
     //   张开角 = min(|ω| × 1s, 刹车角距)：终点常是几圈之外，扇形按"1 s 内转过多少"截断。
-    //   alpha 由满线性衰减到 25%。
-    //   ★ 张开角 < 4° → 用固定 4° 的窄扇形、alpha 恒定 255 —— 它同时充当【船头指向】指示，
-    //     故无任何缩放门控（恒定可见，静止时也不消失）。
-    //   ★ 终点棒也是同一根 4° 窄扇形（恒定 255），落在真实刹车角。
     //   角度约定与 getAngle() 一致：0° = +x，顺时针（屏幕 y 向下），故直接用，不翻转 y。
     const float heading = player.getAngle();
-    // 方向 = 有符号张开角的符号（渲染侧从 ω 推出）。不用 brakeAngle−heading 反推：
-    //   那个差里混了"快照角度 vs 本帧角度"的 ω·dt 偏移，会反向。
+    // 方向 = 有符号张开角的符号（渲染侧从 ω 推出）。
     const float dirSign = (m_brakeSweepDeg < 0.f) ? -1.f : 1.f;
     const float spanAbs = (m_brakeSweepDeg < 0.f) ? -m_brakeSweepDeg : m_brakeSweepDeg;
 
@@ -484,9 +465,6 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
         window.draw(fan);
     };
 
-    //   起点统一"往回"半个窄扇形宽（2°）：窄扇形便【对称】跨在船头两侧。
-    //   ★ ω 在 0 附近抖动时 dirSign 会翻号；起点若钉死在船头，窄扇形会左右甩 4°（跳动）。
-    //   ★ 两支共用同一回退量 ⇒ 跨 4° 阈值时几何连续（起点同为 h∓2°，终点同落 h±2°）。
     const float startDeg = heading - dirSign * (kSectorNarrowDeg * 0.5f);
 
     if (spanAbs < kSectorNarrowDeg)
@@ -530,8 +508,6 @@ void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
 
 
 void levelTargetBox::setRegion(sf::Vector2f center, sf::Vector2f size) {
-    // 不走 AimBox::update：目标空域没有速度、没有 owner，也不需要进命中缓存。
-    // 长宽在这里一次性折成半长宽，绘制侧不必反复 × 0.5。
     targetPos  = center;
     m_halfSize = size * 0.5f;
 }
@@ -547,9 +523,6 @@ void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
     }
 
     // ── ∟ 角标矩形 ──
-    // 臂长上限：矩形【较长】那半边长的屏幕像素 = 世界半长 / zoom（视图宽 = 窗口像素 ×
-    // zoom，故 1 世界单位 = 1/zoom 像素）。缩得很小时臂跟着缩短，否则四角的臂会长过
-    // 矩形本身、糊成一团。
     const float halfMax = std::max(m_halfSize.x, m_halfSize.y);
     const float halfPx  = (zoom > 0.f) ? (halfMax / zoom) : halfMax;
     const float armPx   = std::min(kRegionArmPx, halfPx * kRegionArmMaxRatio);

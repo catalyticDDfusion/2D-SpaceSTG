@@ -7,10 +7,6 @@
 // ============================================================
 // PropulsionSystem — 推进系统
 // ============================================================
-// 对实体暴露统一推进接口。
-// 内部管理 FusionEngine 模块（其附属 JetExhaust 不对外暴露）。
-// ★ 姿控喷口 RCS 不由本类管理 —— 它是同目录的 RcsSystem（实体直接持有）。
-// ============================================================
 class PropulsionSystem {
 public:
     PropulsionSystem();
@@ -54,6 +50,6 @@ private:
     ModuleLink   m_module; // 所属反应堆模块 (未绑定 = 常开)
 
     // 反应堆被摧毁时引擎失能: 遥测镜像清零, 推力/加力/尾焰全关
-    EngineTelemetry m_telemetry;   // 镜像引擎遥测 (死堆时清零)
+    EngineTelemetry m_telemetry;
     bool m_reactorDead = false;
 };

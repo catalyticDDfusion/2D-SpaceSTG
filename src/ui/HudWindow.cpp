@@ -68,17 +68,11 @@ void HudWindow::update(float dt) {
         m_foldT = std::max(target, m_foldT - step);
 }
 
-// 拖动松手：外框到【吸附目标】的距离 < HUD_SNAP_DISTANCE 时吸附。
-// ★ 目标不是“屏幕边”本身：顶部留 HUD_SNAP_MARGIN_TOP（= 标题栏高度），
-//   让吸附后的外框仍保持新设计的顶边留白；左右/底部贴屏幕边。
-// ★ 用“到目标的绝对距离”而不是“是否进入边缘区间”：默认位置本身就贴着目标，
-//   松手不会被误判成需要跳一下。
 void HudWindow::snapToEdges(const sf::RenderWindow& window) {
     const sf::FloatRect box = boxRect();
     const sf::Vector2f ws(static_cast<float>(window.getSize().x),
                           static_cast<float>(window.getSize().y));
 
-    // X：左 0 / 右 (窗口宽 − 框宽)，取更近的一侧
     const float targetXL = 0.f;
     const float targetXR = ws.x - box.size.x;
     const float dxL = std::abs(box.position.x - targetXL);
@@ -88,7 +82,6 @@ void HudWindow::snapToEdges(const sf::RenderWindow& window) {
         m_offset.x += target - box.position.x;
     }
 
-    // Y：顶部留白 / 底部贴边，取更近的一侧
     const float targetYT = HUD_SNAP_MARGIN_TOP;
     const float targetYB = ws.y - box.size.y;
     const float dyT = std::abs(box.position.y - targetYT);
@@ -133,7 +126,7 @@ bool HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
         if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
             if (mr->button == sf::Mouse::Button::Left) {
                 m_dragging = false;
-                snapToEdges(window);   // 松手吸附到窗口边缘
+                snapToEdges(window);
                 return true;
             }
         }
@@ -205,7 +198,6 @@ void HudWindow::render(sf::RenderWindow& window) {
                        tb.position.x + tb.size.x - HUD_TITLE_TEXT_DX * 2.f,
                        tb.position.y + tb.size.y - 1.f, UiTheme::paper(30), 1.f);
 
-    // chevron：展开朝下、折叠朝右（两段 1px 折线，比实心三角轻）
     const sf::FloatRect ar = arrowRect();
     const float cx = ar.position.x + ar.size.x * 0.5f;
     const float cy = ar.position.y + ar.size.y * 0.5f;

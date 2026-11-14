@@ -26,18 +26,15 @@ void Body::applyForce(sf::Vector2f force) {
 void Body::applyForceAt(sf::Vector2f force, sf::Vector2f worldPoint) {
     applyForce(force);
 
-    // 力矩：τ = r × F，r = 作用点到质心(=position)的力臂
     sf::Vector2f r = worldPoint - position;
-    applyTorque(r.x * force.y - r.y * force.x);   // 2D 叉积 τ_z = r×F
+    applyTorque(r.x * force.y - r.y * force.x);
 }
 
 void Body::applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint) {
-    // 线冲量：Δv = J/M（position 即质心）
     float m = getTotalMass();
     if (m > EPS)
         velocity += impulse / m;
 
-    // 角冲量：Δω_z = (r×J)/I，r = 作用点到质心的力臂；angularVelocity 以 deg/s 存
     float I = getMomentOfInertia();
     if (I > EPS) {
         sf::Vector2f r = worldPoint - position;
@@ -46,7 +43,6 @@ void Body::applyImpulseAt(sf::Vector2f impulse, sf::Vector2f worldPoint) {
     }
 }
 
-// 船体原点（渲染/装甲枢轴）世界坐标 = position(质心) + rotate(−comLocal, angle+90)。
 // ★ comLocal 由质量模型在【装甲本地系】算出（船头=-y，与 armor.SetRotation(angle+90) 一致），
 //   故必须用 angle+90 旋转；用 angle 会差 90°，把船体侧向顶离质心 → 摄像机落到对称轴外。
 sf::Vector2f Body::hullOrigin() const {
@@ -76,13 +72,11 @@ float Body::getTotalMass() const { return dryMass + fuelMass; }
 
 
 void Body::commitStep(float deltaTime) {
-    // 角运动积分 (Simulated 模式)
     if (angularMode == AngularMode::Simulated) {
         angularVelocity += angularAcc * deltaTime;
         angle += angularVelocity * deltaTime;
     }
 
-    // 线运动积分 (所有模式)
     velocity += acc * deltaTime;
     position += velocity * deltaTime;
 

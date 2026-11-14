@@ -1,7 +1,7 @@
 #include "ShipHardware.h"
 #include "ModuleGeometry.h"   // ModuleFootprints（船体甲片按模块占地裁剪）
 #include "core/Constants.h"   // Const::PI
-#include "../world/music.h"
+#include "core/audio/music.h"
 #include "../entities/Missile.h"
 #include "../system/fluid/Tank.h"   // TankCapacityKg (储罐容量按几何推导)
 #include <cassert>
@@ -15,14 +15,11 @@
 namespace {
 
 // 候选槽 = 弹架下标 + 槽下标 + 优先级。
-// ★ 存下标而非指针：同一份收集/排序逻辑既能服务于非 const 的选弹（要改弹量），
-//   也能服务于 const 的遥测查询（只读）。
 struct AmmoCand { int magIdx; int slot; int priority; };
 
 typedef std::vector<ShipHardware::MagazineSlot> MagazineSlots;
 
 // 收集"声明了 mission 的弹"，按 priority 降序（stable_sort 保证同分保持 弹架序×槽序）。
-// 未声明该 Mission 的弹不入选 —— 硬过滤，所以"拦截任务永不选到核弹"不需要任何一条 if。
 std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission mission) {
     std::vector<AmmoCand> cands;
     for (int mi = 0; mi < static_cast<int>(mags.size()); ++mi) {
@@ -98,7 +95,6 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     LaunchCommand& front = queue.front();
 
     // 该弹所属武器组被【关闭】→ 丢弃订单（不发射；重开也不会补发旧单）。
-    // ★ 已入队订单带的是弹种 id，会绕过 pickSlot 的选型 —— 所以这道门必须在这里。
     const WeaponGroup group = (front.mission == Mission::AntiMissile)
                                   ? WeaponGroup::Interceptor : WeaponGroup::AntiShip;
     if (hw.modeOf(group) == EngageMode::Off) { queue.pop_front(); return PullResult::Discarded; }
@@ -115,7 +111,6 @@ PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
     }
 
     // 定位本次要发射的槽：按弹种 id 精确；未指定 → 按任务挑
-    //（候选 = 弹自报能干什么 + 优先级；状态在执行层，cmd 不知道弹架/槽）。
     MissileMagazine* mag = nullptr;
     int slotIdx;
     if (front.missileId)
@@ -149,8 +144,6 @@ static int RackExpandedCount(const ShipModule& m) {
 }
 
 // ── 对称镜像：位置/朝向关于 x=0 反射；射界取反并交换 ──
-// 与现有手写左右炮数据一致（右 rot=90 arc[-95,90] ↔ 左 rot=-90 arc[-90,95]）。
-// 形状本身关于局部 y 轴对称，故 −rotation 即精确镜像；镜像实例各自独立。
 static void MirrorModuleInPlace(ShipModule& m) {
     m.geom.cx = -m.geom.cx;
     m.geom.rotation_deg = -m.geom.rotation_deg;
@@ -241,7 +234,6 @@ void ShipHardware::BuildArmorGeometry(ArmorSystem& armor, const ShipConfig& cfg)
     }
 
     // 模块先展开 → 占地多边形（本体 + 可选附带结构）；船体甲片落在其中的部分整体剔除。
-    // 这样被模块穿透的甲片不显示、不参与碰撞、不计质量；模块自身的甲片随后再建。
     std::vector<ShipModule> mods;
     ExpandModules(cfg.modules, mods);
     std::vector<std::vector<sf::Vector2f>> clipPolys;
@@ -423,9 +415,6 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             slot.moduleId     = i;
 
             // 逐槽装配：从配置槽拷贝弹种 → addSlot
-            // ★ 弹头不再在此装配/注入：弹种只存弹头【名字】，导弹发射时自己查硬编码表
-            //   （见 Missile 构造），避免"导弹借发射舰硬件生命周期"导致的 use-after-free。
-            // ★ 弹种自带全部表现参数（导引率/引信/近炸距离）—— 发射时由弹自读。
             for (const auto& cs : m.magazine.slots) {
                 MissileAmmoType resolved = cs.ammo;      // 弹种拷贝（含 id 与弹头名）
                 slot.mag.addSlot(resolved, cs.count);
@@ -447,7 +436,7 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             break;
         }
         case ModuleRole::Engine:
-            assert(!out.hasEngine);   // ★ 引擎 ≤1（当前单推进）
+            assert(!out.hasEngine);
             out.hasEngine      = true;
             out.engineModuleId = i;
             out.engine         = m.engine;
@@ -611,7 +600,6 @@ const MissileMagazine* ShipHardware::findBeamRidingMagazine() const {
 }
 
 // 跨所有弹架按弹种 id 定位"余量≥need"的槽。
-// ★ 点名弹种时用它；按任务选弹走 pickSlot。两者都不看弹架（弹架不声明任务）。
 int ShipHardware::findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag) {
     for (auto& ms : magazines) {
         const int idx = ms.mag.slotByMissileId(missileId);
@@ -632,7 +620,7 @@ static WeaponGroup groupOfMission(Mission mission) {
 int ShipHardware::pickSlot(Mission mission, int need, MissileMagazine** outMag) {
     const WeaponGroup g = groupOfMission(mission);
     const EngageMode  m = modeOf(g);
-    if (m == EngageMode::Off) return -1;   // 关闭 → 该组完全不出弹
+    if (m == EngageMode::Off) return -1;
 
     const char* selId = (mission == Mission::AntiMissile) ? m_interceptorSelectedId
                                                           : m_asmSelectedId;
@@ -661,7 +649,6 @@ void ShipHardware::selectAmmo(Mission mission, const char* id) {
     const int cur = selectedIndex(cands, magazines, id);
     if (cur < 0) return;   // 不是该任务候选 → 忽略
     const AmmoCand& c = cands[static_cast<size_t>(cur)];
-    // 空弹种不可选（否则"显示 == 点击"不成立：pickCandidateIndex 会顺延到别人）
     if (!magazines[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, 1)) return;
     const MissileAmmoType* a = magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
     const char* chosen = a ? a->id : nullptr;

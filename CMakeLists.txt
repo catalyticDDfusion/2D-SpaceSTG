@@ -11,22 +11,37 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# 自动收集 src/ 下所有 .cpp 源文件（无需手动列出）
-# ★ GLOB 只扫 src/：仓库顶层的临时文件（如 smoke_*.cpp）不会被卷进来。
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
+# 源文件分组：core = 基础设施，game = 模拟/表现/状态，app = 外壳
+file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
+     "src/core/*.cpp" "src/contract/*.cpp")
+file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS
+     "src/system/*.cpp" "src/entities/*.cpp" "src/entity/*.cpp"
+     "src/shipyard/*.cpp" "src/cmd/*.cpp" "src/fleet/*.cpp"
+     "src/levels/*.cpp" "src/world/*.cpp" "src/ui/*.cpp"
+     "src/editor/*.cpp" "src/states/*.cpp")
+file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS "src/app/*.cpp")
 
 # 聚变推进模块 (addon/fusion, 不含 main.cpp)
-list(APPEND SOURCES "addon/fusion/fusion.cpp" "addon/fusion/nozzle.cpp")
+list(APPEND GAME_SOURCES "addon/fusion/fusion.cpp" "addon/fusion/nozzle.cpp")
+
+add_library(stg_core STATIC ${CORE_SOURCES})
+add_library(stg_game STATIC ${GAME_SOURCES})
 
 # 告诉 CMake 我们要生成 main.exe
 # ★ WIN32 = GUI 子系统（MinGW 下即 -mwindows）：链接出来的 exe 不带控制台。
 #   发布时若想要黑窗调试，看 src/main.cpp 顶部的“附着父进程控制台”说明。
-add_executable(main WIN32 ${SOURCES})
+add_executable(main WIN32 "src/main.cpp" ${APP_SOURCES})
 
-# 项目源码路径（按子目录分层引用）
-target_include_directories(main PRIVATE
+# 依赖边界：core 只暴露 src / core / contract；game 才拿到其余目录
+target_include_directories(stg_core PUBLIC
     "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/core"
+    "${CMAKE_SOURCE_DIR}/src/contract"
+)
+
+# 项目源码路径（按子目录分层引用）
+target_include_directories(stg_game PUBLIC
+    "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/entities"
     "${CMAKE_SOURCE_DIR}/src/entity"
     "${CMAKE_SOURCE_DIR}/src/states"
@@ -43,6 +58,14 @@ target_include_directories(main PRIVATE
     "${CMAKE_SOURCE_DIR}/src/world"
     "${CMAKE_SOURCE_DIR}/addon/fusion"
 )
+
+target_include_directories(main PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/app"
+)
+
+target_link_libraries(stg_game PUBLIC stg_core)
+target_link_libraries(main PRIVATE stg_game)
 
 # ============================================================# 内容同步：仓库根 data/ 与 assets/ 是唯一内容源 → 同步到运行目录
 # ============================================================
@@ -83,28 +106,31 @@ add_dependencies(main sync_content)
 #   1) vendored 静态包 SFML-3.1.0/（Windows/MinGW 发布用，静态链接无需 DLL）
 #   2) 系统安装的 SFML（Linux 开发机，find_package 导入 target）
 # ============================================================
+add_library(stg_sfml INTERFACE)
+target_link_libraries(stg_core PUBLIC stg_sfml)
+
 set(SFML_VENDORED_DIR "${CMAKE_SOURCE_DIR}/SFML-3.1.0")
 if(EXISTS "${SFML_VENDORED_DIR}/include" AND EXISTS "${SFML_VENDORED_DIR}/lib")
     message(STATUS "SpaceSTG: vendored SFML (${SFML_VENDORED_DIR})")
 
     # 静态链接 SFML（无需外部 DLL）
-    target_compile_definitions(main PRIVATE SFML_STATIC)
+    target_compile_definitions(stg_sfml INTERFACE SFML_STATIC)
 
     # ★ 静态链接 MinGW 运行时（libstdc++/libgcc/winpthread），
     #   生成的 main.exe 不再依赖外置的 libstdc++-6.dll 等，
     #   发给别人只需 exe + 资源，避免"无法定位程序输入点"。
     #   想改回动态：删掉下面这几行重新编译即可。
-    target_link_options(main PRIVATE
+    target_link_options(stg_sfml INTERFACE
         -static
         -static-libgcc
         -static-libstdc++
     )
 
-    target_include_directories(main PRIVATE "${SFML_VENDORED_DIR}/include")
-    target_link_directories(main PRIVATE "${SFML_VENDORED_DIR}/lib")
+    target_include_directories(stg_sfml INTERFACE "${SFML_VENDORED_DIR}/include")
+    target_link_directories(stg_sfml INTERFACE "${SFML_VENDORED_DIR}/lib")
 
     # 链接 SFML 静态库（-s 后缀）+ 所有依赖
-    target_link_libraries(main PRIVATE
+    target_link_libraries(stg_sfml INTERFACE
         sfml-main
         sfml-graphics-s
         sfml-window-s
@@ -125,7 +151,7 @@ else()
 
     # 系统动态 SFML：SFML::* 导入 target 自带 include/lib/依赖，无需 SFML_STATIC
     find_package(SFML 3 REQUIRED COMPONENTS Graphics Window System Audio)
-    target_link_libraries(main PRIVATE
+    target_link_libraries(stg_sfml INTERFACE
         SFML::Graphics
         SFML::Window
         SFML::System

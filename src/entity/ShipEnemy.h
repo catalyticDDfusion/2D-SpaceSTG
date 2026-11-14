@@ -11,9 +11,6 @@
 // AI 决策在 EnemyCmd 完成。共享状态/渲染/运动学推进/查询在 ShipEntity；
 // 本类只留【敌舰差异核】：化学推力(储罐抽 H2O)、bang-bang 转向 + 主发矢量反解、
 // shipAiState、结构死亡判定。
-// ★ 推进: 不继承 Rocket（那是"本身就是火箭"的实体用的），
-//   直接挂 Body，化学/核热推力从储罐抽取反应质量(H2O)施加，
-//   质量流率 = 油门×maxThrust/Ve，公式与 Rocket 无漂移。
 // ============================================================
 
 class ShipEnemy : public ShipEntity {
@@ -22,7 +19,6 @@ public:
 
     // ── 核心接口 ──
     // ★ executeCommand 只设状态（推进/旋转）；位姿推进在帧末的 ShipEntity::updateKinematics。
-    //   fireWeapons 已统一到 ShipEntity（共用玩家同一帧序, 差异只是 cfg 门控容差更严/音效静默）。
     std::vector<TelemetrySnapshot::Feedback>
         executeCommand(const ShipCommand& cmd, float dt) override;
     TelemetrySnapshot snapshot() const override;

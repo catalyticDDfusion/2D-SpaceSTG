@@ -28,12 +28,6 @@ namespace SliderGeom {
 }
 
 
-namespace SliderGeomV {
-    constexpr float LEFT_COL_W = 56.f;    // 左侧一列文字列宽（左对齐；左缘 = 条左缘 − 本值）
-    constexpr float TRI_LEN    = 10.f;    // 指示三角：自条右缘向外伸出的长度
-    constexpr float TRI_HALF   = 6.f;     // 指示三角：半高
-}
-
 // 通用的文字渲染基类
 class TextRender {
 protected:
@@ -41,9 +35,9 @@ protected:
 public:
     TextRender();
 
-    void setText(const char* str);          // ★ 直达 sf::String，省掉一层 std::string 临时分配
-    void setText(const std::string& str);   // std::string
-    void setText(const sf::String& str);    // 已是 sf::String（输入框实时串）
+    void setText(const char* str);
+    void setText(const std::string& str);
+    void setText(const sf::String& str);
 
     void setPosition(const sf::Vector2f& pos);
     void setCharacterSize(unsigned size);   // ★ 单独设置字号（默认 24，覆盖全局）
@@ -103,7 +97,6 @@ private:
 };
 
 // 通用下拉：按钮 + 弹出选项菜单（打开态吃掉输入；菜单需最后绘制）。
-//   选项由外部在打开前 setOptions() 刷新，静态/运行时来源均可。
 class Dropdown {
 public:
     Dropdown() {
@@ -180,20 +173,18 @@ private:
     sf::FloatRect hitRect() const;   // 拖动命中区（条矩形，上下加宽）
 
 public:
-    slider();// 默认构造函数
+    slider();
     slider(float minV, float maxV, float initNum, float width, float height,
            std::string lab, std::string uLim, std::string lLim,
            bool hasInd, sf::Color barC, sf::Color backingC,
-           sf::Color pendingC = sf::Color::Transparent);// 参数化构造函数
+           sf::Color pendingC = sf::Color::Transparent);
     void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
-    void setBarColor(sf::Color c);  // 运行时改血条色（过载警示等）
+    void setBarColor(sf::Color c);
     void render(sf::RenderWindow& window, float var);// 绘制血条（待发值=0，正常模式）
     void render(sf::RenderWindow& window, float var, float pending,
                 float displayVal, const char* unit);// 重载：数值文本显示 displayVal（4位有效数字+前缀+单位）
 
     // ── 可拖动模式（默认关）──
-    //   ① 外观：指示三角【上方多一条横线】，与只读条区分；
-    //   ② 交互：命中条内 → 开始拖动，通过 onChange(新值) 把值交回调用方。
     //   ★ 本组件【不持有】值：render 仍由调用方传入当前值。
     //      mouse 用【内容空间】坐标（与 setPosition 同一坐标系，供面板转发事件用）。
     void setDraggable(bool on) { m_draggable = on; }
@@ -202,61 +193,8 @@ public:
 };
 
 // ============================================================
-// VSlider — 竖版滑条（与 slider 同一套参数语义，横 → 竖）
-// ============================================================
-// 条【自下而上】填充；条正上方 = 当前值（水平居中于条）；
-// 左侧一列（左对齐）= 上限 / 标识 / 下限。
-class VSlider {
-private:
-    float minValue;
-    float maxValue;
-    float barWidth;       // 竖条宽（横向）
-    float barHeight;      // 竖条高（纵向）
-    float currentPercent; // 0-1
-    bool  hasIndicator;   // 是否画指示三角（玩家可控量）
-    sf::Vector2f pos = sf::Vector2f(100.f, 100.f); // 位置（竖条左上角）
-    std::string labelText = "-variable";
-    std::string uppLimTxt = "100%";
-    std::string lowLimTxt = "0%";
-    sf::Color barColor;
-    sf::Color backingColor;
-    sf::Color pendingColor;
-    TextRender label, uppLim, lowLim, m_value;
-
-    sf::RectangleShape m_backing;
-    sf::RectangleShape m_fill;
-    sf::RectangleShape m_pending;
-    sf::ConvexShape    m_indicator;
-    sf::RectangleShape m_capT, m_capB; // 两端封口（垂直于滑条，长度 = 宽度 × 1.2）
-    sf::RectangleShape m_current;      // 当前位置标记（穿过滑条，一端埋进三角）
-
-    void initCommon();
-
-    // ★ 数值变化高亮：var 变化后 VSLIDER_FLASH_SECONDS 内，条/三角/数值改强调色。
-    sf::Clock m_clock;
-    float m_lastVar    = 0.f;
-    bool  m_hasLastVar = false;
-    float m_flashUntil = 0.f;
-
-public:
-    VSlider();
-    VSlider(float minV, float maxV, float initNum, float width, float height,
-            std::string lab, std::string uLim, std::string lLim,
-            bool hasInd, sf::Color barC, sf::Color backingC,
-            sf::Color pendingC = sf::Color::Transparent);
-    void setPosition(const sf::Vector2f& p);     // 设置位置（竖条左上角）
-    void setBarColor(sf::Color c);               // 运行时改血条色（过载警示等）
-    void render(sf::RenderWindow& window, float var);
-    void render(sf::RenderWindow& window, float var, float pending,
-                float displayVal, const char* unit);
-};
-
-// ============================================================
 // LogBar — 对数条（宽跨度数值显示）
 //   归一化：frac = (log10(val) - logMin) / (logMax - logMin)
-//   区别于普通 slider：
-//     - 无待发第三色、无指数轮廓（普通平顶矩形填充）
-//     - 每跨一个数量级画一条刻度线，下方标注指数数值（可为负）
 // ============================================================
 class LogBar {
 private:
@@ -279,14 +217,14 @@ private:
     sf::ConvexShape     m_indicator; // 指示三角
     sf::RectangleShape  m_capL, m_capR; // 两端封口
     sf::RectangleShape  m_current;      // 当前位置标记
-    std::vector<TextRender> m_tickTexts;  // 每刻度一个量级标签（1/10/100/1k...，预建避免每帧分配）
+    std::vector<TextRender> m_tickTexts;
 
     void initCommon();  // 构造时初始化静态几何/文本
 
 public:
-    LogBar();// 默认构造函数
+    LogBar();
     LogBar(int logMin, int logMax, float width, float height,
-           std::string lab, bool hasInd, sf::Color barC, sf::Color backingC);// 参数化构造函数
+           std::string lab, bool hasInd, sf::Color barC, sf::Color backingC);
     void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
     void render(sf::RenderWindow& window, float var, const char* unit,
                 outputFormat::Style style = outputFormat::Style::Prefix);// 数值文本带单位（走 outputFormat）
@@ -294,11 +232,6 @@ public:
 
 // ============================================================
 // TextInput — 通用文本输入框组件
-// ============================================================
-// 中心定位（区别于 Button 的左上角）。样式全参数化（边框/填充/文字色，
-// 填充色含 alpha，设透明即不显示框）。支持左右键/Home/End 移动插入位置、
-// Backspace/Delete 删字符、Enter 触发 onConfirm、Esc 失焦。事件自管焦点：
-// 点击框内激活，点框外自动失活，可调用方强制 setFocused()。
 // ============================================================
 class TextInput {
 public:
@@ -352,9 +285,6 @@ private:
     std::function<void()> m_onConfirm;
     std::function<void()> m_onBlur;
 
-    // ★ 字体度量（探针 "Ag" 测得，字体/字号固定后恒定）：文本 glyph box 相对
-    // 文本起点的偏移，用于垂直居中。用常量而非实时 getLocalBounds()，保证空文本
-    // /纯下行字母时垂直位置不跳变（否则光标会随文本内容上下跳动）。
     float m_textTopOffset = 0.f;
     float m_textHeight    = 0.f;
 

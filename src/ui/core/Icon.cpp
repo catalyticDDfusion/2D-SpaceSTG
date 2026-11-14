@@ -22,9 +22,6 @@ public:
 };
 
 // ── 示范符号：锁 ──
-// 锁体 = 实心矩形；锁环 = 圆形描边。
-// type 0 上锁：锁环下半圈被锁体压住 → U 形；
-// type 1 解锁：锁环整体上抬并右移，脱离锁体 → 开环。
 class LockDrawer final : public IconDrawer {
 public:
     void draw(sf::RenderTarget& target, const IconStyle& style) const override {
@@ -182,6 +179,12 @@ class BoostedIntercepterIcon final : public IconDrawer {
     }
 };
 
+class BulletIcon final : public IconDrawer{
+    void draw(sf::RenderTarget& target, const IconStyle& style) const override {
+        const float cx = style.center.x;
+        const float cy = style.center.y;
+    }
+};
 
 const SquareDrawer kFallback;
 const LockDrawer   kLock;

@@ -7,11 +7,8 @@
 // ============================================================
 // ReactorTelegraphControl — 反应堆模式列
 // ============================================================
-// 现在作为 ReactorKinematicsPanel 的 REACTOR 栏位内容，位于折线图右侧。
-// 四行：FLANK / IDLE / STARTUP / SHUTDOWN。STARTUP 是闭循环上升过程的实际状态显示，保留。
 // 实心方块 = 实际档（遥测），空心 = 目标档（UI 下过的令）。
 // layoutAt 用内容坐标；handleContentEvent 收内容坐标鼠标，命令进 CommandQueue。
-// 旧的 layoutForWindow/handleEvent 仍保留给 UIControl 基类，右上角锚点已不再使用。
 // ============================================================
 class ReactorTelegraphControl : public UIControl {
 public:

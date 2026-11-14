@@ -51,22 +51,11 @@ struct RenderSystems {
 // ============================================================
 // 世界层（ShipBody → ParticleGlow）与覆盖层（HUD → 关卡表现 → 准星 → 白屏）。
 //
-// ★ world 收【非 const 引用】是妥协，不是设计意图。本想用 const BattleWorld& 把
-//   "渲染不改世界"钉成编译器保证，但够不到：ShipEntity::draw(sf::RenderWindow&)
-//   非 const，AimBox::update(pos, vel, Body* owner) 也收非 const Body*（owner 存下来
-//   给 hitTest 返回 Body*，再牵到 FireControl::lockShip）。要 const 化得改这两条链。
-//   故这里仍是【约定】：除自有的瞄准框/准星/白幕外，本类不得写 world 的任何字段。
-//
-// 层序见 drawWorldLayers / drawOverlay 的分块注释；两个坐标系的分界见 draw()。
-//
-// ★ 自带状态（瞄准框 / 准星 / 白幕矩形）只有绘制会碰，故归它私有。唯一的例外是
-//   右键命中检测 —— 缓存由 drawWorldLayers 建立、必须由 handleEvent 消费，
-//   故开一个 hitTest() 出口。
+// ★ 自带状态（瞄准框 / 准星 / 白幕矩形）只有绘制会碰，故归它私有。
 
 class PlayingRenderer {
 public:
     // 绘制整帧：世界层（相机 view）→ 切 UI 视图 → 覆盖层（窗口像素）。
-    // camera 收非 const：syncUiView 会在绘制 UI 前把 UI 视图同步到当前窗口尺寸。
     // ★ 世界视图的“对准”不在这里做 —— 它在物理阶段开头由 Camera::update 完成；
     //   全 tick 只有一个状态，故绘制只需 setView。
     void draw(sf::RenderWindow& window, Camera& camera,
@@ -95,13 +84,11 @@ private:
                      const Levels::LevelSession& level,
                      const RenderSystems& fx);
     // 右上角方形小地图：我方恒在中心，按相对位置/相对速度标记舰船与导弹。
-    // ★ world 收 const：只读实体状态（getPosition/getVelocity/isWreck），不写任何字段。
     // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
     void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
     float        minimapRadius() const;                            // 当前显示半边长
     sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前中心（右上角，放大时向左下扩）
     // 底部组的遥测读数：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
-    // ★ 与小地图解耦：小地图已移到右上角；读数+竖滑条留在底部组，单独取数、单独绘制。
     // ★ 【底边】对齐底部组下缘，行序自下而上（原列表上下倒置）；
     //   展开两种方式并行（无动画）：【悬浮】临时展开、【点击】底部三角形常驻切换；
     //   三角形按当前实际是否展开画：展开 = 尖端朝上 Δ，关闭 = 尖端朝下 ▽。
@@ -110,7 +97,6 @@ private:
                      const TelemetrySnapshot& snap);
     // 右下角护甲/模块损伤示意图：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
     // ★ 损坏模块列表在面板【左侧】、底边与面板下缘对齐（向上生长）。
-    // ★ world 收 const：只读装甲状态（GetPlates / LocalToWorld），不写任何字段。
     // ★ 无背板/边框，直接叠在场景上。画完会留下【预览视图】——调用方随后自行还原 uiView。
     void drawDamagePreview(sf::RenderWindow& window, const BattleWorld& world);
     void drawLevelOverlay(sf::RenderWindow& window,
@@ -166,9 +152,6 @@ private:
     TextRender m_minimapModeText;         // “自动 / 手动”标签
 
     // ── 底部组的遥测读数（每行一对 TextRender）──
-    // ★ 每行【各自持有】label / value：文案与字号恒定 ⇒ 只首帧写一次，
-    //   之后每帧只重写会变的值。★ 同一个 TextRender 反复 setCharacterSize 会把整串字形
-    //   标记为待重整形（哪怕字号没变），8 行就是白烧 8 次 —— 这正是性能事故的成因，故按行拆分。
     struct ReadoutRow {
         TextRender label;
         TextRender value;
@@ -186,7 +169,5 @@ private:
 
     TextRender m_dmgName;    // 模块名（左对齐）
     TextRender m_dmgState;   // 状态词（右对齐）
-    // ★ 不叠色层：黄(None)/青(Intercepted)两组敌弹框各画一次到此 RT（max 混合），
-    //   再整体贴回 —— 同色重叠不叠 alpha。尺寸随窗口，见 drawWorldLayers。
     sf::RenderTexture  m_aimTex;
 };

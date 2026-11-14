@@ -1,9 +1,5 @@
 #include "FleetForce.h"
 
-// ============================================================
-// FleetForce — 装配与调度
-// ============================================================
-
 void FleetForce::clear() {
     m_fleets.clear();
     m_stationTable.clear();

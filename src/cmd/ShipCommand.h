@@ -5,9 +5,6 @@
 // ============================================================
 // ShipCommand — 纯数据结构
 // ============================================================
-// 由 PlayerCmd 或 EnemyCmd 构建，由 ShipPlayer/ShipEnemy 执行。
-// 完全不依赖 SFML 事件或游戏对象，任何输入源都能产出。
-// ============================================================
 
 struct ShipCommand {
     float thrustRequest = 0.f;          // 推进开关 (0/1)：玩家=W; 敌=canThrust。量(节流)在 throttleTarget
@@ -30,14 +27,12 @@ struct ShipCommand {
         sf::Vector2f aimPos;
         sf::Vector2f targetVel;
         bool fire        = false;
-        // 备弹点名（AmmoSelectWidget → UICommand → 这里）：切到指定槽；<0 = 不切。
         // ★ 只带槽号：与 HUD 显示同源（面板以首门主炮槽表为准），执行层按槽号直选。
         int  selectSlot  = -1;
     } gun;
 
     // ── 导弹选型（AmmoSelectWidget → UICommand → 这里）──
     // 点名要选的弹种 id（nullptr = 不切）。指向注册表驻留字符串，进程级存活。
-    // 导引率/引信/近炸距离不在 cmd 层：它们是弹的自我描述（MissileAmmoType）。
     struct MissileCmd {
         const char* selectAmmoId        = nullptr;   // 反舰弹点名
         const char* selectInterceptorId = nullptr;   // 拦截弹点名
@@ -57,8 +52,6 @@ struct ShipCommand {
     } launchASM;
 
     // ── 鼠标制导核弹（玩家 V 键触发）──
-    // ★ 不是拦截弹：本弹没有实体目标，靠驾束制导 —— 玩家鼠标实时指定世界指向点，
-    //   由 PlayingState 每帧同步进 FireControl，再经 LaunchCommand::aimSource 交给导弹逐帧回读。
     struct LaunchNuke {
         bool active = false;
     } launchNuke;
@@ -78,14 +71,14 @@ struct ShipCommand {
         float equilTemp_keV = 20.f;
     } reactor;
 
-    // ── 雷达（未来）──
+    // ── 雷达 ──
     struct RadarCmd {
         bool active = false;
         enum Mode { NONE = -1, OFF = 0, STANDBY, SEARCH, TRACK };
         Mode mode = NONE;
     } radar;
 
-    // ── 电子战（未来）──
+    // ── 电子战 ──
     struct ECMCmd {
         bool active = false;
         bool enable = false;

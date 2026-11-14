@@ -148,7 +148,6 @@ bool setM(ParseCtx& c, const Material*& dst, const std::string& v) {
 bool applyTop(ParseCtx& c, const std::string& k, const std::string& v) {
     ShipConfig& s = c.doc->cfg;
     if (k == "version") {
-        // 格式版本（D3）：接受并忽略。未来做字段迁移时在此按版本分支。
         int ver; if (!parseInt(v, ver)) return c.fail("bad version: '" + v + "'");
         if (ver > kFormatVersion)
             return c.fail("file format version " + v + " is newer than supported "
@@ -201,7 +200,7 @@ bool applyPlate(ParseCtx& c, const std::string& k, const std::string& v) {
 bool applyModule(ParseCtx& c, const std::string& k, const std::string& v) {
     ShipModule& m = *c.mod;
     ModuleSpec& g = m.geom;
-    if (k == "id")         return setS(c, g.id, v);   // 稳定引用键（v7）；空则回退文件名主干
+    if (k == "id")         return setS(c, g.id, v);
     if (k == "name")       return setS(c, g.name, v);
     if (k == "role")       { int e; if (!setE(c, e, kRole, v)) return false; m.role = (ModuleRole)e; return true; }
     if (k == "shape")      { int e; if (!setE(c, e, kShape, v)) return false; g.shape = (ModuleShape)e; return true; }
@@ -570,9 +569,6 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
 // ════════════════════════════════════════════════════════════
 // 载荷-角色守恒检查（解析期跟踪）
 // ════════════════════════════════════════════════════════════
-// [module.gun] 等载荷节写在 role 不匹配的模块下时，Build 会忽略它，
-// 数据静默丢失。故 load 直接报错（带模块 id 定位）。
-// ============================================================
 
 // 每模块见过的载荷节位标记（与 role 对照）
 enum PayloadSeen : unsigned {
@@ -604,7 +600,6 @@ bool checkPayloadRoles(const ShipConfig& cfg,
         return "module '" + std::string(nm && *nm ? nm : "?") + "'";
     };
     for (size_t i = 0; i < cfg.modules.size() && i < seen.size(); ++i) {
-        // 该模块见过的载荷节 ↔ role 允许的载荷节
         unsigned s = seen[i];
         if (!s) continue;
         unsigned allowed = 0;
@@ -685,7 +680,6 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
 
     if (!ctx.err.empty()) { if (err) *err = ctx.err; return false; }
 
-    // 载荷-角色守恒（见 checkPayloadRoles 注释）
     std::string roleErr;
     if (!checkPayloadRoles(out.cfg, payloadSeen, roleErr)) {
         if (err) *err = roleErr;
@@ -749,7 +743,6 @@ std::string fmtC(const sf::Color& c) {
 }
 
 // ── 单个模块定义块（[module] + role 匹配的载荷节）──
-// 舰船 save（v6 已不用，见 [mount]）与 ModuleDefIO::save（data/modules/*.txt）共用。
 // ★ 不写实例参数：cx/cy/rotation/射界/初始备弹/长宽 归挂载实例。
 void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
     const ModuleSpec& g = m.geom;
@@ -888,7 +881,6 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
     std::ofstream f(path);
     if (!f) { if (err) *err = "cannot open for write: " + path; return false; }
 
-    // 值格式化（float 用 %.9g 无损往返）
     auto F = fmtF;
     auto I = fmtI;
     auto B = fmtB;

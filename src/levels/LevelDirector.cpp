@@ -37,7 +37,6 @@ bool LevelDirector::update(const TelemetrySnapshot& snap) {
     }
 
     // ── track 1 走完 = 结束（OR 语义）。
-    //    ★ steps 为空不算"走完"：空区间恒真，否则无步骤的关卡一进就结束。──
     if (!m_level->steps.empty() && m_stepIndex >= m_level->steps.size()) {
         m_finished = true;
         return true;

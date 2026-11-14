@@ -13,7 +13,6 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
 
     if (std::isnan(value)) return "nan";
     if (std::isinf(value)) {
-        // 质量(kg)沿用历史：inf 不拼单位；质量流率(kg/s)/时间(s)保留单位，避免失去语义
         std::string s = (value > 0) ? "inf" : "-inf";
         if (isMassFlow) s += " kg/s";
         else if (isTime) s += " s";
@@ -30,7 +29,6 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
         else if (isTime)     s += " s";
         return s;
     }
-    // ≥ 1e18 计为 inf（质量 kg 沿用历史不拼单位；质量流率 kg/s / 时间 s 保留单位）
     if (av >= 1e18) {
         std::string s = "inf";
         if (isMassFlow) s += " kg/s";
@@ -104,7 +102,7 @@ std::string numFormat(double value, const char* unit, Style style, int digits) {
             for (int i = (int)(sizeof(tbl)/sizeof(tbl[0])) - 1; i >= 0; --i)
                 if (av >= tbl[i].s) return ladder(tbl[i].s, tbl[i].l);
             return ladder(1.0, "kg");
-        } else {  // isMassFlow
+        } else {
             struct { double s; const char* l; } tbl[] = {
                 {1e-9,"ug/s"}, {1e-6,"mg/s"}, {1e-3,"g/s"}, {1e0,"kg/s"},
                 {1e3,"t/s"}, {1e6,"Kt/s"}, {1e9,"Mt/s"}, {1e12,"Gt/s"},

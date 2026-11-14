@@ -5,13 +5,9 @@ class ShipEntity;
 class Body;
 
 // ============================================================
-// ThreatMark — 敌方来袭弹的「处置状态」（★ 临时任务，未来会重写）
+// ThreatMark — 敌方来袭弹的「处置状态」
 // ============================================================
-// 数据源 = 【玩家火控】的只读查询（FireControl::trackFor / interceptorCount），
-// 由 PlayingRenderer 每帧查出后喂给 enemyMissileAimBox —— aimBox 只认这个枚举，
-// 不认识 FireControl / SensorTrack，保持「只画不管」。
 // 优先级：CiwsTarget > Intercepted > CiwsCandidate > Tracked > None
-//         （前两者可以同时成立，取前者）。
 enum class ThreatMark {
     None,          // 不在玩家威胁名单里（含敌方拦截弹）→ 维持现状配色
     Tracked,       // 在威胁名单里，但没被任何系统处理
@@ -65,7 +61,6 @@ public:
 
 class enemyMissileAimBox : public AimBox {
 public:
-    // ★ 临时任务：每帧设目标前先喂处置状态（渲染侧查表得到），仅供配色。
     void setThreatMark(ThreatMark m) { m_threatMark = m; }
 
     void setNoStackBlend(bool on) { m_noStack = on; }
@@ -85,9 +80,6 @@ private:
 // ============================================================
 // missileGroupBox — 导弹分组框（★ 分组：一组的包围矩形）
 // ============================================================
-// 中性色空心矩形（= 组内 xy 范围 ×1.1） + 组中心一次相对速度箭头。
-//   单发组不画框（仍由 enemyMissileAimBox 照常画箭头）；组中心屏外不画。
-// 数据由 PlayingRenderer 每帧从聚类结果喂入（setHalfSize + update）。
 class missileGroupBox : public AimBox {
 public:
     void setHalfSize(sf::Vector2f halfSize) { m_halfSize = halfSize; }
@@ -114,11 +106,6 @@ public:
 
 class playerBox : public AimBox {
 public:
-    // ★ 预测刹车（数据由渲染侧从 snapshot 算出 —— brakeDist_deg 在 TelemetrySnapshot 上、
-    //   不在 ShipEntity 上，故用 setter 喂入）：
-    //   sweepDegSigned = 有符号扇形张开角(度) = ±min(|ω| × 1s, brakeDist)（符号 = ω 方向）；
-    //   brakeAngleDeg  = 绝对刹车角(度，不归一化)（仅画终点棒时用得上）；
-    //   showEndLine    = 是否画终点棒。
     void setBrake(float sweepDegSigned, float brakeAngleDeg, bool showEndLine) {
         m_brakeSweepDeg = sweepDegSigned;
         m_brakeAngleDeg = brakeAngleDeg;
@@ -137,9 +124,6 @@ private:
 // ============================================================
 // levelTargetBox — 关卡目标空域
 // ============================================================
-// AimBox 家族的一员，但目标不是实体：没有 owner、没有速度、不参与点击命中。
-// 数据来自 Levels::Condition（point + radius），即"飞到这块空域去"的目标区。
-//
 // ★ 两套尺寸单位，别混：
 //   - 矩形本身是【世界尺寸】——长宽直接取自条件的 size。缩放时它跟地形一起
 //     变大变小，因为它标的是真实空域，不是界面装饰。
@@ -150,7 +134,6 @@ class levelTargetBox : public AimBox {
 public:
     void setRegion(sf::Vector2f center, sf::Vector2f size);
 
-    // 目标空域整体在屏外时退回 AimBox 家族通用的边缘标记（否则玩家完全看不到目标）。
     void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 

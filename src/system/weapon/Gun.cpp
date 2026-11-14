@@ -49,12 +49,11 @@ bool Gun::tryFire(float dt,
     timer += dt;
 
     if (timer < cooldown) return false;
-    if (!isAlive()) return false;   // 绑定模块后含模块摧毁检查
+    if (!isAlive()) return false;
 
     float lenSq = aimDir.x * aimDir.x + aimDir.y * aimDir.y;
     if (lenSq < 0.0001f) return false;
 
-    // 检查当前槽位弹药
     auto* ammo = getAmmoTypePtr();
     if (!ammo) return false;
     int perShot = ammo->ammoPerShot;
@@ -64,7 +63,6 @@ bool Gun::tryFire(float dt,
     sf::Color color   = ammo->color;
 
     // 出膛散布：两条独立正态误差（1σ = 比例 × 初速），平行沿 aimDir、垂直垂直于它。
-    // 随机源 = 本文件的固定种子引擎（同 Warhead.cpp：跨进程可复现）。
     sf::Vector2f bulletVel = aimDir * bulletSpeed + hostVel;
     if (ammo->spreadParallel != 0.f || ammo->spreadPerp != 0.f) {
         static std::mt19937 rng;
@@ -156,7 +154,7 @@ bool Gun::trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleR
     const float maxStep = m_barrel.rotSpeed_dps * DEG * dt;   // rotSpeed=0 → 0, 固定炮
     const float delta   = cDes - cCur;
     cCur += std::max(-maxStep, std::min(maxStep, delta));
-    cCur  = std::max(0.f, std::min(S, cCur));   // 数值保险
+    cCur  = std::max(0.f, std::min(S, cCur));
 
     // 存回 bearing (反解: sweep(t)=(t−aStart) mod 2π → t = aStart + p)
     m_localBearing = m_barrel.arcStart_deg * (Const::PI / 180.f) + cCur;

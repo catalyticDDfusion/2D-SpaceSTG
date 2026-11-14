@@ -6,8 +6,8 @@
 // ChartLayout — 时序图（折线/份额）的几何与配色
 namespace ChartLayout {
 
-constexpr float BOX_W = 460.f;   // 图框宽
-constexpr float BOX_H = 70.f;    // 图框高
+constexpr float BOX_W = 460.f;
+constexpr float BOX_H = 70.f;
 constexpr float BOX_PAD = 4.f;   // 图框内边距（绘图区 = BOX_W-2PAD × BOX_H-2PAD）
 
 // ── 采样 ──
@@ -27,13 +27,13 @@ inline const sf::Color SCALE_TEXT = Palette::alpha(Palette::WHITE, Palette::A_LA
 
 constexpr float LEGEND_GAP = 8.f;        // 图框下缘到图例首行的间距
 constexpr float LEGEND_ROW_H = 22.f;     // 行高（必须 ≥ 字号，否则上下行挤在一起）
-constexpr unsigned LEGEND_FONT = 17;     // 图例字号
-constexpr float LEGEND_SWATCH = 8.f;     // 色块边长
+constexpr unsigned LEGEND_FONT = 17;
+constexpr float LEGEND_SWATCH = 8.f;
 constexpr float LEGEND_SWATCH_GAP = 8.f; // 色块与名称间距
 constexpr float LEGEND_VALUE_DX = 10.f;  // 名称与当前值的间距
 constexpr float LEGEND_ITEM_GAP = 16.f;  // 【横排】时相邻条目（色块+名+值）之间的间距
 inline const sf::Color LEGEND_TEXT = Palette::alpha(Palette::WHITE, Palette::A_LABEL);
 
-inline const sf::Color FRAME = Palette::alpha(Palette::WHITE, Palette::A_TRACE);   // 图框描边
+inline const sf::Color FRAME = Palette::alpha(Palette::WHITE, Palette::A_TRACE);
 
 } // namespace ChartLayout

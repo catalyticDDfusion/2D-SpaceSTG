@@ -7,7 +7,6 @@
 
 // ============================================================
 // 全局批次计数器（分阵营）
-// 键 = 目标导弹稳定 ID（Missile::getId），防裸指针悬空/ABA
 // ============================================================
 static std::unordered_map<unsigned long long, int> s_globalBatches[2];  // [ownerType]
 
@@ -39,7 +38,6 @@ FireControl::FireControl(int ownerType, const CombatDef& combat)
 
 FireControl::~FireControl() {
     // ★ 析构时清理本舰所有批次占用的全局计数
-    //   （敌舰被击毁时 FireControl 随 ShipEnemy 析构，否则计数永久泄漏压制拦截）
     for (auto& kv : m_batches) {
         if (kv.second.horizontal) decGlobalBatches(kv.second.targetId, m_ownerType);
     }
@@ -139,12 +137,9 @@ FireControl::Orders FireControl::evaluate(
 
 Missile* FireControl::assignCIWS(const std::vector<SensorTrack*>& threats,
                                   sf::Vector2f hostPos) {
-    // ★ 这里同时是「近防炮处置结论」的唯一写点（渲染侧只读）：
-    //   遍历时先清零、再按门限打候选标记，故别处不需要维护它。
-    // ★ 返回值 = 第一个通过门限的威胁；遍历完整列表是为了把「近防炮威胁名单」全部标出。
     Missile* target = nullptr;
     for (auto* t : threats) {
-        t->ciwsCandidate = false;   // 本帧重算（threats 覆盖全部航迹）
+        t->ciwsCandidate = false;
         t->ciwsTarget    = false;
 
         if (!t->ptr || t->ptr->isDead()) continue;
@@ -173,7 +168,7 @@ bool FireControl::createHorizontalBatch(Engagement& eng, unsigned long long targ
                                         Body* target, ShipHardware& hw) {
     MissileMagazine* mag = nullptr;
     const int slotIdx = hw.pickSlot(Mission::AntiMissile, 1, &mag);
-    if (slotIdx < 0 || !mag) return false;   // 无拦截备弹 → 该目标没有水平层
+    if (slotIdx < 0 || !mag) return false;
     const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
     if (!ammo) return false;
     if (globalBatchCount(targetId, m_ownerType) >= combat.maxBatchesGlobal) return false;
@@ -203,7 +198,6 @@ void FireControl::createInclinedBatch(Engagement& eng, unsigned long long target
     m_batches.emplace(batchId, FireBatch(batchId, targetId, 1, false));
     eng.inclinedBatchId = batchId;
 
-    // 斜发订单不带 missileId：发射架用自身弹种；水平帮忙时用弹架 pickSlot
     LaunchCommand cmd;
     cmd.target   = target;
     cmd.targetId = targetId;
@@ -228,7 +222,6 @@ void FireControl::assignInterceptors(
         const unsigned long long targetId = t->ptr->getId();
         Engagement& eng = m_engagements[targetId];
 
-        // 批次已由 updateBatches 擦除；这里只做防御性清 id
         if (eng.horizontalBatchId >= 0 &&
             m_batches.find(eng.horizontalBatchId) == m_batches.end())
             eng.horizontalBatchId = -1;
@@ -243,10 +236,8 @@ void FireControl::assignInterceptors(
             t->timeToClosest >= kRailMinTime_s &&
             t->timeToClosest <  kRailMaxTime_s &&
             t->aClosing > kHighClosingAccel_mps2) {
-            // 唯一的高加速补发条件：水平在飞，但目标收得太快，补 1 发斜发
             createInclinedBatch(eng, targetId, t->ptr, hw);
         } else if (!hasH && !hasI) {
-            // 首次出现 / 批次失败后：按当前接近时间选层
             if (!anySystem) continue;
             if (t->timeToClosest > kRailMaxTime_s) {
                 if (interceptorOn) createHorizontalBatch(eng, targetId, t->ptr, hw);
@@ -260,7 +251,6 @@ void FireControl::assignInterceptors(
         t->railAssigned       = eng.inclinedBatchId   >= 0;
     }
 
-    // 无任何批次的账本不保留
     for (auto it = m_engagements.begin(); it != m_engagements.end(); ) {
         if (it->second.horizontalBatchId < 0 && it->second.inclinedBatchId < 0)
             it = m_engagements.erase(it);

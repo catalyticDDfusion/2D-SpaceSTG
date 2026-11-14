@@ -15,7 +15,6 @@ ThrustResult ApplyRocketThrust(Body& body, float dt, float throttle,
     if (propellant_kg <= 0.f || throttle <= 0.f || maxThrust_N <= 0.f)
         return res;
 
-    // 归一化方向
     float len2 = direction.x * direction.x + direction.y * direction.y;
     if (len2 < 1e-12f) return res;
     sf::Vector2f dir = (std::abs(len2 - 1.f) < 1e-6f)

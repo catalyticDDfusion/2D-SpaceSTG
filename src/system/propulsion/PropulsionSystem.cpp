@@ -53,7 +53,7 @@ const EngineTelemetry& PropulsionSystem::getTelemetry() const {
 
 void PropulsionSystem::fillExhaustState(ExhaustState& s) const {
     if (m_reactorDead) {
-        s = ExhaustState{};   // 死堆: 无尾焰
+        s = ExhaustState{};
         return;
     }
     engine.fillExhaustState(s);
@@ -80,11 +80,6 @@ void PropulsionSystem::setExhaustPosition(sf::Vector2f p, sf::Vector2f d) {
 }
 
 void PropulsionSystem::drawExhaust(sf::RenderTarget& target) {
-    // ★ 引擎/反应堆模块被击毁 → 不画尾焰（判据与上面 fillExhaustState 的"死堆: 无尾焰"一致；
-    //   m_reactorDead 由 update() 顶部每帧刷新，故击毁当帧即生效）。
-    //   为什么必须有这一句：引擎被毁后 FusionEngine::update() 不再运行，而 m_exhaustState
-    //   只在 update() 里填充（FusionEngine.cpp:209）⇒ 状态会冻结在"击毁前最后一帧"
-    //   （按住 W 时就是满油门的大尾焰）；若渲染照画，就出现"引擎死了尾焰却永不消失"。
     if (m_reactorDead) return;
     engine.drawExhaust(target);
 }

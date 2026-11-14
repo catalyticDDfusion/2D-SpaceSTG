@@ -10,10 +10,6 @@
 // ============================================================
 // ShipConfig v2 — 舰船配置（纯数据，单一事实源）
 // ============================================================
-// 所有参数收敛于此：船体、船壳层、设备模块（几何+角色+载荷）、
-// 引擎、火控交战规则、操控手感。
-// 装配器（ShipHardware::Build）根据它生成运行时子系统模块，
-// 能力（ShipCapabilities）由 ShipHardware::DeriveInstalled 从模块清单推导。
 // 设计文档: docs/shipconfig-v2.md
 // ============================================================
 
@@ -46,8 +42,6 @@ struct GunDef {
 };
 
 // ── 发射管（通用发射器：无任务/无弹架绑定，多管互为备份）──
-// 任务与弹药架归属在 Magazine 模块；发射请求进共享双优先级队列
-// （interceptorQueue 高优先 / asmQueue 低优先），任何存活管自取。
 struct LauncherDef {
     float cooldown_s = 0.5f;
 };
@@ -78,7 +72,6 @@ struct TankDef {
 
     int   rack       = 1;
     // ★ 派生量：虚空容积系数 = RackVoidFactor(rack)，不落盘（同 capacity_kg 口径）。
-    //   同一个外廓里塞 N 个罐，罐间/角落的"虚空"在 2D 排布里算不进去，用它补偿。
     float voidFactor = 1.f;
 };
 
@@ -130,15 +123,12 @@ inline int RcsNozzleAngles_deg(int count, float out[3]) {
 
 // ── 弹药架（多槽混装：每槽 = 弹种引用 + 数量）──
 // 弹种定义独立在 data/missiles/*.txt（全局 id），弹架只"选哪种弹 + 装几枚"。
-// ★ 弹架不声明任务：任务归属是弹种的使用建议（MissileAmmoType::roles）；
-//   容器不该有意图，它只回答"我装了什么弹"。
 struct MagazineDef {
     bool canBeamRiding = false;   // 弹架支持驾束核弹（V 键意图）
 
     std::vector<const char*> candidates;
 
     // 弹架槽：引用一个全局弹种 id，装 count 枚
-    // ★ 弹种的一切参数（导引率/引信/近炸距离/战斗部）都在弹种里，槽只"选哪种弹 + 装几枚"。
     struct Slot {
         const char*     missileId = nullptr;  // 引用的全局导弹 id（驻留舰船池）
         MissileAmmoType ammo;                 // 注册表解析拷贝（含 id 与弹头名；弹头表项由 Missile 发射时自取）
@@ -148,9 +138,6 @@ struct MagazineDef {
 };
 
 // ── 倾斜发射架 ──
-// 炮塔式发射架：瞄向目标（不预判）后沿导轨发射 1 枚导弹。
-// 导轨矩形以模块中心为几何中心，前后各 railLength/2；弹从矩形前端出。
-// 自带弹仓：tubesAcross × rows 发；管位按横向循环；打空后计时装填，只能整体补满。
 struct RailLauncherDef {
     const char*     missileId = nullptr;   // 引用的全局导弹 id
     MissileAmmoType ammo;                  // 注册表解析拷贝（含弹头名）
@@ -205,14 +192,14 @@ struct ShipModule {
     bool mirror = false;
 
     ModuleRole role = ModuleRole::Hull;
-    GunDef       gun;       // role==Gun
-    LauncherDef  launcher;  // role==Launcher
-    MagazineDef  magazine;  // role==Magazine
-    CiwsDef      ciws;      // role==Ciws
-    RailLauncherDef rail;   // role==RailLauncher
-    TankDef      tank;      // role==Tank
-    EngineDef    engine;    // role==Engine
-    RcsDef       rcs;       // role==Rcs
+    GunDef       gun;
+    LauncherDef  launcher;
+    MagazineDef  magazine;
+    CiwsDef      ciws;
+    RailLauncherDef rail;
+    TankDef      tank;
+    EngineDef    engine;
+    RcsDef       rcs;
 };
 
 // ════════════════════════════════════════════════════════════
@@ -275,8 +262,6 @@ struct ShipConfig {
 // ════════════════════════════════════════════════════════════
 // 装甲质量（几何）：单片甲片质量
 // ════════════════════════════════════════════════════════════
-// ★ 全项目唯一实现：运行时结构质量/惯量（ShipMassModel::build）与编辑器每层重量标签
-//   （ArmorEditor::updateWeightLabels 按 layerId 求和）共用同一口径。
 // ════════════════════════════════════════════════════════════
 // 单片甲片质量 (kg) = (平均圆半径 × 片长) × 厚度 × 密度。
 //   船体沿纵轴对称 ⇒ 甲片的"第三维"取两端 |x| 的平均（= 该片到船轴的平均半径）；

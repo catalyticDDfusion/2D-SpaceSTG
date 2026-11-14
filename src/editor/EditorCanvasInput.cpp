@@ -1,6 +1,6 @@
 #include "EditorCanvas.h"
 #include "../shipyard/ModuleGeometry.h"
-#include "../shipyard/ShipHardware.h"   // ExpandModules（rack + 镜像，拾取与装配同源）
+#include "../shipyard/ShipHardware.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -125,7 +125,6 @@ void EditorCanvas::handleKey(const sf::Event& event, int activeLayer) {
         }
         break;
     case sf::Keyboard::Key::M:
-        // 画链进行中 / 无选中甲片 → 切换“新画甲片默认镜像”；否则切换选中片镜像。
         if (m_mode != Mode::Armor) break;
         if (m_chainActive) {
             m_newPlateMirror = !m_newPlateMirror;
@@ -216,7 +215,6 @@ int EditorCanvas::pickPlate(int layer, const sf::Vector2f& w) const {
 EditorCanvas::ModulePick EditorCanvas::pickModule(const sf::Vector2f& w) const {
     ModulePick hit;
     if (!m_doc) return hit;
-    // 与装配完全同源的展开表：rack 的每个罐、以及 x=0 镜像实例都可拾取，映射回源下标。
     std::vector<ShipModule> mods;
     std::vector<int> src, mir;
     ShipHardware::ExpandModules(m_doc->cfg.modules, mods, &src, &mir);
@@ -337,9 +335,9 @@ void EditorCanvas::addChainPoint(const sf::Vector2f& w) {
     p.a = m_chainStart;
     p.b = target;
     if (!m_newPlateMirror) {
-        p.mirror = false;   // 非镜像模式：允许跨中线/任意位置
+        p.mirror = false;
     } else if (p.a.x == 0.f && p.b.x == 0.f) {
-        p.mirror = false;   // 中线竖片：镜像无意义
+        p.mirror = false;
     } else if (p.a.x * p.b.x < 0.f) {
         if (m_setStatus) m_setStatus("Mirror: start at centerline (M off)");
         return;
@@ -436,7 +434,7 @@ void EditorCanvas::endChain() {
 void EditorCanvas::modulePress(const sf::Vector2f& w) {
     if (!m_doc) return;
     const ModulePick hit = pickModule(w);
-    if (hit.source < 0) return;   // 点空：保留上一次选中，避免面板/预览高亮不同步
+    if (hit.source < 0) return;
 
     m_selModule = hit.source;
     if (m_onSelectModule) m_onSelectModule(hit.source);
@@ -446,8 +444,6 @@ void EditorCanvas::modulePress(const sf::Vector2f& w) {
     m_dragModule = hit.source;
     m_dragMirrored = hit.mirrored;
     m_dragUndoPushed = false;
-    // 以“命中侧”的锚点为抓取参考：源实例=源锚点；镜像实例=镜像锚点。
-    // rack 命中时用整排中心，保证拖动任一罐都是整排平移。
     const sf::Vector2f ref = hit.mirrored ? sf::Vector2f{-src.cx, src.cy}
                                           : sf::Vector2f{src.cx, src.cy};
     m_grabOffset = {ref.x - w.x, ref.y - w.y};
@@ -459,9 +455,8 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
     if (!m_doc || m_dragModule < 0 ||
         m_dragModule >= static_cast<int>(m_doc->cfg.modules.size())) return;
     ShipModule& M = m_doc->cfg.modules[m_dragModule];
-    const sf::Vector2f anchor = w + m_grabOffset;   // 命中侧锚点
+    const sf::Vector2f anchor = w + m_grabOffset;
 
-    // 当前“命中侧”姿态：源实例直接取；镜像实例取 mx=-cx, rot=-rot。
     const sf::Vector2f refAnchor = m_dragMirrored ? sf::Vector2f{-M.geom.cx, M.geom.cy}
                                                   : sf::Vector2f{M.geom.cx, M.geom.cy};
     const float refRot = m_dragMirrored ? -M.geom.rotation_deg : M.geom.rotation_deg;
@@ -476,8 +471,6 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
     float newCx = M.geom.cx, newCy = M.geom.cy, newRot = M.geom.rotation_deg;
 
     if (snapRole) {
-        // 以模块底边中心（吸附锚点）到甲片的距离触发，而不是鼠标：
-        // 水平发射器这类长模块从中间拖动时，鼠标离甲片可能远超 24px，用鼠标永远吸不上。
         sf::Vector2f q, t;
         if (nearestHullSegment(anchor, q, t) &&
             std::hypot(anchor.x - q.x, anchor.y - q.y) <= CanvasTuning::kModuleSnapPx * m_zoom) {
@@ -496,7 +489,6 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
                              (cB.y - curCenter.y) * (cB.y - curCenter.y);
             const float use = (dA <= dB) ? th : th2;
 
-            // 吸附落点沿甲片法线向外偏 1cm：避免模块底边与甲片严格共线时的浮点歧义。
             // 外 = 中线垂直向外（右舷 +x / 左舷 -x）；法线与外垂直时取上方（舰首 -y）为外。
             sf::Vector2f out = (q.x > 1e-6f) ? sf::Vector2f{1.f, 0.f}
                              : (q.x < -1e-6f) ? sf::Vector2f{-1.f, 0.f}
@@ -504,9 +496,9 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
             sf::Vector2f n(-t.y, t.x);
             float d = n.x * out.x + n.y * out.y;
             if (std::abs(d) < 1e-6f) {
-                out = {0.f, -1.f};                 // 上方/舰首为外
+                out = {0.f, -1.f};
                 d = n.x * out.x + n.y * out.y;
-                if (std::abs(d) < 1e-6f) {         // 中线竖片：无横向外，用模块当前侧兜底
+                if (std::abs(d) < 1e-6f) {
                     const float side = (M.geom.cx != q.x) ? (M.geom.cx - q.x) : 1.f;
                     out = {side >= 0.f ? 1.f : -1.f, 0.f};
                     d = n.x * out.x + n.y * out.y;
@@ -542,7 +534,6 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
         newCy = anchor.y;
     }
 
-    // 姿态没变化：不写入、不占撤回快照
     if (newCx == M.geom.cx && newCy == M.geom.cy && newRot == M.geom.rotation_deg) return;
     if (!m_dragUndoPushed) {
         if (m_onBeforeChange) m_onBeforeChange();

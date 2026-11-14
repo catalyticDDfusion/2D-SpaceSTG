@@ -7,12 +7,6 @@
 // ============================================================
 // TelemetrySnapshot — 遥测快照（sim → 上层的只读契约）
 // ============================================================
-// 每帧由 ShipPlayer/ShipEnemy::snapshot() 填好，消费方一律只读：
-//   cmd    —— PlayerCmd / EnemyCmd 据此决策
-//   levels —— 关卡判定与遥测（ConditionEval / LevelDirector / LevelSession）
-//   ui     —— 仪表显示
-//
-// ★ 归 contract/ 而不是 ui/core/：三方共用，ui 只是消费方之一。
 //   本结构不含任何 sim 类型（只有 POD + sf::Vector2f），这是它既能被各方共用
 //   又不把 sim 与 ui 拖成环形依赖的原因 —— 加字段时请守住这条。
 // ============================================================
@@ -39,15 +33,13 @@ struct TelemetrySnapshot {
     float angularVelocity  = 0.f;   // 角速度 (deg/s)
     float maxAccel_mps2    = 0.f;   // 满油门线加速度 (m/s²)
     // 以当前角速度全力反转，还会【多转】多少度才停住（恒 ≥ 0，deg）。
-    // ★ 小地图圆缘用它标出"预测刹车位置" = angle + sign(angularVelocity) × 本值。
-    //   实现见 ShipPlayer::brakeDistDeg()（α 取 1 s 滑动窗实测最大值）。
     float brakeDist_deg    = 0.f;
 
     const char* reactorMode     = "OFF";
     float reactorTemp_keV       = 0.f;
     float reactorPressure_MPa   = 0.f;
     float fusionPower_MW        = 0.f;
-    // 分反应聚变功率 (W) —— 存基单位 W，直接喂 numFormat(v, "W", Prefix)；DD 两分支已合并
+    // 分反应聚变功率 (W) —— 存基单位 W，直接喂 numFormat(v, "W", Prefix)
     float fusionPowerDD_W       = 0.f;
     float fusionPowerDT_W       = 0.f;
     float fusionPowerDHe3_W     = 0.f;
@@ -55,7 +47,7 @@ struct TelemetrySnapshot {
     float deutFlow_kgs          = 0.f;   // 氘流率
     bool  overloading           = false;
 
-    int missileCount = 0;                 // 全弹架导弹总数（保留兼容）
+    int missileCount = 0;                 // 全弹架导弹总数
     float bulletSpeed_mps = 0.f;
     // 导弹发射能力：发射管【任一存活】即可发（多管互为备份）⇒ 全毁才为 false。
     //   UI 据此把"反舰弹 / 拦截弹"栏位的备弹条标红。无发射管 → true（与"没装导弹"区分）。
@@ -127,9 +119,7 @@ struct TelemetrySnapshot {
 
     // ── 关卡状态 ──
     // ★ 由 PlayingState 填（不是舰船遥测，与 lastFeedbacks 同属"事后补写"的字段）。
-    //   判定器走纯前端管线，故不放后端引用。
     int aliveEnemies = 0;   // 存活敌舰数（残骸不计）；关卡结束判定用
-    // 玩家火控当前是否锁着目标；LockTarget 判定用。
     // ★ 只表示"本帧锁着"这一个状态量，不表示"曾经锁过" —— 要不要锁存由
     //   LevelDirector 按轨道决定（教学步骤锁存 / 结束判定每帧重算），与 lastFeedbacks 同理。
     bool hasLockTarget = false;

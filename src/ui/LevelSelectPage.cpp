@@ -8,7 +8,6 @@
 using namespace LevelSelectLayout;
 
 namespace {
-// 卡片四角的内嵌 L 角标（比整圈边框更轻，像一张贴在图板上的纸）
 void drawCardCorners(sf::RenderWindow& window, const sf::FloatRect& r, float len,
                      sf::Color color) {
     const float x0 = r.position.x, y0 = r.position.y;

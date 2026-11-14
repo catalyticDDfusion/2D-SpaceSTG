@@ -1,5 +1,5 @@
 #include "PlayingState.h"
-#include "../world/music.h"
+#include "core/audio/music.h"
 #include "Utility.h"
 #include "GameSettings.h"
 #include "TimeScale.h"
@@ -42,7 +42,6 @@ bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
 }
 
 // ── 中键测试炮（甲弹对抗调试）：从鼠标位置朝玩家当前位置直射一枚纯动能弹 ──
-// 换尺寸/初速/材料只改这里。
 // ★ owner 必须 ≠ 0：宽相按 owner 分侧（SolidImpact.cpp:302 的 playerBulletFilter），
 //   owner==0 的弹只拿去测敌舰装甲，碰不到玩家自己的甲 —— 会直接穿过去。
 //   所以测试弹算敌方的（1）。
@@ -54,7 +53,6 @@ constexpr float kTestShotLife_s    = 6.f;        // 寿命 (s)
 const Material* kTestShotMaterial  = &Materials::STEEL;
 
 // ── F 单步（调试）的固定步长 ──
-// 单步放行的那一帧强制用这个 dt（而非真实帧 dt）⇒ 每次步进的物理量恒定、可复现。
 // ★ update 与 updateKinematics 必须同值，否则位姿推进步长与物理步长不一致。
 constexpr float kStepDt_s = 1.f / 96000.f;
 
@@ -216,8 +214,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         m_ui.layoutForWindow(window);
         m_endPanel.layoutForWindow(window);
     }
-    // 失焦期间 MouseButtonReleased 会被 Game::run 丢弃；回到前台时清掉捕获，
-    // 避免恢复后的第一次点击被 UI 吞掉。
     if (event.is<sf::Event::FocusGained>()) m_uiMouseCaptured = false;
 
     if (m_level.frozen()) {
@@ -358,8 +354,6 @@ void PlayingState::update(float deltaTime) {
     if (!m_world.player) return;
     if (!m_window) return;
 
-    // 真实帧 dt（Game 已限幅）；单步模式会把 deltaTime 改成固定步长，
-    // FPS 仍要用真实帧时间，故先留一份。
     const float frameDt = deltaTime;
 
     m_stepApply   = !m_stepMode || m_stepPending;
@@ -502,7 +496,6 @@ void PlayingState::update(float deltaTime) {
     //    残骸不执行（位姿漂移同样由帧末 updateKinematics 统一推进）。
     // ★ 用运行下标与舰队成员下标（= enemies 列表下标）对齐。
     {
-        // 调试打印节流：每 0.5s 一次
         const bool dbgPrint = m_debugNav && m_debugNavTimer <= 0.f;
         if (m_debugNav) { m_debugNavTimer -= deltaTime; if (dbgPrint) m_debugNavTimer = 0.5f; }
 
@@ -607,8 +600,6 @@ void PlayingState::update(float deltaTime) {
 // ============================================================
 // captureLevelResult — 终局采样（一局一次，之后冻结）
 // ============================================================
-// ★ 取数留在本状态：采样要读舰船的 ArmorSystem / ShipHardware，
-//   LevelSession 不认识任何实体，故只由它定"什么时候采"，由本函数采。
 
 void PlayingState::captureLevelResult() {
     Levels::SideStats player;
@@ -629,8 +620,6 @@ void PlayingState::captureLevelResult() {
 // updateKinematics — 本 tick 末尾的运动学推进（位姿唯一写点）
 // ============================================================
 // ★ 本函数晚于 render 被调用，所以本帧的物理与本帧画面读到的永远是同一份状态。
-// ★ 逐实体点名：新增可运动实体时必须在此补一行（已知代价：这是第 6 个“知道容器在哪”
-//   的地方，等“战场”所有者那一批一并还账）。
 // ★ 定格时不推进 —— 世界整体停摆（结算面板的飞入动画由 update 推进）。
 
 void PlayingState::updateKinematics(float deltaTime) {
@@ -650,8 +639,6 @@ void PlayingState::updateKinematics(float deltaTime) {
 // ============================================================
 // render — 转调渲染器
 // ============================================================
-// 全部绘制都在 world/PlayingRenderer 里（含层序契约与两个坐标系的分界）。
-// 本状态只把【本帧的世界 + 相机 + 绘制要用的外部系统】递过去。
 
 void PlayingState::render(sf::RenderWindow& window) {
     if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器

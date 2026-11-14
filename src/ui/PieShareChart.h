@@ -23,6 +23,6 @@ protected:
     std::string scaleLabelLo() const override;
 
 private:
-    sf::VertexArray    m_area;   // 复用：每帧 clear + append（容量不释放 → 无每帧分配）
+    sf::VertexArray    m_area;
     std::vector<float> m_base;   // 逐列已堆叠高度（%），供下一条系列当基线
 };

@@ -4,10 +4,6 @@
 // ============================================================
 // Material.h — 均质材料常量表
 // ============================================================
-// 所有物理计算 (穿深/扩孔/崩落/气体/核爆超压) 统一引用此表。
-// 弹丸和甲板共用同一套 Material，无复合材料包装层。
-// 需要复合材料性能 → 定义一种新材料即可。
-// ============================================================
 
 struct Material {
     const char* name;
@@ -15,7 +11,7 @@ struct Material {
     float density;           // kg/m³
     // 核爆超压阈值：单位体积冲量 (N·s/m³)，完全手动填。
     float overpressureQ;
-    float soundSpeed_mps;    // 材料声速 (m/s) = 新模型的 v0
+    float soundSpeed_mps;    // 材料声速 (m/s)
     float eVapor;            // 气化/升华能 (J/kg)
     float vaporSpeed_mps;    // 气化热均速 (沸点理想气体, 气化冲量用)
     float specificHeat;      // 比热容 (J/(kg·K), 块级温度用)
@@ -29,8 +25,7 @@ struct Material {
 // ============================================================
 // 投射物圆柱质量（唯一实现）
 // ============================================================
-// m = ρ·π·r²·L。弹种定义(AmmoType::GetMass)、运行时弹丸(Bullet::GetMass)、
-// 命中结算(SolidImpact) 都引用本函数，避免同一公式三处各写一遍。
+// m = ρ·π·r²·L。
 inline float CylinderMassKg(float density_kgpm3, float radius_m, float length_m) {
     return density_kgpm3 * Const::PI * radius_m * radius_m * length_m;
 }

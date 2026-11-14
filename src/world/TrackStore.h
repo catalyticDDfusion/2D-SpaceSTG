@@ -9,9 +9,6 @@ class Body;
 // ============================================================
 // TrackStore — 航迹存储器（每舰一个实例）
 // ============================================================
-// 以 Missile* 为 key 增量维护：每帧清理死亡导弹 + 更新存量 + 追加新威胁。
-// 威胁判定：sinTheta < phi（theta ≈ relPos 与 relVel 夹角）。
-// ============================================================
 
 class TrackStore {
 public:
@@ -25,8 +22,6 @@ public:
     const std::vector<SensorTrack*>& threatsByTTI();
 
     // 只读遍历（渲染侧 FireControl::trackFor 用）。
-    // ★ 与 threatsByTTI 的区别：不排序、不碰复用缓冲、不做任何写入 ——
-    //   后者非 const（要清并重填 m_threatBuf），不能给渲染用。
     const std::list<SensorTrack>& tracks() const { return m_tracks; }
 
     void removeDead();

@@ -5,8 +5,6 @@
 #include <cmath>
 #include <algorithm>
 
-// ★ 平衡温度由可调成员 m_equilTemp 提供
-//   （反应堆栏位的可拖动条调的就是它；范围见 FusionEngine.h 的 EQUIL_TEMP_*）。
 static constexpr double T_STANDBY = 20.0;
 static constexpr double P_STANDBY = 10e6;
 static constexpr double T_PREHEAT = 8.0;
@@ -14,8 +12,6 @@ static constexpr double A0        = 1e-4;
 static constexpr double EXPANSION = 50.0;
 
 // 尾焰显示半径 = 喷口半径 × 此系数（★ 只影响渲染：R_exit 的唯一消费者是 JetExhaust）。
-//   喷口的物理出口面积（exit_area_ → Kn/流态 → 排气速度）不受影响；
-//   要改物理口径得动 ShipPlayer 传给 init() 的 exitDiameter。
 static constexpr float kPlumeRadiusScale = 2.f;
 
 
@@ -36,7 +32,7 @@ void FusionEngine::init(float vol, float expR, float exitDia,
                         float deutCap, float h2oCap) {
     reactor->V = vol;
     expansionRatio = expR;
-    nozzle->setExitDiameter(static_cast<double>(exitDia));  // ★ 喷口几何来自 Nozzle 模块
+    nozzle->setExitDiameter(static_cast<double>(exitDia));
     deutCapacity = deutCap; h2oCapacity = h2oCap;
     deutRemain = deutCap;  h2oRemain  = h2oCap;
 
@@ -46,7 +42,6 @@ void FusionEngine::init(float vol, float expR, float exitDia,
 }
 
 void FusionEngine::igniteReactor() {
-    // 以预热线 T_PREHEAT 点火, 目标是待机工况 P_STANDBY
     double Tk = T_STANDBY * keV_to_J / k_B;
     double nD = P_STANDBY / (2.0 * k_B * Tk);
     double Tp = T_PREHEAT * keV_to_J / k_B;
@@ -61,8 +56,6 @@ void FusionEngine::igniteReactor() {
 void FusionEngine::setThrottle(float t)    { throttle = std::clamp(t, 0.25f, 4.0f); }
 void FusionEngine::setAfterburner(float ab) { afterburner = std::clamp(ab, 0.f, 1.f); }
 
-// 平衡温度（反应堆栏位的可拖动条）：只改前馈公式的【基准】，
-//   动态目标 m_goalTemp 的算法（前馈 ΔT + 限速阻尼）完全不变。
 void FusionEngine::setEquilTemp(double keV) {
     m_equilTemp = std::clamp(keV, EQUIL_TEMP_MIN_KEV, EQUIL_TEMP_MAX_KEV);
 }
@@ -103,23 +96,15 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     if (mode == EngineMode::SHUTDOWN) {
         cachedThrust = 0.f;
         telemetry = {};
-        // ★ 必须在这里显式清尾焰: 本分支提前 return, 走不到第 9 步的
-        //   fillExhaustState(m_exhaustState) ⇒ 否则 m_exhaustState 冻结在关机前
-        //   最后一帧(active=true), 而 JetExhaust::draw 只看 active ⇒ 尾焰挂在上一帧不灭。
         fillExhaustState(m_exhaustState);
         return c;
     }
 
-    // ★ 泄压（DEPRESS）：引擎把反应堆当黑盒，不做特殊干预。
-    //   唯一引擎策略：停止加力（泄压=不加速）。之后照常走正常流程
-    //   （注水/步进/喷管换算推力），推力随内压自然衰减。
     if (mode == EngineMode::DEPRESS) {
         afterburner = 0.f;
     }
 
     // --- 1. 按模式设指令压强 goal_P, 并按压降/升压速率前馈平衡温度 ---
-    //   降压(速率<0): 抬温 ΔT = 0.25×速率(keV 每 MPa/s) —— 给聚变自加热留余量、远离冷阱
-    //   升压(速率>0): 降温 ΔT = (1/8)×速率, 下限 8 keV —— 抑制升压时的聚变过热(保守)
     //   仅 COMBAT/STANDBY(开环) 参与; STARTUP(闭口自持爬升)/DEPRESS 不参与。
     const double prevGoal = m_goalPressure;
     double goalP;
@@ -137,7 +122,7 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     }
     goalP = m_goalPressure;
 
-    double goalT = m_equilTemp;   // 基准 = 可调平衡温度
+    double goalT = m_equilTemp;
     if (mode == EngineMode::COMBAT || mode == EngineMode::STANDBY) {
         // 指令压强变化速率(MPa/s, 有符号), 限幅到 Z/X 油门能产生的最大速率, 防模式切换的帧级跳变
         double rate_MPa_s = std::clamp((m_goalPressure - prevGoal) / static_cast<double>(dt) / 1e6,
@@ -151,9 +136,6 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
             goalT = std::max(kRiseFloor_keV, m_equilTemp - kRiseFeed * rate_MPa_s);
         }
         // —— 温度目标变化速率阻尼(升/降温都限速) ——
-        // 防止前馈抬温过快 → T 环猛砍注入 → 聚变把压强顶出峰值。
-        // 实测 150MPa/s/kDesc=1.5: 不限→峰值145%; 限 50keV/s → 100%(T 20..25.4)。
-        // 但别限太死(≤20keV/s 时前馈到得太晚 → 降压先把 T 抽到冷阱 → 反而崩)。
         constexpr double kTempSlewRate = 150.0;   // keV/s
         double dTmax = kTempSlewRate * static_cast<double>(dt);
         m_goalTemp += std::clamp(goalT - m_goalTemp, -dTmax, dTmax);
@@ -177,8 +159,6 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
         if (dUsed > deutRemain) dUsed = deutRemain;
     } else {
         // ★ 氘耗尽 → 引擎与反应堆一同泄压（DEPRESS：a=0 停注入，逃逸继续排空等离子体）。
-        //   泄压完成后由下方 5b 自动转 SHUTDOWN（冷堆）。不再停在 COMBAT/STANDBY 空转白嫖；
-        //   复燃被 STARTUP/STANDBY/COMBAT 入口的"无氘即拒"门锁死 —— 补满燃料后 operator 方能重启。
         if (mode != EngineMode::DEPRESS)
             cmdDepress();
         runReactorSteps(reactor.get(), dt);
@@ -243,10 +223,10 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
 
 
 void FusionEngine::beginStartup(EngineMode target) {
-    if (deutRemain <= 0.f) return;   // 无氘不能起堆（防空堆白烧 / 枯竭后未补料复燃）
+    if (deutRemain <= 0.f) return;
     igniteReactor();                 // 重置到点火初值(冷堆→预热)
     reactor->reacterCtrlTrigger(1);  // STARTUP (a=b=0, 闭口爬升)
-    m_startupTarget = target;        // 起堆完成后落到这一档
+    m_startupTarget = target;
     mode = EngineMode::STARTUP;
 }
 
@@ -257,7 +237,7 @@ void FusionEngine::cmdStartup() {
 
 void FusionEngine::cmdStandby() {
     if (mode == EngineMode::STANDBY) return;
-    if (deutRemain <= 0.f) return;   // 无氘不能维持运行（枯竭闩）
+    if (deutRemain <= 0.f) return;
     // ★ 冷堆(非 STEADY)下不允许直接落到稳态, 否则会“续上”关机前的旧状态 → 走起堆
     if (reactor->mode != ReactorMode::STEADY) { beginStartup(EngineMode::STANDBY); return; }
     reactor->reacterCtrlTrigger(2);  // STEADY
@@ -267,7 +247,7 @@ void FusionEngine::cmdStandby() {
 
 void FusionEngine::cmdCombat() {
     if (mode == EngineMode::COMBAT) return;
-    if (deutRemain <= 0.f) return;   // 无氘不能维持运行（枯竭闩）
+    if (deutRemain <= 0.f) return;
     // ★ 冷堆下不允许直接落到稳态 → 先起堆, 完成后自动落到 COMBAT
     if (reactor->mode != ReactorMode::STEADY) { beginStartup(EngineMode::COMBAT); return; }
     reactor->reacterCtrlTrigger(2);  // STEADY
@@ -288,15 +268,9 @@ void FusionEngine::cmdDepress() {
 // ============================================================
 // 关卡初始化: 反应堆热启（FLANK + 预加压）
 // ============================================================
-// 直接落在 COMBAT 稳态工况上，而不是从冷堆点火爬升：
-//   reacterInit(m_equilTemp, P0, A0) 一次性把 T/P 置为 平衡温度 / 200 MPa
-//   （nD 由 P、T 反算、PI 积分清零、a=a0、b=1）；随后 reacterSetGoal
-//   的目标与当前状态完全重合 ⇒ PI 误差为 0。
-//   ★ 因为初值就是目标，不会出现 STARTUP→STEADY 交接那种“瞬时到 a=a0,b=1
-//   导致 T/P 过冲 → P_esc 尖峰 → 巨型尾焰”的现象（见 fusion.md 稳定性说明）。
 // P0 = throttleToGoalP(1.0) = √1 × 200 MPa = 200 MPa（FLANK 档满油门目标）。
 void FusionEngine::cmdHotFlank() {
-    if (deutRemain <= 0.f) return;   // 无氘不能起堆（与其它 cmd* 同一门锁）
+    if (deutRemain <= 0.f) return;
 
     const double P0 = static_cast<double>(throttleToGoalP(1.0f));
     reactor->reacterInit(m_equilTemp, P0, A0);
@@ -329,8 +303,6 @@ void FusionEngine::resetFuel() {
 }
 
 void FusionEngine::fillExhaustState(ExhaustState& s) const {
-    // ★ DEPRESS 不再特判：泄压初期有真实推力（残余等离子体排空），
-    //   尾焰按 cachedThrust 统一判断
     if (mode == EngineMode::SHUTDOWN) {
         s.active = false;
         return;

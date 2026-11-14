@@ -6,10 +6,6 @@
 // Rocket — 化学/核热推进实体基类（继承 Body）
 // ============================================================
 // 简化模型：推力 + 排气速度 + 推进剂消耗（F = ṁ·Ve）。
-// 只供"本身就是火箭"的实体继承（导弹、未来火箭弹等极简类）。
-// ★ 舰船（ShipPlayer/ShipEnemy）不继承本类：它的推进剂在 FluidSystem 里，
-//   由子类自行从储罐抽取后按同一条火箭方程 F = ṁ·Ve 施力 —— 公式一致，
-//   但"剩余推进剂"的载体不同（float ↔ FluidSystem），故不走本函数。
 // ============================================================
 
 // ── 共享推进例程（Rocket 系列自持推进剂用）──
@@ -18,7 +14,6 @@
 //   mdot    = thrustN / Ve
 //   推进剂不足时: used = 剩余, F = (used/dt)·Ve（限幅）
 // propellant_kg 为 in/out 剩余推进剂；更新后同步 Body::fuelMass。
-// 返回本帧推力结果。← 本函数唯一的调用者是 Rocket::thrust（舰船走自己的推进系统）。
 struct ThrustResult {
     float thrustForce_N     = 0.f;   // 本帧实际推力 (N)
     float massFlow_kgps     = 0.f;   // 质量流率 (kg/s)
@@ -45,7 +40,6 @@ public:
 
     // ---- 点火 ----
     // throttle ∈ [0, 1], direction 推力方向（会自动归一化）
-    // 内部委托 ApplyRocketThrust，消耗推进剂并更新 Body::fuelMass
     ThrustResult thrust(float dt, float throttle, sf::Vector2f direction);
 
     float getPropellantMass()    const;

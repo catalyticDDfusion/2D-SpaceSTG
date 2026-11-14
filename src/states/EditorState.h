@@ -7,8 +7,6 @@
 // EditorState — 编辑器（IGameState 接口壳；舰船 / 模块由 setKind 决定）
 // ============================================================
 // 全部实现下沉到 ../editor/EditorSession（文档 + 预览 + 两套子编辑器 + 文件 IO）。
-// 本类只转发状态机接口；数据/UI 都在 editor/ 侧（EditorSession → {ArmorEditor,
-// ModuleEditor, ModFields, ShipFileIO, ModuleDefIO, EditorLayout}，组件不回头 include 本类）。
 // ============================================================
 
 class EditorState : public IGameState {

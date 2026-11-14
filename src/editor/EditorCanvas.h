@@ -9,22 +9,15 @@
 // ============================================================
 // EditorCanvas — 预览区交互画布（相机 / 拾取 / 绘制 / 拖动 / 网格）
 // ============================================================
-// 数据：只操作 ShipConfigIO::ShipDocument（存储甲片 + 模块挂载），不碰运行期 ArmorSystem。
-//   Armor 模式：链式画甲片、端点 Shift 拖动、点片身选中、X 删除、可选网格吸附。
-//   Mount 模式：点选/拖动模块；Gun/Ciws/Launcher/RailLauncher/Rcs 自动旋转并把底部中心吸附到甲片。
-// 刷新：所有几何写操作置 m_needsPreview，由 EditorSession 在事件尾部统一重建预览。
-// 坐标：世界 = 舰船本地；屏幕↔世界由 camera(center, zoom) + 预览区矩形换算。
-// ============================================================
 
-// 交互常数（像素口径；随窗口/缩放不变）
+// 交互常数（像素口径）
 namespace CanvasTuning {
 inline constexpr float kPickPx       = 8.f;    // 端点/甲片拾取半径
 inline constexpr float kHandlePx     = 3.f;    // 端点手柄半边长
 inline constexpr float kModuleSnapPx = 24.f;   // 模块底部吸附半径
 inline constexpr float kSnapClearance_m = 0.01f; // 自动吸附沿甲片法线外偏 1cm（避开浮点共线）
 inline constexpr float kMinGridPx    = 8.f;    // 网格线最小屏幕间距
-inline constexpr float kMaxGridPx    = 40.f;   // 网格线最大屏幕间距（高倍率下细化到 cm 级）
-// m_zoom = 世界米/屏幕像素：越小放大越强。上下限都大幅放宽，便于 mm 级微操/大范围总览。
+inline constexpr float kMaxGridPx    = 40.f;   // 网格线最大屏幕间距
 inline constexpr float kMinZoom      = 0.001f; // 1000 px/m
 inline constexpr float kMaxZoom      = 200.f;  // 0.005 px/m
 inline constexpr float kFitPad       = 1.12f;  // fit-to-view 边距系数
@@ -45,7 +38,6 @@ public:
 
     bool consumeNeedsPreview();
 
-    // 鼠标事件：会话只在“按压落在画布区”时转发 press；move/release 始终转发（拖拽可出区）。
     void handleMouse(const sf::Event& event, const sf::FloatRect& area, int activeLayer);
     void handleKey(const sf::Event& event, int activeLayer);   // 调用方保证输入框未聚焦
     void renderOverlay(sf::RenderWindow& window, const sf::FloatRect& area, int activeLayer) const;
@@ -79,9 +71,7 @@ private:
         ModuleSpec geom;       // 命中实例的几何（rack 偏移/镜像已应用）
     };
     ModulePick pickModule(const sf::Vector2f& w) const;
-    // 当前模块占地（展开 + 镜像 + 附带结构），用于船体甲片裁剪/隐藏/拾取过滤。
     std::vector<std::vector<sf::Vector2f>> moduleClip() const;
-    // 甲片端点是否还在可见段内（按 0.1m 剔除余量判定，而不是只看是否落在模块多边形内）。
     bool plateEndpointVisible(int li, int pi, int e,
                               const std::vector<std::vector<sf::Vector2f>>& clip) const;
     bool nearestHullSegment(const sf::Vector2f& p, sf::Vector2f& q,

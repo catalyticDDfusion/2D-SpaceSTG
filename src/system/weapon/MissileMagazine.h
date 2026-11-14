@@ -7,11 +7,6 @@
 // ============================================================
 // MissileMagazine — 导弹储存舱模块
 // ============================================================
-// 船上物理实体：储存导弹，可被摧毁。
-// 多个 MissileLauncher 可共享同一个 MissileMagazine。
-// 多槽混装：每槽 = 一个弹种（MissileAmmoType 拷贝）+ 数量。
-// 纯存储，无分配逻辑；发射侧按 LaunchCommand.missileId 精确扣槽。
-// ============================================================
 class MissileMagazine {
 public:
     struct Slot {
@@ -22,8 +17,6 @@ public:
 
     MissileMagazine() = default;
 
-    // 逐槽装填（Build 装配时调用）：弹种拷贝 + 装 n 枚
-    // ★ 弹种参数（导引率/引信/炸距/战斗部）全在弹种里，槽只持有弹种与数量。
     void addSlot(const MissileAmmoType& type, int n) {
         Slot s;
         s.ammo     = type;
@@ -61,10 +54,10 @@ public:
     int getSlotCount(int slot) const {
         return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? m_slots[slot].count : 0;
     }
-    int getSlotCapacity(int slot) const {   // 槽装填量
+    int getSlotCapacity(int slot) const {
         return (slot >= 0 && slot < static_cast<int>(m_slots.size())) ? m_slots[slot].capacity : 0;
     }
-    int  totalCount() const {   // Σ 各槽余量
+    int  totalCount() const {
         int t = 0; for (const auto& s : m_slots) t += s.count; return t;
     }
     bool isAlive() const { return m_alive && !m_module.destroyed(); }

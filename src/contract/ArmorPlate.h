@@ -27,7 +27,6 @@ enum class ModuleType : uint8_t {
 // ── 破甲阈值 (单一真源) ──
 //   「算法」只有一套：单甲片 DestroyedRatio() 超过所属模块类型的阈值 → 该模块失效
 //   （ArmorSystem::IsPlateFatalToModule；被命中路径 / CrumplePlate / FlushFrameImpulse 共用）。
-//   各类模块只是取不同的数（每类一个独立旋钮，便于单独调）：
 inline float FragileBreachThreshold()     { return 0.05f; }  // 反应堆(PowerGen)：等离子体系统, 破甲即失效
 inline float TankBreachThreshold()        { return 0.20f; }  // 储罐(PowerStorage)：破甲两成即泄漏
 inline float NozzleBreachThreshold()      { return 0.10f; }  // 喷管(Propulsion)：与储罐同档
@@ -44,11 +43,11 @@ inline float IntactModuleAbsorbFrac() { return 0.8f; }
 
 inline float ModuleBreachThreshold(ModuleType type) {
     switch (type) {
-        case ModuleType::PowerStorage:   // 储罐
+        case ModuleType::PowerStorage:
             return TankBreachThreshold();
-        case ModuleType::Propulsion:     // 喷管
+        case ModuleType::Propulsion:
             return NozzleBreachThreshold();
-        case ModuleType::PowerGen:       // 反应堆
+        case ModuleType::PowerGen:
             return FragileBreachThreshold();
         default:                          // Attack 火炮/CIWS/发射管, Ammo, Crew, Structure…
             return SolidModuleBreachThreshold();
@@ -58,7 +57,7 @@ inline float ModuleBreachThreshold(ModuleType type) {
 // ---- 模块健康状态 (受损 / 完全摧毁) ----
 enum class ModuleHealth : uint8_t {
     HEALTHY   = 0,  // 完好
-    DAMAGED   = 1,  // 受损: 功能降级 (未来)
+    DAMAGED   = 1,  // 受损: 功能降级
     DESTROYED = 2,  // 完全摧毁: 功能停止
 };
 
@@ -109,9 +108,6 @@ struct ArmorPlate {
     float maxThickness_m    = 0.f;
 
     // ★ 已毁块计数缓存（唯一真源仍是 blocks[i].destroyed）。
-    //   IsDestroyed()/DestroyedRatio() 被放在「每射线 × 每甲片」与「每子弹 × 每甲片」
-    //   的内层循环里（尾焰每帧可达 ~1000 射线 × ~200 甲片，B≈100）→ 若每次遍历
-    //   blocks 就是 O(P·B)，实测是卡顿的主导项。O(1) 查表后同样算术、逐位等价。
     //   必须同步维护的 4 个写入点（全在 ArmorSystem.cpp）：
     //     CrumplePlate / AccumulateDamage / applyFaceProfile / Reset
     int destroyedBlocks = 0;
@@ -137,7 +133,6 @@ struct ArmorPlate {
         return static_cast<float>(destroyedBlocks) / static_cast<float>(blocks.size());
     }
 
-    // 内层热路径：整数比较替代浮点除法（4d > 3n 等价于 d/n > 0.75）。
     bool IsDestroyed() const {
         return destroyedBlocks * 4 > static_cast<int>(blocks.size()) * 3;
     }
@@ -175,7 +170,6 @@ struct ArmorPlate {
 // ============================================================
 // 存储甲片（编辑器画布直接操作的对象；Build 时切分成 ArmorPlate）
 // ============================================================
-// 一条甲片 = 两个无序端点；运行期由 BuildPlates 按段长切分后交给 ArmorSystem。
 // mirror=true：构建时额外生成关于 x=0 的镜像片（数据只存一侧）。
 //   两端都在 x=0 上（中线竖片）镜像无意义；端点跨 x=0 的片会自重叠——两者都不允许开镜像。
 struct HullPlateDef {
@@ -194,7 +188,6 @@ struct HullOutline {
 
 // 炮塔/倾斜发射器附带的矩形弹药库/旋转结构。
 // 局部坐标：模块锚点为原点、底边为 y=0、模块本体在 −y；矩形在 +y 侧（下沿之外）。
-// 与模块本体同向、随模块安装角旋转；尺寸/偏移/材质/装甲厚度各自独立。
 struct ModuleAttachment {
     bool enabled = false;
     float width_m = 0.f;      // 沿模块底边的横向宽度
@@ -207,13 +200,11 @@ struct ModuleAttachment {
 struct ModuleSpec {
     const char* name = nullptr;   // 显示名（功能标签）。可自由改、允许重复、允许为空（显示处回落 id）。
     const char* id = nullptr;     // ★ 稳定唯一标识 —— 挂载引用键 / 定义文件名主干。
-                                  //   与 name 解耦：改 name 不动 id，引用不会断。
                                   //   空则回退文件名主干（ModuleRegistry::ensureLoaded 回填）。
     ModuleShape shape;
     float cx, cy;             // 底部中心 = 安装锚点（旋转枢轴）。几何中心 = 锚点 + R(rotation)·(0,−hh)
     float rotation_deg = 0.f; // 安装朝向: 取舰首(-y)为 0°、顺时针为正。
                               //   绕锚点(cx,cy)刚体旋转整个形状;
-                              //   0 = 不旋转。★ 除法线外, 角点原地转, 形状不变形。
     float hw, hh;             // 半宽, 半高 (或梯形顶部半宽/半高)
     float bottomHW = 0;       // 梯形底部半宽 (Rect=0)
     const Material* material = &Materials::STEEL;  // 模块专用材料

@@ -27,8 +27,6 @@ LevelSession::Tick LevelSession::tick(float dt, const TelemetrySnapshot& snap,
     Tick t;
 
     // ── 结束判定：关卡条件达成【或】玩家阵亡，先到先算 ──
-    // ★ 玩家阵亡不是一条 endCond（CondType 里没有表达它的类型），故在此补一路。
-    //   玩家死后成为残骸但装甲几何完整保留 → 结算采样照采无误。
     // ★ 玩家阵亡即任务失败：只要这一帧玩家是死的就判败 —— 同帧互毁
     //   （也刚好全灭敌舰）也算败，关卡条件不翻盘。
     const bool levelDone = m_director.update(snap);
@@ -40,8 +38,6 @@ LevelSession::Tick LevelSession::tick(float dt, const TelemetrySnapshot& snap,
     }
 
     // ── 用时累计 ──
-    // 走模拟 dt（已被 Game cap 在 0.1s），与物理推进同源，不用真实帧时间。
-    // 暂停期间 StateMachine 只更新栈顶状态（PausedState 压栈）→ 本函数不被调用 → 不计。
     // 结束帧起停止累计：之后世界仍在演，但结算数据已冻结。
     if (!m_endTriggered)
         m_elapsed_s += dt;

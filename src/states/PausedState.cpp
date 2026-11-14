@@ -1,6 +1,6 @@
 #include "PausedState.h"
 #include "UiTheme.h"
-#include "../world/music.h"
+#include "core/audio/music.h"
 
 PausedState::PausedState() = default;
 

@@ -180,11 +180,10 @@ void runStartup() {
     double dt        = dt_ms * 1e-3;
 
     // 计算填充密度: 纯D, 密度在目标T时对应目标P
-    // P = 2 * nD * kB * T  →  nD = P / (2 * kB * T)
     double T_K_target = T_target * keV_to_J / k_B;
     double T_K_init   = T_init   * keV_to_J / k_B;
     double nD_fill    = P_target / (2.0 * k_B * T_K_target);
-    double P_init     = 2.0 * nD_fill * k_B * T_K_init;  // P在射线上: P_init = P_target * T_init / T_target
+    double P_init     = 2.0 * nD_fill * k_B * T_K_init;
     double E_preheat  = 1.5 * P_init;  // V=1, 只计热化能量 (忽略解离/电离)
 
     std::cout << "\n  ====== 起堆参数 ======\n";
@@ -239,7 +238,6 @@ void runStartup() {
         }
     }
 
-    // 切入稳态
     logState(" ");
     std::cout << "  ---> 切换至稳态模式 (PI接管) ---\n";
     r.reacterCtrlTrigger(2);  // STEADY

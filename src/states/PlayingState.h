@@ -88,7 +88,6 @@ private:
     ExhaustImpingement    m_impingement;
 
     PlayingRenderer m_renderer;
-    // 本帧遥测快照：update 里产出、render 里消费（小地图圆缘角度盘读 angle /
 
     TelemetrySnapshot m_snap;
 

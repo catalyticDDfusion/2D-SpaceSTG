@@ -8,10 +8,10 @@ namespace MainMenuLayout {
 
 constexpr float BRAND_X      = 88.f;    // 品牌左缘
 constexpr float BRAND_Y_FRAC = 0.115f;  // “SPACE STG” 基线中心 y = 窗口高 × 此值
-constexpr float BRAND_SIZE   = 82;      // 品牌字号
+constexpr float BRAND_SIZE   = 82;
 constexpr float SUB_DY       = 66.f;    // 副标题相对品牌中心的下移
 constexpr float RULE_DY      = 94.f;    // 发丝线相对品牌中心的下移
-constexpr float RULE_W       = 386.f;   // 发丝线长度
+constexpr float RULE_W       = 386.f;
 
 constexpr float MENU_X_FRAC  = 0.052f;  // 菜单左缘 = 窗口宽 × 此值（至少 BRAND_X）
 constexpr float MENU_Y_FRAC  = 0.315f;  // 菜单首行中心 y = 窗口高 × 此值
@@ -28,7 +28,7 @@ constexpr float SHIP_CY_FRAC  = 0.50f;   // 转台中心 y
 constexpr float SHIP_SPIN_DPS = 7.0f;    // 自转（度/秒）
 constexpr float RETICLE_R     = 246.f;   // 内圈半径
 constexpr float RETICLE_R2    = 278.f;   // 外圈半径（更淡）
-constexpr float TICK_LEN      = 9.f;     // 圆周刻度长度
+constexpr float TICK_LEN      = 9.f;
 constexpr float GLOW_R        = 330.f;   // 舰船背光半径
 constexpr float SHIP_LABEL_DY = 306.f;   // 舰名相对转台中心的下移
 constexpr float SHIP_META_DY  = 332.f;   // 副标（RANDOM HULL…）再下移

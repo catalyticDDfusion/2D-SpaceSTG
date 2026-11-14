@@ -16,7 +16,6 @@ struct EngineTelemetry {
     float massFlowRate    = 0.f;
     float acceleration    = 0.f;
     float fusionPower     = 0.f;
-    // 分反应功率 (W)：DD 两分支已合并（E_DD1≠E_DD2，故是 P_DD1+P_DD2 而非某一个×2）
     float fusionPowerDD   = 0.f;
     float fusionPowerDT   = 0.f;
     float fusionPowerDHe3 = 0.f;
@@ -76,9 +75,6 @@ public:
     void cmdCombat();
     void cmdShutdown();
     void cmdDepress();
-    // ★ 关卡初始化：反应堆热启 —— 直接落在 FLANK(COMBAT) 稳态
-    //   （T = T_OPT = 20 keV、P = 满油门目标 200 MPa），跳过 STARTUP 冷堆爬升。
-    //   与其它 cmd* 一致：无氘则拒绝。
     void cmdHotFlank();
     EngineMode getMode() const       { return mode; }
     const char* getModeName() const;

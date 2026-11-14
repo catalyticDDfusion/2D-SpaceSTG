@@ -1,6 +1,6 @@
 #include "SolidImpact.h"
 #include "../system/armor/ArmorCollision.h"
-#include "music.h"  // SoundEffectPlayer (命中音)
+#include "core/audio/music.h"  // SoundEffectPlayer (命中音)
 #include "core/Constants.h"   // Const::PI
 #include <cmath>
 #include <array>
@@ -33,18 +33,14 @@ void detonateShell(const WarheadDef& def, sf::Vector2f boom,
 }
 
 // ── 破片生成器：把一批命中变成破片实体（弹丸的 / 破片的，共用同一套）──
-// ★ 破片命中与弹丸命中走完全相同的机制 —— 级联（n 次破片）由调用方反复喂入新命中自然产生。
-//   本函数不做物理判定：每条 HitInfo 的 ArmorFrag::Output 已由碰撞核算好，
-//   这里只按 5-20 片/源、等质量、速度按总动能归一地生成。
 // 终止：eImpact < 20 J 不生成；源质量/能量为 0 不生成；单片 < MIN_MASS_KG 不生成。
 void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
                         std::vector<Bullet>& fragments,
                         std::mt19937& rng, int& bulletId) {
     for (const auto& hi : hits) {
-        if (hi.warhead) continue;   // 战斗部弹不产甲板破片（侵彻没发生）
+        if (hi.warhead) continue;
         if (!hi.projMaterial || !hi.plateMaterial || hi.impactSpeed_mps < 1.f) continue;
 
-        // 能量阈值: <20J 不生成
         float projMass = CylinderMassKg(hi.projMaterial->density,
                                        hi.projRadius_m, hi.projLength_m);
         float eImpact = 0.5f * projMass * hi.impactSpeed_mps * hi.impactSpeed_mps;
@@ -283,13 +279,11 @@ void run(World& w, float dt) {
         const float rem = b.fuseTimer();          // 本 tick 起点剩余秒数
         if (rem > dt) { b.setFuseTimer(rem - dt); continue; }
 
-        // 归零发生在本 tick 内 → 线性插值出确切爆点（误差从一帧位移降到 ~0）
         fuses.push_back({i, b.GetPosition() + b.GetVelocity() * rem});
     }
     for (const auto& fb : fuses) {
         Bullet& b = m_bullets[fb.idx];            // ★ 每次重新取（上一次引爆可能已 realloc）
         b.Kill(fb.pos);
-        // 后续可能 realloc → 先把弹体数据拷出来
         const WarheadDef* def  = b.warhead();
         const sf::Vector2f vel = b.GetVelocity();
         const int   owner = b.getOwnerType();
@@ -316,7 +310,6 @@ void run(World& w, float dt) {
     cs.ProcessFrameFiltered(m_bullets, wreckArmors, enemyBulletFilter, dt, allHits);
 
     // ── 弹丸碰炸引信：命中点沿飞行方向后退炸高 → 引爆 ──
-    // ★ 伤害已由碰撞核跳过（带弹头的弹只报命中点）；弹丸本身在核内已定格。
     for (const auto& hi : allHits) {
         if (!hi.warhead) continue;
         const sf::Vector2f boom = hi.worldPoint - hi.incomingDir * hi.burstHeight_m;
@@ -343,7 +336,7 @@ void run(World& w, float dt) {
             fragCs.ProcessFrameFiltered(m_fragments, playerArmors, fragFilter, dt, fragHits, scanFrom);
             fragCs.ProcessFrameFiltered(m_fragments, wreckArmors,  fragFilter, dt, fragHits, scanFrom);
 
-            scanFrom = scanTo;              // 本轮新增破片从 scanTo 开始
+            scanFrom = scanTo;
             spawnFragmentsFrom(fragHits, m_fragments, w.rng, w.bulletId);
         }
     }

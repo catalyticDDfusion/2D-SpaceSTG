@@ -8,7 +8,7 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
                float lifetime,
                const WarheadDef* warhead, float burstHeight_m, float fuseTime_s)
     : position(pos)
-    , velocity(vel)   // 散布属炮管（Gun::tryFire）；本类不抖 ⇒ 破片天然零散布
+    , velocity(vel)
     , m_color(color)
     , m_material(projMat)
     , m_length(length_m)
@@ -21,7 +21,6 @@ Bullet::Bullet(sf::Vector2f pos, sf::Vector2f vel, int id,
     , m_burstHeight(burstHeight_m)
     , m_fuseTimer(fuseTime_s)
 {
-    // 预填出生点：头几帧曳光退化为短点，不会从原点乱连。
     m_prevPos = position;
 }
 
@@ -49,8 +48,8 @@ void Bullet::setTrailOrigin(sf::Vector2f ref) {
 
 void Bullet::Kill(sf::Vector2f deathWorldPos) {
     m_dying = true;
-    pushPrevPos(position);           // 尾点 = 最后实弹位置
-    position = deathWorldPos;        // 头部 = 命中点
+    pushPrevPos(position);
+    position = deathWorldPos;
 }
 
 void Bullet::updateKinematics(float deltaTime) {

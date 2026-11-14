@@ -7,15 +7,12 @@ class Missile;
 // ============================================================
 // FireBatch — 一个拦截批次（统一拦截弹 / 反舰弹）
 // ============================================================
-// 维护本批次内导弹的存活状态。全部 isDoomed 或 isDead 即判定批次死亡。
-// 批次死亡后 FireControl 可重建新批次（补发）。
-// ============================================================
 
 class FireBatch {
 public:
     int         batchId;      // 唯一 ID，打在所属导弹上
     unsigned long long targetId;  // ★ 目标稳定 ID（防悬空指针 + ABA）
-    int         totalCount;   // 批次总发数
+    int         totalCount;
     bool        horizontal;   // true = 弹架批次（占全局计数）；false = 斜发 1 发
 
     FireBatch(int id, unsigned long long tgtId, int count, bool horiz);

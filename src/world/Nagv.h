@@ -24,7 +24,6 @@ struct Station {
     sf::Vector2f accel{0.f, 0.f};
 
     // 前向锥约束：把期望加速度夹到 coneDir 周围 ±acos(coneCos) 内，禁止反向/明显横船。
-    // coneDir 通常 = 指向玩家（飞掠用）。
     bool         forwardCone = false;
     sf::Vector2f coneDir{1.f, 0.f};
 

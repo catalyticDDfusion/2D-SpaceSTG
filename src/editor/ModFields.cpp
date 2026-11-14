@@ -2,8 +2,8 @@
 #include "../shipyard/MissileRegistry.h"
 #include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
-#include "../contract/Material.h"   // materialNameStr
-#include "../system/fluid/Tank.h"       // TankCapacityKg
+#include "../contract/Material.h"
+#include "../system/fluid/Tank.h"
 #include <algorithm>
 #include <cstring>
 
@@ -112,8 +112,6 @@ std::string colorStr(const sf::Color& c) {
            std::to_string(static_cast<int>(c.b));
 }
 
-// ── 文本字段解析（ValueParse 薄封装；非负钳位 + 错误信息）──
-// 说明：applyModField 内共用同一套，避免每个 case 重复 parse + 报错样板。
 struct FieldParser {
     const std::string& text;
     std::string& err;
@@ -308,7 +306,7 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
         if (!def) return false;
         auto& s = M.magazine.slots[extra];
         s.missileId = def->id;    // 指向注册表驻留 id（进程级稳定）
-        s.ammo      = *def;       // 弹种拷贝
+        s.ammo      = *def;
         return false;
     }
     case ModField::GunSlotMaterial: {

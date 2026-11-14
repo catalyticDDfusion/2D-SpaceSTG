@@ -51,7 +51,6 @@ void BloomRenderer::draw(sf::RenderTarget& target) {
 
         float rawBright = src.brightness * glowBrightness;
 
-        // 光晕 σ: 功率↑ → 范围扩大
         float gSigma = r * coreFraction * (1.f + rawBright * excessScale);
         float clipR  = gSigma * 25.0f;
         if (clipR < r) clipR = r;
@@ -99,9 +98,6 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
 
         // 方向性可分离高斯（水平/垂直趟由 direction uniform 切换），R=6。
         // 归一化保留能量 → 平均亮度不衰减；sigma 在 RT 像素里。
-        // ★ 权重 weights[i] = exp(-i²/2σ²) 由 CPU 预计算后按数组传入（[0]=中心点）。
-        //   避免在片元循环内逐轮调用 exp()（全窗口趟约 1150 万次/帧）；σ 是常量，
-        //   查表后片元侧只剩乘法，数学结果逐位不变。
         static const char* gaussFrag =
             "uniform sampler2D texture;\n"
             "uniform vec2  direction;\n"    // (1/宽,0) 或 (0,1/高)
@@ -145,7 +141,7 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
             const sf::Vector2f a = rib.pts[0];
             sf::Vector2f b = rib.pts[1];
             float dx = b.x - a.x, dy = b.y - a.y;
-            float len = std::sqrt(dx * dx + dy * dy);   // hypot 的防溢出缩放在这里多余
+            float len = std::sqrt(dx * dx + dy * dy);
             if (len < 0.5f) { b = {a.x + 0.5f, a.y}; dx = 0.5f; dy = 0.f; len = 0.5f; }
             float nx = -dy / len * halfW;
             float ny =  dx / len * halfW;
@@ -170,13 +166,10 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     m_batchTex.display();
 
     // ---- Pass 2: 可分离高斯模糊 (水平 → 垂直)，两趟都留在 RT 分辨率 ----
-    //   ★ 垂直趟在低分辨率 RT 上完成，最后只做一次双线性放大合成（无 shader、1 次采样）；
-    //     片元侧不做 exp()。代价：模糊在放大前发生，垂直方向的等效模糊半径相应变大
-    //     （见 batchGaussSigma）。
     float gaussW[7];
     {
         const float twoSigma2 = 2.f * batchGaussSigma * batchGaussSigma;
-        gaussW[0] = 1.f;                       // 中心点权重
+        gaussW[0] = 1.f;
         for (int i = 1; i <= 6; ++i)
             gaussW[i] = std::exp(-static_cast<float>(i * i) / twoSigma2);
     }
@@ -195,14 +188,10 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     hSprite.setPosition({0.f, 0.f});
     sf::RenderStates hStates;
     hStates.shader = &m_batchBlurShader;
-    // ★ 全屏 pass = 覆盖整个 RT → 用 BlendNone 直接覆写。
-    //   默认 BlendAlpha 会把源色再乘一次源 alpha，而 RT 里存的已是预乘数据
-    //   (rgb = 顶点色·α)，于是细线的 rgb 被多乘一遍 α → 模糊后亮度塌成 α²。
     hStates.blendMode = sf::BlendNone;
     m_blurTex.draw(hSprite, hStates);
     m_blurTex.display();
 
-    //   垂直趟: m_blurTex -> m_batchTex (ping-pong; Pass 1 的几何此时已不需要)
     m_batchTex.setView(fullView);
     m_batchTex.clear(sf::Color::Transparent);
 
@@ -223,10 +212,7 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     sprite.setPosition(vc - vs * 0.5f);
     sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
 
-    // ★ 合成直接相加 RT 的 rgb：RT 已是预乘 (rgb = 顶点色·α)，
-    //   若用 sf::BlendAdd (SrcAlpha, One) 会再乘一次 α → 屏幕增量 = 顶点色·α²，
-    //   细/暗源（子弹曳光、碎片）被压得很暗。One/One 相加后增量 = 顶点色·α，
-    //   亮度与线宽、缩放无关（细条不再因模糊掉亮）。
+    // ★ 合成直接相加 RT 的 rgb：RT 已是预乘 (rgb = 顶点色·α)。
     const sf::BlendMode premulAdd(sf::BlendMode::Factor::One,
                                   sf::BlendMode::Factor::One,
                                   sf::BlendMode::Equation::Add,

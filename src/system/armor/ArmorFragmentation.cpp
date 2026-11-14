@@ -52,7 +52,7 @@ Output Compute(const Input& in) {
     const float rhoP = in.projDensity_kgpm3 > 0.f ? in.projDensity_kgpm3 : pmat->density;
     const float eVapT = std::max(1.f, mat->eVapor);
     const float eVapP = std::max(1.f, pmat->eVapor);
-    const float v0    = std::max(1.f, mat->soundSpeed_mps);   // 新口径：v0 = 材料声速
+    const float v0    = std::max(1.f, mat->soundSpeed_mps);
     if (rhoT <= 0.f || rhoP <= 0.f) return out;
 
     const float t_block = in.plateThickness_m;
@@ -79,7 +79,6 @@ Output Compute(const Input& in) {
     float Eh = Cfg::PHI * E_dep;
     const float Ek = (1.f - Cfg::PHI) * E_dep;
 
-    // 热：默认 0；若要保留块温，从 Eh 里先扣
     const float E_heat = Cfg::HEAT_FRAC * E_dep;
     Eh = std::max(0.f, Eh - E_heat);
     out.heat_J = E_heat;
@@ -104,7 +103,6 @@ Output Compute(const Input& in) {
 
             const float E_vap_plug = Cfg::PLUG_VAP_FRAC * m_plug * eVapT;
             if (E_plug >= E_vap_plug && E_vap_plug > 0.f) {
-                // 50% 气化，剩余 50% 成为后向破片
                 const float m_vap  = Cfg::PLUG_VAP_FRAC * m_plug;
                 const float m_frag = m_plug - m_vap;
                 const float E_frag = E_plug - E_vap_plug;
@@ -232,7 +230,7 @@ Output Compute(const Input& in) {
             const float J = m * v;
             const float sigma = (tau > 1e-12f && r_spall > 1e-9f)
                 ? J / (tau * Const::PI * r_spall * r_spall) : 0.f;
-            const float sigmaT = mat->tensile_Pa;   // 真实抗拉强度，不再由硬度折算
+            const float sigmaT = mat->tensile_Pa;
 
             if (h_spall > 0.f && m_spall > 0.f && sigmaT > 0.f && sigma >= sigmaT) {
                 const float E_max = Cfg::SPALL_SHARE * Ek;

@@ -4,12 +4,6 @@
 // ============================================================
 // ModuleLink — 硬件 → 所属模块的物理接口
 // ============================================================
-// 硬件持有一个 ModuleLink，向模块查询两样东西：
-//   1. 世界坐标  (GetModuleWorldCenter) — 开火/喷射/抽取的挂架点
-//   2. 健康状态  (IsModuleDestroyed / IsModuleDamaged)
-// 未绑定 (armor==nullptr) 时硬件保持独立行为 (hostPos 参数 / 自带 alive)，
-// 这样敌人或未配模块的船不受影响。
-// ============================================================
 struct ModuleLink {
     ArmorSystem* armor    = nullptr;
     int          moduleId = -1;

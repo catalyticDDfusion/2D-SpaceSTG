@@ -8,7 +8,7 @@
 InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     InputSnapshot in;
     in.dt        = dt;
-    in.mousePixel = sf::Mouse::getPosition(window);   // 先取像素：失焦时鎄准不至于跳到 (0,0)
+    in.mousePixel = sf::Mouse::getPosition(window);
     // ★ 失焦 → 其余全 false（开火 / 推进 / 导弹都是轮询的，事件层拦不到这里）
     if (!window.hasFocus()) return in;
     in.w         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W);
@@ -75,7 +75,6 @@ void PlayerCmd::buildThrustCmd(ShipCommand& cmd, const InputSnapshot& in) {
         cmd.thrustRequest = 0.f;
     }
 
-    // ★ 传递油门/加力目标给执行层
     cmd.throttleTarget    = m_throttleTarget;
     cmd.afterburnerTarget = m_afterburnerTarget;
     cmd.shiftHeld         = in.lShift;
@@ -91,7 +90,6 @@ void PlayerCmd::buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in) {
         cmd.turnRequest = 0.f;
     }
 
-    // 玩家旋转由 Q/E(turnRequest) 驱动，不读 aimDirection；aimDirection 仅敌舰转向使用。
     // ★ 主炮瞄准(gun.aimPos=鼠标世界点)不在此填: PlayingState 每帧覆盖(见其装配段)。
 }
 

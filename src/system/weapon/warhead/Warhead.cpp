@@ -3,7 +3,7 @@
 #include "../../armor/ArmorSystem.h"        // ArmorSystem (complete type)
 #include "../../armor/NukeDamage.h"         // NukeDamage::ProcessNuke (射线式面积杀伤)
 #include "../../../world/ScreenFlash.h"     // ScreenFlash (核爆白屏)
-#include "../../../world/music.h"           // SoundEffectPlayer (核弹音效)
+#include "core/audio/music.h"           // SoundEffectPlayer (核弹音效)
 #include <cmath>
 #include <random>
 #include <algorithm>
@@ -13,14 +13,11 @@ namespace {
 // 核弹固定参数（未走配置序列化）。
 constexpr float kNukeEtaKinetic    = 0.05f;
 // 杀伤截断 = 能量通量阈值 (J/m²)：爆心处通量 E_thermal/(4πr²) 低于它 → 该目标不收。
-// 等效半径由当量现算（默认 10 kt 时约 17.8 km）。
 constexpr float kNukeMinFluence_Jpm2 = 10.f * 1000.f;
 
 void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
     SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
 
-    // ★ 核爆白屏（全屏致盲）：这里是全项目唯一的核爆入口，所以触发点放这。
-    //   峰值按【引爆瞬间】到玩家（观察点）的距离一次反比，0.5 s 内散尽。
     ScreenFlash::getInstance().trigger(ctx.position);
 
     // --- 收集所有装甲 (平等遍历；通量低于阈值则不收) ---
@@ -42,8 +39,6 @@ void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
     NukeDamage::ProcessNuke(ctx.position, def.yield_J, def.mass_kg,
                             kNukeEtaKinetic, inRange);
 
-    // ★ 导弹不在此单独结算：ArmorTargets::build 已把存活导弹的装甲并入 armorTargets
-    //   （见 SolidImpact.cpp），上面这轮射线扇区已覆盖它们。
 }
 
 void detonateKinetic(const WarheadDef& def, const DetonationContext& ctx) {
@@ -77,8 +72,6 @@ void detonateFragmentation(const WarheadDef& def, const DetonationContext& ctx) 
     const float r = std::cbrt(fragMass / (2.f * Const::PI * def.material->density));
     if (r <= 0.f) return;
 
-    // 随机源：本文件自带单一引擎，无需从 props 穿参进来。
-    // 进程内持续消耗 ⇒ 每次引爆图案都不同；固定种子 ⇒ 跨进程可复现。
     static std::mt19937 rng;
     std::normal_distribution<float> speedDist(def.fragmentSpeed_mps, def.fragmentSpeedSigma_mps);
     std::normal_distribution<float> angleDist(0.f, def.fragmentSpreadSigma_deg);

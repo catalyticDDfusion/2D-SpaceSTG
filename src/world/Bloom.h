@@ -27,7 +27,7 @@ public:
     float zoomPower      = -0.7f;
 
     float batchGaussSigma  = 2.2f;   // 高斯模糊 σ (RT 像素)
-    float batchBlurGain    = 1.5f;   // 模糊结果亮度增益 (对抗能量摊薄变淡)
+    float batchBlurGain    = 1.5f;
 
     void add(const BloomSource& src);
     void draw(sf::RenderTarget& target);

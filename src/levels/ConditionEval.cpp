@@ -16,7 +16,6 @@ bool hasFeedback(const TelemetrySnapshot& snap, const char* actionId, const char
 }
 
 // 点是否落在以 center 为中心、size 为长宽的矩形内（size = 全宽/全高）。
-// ★ 边界取闭区间（<=）：正好压在边上算"进入"，避免玩家在边界上反复横跳。
 bool inRect(sf::Vector2f pos, sf::Vector2f center, sf::Vector2f size) {
     const float halfW = size.x * 0.5f;
     const float halfH = size.y * 0.5f;

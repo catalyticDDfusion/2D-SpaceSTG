@@ -76,7 +76,7 @@ void BriefingPage::requestBack() {
 }
 
 void BriefingPage::onEnter() {
-    refreshTitle();   // 每次进入按当前关卡刷新标题
+    refreshTitle();
 }
 
 void BriefingPage::onExit() {}

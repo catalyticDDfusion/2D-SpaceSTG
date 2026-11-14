@@ -61,8 +61,8 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
 
     m_navGain = 0.95f * ammo.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
 
-    float hl = ammo.bodyLength * 0.5f;  // 半长
-    float hw = ammo.bodyWidth  * 0.5f;  // 半宽
+    float hl = ammo.bodyLength * 0.5f;
+    float hw = ammo.bodyWidth  * 0.5f;
     m_armor.AddLayer(ammo.bodyScheme, ammo.bodyThickness);
     m_armor.AddHullPlate(0, { 0.f, -hl }, {-hw, hl});   // 左刃
     m_armor.AddHullPlate(0, {-hw, hl}, { hw, hl});       // 后底
@@ -88,7 +88,6 @@ void Missile::update(float deltaTime) {
     const bool hasFuel   = getPropellantMass() > 0.f;
 
     // 制导只给"意图方向"（想指向哪），不直接作为推力方向。
-    // 侧推弹：意图方向 = 目标视线（主推力只朝目标）；普通弹：nagv 的 PP+PN 方向。
     sf::Vector2f intentDir(0.f, 0.f);
     if (hasTarget) {
         intentDir = hasSide ? (targetPos - position)
@@ -124,7 +123,7 @@ void Missile::update(float deltaTime) {
             es.length       = 3.f + 8.f * (result.thrustForce_N / getMaxThrust());
             es.halfAngleDeg = 45.f;               // 斜边与轴向 45°
             es.opacity      = 0.8f;
-            es.color        = sf::Color::White;   // 白色（统一颜色）
+            es.color        = sf::Color::White;
             es.active       = true;
             m_exhaust->submit(es);
         }
@@ -231,8 +230,7 @@ void Missile::updateKinematics(float deltaTime) {
 }
 
 void Missile::draw(sf::RenderWindow& window) const {
-    if (ShipRenderer::isWireframe()) m_armor.Draw(window);
-    else ShipRenderer::draw(window, m_armor);
+    ShipRenderer::draw(window, m_armor);
 }
 
 void Missile::destroy() {
@@ -268,7 +266,6 @@ bool Missile::resolveProximityFuse(const std::vector<ArmorSystem*>& allTargets,
     float triggerR = targetSize + m_proxFuseDist;
 
     // 外推“本 tick 末运动学更新将要执行的那一步”的落点 = position + v·dt
-    //（与弹道扫掠窗口同一口径，不用“上一帧实际位移”外推）
     const sf::Vector2f nextPos = position + velocity * dt;
     float nd2 = (nextPos.x - tc.x) * (nextPos.x - tc.x)
               + (nextPos.y - tc.y) * (nextPos.y - tc.y);
@@ -301,7 +298,6 @@ void Missile::detonate(sf::Vector2f hitPoint, sf::Vector2f flightDir,
     if (m_warhead) detonateWarhead(*m_warhead, ctx);
 
     // 弹体碎解粒子：核弹由闪屏取代，其余都放。
-    // ★ 本函数唯一的 kind 判断 —— 待战斗部有粒子出口后移入其视听。
     if (!m_warhead || m_warhead->kind != WarheadDef::Kind::Nuclear)
         destroy();
 }
@@ -310,7 +306,6 @@ bool Missile::isDead() const {
     if (m_destroyed) return true;
     if (getPropellantMass() <= 0.f && selfDestructTimer >= 5.0f) return true;
     // 任意一片甲片破甲超过脆弱阈值(5%, 与储罐同源) → 命中即失效。
-    // 导弹很脆弱：局部击穿即引爆（脆弱阈值 5%）。
     for (const auto& plate : m_armor.GetPlates()) {
         if (plate.DestroyedRatio() > FragileBreachThreshold()) return true;
     }

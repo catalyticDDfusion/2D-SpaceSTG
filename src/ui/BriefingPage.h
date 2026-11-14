@@ -9,8 +9,6 @@
 // BriefingPage — 出击页（选关 → 进关卡之间）
 // ============================================================
 // 全屏压暗 + 居中任务卡：MISSION BRIEFING / 关卡名 / 简报正文 / Back / Continue。
-// 键盘 Esc / Enter 由 BriefingState 转成 requestBack() / requestContinue()，
-// 与鼠标点击走同一条回调路径，不重复逻辑。
 // ============================================================
 class BriefingPage : public Page {
 public:

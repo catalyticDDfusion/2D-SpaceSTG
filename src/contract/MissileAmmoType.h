@@ -19,12 +19,7 @@ enum class FuzeMode : uint8_t {
 // ============================================================
 // Mission — 任务（弹的"使用建议"标签 / 指令层的"需求"）
 // ============================================================
-// ★ 两层含义刻意同名：
-//   • 弹种上——"我能干这个 + 有多适配"（MissileRole：静态建议，不产生决策）
-//   • LaunchCommand 上——"这一发去干什么"（发射时的意图，由船决定）
-//   选弹 = 指令给 Mission → 在声明了该 Mission 的弹里按 priority 取。
-//   未声明该 Mission 的弹【不可选】（硬过滤）——"拦截不用核弹"靠的是核弹文件里
-//   没写 AntiMissile，而不是某处一条 if。这样新增武器种类不需要动 AI / 火控。
+//   未声明该 Mission 的弹【不可选】（硬过滤）。
 enum class Mission : uint8_t {
     AntiShip    = 0,  // 反舰
     AntiMissile = 1,  // 拦截来袭导弹
@@ -32,7 +27,6 @@ enum class Mission : uint8_t {
 
 // ── 弹种的"我能干什么"条目 ──
 // priority ≥ 1，越大越优先。刻度只在同一 Mission 内比较，不同 Mission 互不相干
-// （同一枚弹可以在反舰里排最后、在拦截里排第一）。
 struct MissileRole {
     Mission mission;
     int     priority = 1;
@@ -45,9 +39,6 @@ inline constexpr float kMissileContactStandoff = 10.f;
 // ============================================================
 // LaunchCommand — 发射时的战术指令（船 → 弹）
 // ============================================================
-// ★ 只表达"打什么任务"，不携带弹体表现参数 ——
-//   导引率/引信/近炸距离是弹的自我描述（MissileAmmoType），发射时由弹自己读。
-//   船行使决策的方式是"选哪一枚"，不是"改这一枚"。
 struct LaunchCommand {
     Body*        target    = nullptr;
     Mission      mission   = Mission::AntiShip;  // ★ 这一发的任务（选弹依据 + 弹内行为依据）
@@ -62,7 +53,6 @@ struct LaunchCommand {
 // MissileAmmoType — 导弹弹种定义（唯一弹种结构）
 // ============================================================
 // ★ 弹头按【名字】引用硬编码表（Warheads）：参数不在文件里，仅一个名字。
-//   发射时由弹自己取表项（见 Missile 构造），船不覆盖。
 // ============================================================
 struct MissileAmmoType {
     const char* id          = "hv_ar";  // ★ 全局唯一导弹类型 id（独立文件 data/missiles/*.txt）

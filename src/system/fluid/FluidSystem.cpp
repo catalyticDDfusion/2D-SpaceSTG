@@ -23,7 +23,6 @@ void FluidSystem::bindTankModule(int id, ArmorSystem* armor, int moduleId) {
 float FluidSystem::draw(FluidType type, float amount_kg) {
     if (amount_kg <= 0.f) return 0.f;
 
-    // 收集同类型 + 存活罐（★ 栈上定长缓冲，避免每帧堆分配；罐数级很小）
     std::array<int, 16> candBuf;
     int n = 0;
     for (int i = 0; i < static_cast<int>(m_tanks.size()); ++i) {
@@ -70,9 +69,6 @@ float FluidSystem::getTotal(FluidType type) const {
 }
 
 float FluidSystem::getCapacity(FluidType type) const {
-    // ★ 全舰【设计总容量】= 初始最大值：不因罐被毁而缩水。
-    //   配合 getTotal（只算存活罐）⇒ 分母固定、分子少一份，比例条显示的是"永久损失"，
-    //   不会出现"罐死了分母跟着变小、比例反而回满"。
     float sum = 0.f;
     for (const auto& t : m_tanks)
         if (t.type == type) sum += t.capacity;
@@ -87,7 +83,7 @@ FluidSystem::MassAggregate FluidSystem::getMassAggregate() const {
         agg.centroid.x += t.current * t.localPos.x;
         agg.centroid.y += t.current * t.localPos.y;
     }
-    if (agg.mass <= 0.f) return agg;              // 无存活燃料 → 全零
+    if (agg.mass <= 0.f) return agg;
     agg.centroid.x /= agg.mass;
     agg.centroid.y /= agg.mass;
     for (const auto& t : m_tanks) {

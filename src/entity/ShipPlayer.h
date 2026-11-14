@@ -26,7 +26,6 @@ public:
     // ── 核心接口 ──
     // ★ executeCommand 只设状态（推力/旋转/反应堆/核弹请求）；位姿推进在帧末的
     //   ShipEntity::updateKinematics（每 tick 一次，玩家/敌舰同帧序）。
-    //   fireWeapons 已统一到 ShipEntity（炮管预转/主炮/CIWS/导弹发射共用同一帧序）。
     std::vector<TelemetrySnapshot::Feedback>
         executeCommand(const ShipCommand& cmd, float dt) override;
     TelemetrySnapshot snapshot() const override;
@@ -46,11 +45,8 @@ public:
 
     // ── 姿态：刹车角距（小地图圆缘"预测停止位置"的数据源）──
     /// 以当前角速度全力反转，还会【多转】多少度才停住（恒 ≥ 0，单位 deg）。
-    /// ★ α 一律【实测】：每 kAngAccelSampleSec 记一个 |Δω|/Δt（区间头尾角速度差），
-    ///   1 s 滑窗取最大值。不去算 τ/I（那要碰 protected 的硬件数据），也不用名义上限。
     /// ★ 窗内没有有效样本（稳态自转：Δω≡0，测不到 α）或结果非有限 → 返回哨兵 -1（不可用）；
     ///   只有"角速度≈0"才返回 0。渲染侧把 <0 与 >两周一律当【过大】处理。
-    /// ★ 每帧由 snapshot() 读进 TelemetrySnapshot::brakeDist_deg。
     float brakeDistDeg() const;
 
 private:

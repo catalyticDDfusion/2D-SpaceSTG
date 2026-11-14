@@ -7,7 +7,6 @@
 // LevelDef — 关卡定义（硬编码数据表）
 // ============================================================
 // 一个关卡 = id(查找键) + 名字(显示) + 简报 + 玩家条目 + 敌人条目数组 + 条件双轨。
-// PlayingState::initWorld 按 id 查表生成；选关页 / 简报页读同一张表。
 //
 // ★ 设计约定：
 //   - id 是【标识符】不是数组下标：查找走 findLevel 线性搜索，
@@ -25,7 +24,6 @@
 //   锁存与否由所在轨决定 → Condition 内不需要标志位。
 //   ★ 条件一律【正向】（成立 = 触发）。"禁止类"改写成正向措辞，
 //     例如"不能离开空域" → CondType::OutOfArea 放进 endConds。
-//   ★ 当前无任何代码消费这两条 —— 纯占位数据，等判定器/推进器接上才生效。
 // ============================================================
 
 namespace Levels {
@@ -40,9 +38,6 @@ struct LevelSpawn {
 };
 
 // ── 条件类型 ──
-// ★ 枚举做细：任何"哪个模式 / 哪一艘"都归枚举，不塞进参数 ——
-//   参数只留给真正的几何量（坐标、长宽），扁平参数表才够用。
-//   枚举底层是 int，后续追加取值零代价（不影响已有数据）。
 enum class CondType {
     FireGun,          // 开过火
     LockTarget,       // 锁定过目标
@@ -58,8 +53,6 @@ enum class EndResult : int { Win = 0, Lose = 1 };
 
 // ── 一个条件 = 类型 + 显示文字 + 参数 ──
 // 参数为【扁平字段】：各类型只读自己认识的那几个，其余保持默认值。
-// 用扁平字段而非浮点数组：搬 txt 后键名要能自解释（x / y / w / h），
-// 数组会退化成 "params = 9000 400 300"，改 txt 的人得回头翻代码。
 struct Condition {
     CondType     type   = CondType::FireGun;
     const char*  text   = "";             // 显示文字（硬编码阶段指向字面量，静态存储期）
@@ -74,7 +67,6 @@ struct Condition {
 struct LevelInit {
     // 反应堆热启：开局即 FLANK(COMBAT) 档 + 预加压到该档满油门稳态
     //   （T = T_OPT = 20 keV、P = √1×200 MPa = 200 MPa），跳过 STARTUP 冷堆爬升。
-    //   用于"开局即高压"的高难关卡 —— 首帧就有满功率推力与尾焰。
     bool reactorHotStart = false;
 };
 
@@ -98,7 +90,6 @@ struct LevelDef {
     std::vector<Condition>  endConds;  // track 2：结束判定，空 = 无独立结束判定
     LevelInit    init;                 // ★ 初始化选项（末尾追加，可省略）
     // ★ 舰队编组（末尾追加）。每支舰队的 id + 职能；成员由 enemies[i].fleetId 指定。
-    //   开发者手工编组，开局后成员固定；职能运行期可变（规则留接口）。
     std::vector<LevelFleet> fleets;
 };
 

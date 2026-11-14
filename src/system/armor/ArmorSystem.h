@@ -1,9 +1,6 @@
 #ifndef ARMOR_SYSTEM_H
 #define ARMOR_SYSTEM_H
 
-// ★ 此处不用 `#pragma once`：本头被 30+ 文件包含，而 MinGW 下 `#pragma once` 对
-//   “刚被外部工具改写过”的头文件会偶发失效（同一 TU 内体被处理两次 → 重定义报错）。
-//   经典 include guard 无此问题。
 #include "../../contract/ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullPlateDef
 #include <SFML/Graphics.hpp>
 #include <cmath>
@@ -32,8 +29,6 @@ public:
     const HullOutline& GetOuterOutline() const { return m_outerOutline; }
 
     void AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b);
-    // 存储甲片 → 运行期甲片：按 m_segmentLen 等长切分；mirror 片额外生成 x=0 镜像。
-    // clipPolys 非空时，线段落在这些凸多边形内的部分被剔除（不显示/不碰撞/不计质量）。
     void BuildPlates(int layerId, const std::vector<HullPlateDef>& plates,
                      const std::vector<std::vector<sf::Vector2f>>* clipPolys = nullptr);
 
@@ -64,8 +59,6 @@ public:
     sf::Vector2f GetVelocity() const  { return m_vel; }
     sf::Vector2f WorldToLocal(sf::Vector2f world) const;
     sf::Vector2f LocalToWorld(sf::Vector2f local) const;
-    // 惰性缓存的世界包围盒：遍历全部甲片算一次，位姿/几何不变则直接返回缓存
-    // （失效点见 m_aabbDirty；本函数被碰撞粗筛按【弹数 × 甲目标数】调用）。
     sf::FloatRect GetAABB() const;
 
     // ---- 质心 ----
@@ -130,10 +123,6 @@ public:
     int ComputeOptimalRayCount(sf::Vector2f worldOrigin, float fanWidth) const;
 
     // ---- 射线扇区 (核弹：瞄准质心、覆盖整船) ----
-    // 与 ComputeOptimalRayCount 的差别：那个只回答"这个锥角要几条射线"，
-    // 扇区位置由调用方自己摆；这里连【朝向 + 角宽 + 角步 + 射线长】一起给全，
-    // （密度规则两者同源 = 甲片标准长/8；R 取法不同：这里遍历甲片取真值，那边用 dist+半船长估）
-    // 因为核爆是各向同性、没有天然朝向，唯一正确的中心线就是"指向质心"。
     struct RayFan {
         float baseAngle = 0.f;   // 扇区中心线 (指向质心)
         float span      = 0.f;   // 扇区总角宽 (rad) = 2R/d，上限 2π(内爆)
@@ -146,13 +135,10 @@ public:
     std::vector<ArmorPlate>&       GetPlates()       { return m_plates; }
     const std::vector<ArmorPlate>& GetPlates() const { return m_plates; }
 
-    // 本地 → 世界变换。★ 渲染侧一次取用、交给 GPU 做 model-view 矩阵
-    //   （逐顶点 LocalToWorld = 每顶点重建 Transform + sin/cos）。
     sf::Transform getTransform() const;
 
     void Reset();          // 损伤重置：只清甲块蚀损/摧毁 + 模块健康，保留几何
     void ClearGeometry();  // 清空全部几何（层/甲片/模块），重建前调用
-    void Draw(sf::RenderWindow& window) const;
 
     std::function<void(int moduleId)> onModuleDisabled;
 
@@ -163,7 +149,6 @@ public:
 
 private:
     sf::Transform getInverseTransform() const;
-    sf::Color GetPlateColor(const ArmorPlate& plate) const;
     void OnPlateDestroyed(int plateId);
     sf::Vector2f NukeNormal(const ArmorPlate& p, sf::Vector2f rayDir) const;
     bool NukeOverThreshold(int plateIdx, float extraImpulse,
@@ -189,19 +174,10 @@ private:
     sf::Vector2f m_comLocal{0.f, 0.f};   // 质心相对装甲枢轴（= 船体原点）的偏移，装甲本地系
 
     // ── AABB 惰性缓存 ──
-    // ★ GetAABB 要遍历全部甲片（O(甲片数)），而碰撞粗筛每帧按【弹数 × 甲目标数】调它
-    //   （SolidImpact 一帧 7 趟）—— 位姿/几何不变时重算纯属浪费。
-    //   失效点：SetPosition / SetRotation / AddHullPlate / AddModulePlate /
-    //            SetModulePlatePoints / ClearGeometry。
-    //   （Reset 只清损伤、不动几何 ⇒ 不需置脏；localA/localB 仅在构造时写入。）
     mutable sf::FloatRect m_aabbCache;
     mutable bool          m_aabbDirty = true;
 
     // ── 位姿变换惰性缓存（正向 + 逆向）──
-    //   getTransform 每次都新建 sf::Transform 并做一次 sin/cos，getInverse 还要通用 3×3 求逆；
-    //   而 WorldToLocal/LocalToWorld 在射线/碰撞热路径上每条射线要调 2~4 次，
-    //   位姿在一次爆炸/一帧内不变 ⇒ 只在位姿变化时重建一次。
-    //   失效点：SetPosition / SetRotation。
     mutable sf::Transform m_xf;
     mutable sf::Transform m_xfInv;
     mutable bool          m_xfDirty = true;

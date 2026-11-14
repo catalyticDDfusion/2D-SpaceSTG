@@ -128,14 +128,12 @@ void PausePage::drawPanel(sf::RenderWindow& window) {
 }
 
 void PausePage::render(sf::RenderWindow& window) {
-    // 遮罩：入场淡到 kDimAlpha，退场淡回 0
     const float in = ui::easeOutCubic(m_introT);
     const float out = ui::easeOutCubic(m_outroT);
     const float dim = (m_outro ? (1.f - out) : in) * static_cast<float>(kDimAlpha);
     m_overlay.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(dim)));
     window.draw(m_overlay);
 
-    // 内容整体下沉 kSlidePx：入场从下方滑到位，退场反向离开
     const float slip = m_outro ? out * kSlidePx : (1.f - in) * kSlidePx;
     sf::View shifted = window.getView();
     shifted.move({0.f, slip});

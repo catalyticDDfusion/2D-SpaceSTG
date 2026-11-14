@@ -18,11 +18,6 @@
 // ============================================================
 // ShipHardware — 舰船运行时硬件（装配器输出）
 // ============================================================
-// ShipConfig → ShipHardware::Build() 生成全部子系统模块，
-// 每个武器/储罐绑定到自身装甲模块（可摧毁，isAlive 自动生效）。
-// 导弹系统：发射管与弹药架分离 —— 通用管（launchers）+ 任务弹架
-// （magazines）+ 共享双优先级队列。任何存活管自取队列发射，
-// 多管互为备份（任务不因单管被毁而瘫痪）。
 // 实体（ShipPlayer/ShipEnemy）持有它作为模块集合。
 // ============================================================
 
@@ -55,7 +50,6 @@ struct ShipHardware {
     }
 
     // ── 弹药架（role==Magazine：弹种 + 战斗部）──
-    // 弹架只回答"我装了什么弹"，不声明任务：任务归属是弹种的使用建议（MissileAmmoType::roles）。
     struct MagazineSlot {
         MissileMagazine mag;
         bool canBeamRiding = false;   // 弹架物理能力：能否驾束制导（与"弹能干什么"正交）
@@ -72,7 +66,6 @@ struct ShipHardware {
     std::vector<TankSlot> tankSlots;
 
     // ── 姿控喷口 RCS（role==Rcs）──
-    //   装配期把每个 Rcs 模块按 nozzleCount 展开成喷口项；实体转交 RcsSystem 调度点火。
     //   ★ hasRcs：装了 ⇒ 姿控由 RCS 担当；没装 ⇒ 退回动量轮（见 ShipEntity::attitudeTorqueMax）。
     std::vector<RcsSystem::Nozzle> rcsNozzles;
     bool hasRcs = false;
@@ -137,15 +130,10 @@ struct ShipHardware {
 
     // ── 选弹：任务 → 弹槽（自动 / 手动 / 关闭 统一入口）──
     // 候选 = 所有【声明了该 Mission】的弹，按 priority 降序，同分按 弹架序×槽序。
-    //   • Auto（默认）：从选中弹种起轮转，弹尽自动顺延 → 不会因选中的弹打完而死锁。
-    //   • Manual：只用【点名的那枚】；未点名或已打空 → -1（不顺延）。
-    //   • Off：该武器组完全不出弹 → -1。
     // 未声明该 Mission 的弹一律不入选（硬过滤）；全不可用 → -1。
     int pickSlot(Mission mission, int need, MissileMagazine** outMag);
 
     // 该任务"点名/推导"会打出去的那枚（HUD 大条真源）；无候选 → nullptr。
-    // ★ 与模式无关：有点名 → 就显示点名那枚（哪怕已打空，手动模式下它仍是唯一对象）；
-    //   无点名 → 显示优先级最高的候选（不看余量，避免大条在打空的瞬间跳走）。
     const MissileAmmoType* selectedAmmo(Mission mission) const;
 
     // 手动选型点名：把选中弹种切到 id（必须是该任务候选且有弹可发，否则忽略）。
@@ -166,8 +154,6 @@ struct ShipHardware {
     //   主炮: 根 = 炮台挂架点 (mountPoint)，方向 = 船头角 + 炮台安装朝向 + 瞄准偏角
     //         (localBearing 由 trackTurret 步进; 未追瞄时 = 安装朝向)
     //   CIWS: 根 = CIWS 模块中心 (内部 Gun 未绑模块)，其余同上
-    // ★ 单一映射真源: ShipEntity::draw(游戏内) 与 MainMenuPage(预览) 都走这里，
-    //   任何字段语义变更只需改这一处，预览与游戏所见不会失配。
     // hullFallback: 未绑定模块时的回退挂架点 (游戏内传 hullOrigin(), 预览传 armor 位置)。
     // shipWorldAngle_deg: 船头世界角(度, 正值=屏幕顺时针)，与 armor 旋转同约定
     //   (= armor 旋转角 − 90, 见 ShipEntity::syncVisuals)。
@@ -195,7 +181,6 @@ private:
     void selectAmmo(Mission mission, const char* id);
 
     // 手动选中的弹种 id（nullptr = 未点名）。指向注册表驻留字符串，进程级存活。
-    // ★ 两个任务各一份：不能共用 —— 否则反舰的点名会串到拦截候选列表上。
     const char* m_asmSelectedId         = nullptr;   // 反舰
     const char* m_interceptorSelectedId = nullptr;   // 拦截
 };

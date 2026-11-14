@@ -32,7 +32,6 @@ public:
 // ============================================================
 // DetonationContext — 引爆/命中时战斗部可用的全部输入
 // ============================================================
-// ★ 单一入参是刻意的：拆成"点效应/弹丸类"两个结构的话，调用方就得先判断自己哪一类
 struct DetonationContext {
     sf::Vector2f position;      // 爆心 / 命中点
     sf::Vector2f velocity;      // 弹体速度 → 弹丸初速
@@ -50,9 +49,5 @@ struct DetonationContext {
 // ============================================================
 // detonateWarhead — 弹头效果的唯一入口
 // ============================================================
-// 碰炸 / 近炸 / 手动空爆 三种触发都只调这一句。"做什么"由 def.kind 决定：
-//   Nuclear → 音效 + 核爆白屏 + 面积杀伤
-//   Kinetic → 把弹体蜕皮成等宽钢柱，交给 ctx.projectiles
-// ★ 弹头没有实例/虚函数/子类：表项（WarheadDef）就是全部数据。
 // ★ 不变量：本函数不得读引信字段（burstHeight_m）—— 炸高由发射方装订进载具。
 void detonateWarhead(const WarheadDef& def, const DetonationContext& ctx);

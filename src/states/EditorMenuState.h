@@ -6,11 +6,6 @@
 // ============================================================
 // EditorMenuState — 编辑器选择状态（主页 → 编辑器 → 舰船 / 模块）
 // ============================================================
-// 包装 EditorMenuPage，通过回调驱动 StateMachine：
-//   - Ship Editor   → onShip（由 Game 接去 push 舰船编辑器）
-//   - Module Editor → onModule（由 Game 接去 push 模块编辑器）
-//   - Return / Esc  → onBack（pop 回主页）
-// ============================================================
 
 class EditorMenuState : public IGameState {
 public:

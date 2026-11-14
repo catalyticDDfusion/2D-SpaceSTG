@@ -24,7 +24,6 @@ float TimeSeries::contentHeight() const { return BOX_H + legendHeight(); }
 
 float TimeSeries::legendHeight() const {
     if (m_series.empty()) return 0.f;
-    // 横排：不管几条都只占一行
     const float rows = m_legendHorizontal ? 1.f : static_cast<float>(m_series.size());
     return LEGEND_GAP + rows * LEGEND_ROW_H;
 }
@@ -37,11 +36,11 @@ void TimeSeries::bind(const TelemetrySnapshot& snap) {
     m_tick = 0;
 
     for (Series& s : m_series) {
-        s.samples[s.head] = s.last;              // 采样点直接用刚取的值，不重复调 getter
+        s.samples[s.head] = s.last;
         s.head = (s.head + 1) % s.samples.size();
         if (s.count < s.samples.size()) ++s.count;
     }
-    updateRange();   // 量程只在采样点重算：省算力，也避免每帧微调造成刻度抖动
+    updateRange();
 }
 
 float TimeSeries::yToPixel(float v, const sf::FloatRect& inner) const {
@@ -91,7 +90,7 @@ void TimeSeries::drawScaleLabels(sf::RenderWindow& window, const sf::FloatRect& 
 void TimeSeries::drawLegend(sf::RenderWindow& window) {
     if (m_series.empty()) return;
 
-    TextRender         label;    // 局部对象：一帧只画一次，构造成本可忽略
+    TextRender         label;
     sf::RectangleShape swatch;
     const float top = m_y + BOX_H + LEGEND_GAP;
     float       penX = m_x;      // 【横排】时的游标；竖排不用
@@ -115,7 +114,6 @@ void TimeSeries::drawLegend(sf::RenderWindow& window) {
         label.setLeftCentered({x0 + LEGEND_SWATCH + LEGEND_SWATCH_GAP, cy});
         label.draw(window);
 
-        // 值接在名称右侧：用实测字形宽度定位，不给每行猜一个固定列宽
         const float nameW = label.getLocalBounds().size.x;
         const float valX  = x0 + LEGEND_SWATCH + LEGEND_SWATCH_GAP + nameW + LEGEND_VALUE_DX;
         label.setColor(s.color);

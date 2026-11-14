@@ -14,7 +14,7 @@ void SimpleExhaustRenderer::clear() {
 }
 
 // ============================================================
-// init — 懒初始化 RT + blur shader（参考 BloomRenderer）
+// init — 懒初始化 RT + blur shader
 // ============================================================
 
 void SimpleExhaustRenderer::init(const sf::RenderTarget& target) {
@@ -65,8 +65,6 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
         sf::Vector2f perp(-dir.y, dir.x);
 
         float halfRad = s.halfAngleDeg * Const::PI / 180.f;
-        // 近端半宽 (梯形短边/2)：默认 1.5 保持导弹尾焰逐字不变；
-        // 敌舰由喷管宽度给定 (见 ShipEnemy::submitExhaust)
         float nearHalf = (s.nearHalf > 0.01f) ? s.nearHalf : 1.5f;
         float farHalf  = nearHalf + s.length * std::tan(halfRad);
 
@@ -100,8 +98,6 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
     m_blurShader.setUniform("texSize",
         sf::Vector2f(1.f / bSize.x, 1.f / bSize.y));
     // ★ shader 声明的 uniform 是 invSigma2（CPU 预计算 1/σ²）。
-    //   原代码设置 "sigma" 不存在于 shader：每帧触发 SFML 错误日志，
-    //   且 invSigma2 保持 0 → 权重全 1 → 模糊退化为方盒。
     m_blurShader.setUniform("invSigma2", 1.f / (blurSigma * blurSigma));
 
     sf::Sprite sprite(m_rt.getTexture());
@@ -109,10 +105,6 @@ void SimpleExhaustRenderer::drawBatch(sf::RenderTarget& target) {
     sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
 
     // ★ 合成必须【直接相加 RT 的 rgb】，不能再乘一次 sprite 的 alpha。
-    //   Pass 1 用的是 sf::BlendAdd = (SrcAlpha, One)，已把 RT 写成预乘形式
-    //   (rgb = 顶点色·α, a = α)；若此处再用 BlendAdd，最终亮度 = 顶点色·α²
-    //   —— alpha=64 只剩 ~16/255 ≈ 6%，尾焰会近乎不可见（这也正是"看不见敌人尾焰"的原因）。
-    //   改用 One/One 相加后，屏幕增量 = 顶点色·α，与「四顶点 alpha」语义一致。
     const sf::BlendMode premulAdd(sf::BlendMode::Factor::One,
                                   sf::BlendMode::Factor::One,
                                   sf::BlendMode::Equation::Add,

@@ -58,17 +58,12 @@ public:
     void resume();
     void stop();
     void setVolume(float volume);
-    void setLoop(bool loop);      // 接口名保持不变，内部调用 setLooping
+    void setLoop(bool loop);
     bool isPlaying() const;
     bool isPaused() const;
     bool isStopped() const;
     std::string getCurrentMusicName() const;
 
-    // ★ 音乐总开关（供设置页 / 持久化设置使用）：
-    //   关闭 = 立刻停止（用 stop() 释放流，比 pause() 省资源）并记住"请求过哪个文件"；
-    //   重新打开 = 从头播放该文件。
-    //   放在 MusicPlayer 内部门控，是为了避免"暂停浮层 resume() / 关卡 pause()"
-    //   这些调用点在开关关闭时把音乐又放出来。
     void setEnabled(bool on);
     bool isEnabled() const { return m_enabled; }
 

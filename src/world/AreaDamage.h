@@ -8,19 +8,10 @@ class ParticleSystem;
 // ============================================================
 // AreaDamage — 尾焰喷射 (表现侧入口)
 // ============================================================
-// ★ 本文件只包含 ProcessExhaust。
-//   核爆 / 射线那部分（Ray、ApplyRay、ProcessNuke）在
-//   system/armor/NukeDamage.* —— 那半边是纯 sim，不认识粒子。
-//   分工：射线打在哪片甲、吸收多少能量由 NukeDamage::ApplyRay 算（sim），
-//         打中之后发不发烧蚀粒子、发多少由这里决定（表现）。
 // ============================================================
 namespace AreaDamage {
 
-/// 尾焰喷射 — V2 规格（常量与推导见 AreaDamage.cpp 顶部）
-///   单射线 = E_total × w(theta) × dtheta/(2*theta_H) × D/(r*theta_H + D)
-///     w(theta) = (pi/2)cos(pi*theta/(2*theta_H))，theta 相对【尾焰轴】，锥内均值 1
-///     D = 1 m（甲片"每米宽度"虚拟深度）；命中条数∝1/r × 沿程∝1/r ⇒ 二次反比
-///   采样：窗口 = [船心 ± 1.5×船半张角] ∩ [轴 ± theta_H]，粗筛 2.5×船半张角
+/// 尾焰喷射 — V2 规格
 /// @param origin           喷口世界坐标
 /// @param thrustDir        尾焰轴 (单位向量, 背离船体)
 /// @param halfRadH          氢层锥半角 theta_H (rad) —— 唯一的锥角口径

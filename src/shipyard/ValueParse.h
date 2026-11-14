@@ -7,8 +7,6 @@
 // ============================================================
 // ValueParse — 共享值解析/格式化工具
 // ============================================================
-// ShipConfigIO（txt 读取）的 float/int/bool/string/color 解析统一走这里，
-// 杜绝"语义相同、精度不同"的分叉（A1 的 %.6g 截断即由此生）。
 // 所有 parse 函数内部先 trim，返回 false 表示非法输入。
 // ============================================================
 
@@ -76,7 +74,6 @@ inline bool parseColor(const std::string& s, sf::Color& out) {
 }
 
 // 编辑器显示 + 文件写盘共用（聚焦/失焦与往返都不漂移）：4 位有效数字、%g 记法。
-// ★ 别改回 %.3f —— 那会把 |v| < 5e-4 抹成 0（如子弹散布比例 4e-4）。
 inline std::string formatFloat(float v) {
     char buf[48];
     std::snprintf(buf, sizeof buf, "%.4g", static_cast<double>(v));

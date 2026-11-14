@@ -25,18 +25,6 @@ class ParticleSystem;
 // 承载体(ShipPlayer/ShipEnemy)的全部共性：子系统状态、构造装配、
 // 运动学推进(质心/惯量实时重算 + 运动积分 + 装甲同步)、渲染(draw)、
 // 喷口几何与共享查询。
-//
-// I/O 接口统一、控制核各留子类：
-//   executeCommand / prepareStep / snapshot 声明为【纯虚】
-//   统一输入(ShipCommand)与输出(Feedback 列表 / TelemetrySnapshot)签名，
-//   但两舰的算法差异(玩家:推进/反应堆; 敌:化学推力/bang-bang/快照内容)过大，
-//   各自在子类实现，不强行模板化。
-//   fireWeapons 两舰【完全一致】→ 基类共享实现(见其声明注释)。
-//   draw / updateKinematics（运动学推进）/ prepareStep 共性 / 喷口锚点 逐字共享 → 落到本基类实现。
-//
-// 构造差异唯一驱动源: ownerType (玩家 0 / 敌 1)。ShipHardware::Build 据此决定碰撞韧性；
-// FireControl 亦按 ownerType 建阵营。（装甲 block 宽 / 分段长全船统一，不按阵营分档）
-// 本基类不硬编码阵营判断。
 // ============================================================
 class ShipEntity : public Body {
 public:

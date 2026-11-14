@@ -14,7 +14,7 @@
 //   PlayingState::updateKinematics 统一执行。⇒ 本阶段任何时刻读到的
 //   getPosition()/armor/速度 都等于本帧画面上的那一份，不存在“半帧错位”。
 // ★ 段内顺序仍是契约，不可重排：弹道-甲片物理（含导弹近炸/碰炸）→ 船-船冲量
-//   → 导弹制导/推力/计时 → 核弹手动引爆 → 尾焰。逐条理由见 .cpp。
+//   → 导弹制导/推力/计时 → 核弹手动引爆 → 尾焰。
 //
 // ★ world 与三个系统都由调用方按帧借入，本类不持有世界。
 //   唯一的自有成员是尾焰遮挡表 —— 它由本段生产、由玩家尾焰渲染器消费，
@@ -26,9 +26,6 @@ class PhysicsStep {
 public:
     // 调用方须保证：玩家已存在，且本帧的 executeCommand/prepareStep/fireWeapons 已跑完
     //（即双方的意图与力都已落到刚体上，只差帧末的运动学推进）。
-    // ★ playerInvincible=true → 玩家【装甲】不进任何伤害目标列表（弹丸/破片/导弹/核爆
-    //   全靠这份列表），且船-船撞击对玩家只施冲量、不塌板。敌舰与该帧敌方弹丸的判定
-    //   完全不受影响。纯运行时开关（PlayingState 的 F1），不进舰船定义。
     void step(BattleWorld& world,
               ParticleSystem& particles,
               SimpleExhaustRenderer& exhaust,

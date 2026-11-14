@@ -5,12 +5,6 @@
 // ============================================================
 // WidgetLayout — Widget 组件库的【出厂默认】样式
 // ============================================================
-// 这些是组件的默认值，不是业务配色：调用方随时可用
-//   Button::setColors / slider::setBarColor / TextInput::setFillColor ...
-// 覆盖它们（编辑器页、HUD 弹药面板都覆盖了一部分）。
-// 单独成文件是为了把「组件默认值」与「业务配色」分开：
-// 改组件观感只动这里，改某个界面的观感动各自的 layout。
-// ============================================================
 namespace WidgetLayout {
 
 inline const sf::Color TEXT_COLOR_DEFAULT = Palette::WHITE;
@@ -31,13 +25,5 @@ inline const sf::Color INPUT_FILL   = Palette::INPUT_FILL;
 inline const sf::Color INPUT_TEXT   = Palette::WHITE;
 constexpr float    INPUT_BORDER_THICKNESS = 1.f;
 constexpr unsigned INPUT_TEXT_SIZE = 18;
-
-constexpr float        VSLIDER_FLASH_SECONDS = 0.2f;
-inline const sf::Color VSLIDER_FLASH_COLOR   = Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH);
-inline const sf::Color VSLIDER_TEXT          = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL);
-inline const sf::Color VSLIDER_BAR           = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL);
-inline const sf::Color VSLIDER_BACKING       = Palette::alpha(Palette::INSTRUMENT, Palette::A_SURFACE);
-inline const sf::Color VSLIDER_PENDING       = Palette::INSTRUMENT;
-inline const sf::Color VSLIDER_LIMIT         = Palette::alpha(Palette::INSTRUMENT, Palette::A_TRACE);
 
 } // namespace WidgetLayout

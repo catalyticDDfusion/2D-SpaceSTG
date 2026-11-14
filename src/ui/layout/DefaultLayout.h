@@ -8,7 +8,6 @@
 // DefaultLayout — 布局常量
 // ============================================================
 // 集中管理 HUD 中所有元素的屏幕坐标。
-// 改布局只需编辑此文件，不碰逻辑代码。
 // ============================================================
 
 namespace HUDLayout {
@@ -21,23 +20,23 @@ constexpr float LEFT_READOUT_DY = 120.f; // 行高（滑条+标签整体堆叠�
 constexpr float LOGBAR_H = 20.f;        // 对数条高度（流率/功率/压强）
 // 栏位项：横排在顶部（无底色，命中区只决定点击范围/文字左对齐）
 constexpr float RKP_TAB_X = 56.f;         // 首个栏位项左缘
-constexpr float RKP_TAB_W = 240.f;        // 栏位项命中区宽
-constexpr float RKP_TAB_H = 52.f;         // 栏位项命中区高
-constexpr float RKP_TAB_GAP_X = 36.f;     // 栏位项横向间距
+constexpr float RKP_TAB_W = 240.f;
+constexpr float RKP_TAB_H = 52.f;
+constexpr float RKP_TAB_GAP_X = 36.f;
 constexpr float RKP_TAB_GAP_Y = 24.f;     // 栏位行 → 内容 的纵向间距
 // 内容【首行】额外下移（两个栏位【各自独立】；0 = 紧接栏位行下方）
 constexpr float RKP_FIRST_DY_REACTOR = 0.f;   // 反应堆
 constexpr float RKP_FIRST_DY_KINEM   = 24.f;   // 运动学
 constexpr float RKP_TAB_PAD_X = 16.f;     // 栏位项文字距命中区左缘（左对齐）
-constexpr unsigned RKP_TAB_FONT = 30;     // 栏位项字号
+constexpr unsigned RKP_TAB_FONT = 30;
 constexpr float RKP_TOP_Y = 78.f;         // 栏位行顶 y（= 内容基区顶；上方留出标题栏）
 // 内容列左缘 = 栏位项【文字】左缘（含内缩）⇒ 下方图表/滑条起点与"REACTOR"文字左侧对齐
 constexpr float RKP_CONTENT_X = RKP_TAB_X + RKP_TAB_PAD_X;
 constexpr float RKP_MODE_DX = 548.f;   // 模式列相对内容左缘：460 图宽 + 88 间隙（右侧刻度也不碰）
-constexpr float RKP_CHART_GAP = 18.f;   // 图与图之间的间隙
+constexpr float RKP_CHART_GAP = 18.f;
 // 图后接【滑条行】的间隙（滑条标签浮在条上方）
 constexpr float RKP_CHART_ROW_GAP = 60.f;
-constexpr float RKP_NUM_ROW_H = 38.f;   // 纯数字行高
+constexpr float RKP_NUM_ROW_H = 38.f;
 constexpr float RKP_NUM_LABEL_W = 120.f;// 数字行标签列宽（值自标签右缘起）
 constexpr float RKP_WIN_W = 860.f;      // 窗口内容基区宽（图表 + 右侧刻度数字 + 余量）
 // 栏位项三态文字色：常态暗、悬浮亮、展开高亮
@@ -45,14 +44,11 @@ inline const sf::Color RKP_TAB_IDLE_TEXT  = Palette::alpha(Palette::WHITE, Palet
 inline const sf::Color RKP_TAB_HOVER_TEXT = Palette::alpha(Palette::WHITE, Palette::A_EMPH);
 inline const sf::Color RKP_TAB_ACTIVE_TEXT = Palette::WHITE;
 
-constexpr float SLIDER_BAR_W = 240.f;  // 血条宽
-constexpr float SLIDER_BAR_H = 16.f;   // 血条高
+constexpr float SLIDER_BAR_W = 240.f;
+constexpr float SLIDER_BAR_H = 16.f;
 
 // ── 竖版滑条组（功率 Z/X、加力 LShift/LCtrl）──
 // ★ 位置由 BottomCenterLayout 算（屏幕下方居中组），本处只放尺寸。
-constexpr float VSLIDER_BAR_W   = 26.f;   // 竖条宽
-constexpr float VSLIDER_BAR_H   = 300.f;  // 竖条高
-constexpr float VSLIDER_COL_GAP = 88.f;   // 相邻竖条的列间距（须容下左侧文字列）
 constexpr float VSLIDER_BOTTOM_MARGIN = 40.f; // 竖条下缘距窗口下缘（也是整组底边）
 
 inline const sf::Color SLIDER_BACKING = Palette::alpha(Palette::WHITE, Palette::A_SURFACE); // 衬底
@@ -116,7 +112,7 @@ constexpr float PICK_R        =  26.f;
 constexpr int   SCALE_MIN_CELLS = 3;      // 每轴总格数下限（3 = 中心 + 外框 + 一条内线）
 constexpr int   SCALE_MAX_CELLS = 5;      // 每轴总格数上限
 constexpr float RING_THICK       = 1.5f;   // 网格线宽（不跟旋钮，理由同方框边）
-constexpr unsigned SCALE_TEXT_SIZE = 15;   // 比例尺文字字号
+constexpr unsigned SCALE_TEXT_SIZE = 15;
 
 // 量程 = 主视图可见半对角线 × 本系数。★ 这是【距离尺度】不是【尺寸】，两个旋钮都不影响它。
 // 改这一个数就能整体调远近（5 = 视野半径的 5 倍，即面积的 25 倍）。
@@ -149,57 +145,43 @@ inline const sf::Color MISSILE_ALLY  = Palette::alpha(Palette::ALLY_MISSILE, Pal
 } // namespace MinimapLayout
 
 // ============================================================
-// BottomCenterLayout — 屏幕【下方居中】的读数 + 竖滑条组
+// BottomCenterLayout — 屏幕下方居中锚点
 // ============================================================
-// ★★ 小地图已独立到右上角，不再作为本组锚点。
-//    本组唯一锚点 = 底部中心（MAP_CX_FRAC）；两个竖滑条由它向左反推；读数在其右侧。
-// ★ 窗口宽是运行时量，故这里是函数而非常量。
 namespace BottomCenterLayout {
 
 constexpr float MAP_CX_FRAC = 0.5f;                            // 底部组横向锚点（占窗口宽比例）
 constexpr float BOTTOM      = HUDLayout::VSLIDER_BOTTOM_MARGIN;// 整组底边距窗口下缘
-constexpr float SLIDER_GAP  = HUDLayout::VSLIDER_COL_GAP;      // 两竖条间距
-constexpr float MAP_GAP     = 28.f;                            // 读数区 ↔ 竖条组横向间隔
-constexpr float SLIDERS_W   = 2.f * HUDLayout::VSLIDER_BAR_W + SLIDER_GAP;  // 竖条组总宽
 
 inline float mapCX(float winW) { return winW * MAP_CX_FRAC; }
 inline float mapCY(float winH) { return winH - BOTTOM - MinimapLayout::R; }
-
-inline float slidersLeft(float winW) {
-    return mapCX(winW) - MinimapLayout::R - MAP_GAP - SLIDERS_W;
-}
-inline float pwrX(float winW) { return slidersLeft(winW); }
-inline float abX(float winW)  { return slidersLeft(winW) + HUDLayout::VSLIDER_BAR_W + SLIDER_GAP; }
 
 } // namespace BottomCenterLayout
 
 // ============================================================
 // DualBarGaugeLayout — 底部：功率 / 加力 双横条仪表
 // ============================================================
-// ★ 两根粗横条【并排、整体水平居中】：左 = 加力，右 = 功率。
-//   条内左对齐 = 百分比；条下方左对齐 = 作用名。
-// ★ 映射与旧弧一致：加力 0..100，功率 25..400（= 节流 0.25..4.0 ×100）。
+// 两根粗横条并排、整体水平居中：左 = 加力，右 = 功率。
 namespace DualBarGaugeLayout {
 
-constexpr float    BAR_W         = 220.f;   // 单条宽
-constexpr float    BAR_H         =  40.f;   // 单条厚（"粗"条）
-constexpr float    BAR_GAP       =  40.f;   // 两条件间距
-constexpr float    BOTTOM_MARGIN =  40.f;   // 条下缘距窗口下缘（作用名占这段余量）
+constexpr float    BAR_W         = 220.f;
+constexpr float    BAR_H         =  40.f;
+constexpr float    BAR_GAP       =  40.f;
+constexpr float    BOTTOM_MARGIN =  40.f;   // 条下缘距窗口下缘
 constexpr float    LABEL_GAP     =   8.f;   // 作用名距条下缘
-constexpr float    PCT_PAD_X     =  16.f;   // 百分比距条左缘（左对齐）
-constexpr unsigned PCT_FONT      =  28;     // 百分比字号
-constexpr unsigned LABEL_FONT    =  20;     // 作用名字号
+constexpr float    PCT_PAD_X     =  16.f;   // 百分比距条左缘
+constexpr unsigned PCT_FONT      =  28;
+constexpr unsigned LABEL_FONT    =  20;
 
-// 封口（与备弹条/竖滑条同一套语言）：两端 = 条厚 × 1.1，当前位置 = 条厚 × 1.1，线宽 4px
+// 封口：两端 = 条厚 × 1.1，当前位置 = 条厚 × 1.1，线宽 4px
 constexpr float BAR_CAP_SIDE  = 1.1f;
 constexpr float BAR_CAP_VALUE = 1.1f;
 constexpr float BAR_CAP_W     = 4.f;
 
-// 常态色；数值无变化时各降一档（见 DualBarGauge.cpp 的 oneStepDown）
+// 常态色；数值无变化时各降一档
 inline const sf::Color TRACK(Palette::alpha(Palette::INSTRUMENT, Palette::A_SURFACE)); // 衬底
 inline const sf::Color FILL (Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL));   // 填充
 inline const sf::Color MARK (Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));    // 两端堵头
-inline const sf::Color MARK_VALUE(Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL)); // 中间刻度（当前位置）：比堵头浅一档
+inline const sf::Color MARK_VALUE(Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL)); // 中间刻度
 inline const sf::Color TEXT (Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));    // 百分比
 inline const sf::Color LABEL(Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL));   // 作用名
 
@@ -218,8 +200,8 @@ constexpr float    LABEL_W   = 130.f;  // 标签列宽（值自标签右缘起�
 constexpr unsigned FONT      = 22;     // 字号（TextRender 默认 24）
 constexpr float    HANDLE_H        = 28.f;    // 句柄带高（占最底部，行块在其上）
 constexpr float    HANDLE_TRI_W    = 16.f;    // 三角形底宽
-constexpr float    HANDLE_TRI_H    = 13.f;    // 三角形高
-constexpr float    HANDLE_LOCK_TH  = 2.f;     // 锁定横线粗细
+constexpr float    HANDLE_TRI_H    = 13.f;
+constexpr float    HANDLE_LOCK_TH  = 2.f;
 constexpr float    HANDLE_LOCK_GAP = 4.f;     // 锁定横线距三角形底边的间距
 constexpr float    HOVER_W         = 270.f;   // 悬浮/点击判定区宽（覆盖标签列 + 值列）
 constexpr float    FORCE_ACCEL_MPS2 = 100.f;  // |加速度| 超过此值 → 强制显示加速度行
@@ -272,15 +254,15 @@ constexpr unsigned FONT     = 20;     // 字号（TextRender 默认 24）
 namespace AmmoSelectLayout {
 
 constexpr float WIDTH         = 380.f;  // 【列】宽（= 大条宽）
-constexpr float COL_GAP       = 48.f;   // 两列之间的间距
+constexpr float COL_GAP       = 48.f;
 constexpr float LEFT_MARGIN   = HUDLayout::RKP_CONTENT_X;   // 左缘距窗口左缘 = 左上栏位面板内容左缘（两处对齐）
 constexpr float BOTTOM_MARGIN = 36.f;   // 底边距窗口下缘
-constexpr float BIG_H         = 13.f;   // 大条高
-constexpr float SMALL_H       = 7.f;    // 小条高
-constexpr float LINE_H        = 24.f;   // 文字行高
-constexpr float TITLE_H       = 32.f;   // 组标题行高
+constexpr float BIG_H         = 13.f;
+constexpr float SMALL_H       = 7.f;
+constexpr float LINE_H        = 24.f;
+constexpr float TITLE_H       = 32.f;
 constexpr float BIG_GAP       = 8.f;    // 大条与小条行的间距
-constexpr float GROUP_GAP     = 16.f;   // 组间距
+constexpr float GROUP_GAP     = 16.f;
 // ★ 每组占【固定高度】（无项的组也照样占位）⇒ 两列底边对齐（CIWS 空组"下面留空"）。
 // ★ 首行 =【模块类型(组标题) + 当前弹种】同一行 —— 折叠/展开两态都是这个头行（高 TITLE_H）。
 constexpr float GROUP_H = TITLE_H + LINE_H + BIG_H + BIG_GAP + LINE_H + SMALL_H;
@@ -297,8 +279,8 @@ constexpr float GROUP_H_COLLAPSED = TITLE_H + BIG_H;
 constexpr float SMALL_SAFE_RATIO  = 1.f / 8.f;  // 滑动条相对 hitbox 右侧留出的安全余量比例
 constexpr float SMALL_MAX_W_RATIO = 1.f / 3.f;  // 【hitbox】宽度上限（占列宽的比例）
 
-constexpr float MODE_BTN_W    = 62.f;   // 按钮宽
-constexpr float MODE_BTN_H    = 28.f;   // 按钮高
+constexpr float MODE_BTN_W    = 62.f;
+constexpr float MODE_BTN_H    = 28.f;
 constexpr float MODE_BTN_GAP  = 10.f;   // 与大条之间的横向间隔
 // 分段大条（CIWS）：段与段之间的空隙（各段【独立衬底】⇒ 一眼看出分了几门）
 constexpr float SEG_GAP       = 3.f;
@@ -312,15 +294,14 @@ inline const sf::Color MODE_COLOR[3] = {
     Palette::DANGER,      // 关闭：红
 };
 
-constexpr unsigned TITLE_SIZE = 20;     // 组标题字号
-constexpr unsigned NAME_SIZE  = 18;     // 弹种名字号
-constexpr unsigned NUM_SIZE   = 15;     // 数目/比例字号
-constexpr unsigned MODE_SIZE  = 13;     // 模式按钮字号
+constexpr unsigned TITLE_SIZE = 20;
+constexpr unsigned NAME_SIZE  = 18;
+constexpr unsigned NUM_SIZE   = 15;
+constexpr unsigned MODE_SIZE  = 13;
 
 // ★ 基色 = Palette::INSTRUMENT（屏幕下方一组）。
 //   常态：标题 / 弹种名 / 数值 / 条填充 = 第三档（A_LABEL）——整块一起压暗一档；
 //   数值变化：文字 + 条（含封口）一起抬到第四档（FLASH_COLOR = A_EMPH）。
-//   ★ 不能只抬文字：条身/封口必须跟同一档，否则"高亮"只有字在动、条不动。
 inline const sf::Color TITLE_TEXT   = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL); // 组标题
 inline const sf::Color NAME_TEXT    = Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL); // 弹种名（常态）
 inline const sf::Color NAME_HOVER   = Palette::INSTRUMENT; // 弹种名（悬停，不透明）

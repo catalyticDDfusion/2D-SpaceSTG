@@ -25,7 +25,6 @@ inline std::vector<sf::Vector2f> ModuleLocalPolygon(const ModuleSpec& g) {
         const float bhw = (g.bottomHW > 0.f) ? g.bottomHW : hw;
         v = {{-hw, -2.f * hh}, {hw, -2.f * hh}, {bhw, 0.f}, {-bhw, 0.f}};
     } else {
-        // Oct：正八边形 / 平头药丸（与原 BuildModules 逐点一致），整体下移 hh 使底部到 0。
         const float H = std::max(hw, hh);
         const float r = std::min(hw, hh);
         const float E = 0.41421356f;   // tan(22.5°) = √2−1
@@ -77,7 +76,6 @@ inline sf::Vector2f ModuleLocalToShip(const ModuleSpec& g, const sf::Vector2f& p
 }
 
 // ── 模块占地 → 船体甲片裁剪（装配与编辑器共用）──
-// 模块占地的多边形：本体 + 可选附带结构，已变换到舰船本地坐标。
 inline std::vector<std::vector<sf::Vector2f>> ModuleFootprints(const ModuleSpec& g) {
     std::vector<std::vector<sf::Vector2f>> out;
     auto add = [&](const std::vector<sf::Vector2f>& local) {

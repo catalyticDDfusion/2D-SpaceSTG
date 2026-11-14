@@ -20,7 +20,6 @@ struct SimpleExhaustState {
 
 // ── 标准尾焰形状（主发喷管 / RCS 共用同一条规格）──
 //   等腰梯形：短边 = 2·halfWidth，长边 = 10×短边，斜边与喷流轴向夹角 30°
-//   ⇒ 轴向长 = ((10S − S)/2)/tan30° = 7.794·S（S = 2·halfWidth）。
 //   白色；近端 alpha = 64、远端 0（写死，不随油门/节流）。
 inline SimpleExhaustState MakeTrapezoidPlume(sf::Vector2f pos, sf::Vector2f dir, float halfWidth) {
     constexpr float kSlantDeg  = 30.f;   // 斜边与喷流轴向夹角
@@ -42,12 +41,6 @@ inline SimpleExhaustState MakeTrapezoidPlume(sf::Vector2f pos, sf::Vector2f dir,
 
 // ============================================================
 // SimpleExhaustRenderer — 批量尾焰渲染器（RT + blur）
-// ============================================================
-// 流水线（复用 assets/batch_blur.frag）：
-//   Pass 1: 所有尾焰渐变三角形画到 RT（additive blend）
-//   Pass 2: RT 用 batch_blur.frag 做 Cauchy 模糊
-//   Pass 3: 模糊结果 additive blend 合成到屏幕
-// 无论多少尾焰，固定 3 draw calls。
 // ============================================================
 
 class SimpleExhaustRenderer {

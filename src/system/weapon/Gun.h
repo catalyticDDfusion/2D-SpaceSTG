@@ -10,10 +10,6 @@ class Bullet;
 // ============================================================
 // Gun — 火炮模块
 // ============================================================
-// 自带多槽弹药库（弹种 + 数量都在本模块内，不走舰船级弹药分配器）。
-// 只管冷却计时 + 消耗自带弹药 + 生成子弹。
-// 不判断"是否应该开火", 不判断"瞄准方向", 不播放音效。
-// ============================================================
 class Gun {
 public:
     Gun(float cooldown, int ownerType);
@@ -22,8 +18,6 @@ public:
 
     int  addAmmoSlot(const AmmoType& type, int capacity);  // 返回 slot 索引
     void selectSlot(int slot);        // 切换当前槽位（HUD 备弹点名入口）
-    // 当前槽打不出（弹尽 / 槽死）→ 按槽序【循环】切到下一个可发的槽；返回是否切换。
-    // ★ "自动"模式用：主炮打空自动换弹种（顺序 = 槽声明序）。
     bool advanceToUsableSlot();
     int  currentSlot() const { return m_currentSlot; }
     int  getSlotCount() const { return static_cast<int>(m_slots.size()); }
@@ -70,8 +64,6 @@ public:
 
     // 每帧步进炮管朝向目标世界角，受旋转速度 + 射界约束；返回本帧是否对准(可开火)。
     // 射界 = 从 arcStart 顺时针扫到 arcEnd 的区域（扫过坐标实现，支持任意 start/end、>180°、跨 wrap）。
-    // 合法性: 单调移动在扫过坐标空间内，两端都在可用弧 → 永不进入禁射区。
-    // tolRad: 门控容差 ±rad (默认 ±15°)。炮塔始终单调收敛到目标, 容差只决定 m_aligned/开火阈值,
     //         不会在容差处停车——越严只越晚放行(开火门控属舰船层, 由调用方按舰传容差)。
     bool trackTurret(float dt, float shipWorldAngleRad, float targetWorldAngleRad,
                      float tolRad = 15.f * 0.0174532925199f);
@@ -133,12 +125,12 @@ inline bool Gun::advanceToUsableSlot() {
         const Slot& s = m_slots[static_cast<size_t>(i)];
         return s.isAlive && s.current >= s.ammoType.ammoPerShot;
     };
-    if (usable(m_currentSlot)) return false;   // 当前槽还能打 → 不切
+    if (usable(m_currentSlot)) return false;
     for (int k = 1; k < n; ++k) {
         const int i = (m_currentSlot + k) % n;
         if (usable(i)) { m_currentSlot = i; return true; }
     }
-    return false;   // 全部不可发 → 保持不动
+    return false;
 }
 
 inline const AmmoType& Gun::getAmmoType(int slot) const {

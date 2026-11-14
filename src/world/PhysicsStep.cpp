@@ -1,7 +1,7 @@
 #include "PhysicsStep.h"
 #include "ShipShipCollision.h"
 #include "exhaust.h"
-#include "music.h"                    // SoundEffectPlayer
+#include "core/audio/music.h"                    // SoundEffectPlayer
 #include "../system/armor/ArmorSystem.h"
 
 // ============================================================
@@ -19,17 +19,11 @@ void PhysicsStep::step(BattleWorld& world,
     // 只做编排：收集舰船装甲喂给物理核 SolidImpact；导弹近炸自决在核内触发。
     // ★ sim 活到本函数末尾 —— 下面的核弹手动引爆还要用它，弹头目标装甲只由
     //   solidImpact 装配一处（见 SolidImpact.h 的 ArmorTargets）。
-    // ★ 代价：三个舰船装甲列表是【本行时刻的快照】。之后 solidImpact::run 的
-    //   核爆区域伤害、以及导弹 update（制导/引爆）都可能让舰船 isDead() 翻转，分路会过期。
-    //   当前唯一的下游消费者读的是三路并集（.all），舰船集合本帧不变，故不受影响。
-    //   ★ 日后若要拿 sim 的某一路（而非 .all）做后续判定，必须就地重建。
     std::vector<ArmorSystem*> enemyShips;
     for (auto& e : world.enemies)
         if (!e.isDead())
             enemyShips.push_back(&e.armor);
     std::vector<ArmorSystem*> playerShips;
-    // ★ 无敌：玩家不进任何伤害目标列表（弹丸/破片/导弹/核爆都只认这份列表），
-    //   敌舰与敌方弹丸的判定完全不受影响。
     if (!playerInvincible && !world.player->isDead())
         playerShips.push_back(&world.player->armor);
     // ★ 残骸装甲（中立目标，owner −1）：双方弹丸/破片/核弹皆可命中 —— 单独一路，
@@ -70,7 +64,7 @@ void PhysicsStep::step(BattleWorld& world,
         missile.setExhaustRenderer(&exhaust);
     }
 
-    particles.update(dt);   // 本帧的发射已在上面完成；这里只走寿命与剔除
+    particles.update(dt);
     SoundEffectPlayer::getInstance().update();
 
     if (world.player->consumeDetonateNuke())   // 空格：当前位置空爆己方驾束核弹
@@ -92,9 +86,6 @@ void PhysicsStep::step(BattleWorld& world,
                 eArmors.push_back(&e.armor);
                 eVelocities.push_back(e.getVelocity());
             }
-            // ★ 非己方导弹：与甲片损伤同一套逻辑 —— ProcessExhaust 逐甲片热剥蚀，
-            //   烧穿 FragileBreachThreshold(5%) → Missile::isDead() 自然失效，无需额外接线。
-            //   己方导弹免疫自己的尾焰。目标列表语义与 solidImpact::run 一致。
             for (auto& m : world.missiles) {
                 if (m.isDead() || m.ownerType == 0) continue;
                 eArmors.push_back(&m.getArmor());
@@ -121,8 +112,6 @@ void PhysicsStep::step(BattleWorld& world,
 
 
 void PhysicsStep::detonateBeamNukes(BattleWorld& world, solidImpact::World& sim) {
-    // ★ 目标装甲每次调用重新装配（不缓存）：两次装配之间导弹 update / 弹丸碰撞结算会让导弹
-    //   死掉，死弹不应再进爆炸伤害列表。舰船侧不受影响（本帧集合不变）。
     const std::vector<ArmorSystem*> targets =
         solidImpact::ArmorTargets::build(sim).all;
 
@@ -130,7 +119,7 @@ void PhysicsStep::detonateBeamNukes(BattleWorld& world, solidImpact::World& sim)
 
     for (auto& m : world.missiles) {
         if (m.isDead()) continue;
-        if (m.ownerType != 0) continue;   // 只引爆己方
+        if (m.ownerType != 0) continue;
         if (m.m_target) continue;         // 有跟踪目标的导弹不归空格管
         m.detonate(targets, &sink);       // 就近空爆（爆心 = 当前位置）
     }

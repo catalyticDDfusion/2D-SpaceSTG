@@ -34,16 +34,12 @@ void ExhaustImpingement::update(const ShipEntity& player,
                                  const std::list<ShipEnemy>& enemies,
                                  float jetPower, float thrustForce,
                                  float tanO, float tanH) {
-    // ★ 本函数自己清缓冲，不依赖渲染侧 clear()：「跑了 update 没跑 render」的帧
-    //   否则会让 m_data 无界增长，遮挡列表也会拿到重复项。
     m_data.clear();
 
     if (thrustForce < 1.f) return;
 
     // ★ 喷口锚点必须与尾焰本体【同源】：走 ShipEntity::plumeNozzle()
     //   （= m_hardware.nozzleModuleId，装配期按 ModuleRole::Nozzle 解析）。
-    //   ★ 不要改成“按名字找模块”：模块定义里 name == id（如 nozzle_pPR），
-    //     没有任何一个叫 "Nozzle"，按名字恒找不到。
     sf::Vector2f nPos, backDir;
     if (!player.plumeNozzle(nPos, backDir)) return;
 
@@ -54,8 +50,7 @@ void ExhaustImpingement::update(const ShipEntity& player,
     float cosMid   = std::cos(angleMid);
 
     for (const auto& enemy : enemies) {
-        // 全体（含残骸）：与 exhaust 烧蚀伤害同规则。残骸装甲位姿由 ShipEnemy
-        // 构造末 syncVisuals() 保证, getBounds()/calcEnemySigma 坐标有效。
+        // 全体（含残骸）：与 exhaust 烧蚀伤害同规则。
 
         sf::Vector2f enemyCenter = enemy.getBounds().getCenter();
         sf::Vector2f toEnemy = enemyCenter - nPos;
@@ -64,7 +59,6 @@ void ExhaustImpingement::update(const ShipEntity& player,
         float dist = std::sqrt(dist2);
         sf::Vector2f toDir = toEnemy / dist;
 
-        // 锥内检测（用全局 backDir）
         float dotCone = toDir.x * backDir.x + toDir.y * backDir.y;
         if (dotCone < cosMid) continue;
 

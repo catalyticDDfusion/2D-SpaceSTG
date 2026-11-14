@@ -1,6 +1,6 @@
 #include "ArmorEditor.h"
 #include "EditorLayout.h"
-#include "ModFields.h"   // materialCount / materialAt（材料下拉单选项）
+#include "ModFields.h"
 #include "../core/Utility.h"
 #include "../ui/UiTheme.h"
 #include "../shipyard/ValueParse.h"
@@ -8,7 +8,7 @@
 #include <algorithm>
 
 // ============================================================
-// 护甲层编辑布局常量（左面板 50..430；共享量在 EditorLayout.h）
+// 护甲层编辑布局常量
 // ============================================================
 namespace {
 
@@ -58,10 +58,8 @@ void ArmorEditor::clearSelection() {
     m_selLayers.clear();
 }
 
-// cfg → 重建全部行控件 + 布局（结构变更后调用；deletedLayer ≥ 0 时重排高亮下标）。
-// 不重建预览几何 —— 只置 m_needsPreview，由会话在事件尾部统一重建。
 void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize, int deletedLayer) {
-    std::vector<int> prevSel = m_selLayers;   // 结构变更保留高亮（删层时重排下标）
+    std::vector<int> prevSel = m_selLayers;
     clear();
     m_doc = &doc;
     m_winSize = winSize;
@@ -77,7 +75,7 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
         if (m_onBeforeChange) m_onBeforeChange();
         m_doc->cfg.isReflective = !m_doc->cfg.isReflective;
         refreshReflectBtn();
-        m_needsPreview = true;   // 重建装甲几何 → SetReflective(cfg.isReflective) 生效
+        m_needsPreview = true;
     });
     refreshReflectBtn();
 
@@ -122,7 +120,6 @@ void ArmorEditor::rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize,
     layoutArmorEditor();
     m_needsPreview = true;
 
-    // 单选：保留旧的活动层（删层时重排下标）；无效则回落到第 0 层。
     m_selLayers.clear();
     const int n = static_cast<int>(layers.size());
     for (int s : prevSel) {
@@ -197,8 +194,8 @@ void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
         });
     } else {
         r.box.setBorderThickness(1.f);
-        r.box.setBorderColor(sf::Color(255, 255, 255, 0));   // 透明：不画边框
-        r.box.setFillColor(sf::Color(0, 0, 0, 0));           // 透明：不画填充
+        r.box.setBorderColor(sf::Color(255, 255, 255, 0));
+        r.box.setFillColor(sf::Color(0, 0, 0, 0));
         r.box.setTextColor(sf::Color(237, 239, 242, 225));
         r.box.setText(text);
         r.box.setSize(sf::Vector2f(48.f, kBoxH));   // 实际尺寸/位置在 layoutArmorEditor 按 key 覆盖
@@ -208,8 +205,6 @@ void ArmorEditor::addRow(const FieldKey& key, const std::string& text) {
     m_armorRows.push_back(std::move(r));
 }
 
-// 按 (layer, kind) 把每个控件摆到面板上；尺寸也按字段类型定。
-// 列序必须与 addRow 创建顺序一致：每层 2 字段（材料、厚度）。
 void ArmorEditor::layoutArmorEditor() {
     if (!m_doc) return;
     const auto& layers = m_doc->cfg.layers;
@@ -358,7 +353,6 @@ void ArmorEditor::commitField(const FieldKey& key) {
     const auto& layers = m_doc->cfg.layers;
     if (key.layer < 0 || key.layer >= static_cast<int>(layers.size())) return;
 
-    // 定位输入框
     RowInput* row = nullptr;
     for (auto& r : m_armorRows)
         if (r.key.layer == key.layer && r.key.kind == key.kind) { row = &r; break; }
@@ -387,12 +381,12 @@ void ArmorEditor::commitField(const FieldKey& key) {
 
     if (!ok) {
         if (m_setStatus) m_setStatus(err);
-        row->box.setText(fieldString(key));      // 还原为 cfg 当前值
+        row->box.setText(fieldString(key));
         return;
     }
 
     if (m_setStatus) m_setStatus("");
-    row->box.setText(fieldString(key));          // 规范化显示
+    row->box.setText(fieldString(key));
     m_needsPreview = true;
 }
 
@@ -401,7 +395,6 @@ void ArmorEditor::setPending(PendingOp op, int layer) {
     m_pendingLayer = layer;
 }
 
-// 结构变更统一在此执行（handleEvent 尾部调用，防按钮回调里 erase 迭代器失效）
 void ArmorEditor::applyPendingOp() {
     if (m_pendingOp == PendingOp::None) return;
     const PendingOp op = m_pendingOp;
@@ -418,7 +411,7 @@ void ArmorEditor::applyPendingOp() {
             if (m_doc->cfg.outerLayer == li) m_doc->cfg.outerLayer = -1;
             else if (m_doc->cfg.outerLayer > li) --m_doc->cfg.outerLayer;
             layers.erase(layers.begin() + li);
-            rebuild(*m_doc, m_winSize, li);   // 传被删层号 → 高亮下标重排
+            rebuild(*m_doc, m_winSize, li);
         }
         break;
     case PendingOp::AddLayer: {
@@ -427,7 +420,7 @@ void ArmorEditor::applyPendingOp() {
         d.material = &Materials::STEEL;
         d.thickness_m = 0.1f;
         layers.push_back(std::move(d));
-        m_selLayers = {static_cast<int>(layers.size()) - 1};   // 新层 = 当前绘制层
+        m_selLayers = {static_cast<int>(layers.size()) - 1};
         rebuild(*m_doc, m_winSize);
         break;
     }
@@ -437,7 +430,6 @@ void ArmorEditor::applyPendingOp() {
 }
 
 void ArmorEditor::selectLayer(int li) {
-    // 点选层行 = 设为当前绘制层（单选）。仅记录选中，不改 cfg。
     m_selLayers.clear();
     m_selLayers.push_back(li);
 }

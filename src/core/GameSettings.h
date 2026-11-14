@@ -4,8 +4,6 @@
 // ============================================================
 // GameSettings — 全局可配置项（单例，运行时读写 + 存盘）
 // ============================================================
-// 保存相机视野随动、音频、窗口模式与 UI 配色。
-// 设置页负责编辑，游戏侧（PlayingState）只读。
 // 存储格式：data/settings.txt，每行 key=value。
 // ============================================================
 class GameSettings {
@@ -29,8 +27,6 @@ public:
     void  setSfxVolume(float v);
 
     // ── 窗口模式（重启生效；main 建窗时读取）──
-    //   Borderless        = 无边框全屏（桌面尺寸 + 无边框）
-    //   BorderedMaximized = 边框全屏（桌面尺寸 + 标题栏，Windows 下再最大化为工作区）
     enum class WindowMode : int { Borderless = 0, BorderedMaximized = 1 };
     WindowMode windowMode() const { return m_windowMode; }
     void setWindowMode(WindowMode m) { m_windowMode = m; }
@@ -44,7 +40,7 @@ public:
     void setUiAlpha(int i, int v);
 
     void load(const std::string& path);   // 记下路径并读取；文件不存在则保持默认
-    void save() const;                    // 写回 m_path
+    void save() const;
 
 private:
     GameSettings() = default;

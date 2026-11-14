@@ -46,7 +46,6 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         float t_closest = -dot / relSpeed2;
         t.timeToClosest = (t_closest >= 0.f) ? t_closest : 1e9f;
 
-        // 最近点距离
         sf::Vector2f closestPoint = relPos + relVel * t.timeToClosest;
         t.closestDist = std::sqrt(closestPoint.x * closestPoint.x +
                                    closestPoint.y * closestPoint.y);
@@ -61,7 +60,6 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         if (m.ownerType == selfOwnerType) continue;
         if (m.isInterceptor()) continue;  // 拦截弹不进入威胁筛查（只撞自己的 m_target）
 
-        // 检查是否已在航迹中
         bool exists = false;
         for (const auto& t : m_tracks) {
             if (t.ptr == &m) { exists = true; break; }
@@ -75,16 +73,16 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         float relSpeed2 = relVel.x * relVel.x + relVel.y * relVel.y;
         float relSpeed  = std::sqrt(relSpeed2);
 
-        if (relSpeed < 100.f) continue;  // 相对速度过低，不构成威胁
+        if (relSpeed < 100.f) continue;
         if (dist < 0.001f) continue;
 
         float cross    = std::abs(relPos.x * relVel.y - relPos.y * relVel.x);
         float sinTheta = cross / (dist * relSpeed);
-        if (sinTheta > phi) continue;    // theta 过大，不在碰撞航线上
+        if (sinTheta > phi) continue;
 
         float dot       = relPos.x * relVel.x + relPos.y * relVel.y;
         float t_closest = -dot / relSpeed2;
-        if (t_closest < 0.f) continue;   // 正在远离
+        if (t_closest < 0.f) continue;
 
         sf::Vector2f closestPoint = relPos + relVel * t_closest;
         float closestDist = std::sqrt(closestPoint.x * closestPoint.x +

@@ -7,7 +7,6 @@
 // ============================================================
 // 构造
 // ============================================================
-// 直径 ↔ 面积的换算只在 setExitDiameter 里定义一次, 构造委托给它 (避免公式重复)。
 FusionNozzle::FusionNozzle(double exit_diameter_m, double nozzle_efficiency)
     : exit_diameter_(0.0)      // 由下方 setExitDiameter 统一设定
     , exit_area_(0.0)
@@ -34,9 +33,6 @@ FusionNozzle::FusionNozzle(double exit_diameter_m, double nozzle_efficiency)
 }
 
 
-// 喷口出口直径 (m)。直径与出口面积为不变量: 面积参与连续流密度与 Kn_cont_
-// (computeVelocity), 直径参与 Kn_cont_/Kn_exit_ 的分母与 getExitRadius
-// (computeExitPlane)。两者必须同改, 否则物理量自相矛盾。
 void FusionNozzle::setExitDiameter(double exit_diameter_m) {
     if (exit_diameter_m <= 0.0) return;   // 非法输入: 保持原值, 不制造零面积
     exit_diameter_ = exit_diameter_m;
@@ -180,7 +176,6 @@ void FusionNozzle::computeVelocity() {
     v_cont_ = std::sqrt(2.0 * P_avail_ / m_dot_total_);
 
     // 冻结流极限 (喉部冻结, T* = 0.75 T_mix for γ=5/3)
-    // v_frozen = c_s* = sqrt(γ k_B T* / m_avg)
     double T_star = T_mix_ * 2.0 / (gamma_gas + 1.0);  // T* = 0.75 T_mix
     v_frozen_ = std::sqrt(gamma_gas * k_B * T_star / m_avg_);
 
@@ -207,13 +202,10 @@ void FusionNozzle::computeExitPlane() {
     n_exit_   = rho_exit_ / m_avg_;
 
     // 出口温度: 能量守恒
-    // h₀ = v_ex²/2 + (5/2)(k_B/m_avg)T_exit
-    // → T_exit = T_mix - (m_avg / 5k_B) × v_ex²
     double delta_T = (m_avg_ / (5.0 * k_B)) * v_exhaust_ * v_exhaust_;
     T_exit_K_ = T_mix_ - delta_T;
     if (T_exit_K_ < 0) T_exit_K_ = 0;
 
-    // 声速 & 马赫数
     double c_s = std::sqrt(gamma_gas * k_B * T_exit_K_ / m_avg_);
     mach_ = (c_s > 0) ? v_exhaust_ / c_s : 0;
 
@@ -269,7 +261,6 @@ double FusionNozzle::getExitRadius() const {
 }
 
 double FusionNozzle::getNumberDensity_D() const {
-    // n_D = n_exit × (mf_D × m_avg / mD)
     if (n_exit_ <= 0 || m_avg_ <= 0) return 0;
     return n_exit_ * (mf_D_ * m_avg_ / mD_kg);
 }

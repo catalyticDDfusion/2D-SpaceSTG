@@ -84,8 +84,7 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
 
             mf.contact = contactSum / static_cast<float>(nContacts);
 
-            // 接触点相对速度：v_p = v_cm + ω×(p−cm)。反作用力必须用【接触点】速度，
-            // 只取质心平动会漏掉自转贡献（自转相切/自转顶撞时力为 0 或方向错）。
+            // 接触点相对速度：v_p = v_cm + ω×(p−cm)。反作用力必须用【接触点】速度
             auto vAt = [](Body* o, sf::Vector2f p) {
                 const float w = o->getAngularVelocity() * (Const::PI / 180.f);  // deg/s → rad/s
                 sf::Vector2f r = p - o->getPosition();
@@ -105,7 +104,7 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
     }
 
     for (auto& mf : manifolds) {
-        float jMag = (-mf.vn) * 4e5f;                 // ★ 简单版：J = relSpeed × 4e5（未来换严格公式）
+        float jMag = (-mf.vn) * 4e5f;
         sf::Vector2f J = mf.normal * jMag;            // 正推 a、负推 b → 对称分离
         mf.a->applyImpulseAt( J, mf.contact);
         mf.b->applyImpulseAt(-J, mf.contact);

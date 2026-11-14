@@ -148,7 +148,7 @@ void MenuList::handleEvent(const sf::Event& event, const sf::RenderWindow& windo
     const int hit = hitTest(mouse);
 
     if (event.is<sf::Event::MouseMoved>()) {
-        if (hit >= 0 && hit != m_selected) m_selected = hit;   // 悬停即选中
+        if (hit >= 0 && hit != m_selected) m_selected = hit;
     } else if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left && hit >= 0) {
             m_selected = hit;

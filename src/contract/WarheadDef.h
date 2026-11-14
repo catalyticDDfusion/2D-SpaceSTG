@@ -5,10 +5,6 @@
 // ============================================================
 // WarheadDef — 弹头的全部数据（硬编码表项 = 运行时唯一真源）
 // ============================================================
-// ★ 没有运行时类、没有虚函数、没有子类：一张静态表（下面的 Warheads）+ 按名字查表。
-//   弹种文本只写【名字】（warhead = "10kt核"），参数不落盘。
-// ★ 分层（见 system/weapon/warhead/Warhead.h）：【引爆效果】（detonateWarhead 读 kind/
-//   material/yield/...）与【引信推荐值】（burstHeight_m，只被发射方读）两回事。
 //   ★ 不变量：detonateWarhead() 不得读任何引信字段。
 // ============================================================
 struct WarheadDef {
@@ -22,7 +18,7 @@ struct WarheadDef {
 
     // ── 弹头质量 (kg)：三种弹头共用一个数 —— 导弹干质量记账取它（见 Missile 构造），
     //    各弹头再按需反推：核 → 等离子体质量即本值（喂 ProcessNuke 冲量）；
-    //    破片 → 单片质量 = 本值 / 片数。★ 不另设"等离子体质量/单重"字段。
+    //    破片 → 单片质量 = 本值 / 片数。
     const Material* material = nullptr;   // 动能弹柱 / 破片片材
     float mass_kg = 0.f;
 
@@ -43,7 +39,6 @@ struct WarheadDef {
 // ============================================================
 // Warheads — 硬编码弹头表
 // ============================================================
-// 数量少（几种）→ 直接线性查表；以后量大了再升级成注册表（data/warheads/*.txt）。
 // ★ 名字 = 文本引用键，改名字等于改引用（弹种 txt 里写的就是它）。
 namespace Warheads {
 
@@ -64,7 +59,6 @@ inline const WarheadDef NUKE_10KT = {
 };
 
 // 轻破片弹头（炮弹）：撒 N 枚等宽高圆柱片
-// ★ 数值来自 FRG_ASV 参数；硬编码后以本表为唯一真源。
 inline const WarheadDef FRAG_TUNGSTEN = {
     .name = "0.12kg*60破片", .kind = WarheadDef::Kind::Fragmentation,
     .burstHeight_m = 100.f,

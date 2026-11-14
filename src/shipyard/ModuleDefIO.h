@@ -8,8 +8,6 @@
 // ModuleDefIO — 模块定义文件 IO（data/modules/<显示名>.txt，纯函数无状态）
 // ============================================================
 // 定义文件 = 单个 [module] 块（ShipConfig 文本格式子集）。
-//   * 读：复用 ShipConfigIO::load（文件其余顶层字段取默认值）
-//   * 写：只写 version + 一个 [module] 块（ShipConfigIO::writeModuleBlock）
 // 引用键 = 文件里的 [module] id（必填、唯一，改名/改文件名都不变）；
 // 文件名 = 显示名 name 的落盘位置，只为便于人看，不参与任何解析。
 // 与舰船文件的区别：定义里不写实例参数（cx/cy/rotation/射界/初始备弹/长宽）。

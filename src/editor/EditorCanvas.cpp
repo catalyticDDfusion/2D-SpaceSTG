@@ -19,7 +19,7 @@ float next125(float s) {
     return 10.f * e;
 }
 
-// 1/2/5 阶梯向下一档：1 → 0.5 → 0.2 → 0.1 → 0.05…
+// 1/2/5 阶梯向下一档
 float prev125(float s) {
     const float e = std::pow(10.f, std::floor(std::log10(s)));
     const float m = s / e;
@@ -119,7 +119,7 @@ void EditorCanvas::zoomAt(const sf::Vector2f& pixel, float delta,
     m_zoom = std::clamp(m_zoom * (delta > 0.f ? 0.9f : 1.1f),
                         CanvasTuning::kMinZoom, CanvasTuning::kMaxZoom);
     const sf::Vector2f after = screenToWorld(pixel, area);
-    m_center += before - after;   // 保持光标下的世界点不动
+    m_center += before - after;
 }
 
 void EditorCanvas::fitToDocument(const sf::FloatRect& area) {
@@ -146,7 +146,6 @@ void EditorCanvas::fitToDocument(const sf::FloatRect& area) {
             add(q);
             if (m.mirror) add({-q.x, q.y});
         }
-        // 附带结构也参与相机 fit，避免镜头只框住本体把矩形裁掉。
         const std::vector<sf::Vector2f> att = ModuleAttachmentLocalPolygon(m.geom);
         for (const auto& v : att) {
             const sf::Vector2f q = ModuleLocalToShip(m.geom, v);
@@ -156,8 +155,6 @@ void EditorCanvas::fitToDocument(const sf::FloatRect& area) {
     }
     if (!any) { resetCamera(); return; }
 
-    // view 的世界跨度 = area.size * zoom ⇒ 需要 zoom ≥ 世界尺寸/区域尺寸；
-    // 两个方向取 max，保证整船落在预览区内。
     const float w = std::max(maxx - minx, 0.5f);
     const float h = std::max(maxy - miny, 0.5f);
     const float zx = (w * CanvasTuning::kFitPad) / area.size.x;
@@ -170,7 +167,6 @@ void EditorCanvas::fitToDocument(const sf::FloatRect& area) {
 float EditorCanvas::gridStep() const {
     float s = 1.f;
     const float pxPerM = 1.f / m_zoom;
-    // 太密 → 升档；太疏 → 降档（高倍率下可以到 0.5/0.2/0.1/0.05 m…）。
     for (int i = 0; i < 24 && s * pxPerM < CanvasTuning::kMinGridPx; ++i)
         s = next125(s);
     for (int i = 0; i < 24 && s * pxPerM > CanvasTuning::kMaxGridPx; ++i)
@@ -258,13 +254,12 @@ void EditorCanvas::drawArmor(sf::RenderWindow& window, const sf::FloatRect& area
     const auto& layers = m_doc->cfg.layers;
     const sf::Color hi = ShipRenderer::highlightColor();
     const float handle = CanvasTuning::kHandlePx * m_zoom;
-    const sf::Vector2f mw = screenToWorld(m_mouse, area);   // 鼠标像素 → 世界
+    const sf::Vector2f mw = screenToWorld(m_mouse, area);
     const auto clip = moduleClip();
 
     auto visiblePoint = [&](const sf::Vector2f& p) {
         return !PointInFootprints(p, clip);
     };
-    // 线段落在模块占地内的部分不画（与运行时裁剪同一套判定）。
     auto drawVisible = [&](sf::Vector2f a, sf::Vector2f b, float width, sf::Color c) {
         const auto vis = VisibleSegmentIntervals(a, b, clip, kModuleClipMargin_m);
         const sf::Vector2f d = b - a;
@@ -272,7 +267,6 @@ void EditorCanvas::drawArmor(sf::RenderWindow& window, const sf::FloatRect& area
             drawLine(window, a + d * t0, a + d * t1, width, c);
     };
 
-    // 端点手柄：活动层亮、其它层暗（Shift 穿透拖动会跨层）
     for (int li = 0; li < static_cast<int>(layers.size()); ++li) {
         const bool active = (li == layer);
         const sf::Color col = active ? sf::Color(237, 239, 242, 210)
@@ -285,7 +279,6 @@ void EditorCanvas::drawArmor(sf::RenderWindow& window, const sf::FloatRect& area
         }
     }
 
-    // 选中甲片（只画活动层，切层即隐藏；X 也按活动层门控）
     if (m_selPlateLayer == layer && m_selPlateLayer >= 0 &&
         m_selPlateLayer < static_cast<int>(layers.size())) {
         const auto& plates = layers[m_selPlateLayer].plates;
@@ -300,14 +293,12 @@ void EditorCanvas::drawArmor(sf::RenderWindow& window, const sf::FloatRect& area
     }
 
     // 悬停端点
-    if (m_mouseInArea && layer >= 0) {
-        const EndpointHit h = nearestEndpoint(layer, mw, nullptr);
+    if (m_mouseInArea && layer >= 0) {        const EndpointHit h = nearestEndpoint(layer, mw, nullptr);
         if (h.ref.layer >= 0 && h.dist <= CanvasTuning::kPickPx * m_zoom &&
             visiblePoint(h.p))
             drawDot(window, h.p, handle * 1.8f, hi);
     }
 
-    // 正在画的链：起点 → 当前吸附点（同样跳过模块占地）
     if (m_chainActive && m_chainLayer >= 0 &&
         m_chainLayer < static_cast<int>(layers.size())) {
         const sf::Vector2f target = m_mouseInArea
@@ -330,7 +321,7 @@ void EditorCanvas::drawModule(sf::RenderWindow& window, const sf::FloatRect& are
     const float handle = CanvasTuning::kHandlePx * m_zoom;
     const sf::Vector2f mw = screenToWorld(m_mouse, area);
 
-    // 悬停：命中哪个实例（含 rack 罐 / 镜像 ghost）就只提亮哪个实例。
+    // 悬停只提亮命中的实例
     if (m_mouseInArea) {
         const ModulePick hp = pickModule(mw);
         if (hp.source >= 0) {
@@ -362,7 +353,7 @@ void EditorCanvas::drawModule(sf::RenderWindow& window, const sf::FloatRect& are
         }
     }
 
-    // 吸附指示：底边贴合甲片切向
+    // 吸附指示
     if (m_drag == Drag::Module && m_moduleSnapped && m_dragModule >= 0 &&
         m_dragModule < static_cast<int>(mods.size())) {
         const float hw = mods[m_dragModule].geom.hw;

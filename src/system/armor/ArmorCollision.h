@@ -27,7 +27,6 @@ inline HitResult LineSegmentIntersect(
     float det = segDir.x * lineVelocity.y - segDir.y * lineVelocity.x;
     if (std::abs(det) < 1e-6f) return r;  // 平行
 
-    // t/u 共用 1/det（内层少一次除法）。
     const float invDet = 1.f / det;
     float t = (segDir.x * diff.y - segDir.y * diff.x) * invDet;
     float u = (lineVelocity.x * diff.y - lineVelocity.y * diff.x) * invDet;
@@ -53,8 +52,6 @@ struct HitInfo {
     const Material*  projMaterial     = nullptr;
     float            projLength_m    = 0.f;
     float            projRadius_m    = 0.f;
-    // ★ 口径两种（同一字段随路径漂移，历史遗留）：
-    //   侵彻路径 = 相对速率 rs = |v弹 − v甲|；带弹头路径 = 绝对速率 |v弹|（未减甲板速度）。
     float            impactSpeed_mps = 0.f;
     const Material*  plateMaterial   = nullptr;
     float            plateThickness_m = 0.f;
@@ -75,7 +72,6 @@ struct HitInfo {
 // ============================================================
 class CollisionSystem {
 public:
-    // out 追加复用（省掉每 pass 新建 vector + 搬运）。
     // begin: 只测 [begin, size)。破片级联用 —— 前几轮破片本帧位姿不变、甲片只更破，
     //        重测必零命中；与全扫等价，RNG 顺序不变。
     template<typename BulletT, typename Pred>
@@ -91,11 +87,8 @@ void CollisionSystem::ProcessFrameFiltered(
     std::vector<BulletT>& bullets, const std::vector<ArmorSystem*>& armors,
     Pred&& filter, float dt, std::vector<HitInfo>& out, std::size_t begin)
 {
-    // 空目标侧直接返回，别空扫全部弹。
     if (armors.empty() || begin >= bullets.size()) return;
 
-    // 每 pass 取一次 AABB，预算 l/t/r/b（位姿在一次 run 内不变）。
-    // 零面积盒必须剔除：旧 findIntersection 要求正面积，保留会让退化盒误判相交。
     struct Box { float l, t, r, b; ArmorSystem* armor; };
     std::vector<Box> armorBoxes;
     armorBoxes.reserve(armors.size());
@@ -125,7 +118,6 @@ void CollisionSystem::ProcessFrameFiltered(
         int nRaw = 0;
 
         for (const Box& box : armorBoxes) {
-            // 盒均正面积 ⇒ 与 findIntersection 等价。
             if (x1 <= box.l || box.r <= x0 || y1 <= box.t || box.b <= y0) continue;
 
             ArmorSystem* armor = box.armor;
@@ -147,8 +139,6 @@ void CollisionSystem::ProcessFrameFiltered(
 
         if (nRaw == 0) continue;
 
-        // 带弹头：只报最早命中点，不结算伤害。
-        // Kill 即去重：同 tick 后续各路读到 IsAlive()==false 自动跳过。
         if (bullet.hasWarhead()) {
             int best = 0;
             for (int k = 1; k < nRaw; ++k)
@@ -180,7 +170,6 @@ void CollisionSystem::ProcessFrameFiltered(
             continue;
         }
 
-        // 命中通常 1-3 条，插入排序。
         for (int i = 1; i < nRaw; ++i) {
             const Raw key = rawBuf[i];
             int j = i - 1;

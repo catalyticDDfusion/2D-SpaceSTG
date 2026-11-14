@@ -12,7 +12,6 @@ namespace {
 const char* const kDefaultDir = "data/modules/";
 
 // id 直接当文件名用，必须挡掉路径分隔符 / 上级引用。
-// 规则与 ShipFileIO::normalizeSaveName 一致（那边在 src/editor，shipyard 不宜反向依赖）。
 bool isSafeId(const std::string& id) {
     return !id.empty() && id != "." &&
            id.find_first_of("/\\") == std::string::npos &&
@@ -60,7 +59,6 @@ bool load(ShipModule& m, ShipConfigIO::ShipDocument& keepAlive,
 }
 
 std::string readName(const std::string& path) {
-    // 不走 ModuleRegistry：目录可能刚被改过而注册表还是旧的（openFileList 不 reload）。
     ShipConfigIO::ShipDocument doc;
     std::string err;
     if (!ShipConfigIO::load(doc, path, &err)) return "";

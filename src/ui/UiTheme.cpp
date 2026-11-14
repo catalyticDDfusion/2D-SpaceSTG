@@ -122,7 +122,6 @@ void drawRadialGlow(sf::RenderWindow& window, sf::Vector2f center, float radius,
                     sf::Color color, std::uint8_t aCenter) {
     if (radius <= 0.f || aCenter == 0) return;
 
-    // 20 圈 × 72 段：一次 Triangle 提交，菜单页每帧一次，成本可忽略。
     constexpr int RINGS = 20;
     constexpr int SEGS  = 72;
     sf::VertexArray va(sf::PrimitiveType::Triangles);
@@ -135,7 +134,6 @@ void drawRadialGlow(sf::RenderWindow& window, sf::Vector2f center, float radius,
         const float t1 = static_cast<float>(r + 1) / RINGS;
         const float r0 = radius * t0;
         const float r1 = radius * t1;
-        // (1-t)^2 的径向衰减：中心最亮、边缘完全消失
         const auto a0 = static_cast<std::uint8_t>(aCenter * (1.f - t0) * (1.f - t0));
         const auto a1 = static_cast<std::uint8_t>(aCenter * (1.f - t1) * (1.f - t1));
         const sf::Color c0(color.r, color.g, color.b, a0);

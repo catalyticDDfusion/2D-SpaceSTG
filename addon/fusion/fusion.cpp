@@ -93,9 +93,6 @@ void Reacter::reacterInit(double T_init, double P_init, double a_init) {
     err_T_int = 0;
     err_P_int = 0;
 
-    // ★ 过滤后的 setpoint 归位到当前状态: 否则残留的 target(构造值 15keV / 100MPa)
-    //   会让 setpoint filter 从错的地方起步 —— 既是 cmdHotFlank “零误差” 的隐患,
-    //   也让 STARTUP 交班判定从错值起算。
     target_T = T_init;
     target_P = P_init;
 
@@ -123,9 +120,6 @@ void Reacter::reacterControl(double x) {
 void Reacter::reacterCtrlTrigger(int mood) {
     switch (mood) {
         case 0: // SHUTDOWN — 淬灭: 关阀并把等离子体排空
-            // ★ 只置 a=b=0 是不够的: 那样堆里还留着关机前的 T/P/密度,
-            //   再进 STEADY 会直接“续上”旧平衡态(看起来像瞬间到位)。
-            //   这里把状态一并清零, 使关机=真正的死堆, 重启必须走 STARTUP。
             mode = ReactorMode::SHUTDOWN;
             a = 0; b = 0;
             f_inj = 0; f_esc = 0;
@@ -143,17 +137,7 @@ void Reacter::reacterCtrlTrigger(int mood) {
             err_T_int = 0; err_P_int = 0;
             break;
         case 2: // STEADY — PI 接管
-            // 已在稳态时(FLANK↔IDLE 只是改 goal)不重置执行器/积分：
-            // 否则 f_inj 从稳态值(FLANK 稳态 ~9)瞬间回 1 → 注入/逃逸(∝a)一起塌
-            // → 排热骤减 → 压强/温度过冲。
-            // 从 STARTUP(闭口 a=b=0) 交接时也不能直接置 f_inj=1/a=a0 —— 那约是
-            // 待机平衡的 43 倍, 交班帧会猛灌冷燃料+猛排(∝a), T 一帧掉好几 keV。
-            // 免扰交接种子按待机平衡量级取: f_inj≈0.02, 并把温度积分预置成使
-            // PI 输出恰好等于该种子(不然零积分下 PI 会立刻把 f_inj 拉回 1)。
             if (mode != ReactorMode::STEADY) {
-                // 免扰交接种子: 平衡 f_inj 随目标压强近似 ∝ P² (聚变 ∝ n² ∝ P²)。
-                //   标定: 10 MPa 待机平衡 f_inj≈0.023; 200 MPa 战斗平衡 f_inj≈9
-                //   (0.023×20² = 9.2 ✓, 故用固定压强基准即可自适应两个工况)。
                 constexpr double kRefP     = 10e6;    // 参考压强 (待机)
                 constexpr double kRefFInj  = 0.023;   // 该压强下的平衡 f_inj
                 double pRef   = (target_P > 1.0) ? target_P : kRefP;
@@ -164,8 +148,6 @@ void Reacter::reacterCtrlTrigger(int mood) {
                 a = a0 * f_inj;
                 b = 1.0;
                 err_P_int = 0;
-                // 令 f_inj_tgt = 1 - (Kp_T*err_T + Ki_T*I)/target_T == fSeed
-                // (含当前 err_T 的 P 项, 否则会过冲到负值)
                 double err_T = target_T - T_keV;
                 err_T_int = (target_T > 0.0)
                           ? (target_T * (1.0 - fSeed) - Kp_T * err_T) / Ki_T
@@ -177,7 +159,7 @@ void Reacter::reacterCtrlTrigger(int mood) {
             mode = ReactorMode::DEPRESS;
             a_esc_ref = a;               // 缓存, 防止 a×b=0
             a = 0;
-            b = 50.0;                    // ★ 泄压逃逸系数: 逃逸=注入×50, 充分大但不暴力 (原 b_depress_k*a0=5000)
+            b = 50.0;                    // ★ 泄压逃逸系数: 逃逸=注入×50
             if (b < 1.0) b = 1.0;
             f_inj = 0; f_esc = b;
             err_T_int = 0; err_P_int = 0;
@@ -196,7 +178,7 @@ void Reacter::reacterSetGoal(double T_goal, double P_goal) {
 }
 
 void Reacter::reacterShutdown() {
-    reacterCtrlTrigger(0);  // SHUTDOWN
+    reacterCtrlTrigger(0);
 }
 
 double Reacter::reacterGetGoalT() const { return goal_T; }
@@ -248,9 +230,6 @@ void Reacter::reacterForward(double dt) {
     double a_total_esc = a_esc * b;
 
     // —— 逃逸途径 = 真实壅塞孔口 ——
-    // 控制量(a_esc·b·V)给出的目标逃逸质量流, 反解成等效孔面积 A_vent,
-    // 再按真实孔口流率公式回算 mass_flow_esc。这样把“虚拟倍率 b”落成
-    // “有物理意义的孔面积”, 供后续把 b 直接当阀门开度。
     double mDot_target = a_total_esc * V;
     double fluxDenom   = kEscapeChoke * P * std::sqrt(kEscapeGamma * sum_w / (k_B * T_K));
     A_vent        = (fluxDenom > 0.0) ? mDot_target / fluxDenom : 0.0;
@@ -299,7 +278,7 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
     np   += + (R_DD1 + R_DHe3)                    * dt;
     nHe4 += + (R_DT  + R_DHe3)                    * dt;
     nn   += + (R_DD2 + R_DT)                      * dt;
-    nD   += + (a / mD_kg) * dt;                   // ← 注入燃料!
+    nD   += + (a / mD_kg) * dt;
 
     clip(nD); clip(nT); clip(nHe3); clip(nHe4); clip(np); clip(nn);
 
@@ -345,7 +324,6 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
         double f_esc_tgt = 1.0 - (1.5 * err_P + 3.0 * err_P_int) / target_P;
 
         // 条件积分: 执行器饱和时回退积分 (防 windup)
-        // 阈值与安全限幅一致, 允许 f_inj 覆盖全范围
         if (f_inj_tgt <= 1e-6 || f_inj_tgt >= 1e6)
             err_T_int -= err_T * dt;
         if (f_esc_tgt <= 1e-6 || f_esc_tgt >= 1e6)
@@ -357,8 +335,6 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
         if (f_esc_tgt > 1e6)  f_esc_tgt = 1e6;
 
         // 一阶平滑逼近（指数精确离散: 对任意子步长都稳定）
-        // ★ 显式欧拉 `f += (tgt-f)*dt/tau` 在 60fps 下子步 sdt≈1.85ms > tau_inj=1ms
-        //   ⇒ dt/tau=1.85>1 ⇒ 过冲反向、f 正负抖动(a=mD·f 变负 → 氘流率在 0 附近抖)。
         constexpr double tau_inj = 0.001;  // 1 ms
         constexpr double tau_esc = 0.002;  // 2 ms
         f_inj += (f_inj_tgt - f_inj) * (1.0 - std::exp(-dt / tau_inj));
@@ -370,8 +346,6 @@ double sv_DD   = getSigmav(ReactionType::DD,   T_keV);
 
     // --- 6c: 自动模式切换 ---
     // STARTUP → STEADY: T 达到目标温度(goal_T)的 90%
-    //   ★ 用 goal_T 而非过滤后的 target_T: target_T 是慢滤波值, 会在爬升初期偏低
-    //     → 交班提前触发(孔在爬升末段就被撑开)。
     if (mode == ReactorMode::STARTUP && T_keV >= goal_T * 0.90) {
         reacterCtrlTrigger(2);
     }

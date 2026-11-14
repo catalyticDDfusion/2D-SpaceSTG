@@ -1,10 +1,5 @@
 # Space STG — 项目总结
 
-> **UI 重做（2026-10）**：整体改为「单色纸白 + 单一信号红 + 近黑底」的指挥台风格。
-> 主菜单 / 选关 / 简报 / 暂停 / 结算 / 设置统一使用 1707×1067 逻辑画布（高 DPI 下整页等比放大）；
-> HUD 重排为细发丝线 + 小号大写标签；反应堆模式列并入左上 REACTOR 栏位（折线图右侧）；选关卡新增 OBJECTIVES / DEPLOYMENT；
-> 设置页移除旧 UI Palette 调试区块，改为 DISPLAY / AUDIO / CONTROLS。新增 `src/ui/UiTheme.*` 与 `src/ui/MenuList.*`。
-
 ## 项目身份
 
 **Space STG** 是一款基于 C++17 + SFML 3.1.0 的 2D 俯视角太空射击游戏（STG = Shooting Game）。核心特色是**刚体物理模拟**——所有运动实体（玩家、敌人、导弹）均以质心/转动惯量/力矩/冲量驱动：推进在喷管作用点施力（力臂产生力矩），转向由**固定扭矩动量轮**驱动，质量/质心/惯量随燃料实时变化；没有"魔法"直接改写位置/速度/角速度。
@@ -12,7 +7,6 @@
 - **构建系统:** CMake (MinGW Makefiles)
 - **渲染/音频:** SFML 3.1.0（已 vendored 在 `SFML-3.1.0/`）
 - **代码规模:** `src/` 18,702 行 / 198 个文件（不含 `addon/` 与 SFML）
-- **最近重构:** Cmd/Entity 分层 + 状态机重写 + UI 组件化 + 系统子目录重组 + **刚体物理升级**（质心/惯量/力矩 + 固定扭矩动量轮，2026-08）+ **碰撞物理模块化**（PlayingState 抽出到 SolidImpact/ShipShipCollision，2026-09）+ **关卡入口流程**（主菜单→选关→游戏，Playing 根状态进入，2026-09）+ **残骸白菱形瞄准框**（debrisBox 中立指示，2026-09）+ **内容资产归位**（`data/`/`assets/` 迁回仓库根 + CMake 同步，2026-09）+ **尾焰伤害 V2**（单一氢半角 + 余弦钟形角向分布 + 饱和沿程；**射线密度与核弹对齐**，2026-09）+ **帧序统一**（tick 内单一位姿基准：`update` 算力 → `render` 画同一状态 → `updateKinematics` 帧末推进；删掉 `2*dt` 扫掠余量、二次鼠标换算、`Camera::snapTo` 等补偿，2026-09）
 
 ---
 
@@ -237,7 +231,7 @@ ShipConfig (data/ships/*.txt → ShipConfigIO::load)
 
 ---
 
-## 实体继承树（更新）
+## 实体继承树
 
 ```
 Body (刚体力学核心: position即质心 + 绕质心转动惯量 + 力矩/冲量 + AngularMode)
@@ -253,7 +247,7 @@ Body (刚体力学核心: position即质心 + 绕质心转动惯量 + 力矩/冲
 
 ---
 
-## 刚体力学与动量轮（★ 核心，2026-08 物理升级）
+## 刚体力学与动量轮
 
 **Body 是刚体内核**，`position` 即质心（世界坐标），`m_inertia` 为绕质心转动惯量（kg·m²，随燃料实时变），`m_comLocal` 为质心偏移。船体渲染/装甲枢轴 = `hullOrigin()` = `position + rotate(−comLocal, angle+90)`。
 
@@ -396,7 +390,7 @@ ArmorSystem (一艘船的全部防护)
 - **热剥蚀** — 非动能 (`AccumulateDamage(plateIdx, energy_J, worldIncomingDir)`) 只剥蚀【受照面】: `removed = E/(eFail·ρ·L)`（甲片不透明，背面照不到）; 反射层(惠盾) 减免 99% 热辐射（残余 1% 仍剥蚀，见 `ArmorSystem.cpp` 的 `kReflectiveTransmit`）
 - **塌板→模块摧毁** — `CrumplePlate` 整板塌毁后若甲块损失超阈值则 `DestroyModule` 连带摧毁所属模块（碰撞/弹道/热剥蚀共用同一判定，幂等）
 
-**物理模型** (ArmorFragmentation, 2026-10 新口径):
+**物理模型** (ArmorFragmentation):
 - 穿透: `d = (ρp·L/ρt)·v0/(v0+v)`，`v0 = 材料声速`；`L' = L − t_eff(ρt/ρp)(v0+v)/v0`
 - 能量闭合: `E0 = E_dep + E_res`；`E_dep`（被消耗弹体动能）→ `Eh(0.9)/Ek(0.1)`；`E_res`（残余弹体）→ 冲塞/后向破片
 - 孔: 初始盲孔 `r_p×d` → 深度-半径等量 → 到底后水平；圆台套高=实际孔深，`R2=R+h·tanθ_s`
@@ -622,49 +616,6 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 
 ---
 
-## 已知问题 / 待完成
-
-- [x] **资产归位** — `data/` 与 `assets/` 迁回仓库根（唯一内容源），CMake 构建时同步进运行目录；此前分散在 `build/` 内，删掉构建目录即丢全部内容
-- [ ] **Settings 页面** — SettingsState存在但为占位实现
-- [ ] **子弹穿透后继续飞行** — exitLength 仅驱动逐板侵彻，弹丸穿出后仍在同一帧 Kill，未实现"打穿飞船继续飞"
-- [ ] **敌舰 AI 部分停用** — `launchMissile` 消费逻辑测试期间禁用，AI 当前近似靶船
-- [x] **尾焰对导弹伤害** — 非己方导弹并入尾焰目标表（己方导弹免疫）；烧穿甲片 → `Missile::isDead()` 自然失效
-- [x] **统一材料系统** — Material 4种均质材料替代旧 ArmorScheme 5种复合方案；弹丸+甲板共用
-- [x] **统一投射物模型** — Material* + radius + length, mass = ρ·π·r²·L 推导
-- [x] **装甲甲块损伤** — 离散甲块厚度(crater切削) + 热单面剥蚀(只削受照面)，韧性/冲量通道已移除
-- [x] **逐板侵彻** — exitLength 驱动穿透循环，弹丸逐层缩短，耗尽或打穿后 Kill
-- [x] **破片生成** — ArmorFrag ejecta/spall → SolidImpact 生成碎片 Bullet（lognormal质量分布+锥角喷射+同帧碰撞）
-- [x] **碰撞物理模块化** — processCollisions/processShipCollisions 自 PlayingState 抽到 SolidImpact/ShipShipCollision；导弹近炸引信自决进 Missile
-- [x] **ArmorFrag 物理模型** — crater/spall/ejecta/plasma/exitLength 完整移植进主代码库
-- [x] **dt 爆炸** — Game::run()已加dt cap 0.1s，FusionEngine steps上限50
-- [x] **窗口resize** — uiView/gameView在Resized事件中重建，letterbox viewport同步
-- [x] **尾焰渲染** — 每层独立k_tan+二次反比轴向衰减+early exit优化
-- [x] **尾焰伤害 V2** — 单一氢半角 + 余弦钟形角向分布（锥内均值 1，能量守恒）+ 饱和沿程 D/(rθ_H+D)；窗口∩锥采样 + 角扫描候选 + 最近甲片
-- [x] **射线密度对齐核弹** — 尾焰与 `ComputeRayFan` 同源（弧间距 = 甲片标准长/8，按最远甲片 8 点定标），采样数随距离有界（~130~240）；此前用"平均甲片宽/4"，比核弹密 8.75×
-- [ ] **发布检查项**：`ui/MainMenuPage.cpp` 的 `ENABLE_SHIP_EDITOR_UI` 改回 0（现为 1 = 开发期开放编辑器入口）
-- [x] **Bloom泛光** — 通用BloomRenderer替代旧Gaussian blur管线
-- [x] **曳光弹** — Bullet 自声明光晕 + 单段条带拖尾（头 → 上一 tick 位置，相对观察者坐标；宽度由弹丸半径推导）
-- [x] **烧蚀视觉** — ExhaustImpingement (exhaust_impinge.frag)，能流→亮度+动压→长度
-- [x] **Cmd/Entity分层** — 输入/AI→ShipCommand→Entity→TelemetrySnapshot单向数据流
-- [x] **状态机重写** — 栈式StateMachine+延迟执行+透明状态(Paused/Settings浮层)
-- [x] **UI组件化** — Instrument(只读)/Control(只写)/Panel(布局)/CommandQueue
-- [x] **ShipConfig配置化** — 舰船由纯数据配置组装；data/ships/*.txt 为唯一数据源
-- [x] **系统子目录重组** — armor/fluid/propulsion/weapon/子系统独立目录+世界系统移至world/
-- [x] **拦截弹正反馈** — TrackStore 剔除拦截弹（isInterceptor），防止双方互射
-- [x] **批次拦截体系** — FireBatch 批次管理，全灭才补发，全局批次计数
-- [x] **帧序统一（tick 单一位姿基准）** — `update`（读本 tick 状态算力）→ `render`（画同一状态）→ `updateKinematics`（帧末推进位姿）；位姿只有一个写点，tick 内物理与绘制不可能错位；`Body::update`→`commitStep`（去虚）、`ShipPlayer/Enemy::updatePhysics`→`prepareStep`
-- [ ] **CIWS 音效缺失** — `main.cpp` 加载 `assets/ciws.ogg`，但根 `assets/`（唯一内容源）里没有该文件且此处无回退 → 该音效静默失效；需补素材或改指向已有音效
-- [ ] **编辑器 `tracerWidth` 字段无效** — `AmmoType::tracerWidth` 与编辑器输入框仍在，但 `Bullet` 已改为按弹丸半径推导 → 改它没有任何效果（待决：删字段，或恢复接收参数）
-- [ ] **`Bullet::Id` 全链无用** — id 从 `Gun`/`SolidImpact` 一路传到构造，但全项目无人读取（活的只有 `Missile::getId`，被 FireBatch/FireControl 用）
-- [x] **TrackStore 远离剔除** — closingSpeed < 0 的导弹自动移除航迹
-- [x] **导弹碰撞 AABB** — Swept AABB（半宽 = max(2×弹长, |v·dt|)），替代魔法数 ±1.5f
-- [x] **点击锁定** — AimBox 屏幕空间 30px 固定半径命中检测，LockIndicator 归入 EnemyAimBox
-- [x] **刚体物理升级** — Body刚体化（质心/惯量/力矩/冲量）、ShipMassModel、"干质量"退役
-- [x] **固定扭矩动量轮** — 玩家1MN·m/敌舰5MN·m，α=τ/I 随燃料变
-- [x] **船-船碰撞** — 多 pass ContactManifold 对称冲量 + 塌板→模块摧毁
-- [x] **舰船编辑器** — src/editor/ 主菜单进入，save/load 往返一致，与PlayingState零耦合
-- [x] **关卡入口流程** — MainMenu→LevelSelect→Briefing→Playing；选关/简报压栈导航（Esc/Return 逐层回退），Launch 清栈后 Playing 作根进入
-- [x] **残骸白菱形瞄准框** — debrisBox 中立白菱形替代敌红菱形；死亡舰不可锁定、无锁标
 
 ## 稳定性 & 调试
 
@@ -677,7 +628,7 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 
 ## addon/ 补充模块
 
-### TorchDrive（已实现）
+### TorchDrive
 
 装甲碰撞系统已完整集成到主代码库：
 - `ArmorSystem` + `ArmorCollision.h`：Swept AABB粗筛 → Cramer法则精确求交 → ArmorFrag物理模型逐板侵彻
