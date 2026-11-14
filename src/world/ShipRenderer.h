@@ -3,6 +3,7 @@
 #include <vector>
 #include <SFML/Graphics/Color.hpp>
 #include <SFML/System/Vector2.hpp>
+#include "../contract/RenderTypes.h"
 
 // ============================================================
 // ShipRenderer — 舰船程序化渲染器
@@ -14,27 +15,6 @@
 
 class ArmorSystem;
 namespace sf { class RenderTarget; }
-
-// 渲染意图 —— 决定用哪套配色、要不要压暗。
-//   Realistic       : 主视图 / 编辑器 / 主菜单预览。材质本色 + 损伤红橙 + 残骸/健康度压暗。
-//   DamageSchematic : 损伤示意图。全套换色（甲带 绿-黄-红 / 模块与煰管 绿-红），
-//                     不压暗、不混烧灼、不受残骸豁免；★ 背景（体积填充）配色照旧。
-enum class ShipRenderStyle {
-    Realistic,
-    DamageSchematic,
-};
-
-// 炮管渲染描述 (POD; 世界坐标; 根部枢转, 非几何中心)。
-// 矩形: 根部 root 沿 dir 伸出 length_m, 半宽 halfWidth_m。纯视觉, 无碰撞。
-struct BarrelRenderInfo {
-    sf::Vector2f root;          // 根部/枢轴世界坐标（centered 时是矩形几何中心）
-    sf::Vector2f dir;           // 炮管世界单位向量 (指向炮口)
-    float        length_m    = 0.f;
-    float        halfWidth_m = 0.f;
-    int          moduleId    = -1;   // 所属模块 id → 模块配色; -1 = 未绑定回退
-    bool         alive       = false;
-    bool         centered    = false; // true: 矩形以 root 为几何中心（斜发）
-};
 
 namespace ShipRenderer {
     // 绘制一艘舰船(世界坐标已由 armor.LocalToWorld 应用)。

@@ -1,6 +1,6 @@
 #pragma once
 #include "ShipEntity.h"
-#include "../world/Nagv.h"            // ShipAiState
+#include "core/Nagv.h"            // ShipAiState
 #include <SFML/Graphics.hpp>
 #include <vector>
 

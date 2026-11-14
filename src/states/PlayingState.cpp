@@ -7,7 +7,7 @@
 #include "../world/effects.h"
 #include "../world/EntityCleanup.h"
 #include "../world/FireControl.h"
-#include "../world/ScreenFlash.h"
+#include "core/ScreenFlash.h"
 #include "../fleet/EnemyFleetCommander.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../core/Palette.h"   // 配色真源

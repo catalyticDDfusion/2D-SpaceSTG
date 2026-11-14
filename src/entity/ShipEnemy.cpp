@@ -3,7 +3,7 @@
 #include "Bullet.h"
 #include "Missile.h"
 #include "../entities/Rocket.h"       // Rocket::Config（舰船参数换算用）
-#include "../world/Nagv.h"
+#include "core/Nagv.h"
 #include "../world/effects.h"
 #include "../world/SimpleExhaustRenderer.h"
 #include <algorithm>   // std::clamp (喷管反解)

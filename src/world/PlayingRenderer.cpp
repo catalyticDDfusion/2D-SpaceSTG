@@ -1,6 +1,7 @@
 #include "PlayingRenderer.h"
 #include "Camera.h"
-#include "ScreenFlash.h"
+#include "ShipRenderer.h"
+#include "core/ScreenFlash.h"
 #include "FireControl.h"
 #include "../core/Body.h"                 // 右侧读数：读锁定目标的位姿/速度（Body 接口）
 #include "../core/Constants.h"            // Const::PI（小地图中心十字旋转）
@@ -195,7 +196,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     fx.exhaust.clear();
 
     for (const auto& m : world.missiles) {           // 导弹本体（瞄准框绘制在 Targeting 层）
-        m.draw(window);
+        ShipRenderer::draw(window, m.getArmor());
     }
 
     // ══ 瞄准层 — 瞄准框/锁定标记/己方位置/准星（世界最上层）══

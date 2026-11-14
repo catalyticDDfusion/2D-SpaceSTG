@@ -3,7 +3,7 @@
 #include "../world/ShipRenderer.h"
 #include "../world/SimpleExhaustRenderer.h"   // RCS 尾焰（与主发共用形状工厂）
 #include "core/audio/music.h"    // SoundEffectPlayer (开火音, 仅玩家播)
-#include "../world/Nagv.h"     // predictiveInterceptVector (mode1 逐炮现算提前量)
+#include "core/Nagv.h"     // predictiveInterceptVector (mode1 逐炮现算提前量)
 #include <cmath>
 #include <algorithm>   // std::clamp
 

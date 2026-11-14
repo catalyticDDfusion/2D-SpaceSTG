@@ -5,7 +5,7 @@
 #include "../entity/ShipEntity.h"
 #include "../entity/ShipEnemy.h"
 #include "../entities/Missile.h"
-#include "Nagv.h"
+#include "core/Nagv.h"
 #include <cmath>
 #include <algorithm>
 #include <limits>

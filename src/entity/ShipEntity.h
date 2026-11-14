@@ -9,7 +9,7 @@
 #include "../shipyard/ShipConfig.h"
 #include "../shipyard/ShipHardware.h"
 #include "../shipyard/ShipMassModel.h"
-#include "../world/ShipRenderer.h"   // ShipRenderStyle（渲染意图）
+#include "../contract/RenderTypes.h"
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include <list>

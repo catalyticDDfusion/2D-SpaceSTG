@@ -50,7 +50,6 @@ public:
 
     void update(float deltaTime);           // 物理阶段：制导/推力/燃料与自毁计时
     void updateKinematics(float deltaTime); // 帧末：运动学推进 + 弹体/装甲位姿同步
-    void draw(sf::RenderWindow& window) const;
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
     /// 本发的任务是否为拦截（决定飞越自毁 / 是否成为威胁 / 粒子配色）。

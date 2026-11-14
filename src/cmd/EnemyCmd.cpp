@@ -1,5 +1,5 @@
 #include "EnemyCmd.h"
-#include "../world/Nagv.h"
+#include "core/Nagv.h"
 #include "../core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>

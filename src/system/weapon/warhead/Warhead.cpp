@@ -2,7 +2,7 @@
 #include "core/Constants.h"                  // Const::PI
 #include "../../armor/ArmorSystem.h"        // ArmorSystem (complete type)
 #include "../../armor/NukeDamage.h"         // NukeDamage::ProcessNuke (射线式面积杀伤)
-#include "../../../world/ScreenFlash.h"     // ScreenFlash (核爆白屏)
+#include "core/ScreenFlash.h"     // ScreenFlash (核爆白屏)
 #include "core/audio/music.h"           // SoundEffectPlayer (核弹音效)
 #include <cmath>
 #include <random>

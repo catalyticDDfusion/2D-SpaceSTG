@@ -2,12 +2,11 @@
 #include "core/Constants.h"   // Const::PI
 #include "../world/effects.h"
 #include "../world/SimpleExhaustRenderer.h"
-#include "../world/ShipRenderer.h"
 #include "../system/weapon/warhead/Warhead.h"   // detonateWarhead / DetonationContext
 #include <cmath>
 #include <algorithm>
 
-#include "../world/Nagv.h"
+#include "core/Nagv.h"
 
 namespace {
 // 角度差回绕到 [-180, 180)
@@ -227,10 +226,6 @@ void Missile::updateKinematics(float deltaTime) {
     m_armor.SetPosition(position);
     m_armor.SetVelocity(velocity);
     m_armor.SetRotation(angle+90.f);
-}
-
-void Missile::draw(sf::RenderWindow& window) const {
-    ShipRenderer::draw(window, m_armor);
 }
 
 void Missile::destroy() {

@@ -1,5 +1,5 @@
 #include "Nagv.h"
-#include "../core/Constants.h"   // Const::PI
+#include "core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>
 

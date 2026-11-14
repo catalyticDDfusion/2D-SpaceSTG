@@ -1,6 +1,6 @@
 #pragma once
 #include "FleetTypes.h"
-#include "../world/Nagv.h"      // Station
+#include "core/Nagv.h"      // Station
 #include <vector>
 
 // ============================================================

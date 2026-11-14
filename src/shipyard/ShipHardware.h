@@ -9,7 +9,7 @@
 #include "../system/propulsion/RcsSystem.h"   // RcsSystem::Nozzle (姿控喷口实例)
 #include "../cmd/ShipCapabilities.h"
 #include "../contract/EngageMode.h"   // EngageMode / WeaponGroup
-#include "../world/ShipRenderer.h"   // BarrelRenderInfo (炮管视觉描述)
+#include "../contract/RenderTypes.h"
 #include <vector>
 #include <list>
 #include <deque>

@@ -2,7 +2,7 @@
 #include "ShipCommand.h"
 #include "ShipCapabilities.h"
 #include "../contract/TelemetrySnapshot.h"
-#include "../world/Nagv.h"          // Station / ShipAiState / NavTuning
+#include "core/Nagv.h"          // Station / ShipAiState / NavTuning
 #include <SFML/System/Vector2.hpp>
 
 // ============================================================
