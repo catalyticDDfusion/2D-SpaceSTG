@@ -326,3 +326,21 @@ constexpr float BAR_CAP_VALUE = 1.2f;   // 当前位置封口长度 ÷ 条厚
 constexpr float BAR_CAP_W     = 2.f;    // 封口线宽（水平条的竖线宽）
 
 } // namespace AmmoSelectLayout
+
+// ============================================================
+// MissileQueueLayout — 右侧：水平发射管待发队列（视觉测试位置）
+// ============================================================
+namespace MissileQueueLayout {
+
+constexpr int   CAPACITY      = 16;    // 每排可见图标数（= 排队窗口格数）
+constexpr float ICON          = 16.f;  // 图标边长
+constexpr float PITCH         = 24.f;  // 相邻图标中心距
+constexpr float ROW_H         = 26.f;  // 每排占高（图标在该行垂直居中）
+constexpr float ROW_GAP       = 8.f;   // 下排与横线的间距
+constexpr float LINE_THICK    = 2.f;   // 横线厚度
+constexpr float TEXT_GAP      = 6.f;   // 横线下缘 → 文字顶
+constexpr unsigned FONT       = 15;    // 计数小字字号
+constexpr float RIGHT_MARGIN  = 40.f;  // 整块右缘距窗口右缘
+constexpr float SLIDE_SECONDS = 0.5f;  // 一次补位滑动的总时长
+
+} // namespace MissileQueueLayout

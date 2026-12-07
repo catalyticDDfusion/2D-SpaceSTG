@@ -181,46 +181,11 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
             results.push_back({"CIWS", "ENGAGED"});
     }
 
-    {
-        int totalQueued = 0;
+    if (fcOrders.asmQueued || fcOrders.nukeQueued)
+        results.push_back({"MISSILE", "LAUNCHED"});
 
-        if (fcOrders.launchASM && fcOrders.asmTarget && fcOrders.asmCount > 0) {
-            MissileMagazine* mag = nullptr;
-            const int slotIdx = m_hardware.pickSlot(Mission::AntiShip, 1, &mag);
-            const MissileAmmoType* ammo = mag ? mag->getSlotAmmo(slotIdx) : nullptr;
-            if (ammo) {
-                // ★ 只下发任务与点名弹种；导引率/引信/近炸距离是弹种配置，发射时由弹自读。
-                for (int i = 0; i < fcOrders.asmCount; ++i) {
-                    LaunchCommand lc;
-                    lc.target    = fcOrders.asmTarget;
-                    lc.mission   = Mission::AntiShip;
-                    lc.missileId = ammo->id;
-                    m_hardware.asmQueue.push_back(lc);
-                }
-                m_fireControl.reportASMLaunched(fcOrders.asmCount);
-                totalQueued += fcOrders.asmCount;
-            } else {
-                m_fireControl.reportASMLaunched(fcOrders.asmCount);
-            }
-        }
-
-        // 驾束核弹 — 入 asmQueue（beam-riding 弹架）
-        if (fcOrders.launchNuke) {
-            if (const MissileMagazine* mag = m_hardware.findBeamRidingMagazine()) {
-                const MissileAmmoType* ammo = mag->getSlotAmmo(0);   // 驾束弹架首槽（弹种由数据决定）
-                LaunchCommand lc;
-                lc.aimSource       = m_fireControl.nukeAimSource();  // ★ 驾束制导
-                lc.missileId       = ammo ? ammo->id : nullptr;
-                m_hardware.asmQueue.push_back(lc);
-                totalQueued++;
-            }
-        }
-
-        if (totalQueued > 0)
-            results.push_back({"MISSILE", "LAUNCHED"});
-    }
-
-    m_hardware.updateLaunchers(dt, hullOrigin(), velocity, missiles);
+    m_hardware.updateLaunchers(dt, hullOrigin(), velocity, missiles,
+                               m_fireControl.pendingRack());
     m_hardware.updateRailLaunchers(dt, hullOrigin(), velocity, shipAng, tolRad, missiles);
 
     return results;

@@ -26,7 +26,7 @@ public:
     }
 
     bool canSpendAt(int slot, int n) const {
-        return m_alive && slot >= 0 && slot < static_cast<int>(m_slots.size())
+        return isAlive() && slot >= 0 && slot < static_cast<int>(m_slots.size())
             && m_slots[slot].count >= n;
     }
     void spendAt(int slot, int n) {

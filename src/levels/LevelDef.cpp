@@ -3,12 +3,10 @@
 namespace Levels {
 
 namespace {
-constexpr const char *kPlayerShip = "playerRemake";
+constexpr const char *kPlayerShip = "playerRemake2";
 } // namespace
 
-// ============================================================
-// 关卡表 —— 硬编码，直接在此增删关卡
-// ============================================================
+// 关卡表
 
 const std::vector<LevelDef> &allLevels() {
     static const std::vector<LevelDef> kLevels = {

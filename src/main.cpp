@@ -84,10 +84,6 @@ void drawIconTest(sf::RenderWindow& window) {
   const float x = winSize.x * 0.5f + 200.f;   // 中心偏右
   const float y = winSize.y * 0.5f + 120.f;   // 中心偏下
 
-  UiIcon::draw(window, "boosted_intercepter", {x, y + 140.f}, color, 48.f);
-  UiIcon::draw(window, "boosted_intercepter", {x + 50.f, y + 140.f}, color, 20.f);
-
-
   window.setView(saved);
 }
 

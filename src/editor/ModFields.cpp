@@ -2,6 +2,7 @@
 #include "../shipyard/MissileRegistry.h"
 #include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
+#include "../shipyard/VlsLayout.h"
 #include "../contract/Material.h"
 #include "../system/fluid/Tank.h"
 #include <algorithm>
@@ -16,11 +17,11 @@ namespace {
 constexpr ModuleRole kRoles[] = {
     ModuleRole::Hull, ModuleRole::Gun, ModuleRole::Launcher, ModuleRole::Magazine,
     ModuleRole::Ciws, ModuleRole::Tank, ModuleRole::Engine, ModuleRole::Nozzle,
-    ModuleRole::Rcs, ModuleRole::RailLauncher,
+    ModuleRole::Rcs, ModuleRole::RailLauncher, ModuleRole::VerticalLauncher,
 };
 constexpr const char* kRoleNames[] = {
     "Hull", "Gun", "Launcher", "Magazine", "Ciws", "Tank", "Engine", "Nozzle",
-    "Rcs", "RailLauncher",
+    "Rcs", "RailLauncher", "VerticalLauncher",
 };
 constexpr ModuleShape kShapes[] = { ModuleShape::Rect, ModuleShape::Trap, ModuleShape::Oct };
 constexpr const char* kShapeNames[] = { "Rect", "Trap", "Oct" };
@@ -35,6 +36,11 @@ constexpr EngineDef::Type kEngineTypes[] = {
     EngineDef::Type::None, EngineDef::Type::Fusion, EngineDef::Type::Chemical,
 };
 constexpr const char* kEngineTypeNames[] = { "None", "Fusion", "Chemical" };
+// 垂发弹射方式（顺序 = VlsLaunchMode）
+constexpr VlsLaunchMode kVlsModes[] = {
+    VlsLaunchMode::Electromagnetic, VlsLaunchMode::ColdGas, VlsLaunchMode::Pyro,
+};
+constexpr const char* kVlsModeNames[] = { "Electromagnetic", "ColdGas", "Pyro" };
 constexpr FluidType kFluids[] = { FluidType::Deut, FluidType::H2O };
 constexpr const char* kFluidNames[] = { "Deut", "H2O" };
 // RCS 喷口数量下拉：索引 0/1/2 ↔ 个数 1/2/3（摆法见 RcsNozzleAngles_deg）
@@ -174,6 +180,8 @@ int enumOptionCount(ModField f, const std::vector<const char*>* magCand) {
         return static_cast<int>(MissileRegistry::ids().size());
     }
     case ModField::RailMissile:    return static_cast<int>(MissileRegistry::ids().size());
+    case ModField::VlsMode:        return static_cast<int>(sizeof(kVlsModes) / sizeof(kVlsModes[0]));
+    case ModField::VlsLoadMissile: return static_cast<int>(MissileRegistry::ids().size());
     case ModField::CiwsWarhead:    return 1 + Warheads::shellPickableCount();
     case ModField::GunSlotWarhead: return 1 + Warheads::shellPickableCount();
     case ModField::MountDef:       return static_cast<int>(ModuleRegistry::ids().size());
@@ -199,6 +207,8 @@ const char* enumOptionName(ModField f, int idx, const std::vector<const char*>* 
     case ModField::MagSlotMissile: return missileIdAt(idx, magCand);
     case ModField::MagCandidateAdd: return missileIdAt(idx, nullptr);   // 候选来源=全局注册表
     case ModField::RailMissile:    return missileIdAt(idx, nullptr);
+    case ModField::VlsMode:        return kVlsModeNames[idx];
+    case ModField::VlsLoadMissile: return missileIdAt(idx, nullptr);
     case ModField::CiwsWarhead: {
         if (idx <= 0) return "(none)";
         const WarheadDef* w = Warheads::shellPickableAt(idx - 1);
@@ -261,6 +271,11 @@ int enumCurrentIndex(const ShipModule& M, ModField f, int extra,
         for (size_t i = 0; i < ids.size(); ++i)
             if (ids[i] == M.rail.missileId) return static_cast<int>(i);
         return 0;
+    }
+    case ModField::VlsMode:        return idxOf(M.vls.mode, kVlsModes);
+    case ModField::VlsLoadMissile: {
+        if (extra < 0 || extra >= static_cast<int>(M.vls.load.size())) return 0;
+        return missileIndexOf(M.vls.load[static_cast<size_t>(extra)].missileId, nullptr);
     }
     default: return 0;
     }
@@ -336,6 +351,22 @@ bool enumApplyIndex(ShipModule& M, ModField f, int extra, int idx,
         M.rail.ammo      = *def;
         return false;
     }
+    case ModField::VlsMode: {
+        if (idx < 0 || idx >= static_cast<int>(sizeof(kVlsModes) / sizeof(kVlsModes[0]))) return false;
+        M.vls.mode = kVlsModes[idx];
+        return true;   // 层数随弹射方式变 → 重排后数量会被截断，需重建行
+    }
+    case ModField::VlsLoadMissile: {
+        if (extra < 0 || extra >= static_cast<int>(M.vls.load.size())) return false;
+        const auto& ids = MissileRegistry::ids();
+        if (idx < 0 || idx >= static_cast<int>(ids.size())) return false;
+        const MissileAmmoType* def = MissileRegistry::get(ids[static_cast<size_t>(idx)].c_str());
+        if (!def) return false;
+        VlsLoadSlot& s = M.vls.load[static_cast<size_t>(extra)];
+        s.missileId = def->id;
+        s.ammo      = *def;
+        return true;   // 换弹种 → 单坑容量变 → 重建行刷新实际容纳量
+    }
     default: return false;
     }
 }
@@ -349,6 +380,14 @@ void syncDerivedModule(ShipModule& M) {
     else if (M.role == ModuleRole::Engine) {
         M.engine.reactorVolume_m3 = ReactorVolumeM3(M.geom.hw);
         M.geom.hh = M.geom.hw;
+    }
+
+    // 垂发：长/宽由槽数反推（hw/hh 是派生量），并切换本体朝向/吸附方式。
+    if (M.role == ModuleRole::VerticalLauncher) {
+        VlsLayout::SyncModule(M);
+    } else {
+        M.geom.bodyPositiveY = false;
+        M.geom.snap          = ModuleSnap::EdgeFlush;
     }
 }
 
@@ -473,6 +512,23 @@ std::string modFieldString(const ShipConfigIO::ShipDocument& doc, int mi,
     case ModField::RailRotSpeed:     return ValueParse::formatFloat(M->rail.rotSpeed_dps);
     case ModField::RailFiringArcStart: return ValueParse::formatFloat(M->rail.firingArcStart_deg);
     case ModField::RailFiringArcEnd:   return ValueParse::formatFloat(M->rail.firingArcEnd_deg);
+    case ModField::ThicknessFront:     return ValueParse::formatFloat(M->geom.thicknessFront);
+    case ModField::VlsCellsAcross:     return std::to_string(M->vls.cellsAcross);
+    case ModField::VlsCellsDeep:       return std::to_string(M->vls.cellsDeep);
+    case ModField::VlsCellWidth:       return ValueParse::formatFloat(M->vls.cellWidth_m);
+    case ModField::VlsCellDepth:       return ValueParse::formatFloat(M->vls.cellDepth_m);
+    case ModField::VlsMode:            return eName(M->vls.mode, kVlsModes, kVlsModeNames);
+    case ModField::VlsCooldown:        return ValueParse::formatFloat(M->vls.cooldown_s);
+    case ModField::VlsLoadMissile:
+    case ModField::VlsLoadCount: {
+        if (extra < 0 || extra >= static_cast<int>(M->vls.load.size())) return "";
+        const VlsLoadSlot& s = M->vls.load[static_cast<size_t>(extra)];
+        switch (f) {
+        case ModField::VlsLoadMissile: return s.missileId ? s.missileId : "";
+        case ModField::VlsLoadCount:   return std::to_string(s.count);
+        default: return "";
+        }
+    }
     }
     return "";
 }
@@ -591,6 +647,16 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::RailRotSpeed:    return P.f(M->rail.rotSpeed_dps, "rotSpeed", true);
     case ModField::RailFiringArcStart: return P.f(M->rail.firingArcStart_deg, "firingArcStart", false);
     case ModField::RailFiringArcEnd:   return P.f(M->rail.firingArcEnd_deg, "firingArcEnd", false);
+    case ModField::ThicknessFront:     return P.f(M->geom.thicknessFront, "thicknessFront", false);
+    case ModField::VlsCellsAcross:     return P.i(M->vls.cellsAcross, "cellsAcross", 1);
+    case ModField::VlsCellsDeep:       return P.i(M->vls.cellsDeep, "cellsDeep", 1);
+    case ModField::VlsCellWidth:       return P.f(M->vls.cellWidth_m, "cellWidth", true);
+    case ModField::VlsCellDepth:       return P.f(M->vls.cellDepth_m, "cellDepth", true);
+    case ModField::VlsCooldown:        return P.f(M->vls.cooldown_s, "cooldown", true);
+    case ModField::VlsLoadCount: {
+        if (extra < 0 || extra >= static_cast<int>(M->vls.load.size())) return false;
+        return P.i(M->vls.load[static_cast<size_t>(extra)].count, "count", 0);
+    }
     case ModField::Role:  case ModField::Shape:  case ModField::Type:
     case ModField::Material: case ModField::EngineType: case ModField::TankFluid:
     case ModField::RcsFluid: case ModField::RcsNozzleCount:
@@ -599,6 +665,8 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::GunSlotWarhead:
     case ModField::CiwsWarhead:
     case ModField::RailMissile:
+    case ModField::VlsMode:
+    case ModField::VlsLoadMissile:
     case ModField::MountDef: case ModField::MagCandidateAdd:
     case ModField::CanCookoff: case ModField::MagCanBeamRiding:
         err = "use button"; return false;

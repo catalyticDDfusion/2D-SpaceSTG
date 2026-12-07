@@ -25,7 +25,8 @@ struct ModRow {
 };
 
 // 延迟结构操作（防按钮回调里 erase 迭代器失效）
-enum class ModOp { None, AddModule, DelModule, AddGunSlot, DelGunSlot, AddMagSlot, DelMagSlot, DelCandidate };
+enum class ModOp { None, AddModule, DelModule, AddGunSlot, DelGunSlot, AddMagSlot, DelMagSlot, DelCandidate,
+                   AddVlsSlot, DelVlsSlot };
 
 class ModuleEditor {
 public:

@@ -6,6 +6,7 @@
 #include "../system/weapon/MissileMagazine.h"
 #include "../system/weapon/MissileLauncher.h"
 #include "../system/weapon/RailLauncher.h"
+#include "../system/weapon/VlsLauncher.h"
 #include "../system/propulsion/RcsSystem.h"   // RcsSystem::Nozzle (姿控喷口实例)
 #include "../cmd/ShipCapabilities.h"
 #include "../contract/EngageMode.h"   // EngageMode / WeaponGroup
@@ -29,9 +30,12 @@ struct ShipHardware {
 
     std::vector<MissileLauncher> launchers;
 
-    // 倾斜发射架 + 其订单队列（1 发/单）。水平拦截队列是 interceptorQueue。
+    // 倾斜发射架 + 其订单队列（1 发/单；自带弹仓与装填）。
     std::vector<RailLauncher> railLaunchers;
     std::deque<LaunchCommand> railQueue;
+
+    // 垂直发射器：坑位逐格装填（可混装多弹种）；订单走水平通道的待发架。
+    std::vector<VlsLauncher> vlsLaunchers;
 
     // 装配实例元数据：下标 = armor moduleId；对称对共享 pairId。
     //   sourceConfigIndex = cfg.modules 下标；mirrored = 是否为镜像实例。
@@ -43,9 +47,11 @@ struct ShipHardware {
     std::vector<ModuleInstance> moduleInstances;
 
     bool missileLaunchCapable() const {
-        if (launchers.empty()) return true;
+        if (launchers.empty() && vlsLaunchers.empty()) return true;
         for (const MissileLauncher& l : launchers)
             if (l.isAlive()) return true;
+        for (const VlsLauncher& v : vlsLaunchers)
+            if (v.isAlive() && v.totalRounds() > 0) return true;
         return false;
     }
 
@@ -56,9 +62,6 @@ struct ShipHardware {
         int  moduleId = -1;
     };
     std::vector<MagazineSlot> magazines;
-
-    std::deque<LaunchCommand> interceptorQueue;
-    std::deque<LaunchCommand> asmQueue;
 
     // ── 流体储罐（role==Tank → 实体用于组装 FluidSystem）──
     // localPos = 罐心（装甲本地系）—— FluidSystem 用它做质量分布求和
@@ -81,7 +84,6 @@ struct ShipHardware {
     // 矢量摆动枢轴 = 顶边中点（喉部铰点，非几何中心）：喷管绕它摆、尾缘甩出去。
     sf::Vector2f nozzlePivotLocal{0.f, 0.f};
     ShipCapabilities installedCaps;
-    CombatDef        combat;
 
     static void Build(ShipHardware& out, ArmorSystem& armor,
                       const ShipConfig& cfg, int ownerType);
@@ -124,14 +126,24 @@ struct ShipHardware {
     static const EngineDef* FindEngine(const ShipConfig& cfg);
 
     // ── 查询 ──
-    // 在所有弹架中按弹种 id 找"余量≥need"的槽（outMag 接收所在弹架，返回槽索引，-1 无）。
-    // ★ 点名弹种时的唯一定位入口（玩家手动选型 / 显式指定）。
-    int findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag);
+    // 该弹种还能打几发（弹架槽按 ammoPerShot 折算；垂发坑位 1 发 = 1 枚）。
+    int availableShots(const char* missileId) const;
 
-    // ── 选弹：任务 → 弹槽（自动 / 手动 / 关闭 统一入口）──
-    // 候选 = 所有【声明了该 Mission】的弹，按 priority 降序，同分按 弹架序×槽序。
-    // 未声明该 Mission 的弹一律不入选（硬过滤）；全不可用 → -1。
-    int pickSlot(Mission mission, int need, MissileMagazine** outMag);
+    // 任一存活发射平台（水平管 / 垂发）能发射该弹种/任务。
+    bool canLaunchType(const char* missileId, Mission mission) const;
+
+    // 找一处能打出一发的槽（同弹种多槽时逐个尝试）；返回槽索引，outNeed = ammoPerShot。
+    int findSlotForShot(const char* missileId, MissileMagazine** outMag, int* outNeed);
+
+    // ── 选弹：任务 → 弹种（弹架槽 与 垂发坑位统一候选）──
+    // 候选 = 所有【声明了该 Mission】的弹，按 priority 降序，同分按 弹架序×槽序、垂发在后。
+    // 未声明该 Mission 的弹一律不入选（硬过滤）；全不可用 → false。
+    struct AmmoPick {
+        const MissileAmmoType* ammo = nullptr;
+        int magIdx  = -1;   // ≥0 = magazines 下标；-1 = 来自垂发
+        int magSlot = -1;
+    };
+    bool pickAmmo(Mission mission, int need, AmmoPick* out) const;
 
     // 该任务"点名/推导"会打出去的那枚（HUD 大条真源）；无候选 → nullptr。
     const MissileAmmoType* selectedAmmo(Mission mission) const;
@@ -146,7 +158,8 @@ struct ShipHardware {
     EngageMode modeOf(WeaponGroup g) const { return weaponModes[weaponGroupIndex(g)]; }
     void setMode(WeaponGroup g, EngageMode m) { weaponModes[weaponGroupIndex(g)] = m; }
 
-    const MissileMagazine* findBeamRidingMagazine() const;
+    // V 键驾束核弹用的弹种：弹架槽 → 垂发坑位里第一枚【核弹头】弹种；无 → nullptr。
+    const MissileAmmoType* findNukeAmmo() const;
     const Gun* primaryGun() const;
 
     // ── 炮管视觉组装（纯视觉，无碰撞）──
@@ -160,22 +173,20 @@ struct ShipHardware {
     void collectBarrels(std::vector<BarrelRenderInfo>& out,
                         sf::Vector2f hullFallback, float shipWorldAngle_deg) const;
 
+    // 水平管 + 垂发：按待发架顺序逐条扫描，发射第一条可发射的请求（消耗全局待发架一条）。
     void updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
-                         std::list<Missile>& missiles);
+                         std::list<Missile>& missiles,
+                         std::deque<LaunchCommand>& rack);
 
-    // 斜发：从 railQueue 拉自家订单；自家无单且水平不可用时帮水平队列。
-    // 订单退回时回到来源队列队首。
+    // 斜发：从 railQueue 拉订单，自带弹仓/装填；订单退回时回到队首。
     void updateRailLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
                              float shipWorldAngleRad, float tolRad,
                              std::list<Missile>& missiles);
 
-    // 系统级可用性（冷却不算不可用）：
-    //   水平 = 任一 MissileLauncher 存活；斜发 = 任一存活且不在装填。
-    // 不可用 = 无存活发射管，或拦截弹打空（水平看弹架，斜发看本仓 + 重装余量）。
-    bool horizontalUnavailable();
+    // 斜发不可用（无存活架、装填中、或弹仓已空）。
     bool railUnavailable() const;
-    // 任一拦截系统还能出弹（水平有管有弹，或斜发有弹/还有重装次数）。
-    bool interceptorSystemAvailable();
+    // 斜发是否还有可能出弹（存活架 + 弹仓/装填余量）；false = 永久报废。
+    bool railCanEverFire() const;
 
 private:
     void selectAmmo(Mission mission, const char* id);

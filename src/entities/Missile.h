@@ -22,6 +22,7 @@ private:
     float m_wastedTimer   = 0.f;   // 飞越目标后的计时器 (>3s → 自毁)
     float m_noTargetTimer = 0.f;   // 目标死亡后的计时器 (>3s → 自毁)
     bool  m_destroyed = false;     // 已被摧毁 (isDead() 返回 true)
+    bool  m_detonated = false;     // 已起爆（区别于被拦截打爆，见 hasDetonated）
     unsigned long long m_id = 0;   // 稳定唯一 ID（跨帧引用防悬空指针）
     static unsigned long long s_nextId;
 
@@ -36,7 +37,7 @@ public:
     Body*        m_target         = nullptr;
     Mission      m_mission        = Mission::AntiShip;  // ★ 这一发的任务（决定拦截弹行为）
     bool         m_targetDied     = false;  // cleanup 置位 → Missile::update 3s 自毁
-    int          m_batchId        = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
+    int          m_batchId        = -1;     // 所属批次 ID（-1 = 不属于批次）
     float        m_navGain        = 2.f;
     FuzeMode     m_fuze           = FuzeMode::Contact;
     float        m_proxFuseDist   = 200.f;
@@ -52,6 +53,8 @@ public:
     void updateKinematics(float deltaTime); // 帧末：运动学推进 + 弹体/装甲位姿同步
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
+    /// 本帧是否已【起爆】（碰炸/近炸/驾束引爆）。被拦截打爆(destroy)不算。
+    bool hasDetonated()  const { return m_detonated; }
     /// 本发的任务是否为拦截（决定飞越自毁 / 是否成为威胁 / 粒子配色）。
     bool isInterceptor() const { return m_mission == Mission::AntiMissile; }
     unsigned long long getId() const { return m_id; }

@@ -38,7 +38,6 @@ public:
     bool isReloading() const { return m_reloading; }
     bool hasOrder()    const { return m_hasOrder; }
     void clearOrder()        { m_hasOrder = false; }
-    bool orderFromOwnQueue() const { return m_orderOwn; }
     const LaunchCommand& order() const { return m_order; }
     int  rounds()      const { return m_rounds; }
     int  capacity()    const { return m_capacity; }
@@ -67,8 +66,8 @@ public:
 
     bool canTake(const LaunchCommand& cmd, float shipWorldAngleRad,
                  const std::list<Missile>& missiles) const;
-    void takeOrder(const LaunchCommand& cmd, bool ownQueue) {
-        m_order = cmd; m_hasOrder = true; m_orderOwn = ownQueue;
+    void takeOrder(const LaunchCommand& cmd) {
+        m_order = cmd; m_hasOrder = true;
     }
 
     Result update(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
@@ -93,6 +92,5 @@ private:
     bool  m_reloading = false;
 
     bool          m_hasOrder = false;
-    bool          m_orderOwn = true;
     LaunchCommand m_order;
 };

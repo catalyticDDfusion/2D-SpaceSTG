@@ -1,0 +1,276 @@
+# Space STG ship config (written by ShipConfigIO::save)
+version = 11
+prefabId = "player_standard"
+name = "Standard Cruiser"
+baseClass = Body
+structureMass = 0
+maxAngularVel = 240
+angularAccel = 3600
+reactionWheelTorque = 0
+hasCrew = true
+crewHP = 100
+canTrackTarget = false
+radarRange = 0
+hasECM = false
+hasDecoy = false
+canRepair = false
+forceNoRadar = false
+forceNoECM = false
+reflective = REF_on
+outerLayer = 0
+[layer]
+material = Aluminum
+thickness = 0.025
+[layer.plate]
+ax = -5.25
+ay = 12
+bx = -6.5
+by = 17
+mirror = true
+[layer.plate]
+ax = -6.4
+ay = 27
+bx = -4.5
+by = 34
+mirror = true
+[layer.plate]
+ax = -5.2
+ay = -10
+bx = -5.25
+by = 12
+mirror = true
+[layer.plate]
+ax = -3.2
+ay = -24.3
+bx = -2.6
+by = -24.3
+mirror = true
+[layer.plate]
+ax = -5.2
+ay = -10
+bx = -3.2
+by = -24.3
+mirror = true
+[layer.plate]
+ax = -6.4
+ay = 27
+bx = -6.5
+by = 17
+mirror = true
+[layer]
+material = CC_composite
+thickness = 0.3
+[layer.plate]
+ax = -4.5
+ay = -9
+bx = -4.5
+by = 12
+mirror = true
+[layer.plate]
+ax = -4.5
+ay = 12
+bx = -5.75
+by = 17
+mirror = true
+[layer.plate]
+ax = -5.75
+ay = 17
+bx = -5.75
+by = 27
+mirror = true
+[layer.plate]
+ax = -5.75
+ay = 27
+bx = -3.5
+by = 34
+mirror = true
+[layer.plate]
+ax = -3.4
+ay = -18.2
+bx = 0
+by = -19.5
+mirror = true
+[layer.plate]
+ax = -4.5
+ay = -9
+bx = -3.4
+by = -18.2
+mirror = true
+[layer.plate]
+ax = -3.4
+ay = -18.2
+bx = -2.8
+by = -24
+mirror = true
+[layer.plate]
+ax = -2.8
+ay = -24
+bx = 0
+by = -24
+mirror = true
+[layer]
+material = UHMWPE
+thickness = 0.1
+[layer.plate]
+ax = -3.1
+ay = -17.95
+bx = -4.15
+by = -9
+mirror = true
+[layer.plate]
+ax = -4.15
+ay = -9
+bx = -4.15
+by = 12
+mirror = true
+[layer.plate]
+ax = -4.15
+ay = 12
+bx = -5.4
+by = 17
+mirror = true
+[layer.plate]
+ax = -5.4
+ay = 27
+bx = -3.15
+by = 34
+mirror = true
+[layer.plate]
+ax = -5.4
+ay = 17
+bx = -5.4
+by = 27
+mirror = true
+[layer.plate]
+ax = -3.1
+ay = -17.95
+bx = -0
+by = -19.15
+mirror = true
+[hull]
+[hull.edge]
+ax = -5.25
+ay = 12
+bx = -6.5
+by = 17
+[hull.edge]
+ax = -6.4
+ay = 27
+bx = -4.5
+by = 34
+[hull.edge]
+ax = -5.2
+ay = -10
+bx = -5.25
+by = 12
+[hull.edge]
+ax = -3.2
+ay = -24.3
+bx = -2.6
+by = -24.3
+[hull.edge]
+ax = -5.2
+ay = -10
+bx = -3.2
+by = -24.3
+[hull.edge]
+ax = -6.4
+ay = 27
+bx = -6.5
+by = 17
+[mount]
+module = "gun_main_nuke_pPR"
+cx = 0
+cy = -24.01
+rotation = 0
+arcStart = -120
+arcEnd = 120
+[mount.slot]
+ammo = -1
+[mount.slot]
+ammo = -1
+[mount]
+module = "newmodule_3"
+cx = 5.76
+cy = 19.45
+rotation = 90
+mirror = true
+arcStart = -95
+arcEnd = 90
+[mount.slot]
+ammo = -1
+[mount]
+module = "hull_crew_pPR"
+cx = 0
+cy = -11.5
+rotation = 0
+[mount]
+module = "tank_deut_pPR"
+cx = 0
+cy = 17.5
+rotation = 0
+hw = 1
+hh = 3
+rack = 2
+[mount]
+module = "tank_h2o_pPR"
+cx = 0
+cy = 4.634
+rotation = 0
+hw = 1.1
+hh = 8
+rack = 3
+[mount]
+module = "engine_fusion_pPR"
+cx = 0
+cy = 29
+rotation = 0
+[mount]
+module = "nozzle_pPR"
+cx = 0
+cy = 33
+rotation = 0
+[mount]
+module = "newmodule_6"
+cx = 3.45
+cy = -22.58
+rotation = 82.04
+mirror = true
+[mount]
+module = "newmodule_6"
+cx = 4.875
+cy = 32.66
+rotation = -254.8
+mirror = true
+[mount]
+module = "newmodule_9"
+cx = 3.218
+cy = -19.96
+rotation = 84.09
+mirror = true
+arcStart = -90
+arcEnd = 90
+[mount]
+module = "newmodule_10"
+cx = -4.443
+cy = 8.038
+rotation = 270
+mirror = true
+[mount.slot]
+missile = "KE_IV"
+count = 32
+[mount.slot]
+missile = "N_ASV"
+count = 32
+[combat]
+phi = 0.2
+ciwsMaxTime = 4
+gunAlignTolerance_deg = 15
+asmSalvoCount = 4
+maxBatchesPerShip = 1
+maxBatchesGlobal = 2
+batchSize = 2
+[control]
+throttleMin = 0.25
+throttleMax = 4
+afterburnerMax = 1

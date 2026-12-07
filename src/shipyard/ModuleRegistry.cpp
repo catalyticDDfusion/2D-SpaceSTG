@@ -193,6 +193,26 @@ bool ModuleRegistry::resolveOne(ShipModule& out, const ModuleMount& mt, std::str
         }
         break;
     }
+    case ModuleRole::VerticalLauncher: {
+        // 装填表：实例槽整体替换定义表（有序；坑位布局在装配时按表重排）
+        if (!mt.mslots.empty()) {
+            m.vls.load.clear();
+            for (const auto& ms : mt.mslots) {
+                const MissileAmmoType* ammo = MissileRegistry::get(ms.missileId.c_str());
+                if (!ammo) {
+                    if (err) *err = "module '" + mt.defId + "': unknown missile id '"
+                                    + ms.missileId + "'";
+                    return false;
+                }
+                VlsLoadSlot s;
+                s.missileId = ammo->id;    // 注册表驻留 id（进程级存活）
+                s.ammo      = *ammo;
+                s.count     = ms.count < 0 ? 0 : ms.count;
+                m.vls.load.push_back(std::move(s));
+            }
+        }
+        break;
+    }
     case ModuleRole::Tank:
         m.tank.rack = mt.rack;
         break;

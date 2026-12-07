@@ -3,6 +3,8 @@
 #include "exhaust.h"
 #include "core/audio/music.h"                    // SoundEffectPlayer
 #include "../system/armor/ArmorSystem.h"
+#include <algorithm>   // std::find（核弹批次连锁）
+#include <vector>
 
 // ============================================================
 // step — 一帧的物理阶段（段间顺序即契约，见 PhysicsStep.h）
@@ -70,6 +72,8 @@ void PhysicsStep::step(BattleWorld& world,
     if (world.player->consumeDetonateNuke())   // 空格：当前位置空爆己方驾束核弹
         detonateBeamNukes(world, sim);
 
+    detonateNukeBatch(world, sim);   // 核弹批次连锁（任一发起爆 → 同批全爆）
+
     m_exhaustOccluders.clear();
     if (!world.player->isWreck()) {
         const auto& t = world.player->m_propulsion.getTelemetry();
@@ -122,5 +126,33 @@ void PhysicsStep::detonateBeamNukes(BattleWorld& world, solidImpact::World& sim)
         if (m.ownerType != 0) continue;
         if (m.m_target) continue;         // 有跟踪目标的导弹不归空格管
         m.detonate(targets, &sink);       // 就近空爆（爆心 = 当前位置）
+    }
+}
+
+// 核弹批次连锁：本帧任一枚核弹【起爆】(碰炸/近炸/手动) → 同 batchId 的其余核弹
+// 在同一帧、各自当前位置全体起爆。被拦截打爆(destroy)不算起爆，不会引发连锁。
+void PhysicsStep::detonateNukeBatch(BattleWorld& world, solidImpact::World& sim) {
+    auto isNuke = [](const Missile& m) {
+        return m.m_warhead && m.m_warhead->kind == WarheadDef::Kind::Nuclear;
+    };
+
+    // ① 只扫本帧已起爆的核弹，收集批次号（不在这一遍里引爆别的弹）
+    std::vector<int> batches;
+    for (const auto& m : world.missiles) {
+        if (!m.hasDetonated() || m.m_batchId < 0 || !isNuke(m)) continue;
+        if (std::find(batches.begin(), batches.end(), m.m_batchId) == batches.end())
+            batches.push_back(m.m_batchId);
+    }
+    if (batches.empty()) return;
+
+    // ② 同批其余核弹统一引爆（同帧 = 同时；各枚伤害按枚叠加）
+    const std::vector<ArmorSystem*> targets =
+        solidImpact::ArmorTargets::build(sim).all;
+    solidImpact::BulletSink sink(world.bullets, world.bulletId);
+    for (auto& m : world.missiles) {
+        if (m.isDead() || m.hasDetonated()) continue;
+        if (m.m_batchId < 0 || !isNuke(m)) continue;
+        if (std::find(batches.begin(), batches.end(), m.m_batchId) == batches.end()) continue;
+        m.detonate(targets, &sink);
     }
 }

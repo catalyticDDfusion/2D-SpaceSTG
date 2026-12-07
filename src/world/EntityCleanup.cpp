@@ -51,7 +51,13 @@ void entityCleanup::run(BattleWorld& world) {
 
     // ★ 以下两步都在 erase 导弹【之前】
     forEachLiveFireControl(world, [](FireControl& fc) { fc.cleanupDeadTracks(); });
-    forEachLiveFireControl(world, [&world](FireControl& fc) { fc.updateBatches(world.missiles); });
+    if (world.player)
+        world.player->fireControl().updateBatches(world.missiles,
+                                                  world.player->hardware());
+    for (auto& enemy : world.enemies) {
+        if (!enemy.isDead())
+            enemy.fireControl().updateBatches(world.missiles, enemy.hardware());
+    }
 
     // 甲片被外部击穿而死的导弹，补发破片云。
     for (auto& m : world.missiles) {

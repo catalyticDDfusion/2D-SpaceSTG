@@ -465,8 +465,13 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
                            M.role == ModuleRole::Ciws ||
                            M.role == ModuleRole::Launcher ||       // 水平发射器
                            M.role == ModuleRole::RailLauncher ||   // 倾斜发射器
+                           M.role == ModuleRole::VerticalLauncher || // 垂直发射器
                            M.role == ModuleRole::Rcs);             // 姿控喷口
     m_moduleSnapped = false;
+
+    // 吸附方式决定本体相对锚点的朝向（未来的吸附方式在此加分支）：
+    //   EdgeFlush：本体朝外（局部 −y）；FaceEmbedded：本体穿入船体（局部 +y）。
+    const float bodySign = (M.geom.snap == ModuleSnap::FaceEmbedded) ? 1.f : -1.f;
 
     float newCx = M.geom.cx, newCy = M.geom.cy, newRot = M.geom.rotation_deg;
 
@@ -474,15 +479,17 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
         sf::Vector2f q, t;
         if (nearestHullSegment(anchor, q, t) &&
             std::hypot(anchor.x - q.x, anchor.y - q.y) <= CanvasTuning::kModuleSnapPx * m_zoom) {
-            // 底部贴合甲片：局部 +x 沿切线；两种 180° 取与“当前本体中心”同侧的一侧。
+            // 发射面/底边贴合甲片：局部 +x 沿切线；两种 180° 取与“当前本体中心”同侧的一侧。
             const float th = std::atan2(t.y, t.x);
             const float hh = M.geom.hh;
             const float r0 = refRot * Const::PI / 180.f;
-            const sf::Vector2f curCenter{refAnchor.x + std::sin(r0) * hh,
-                                         refAnchor.y - std::cos(r0) * hh};
-            const sf::Vector2f cA = q + sf::Vector2f(std::sin(th) * hh, -std::cos(th) * hh);
+            const sf::Vector2f curCenter{refAnchor.x - bodySign * std::sin(r0) * hh,
+                                         refAnchor.y + bodySign * std::cos(r0) * hh};
+            const sf::Vector2f cA = q + sf::Vector2f{-bodySign * std::sin(th) * hh,
+                                                     bodySign * std::cos(th) * hh};
             const float th2 = th + Const::PI;
-            const sf::Vector2f cB = q + sf::Vector2f(std::sin(th2) * hh, -std::cos(th2) * hh);
+            const sf::Vector2f cB = q + sf::Vector2f{-bodySign * std::sin(th2) * hh,
+                                                     bodySign * std::cos(th2) * hh};
             const float dA = (cA.x - curCenter.x) * (cA.x - curCenter.x) +
                              (cA.y - curCenter.y) * (cA.y - curCenter.y);
             const float dB = (cB.x - curCenter.x) * (cB.x - curCenter.x) +

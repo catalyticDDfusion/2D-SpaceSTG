@@ -109,7 +109,6 @@ RailLauncher::Result RailLauncher::update(float dt, sf::Vector2f hostPos,
     const sf::Vector2f spawn = c + dir * (m_cfg.railLength_m * 0.5f) + n * off;
 
     LaunchCommand cmd = m_order;
-    cmd.mission = Mission::AntiMissile;
     missiles.emplace_back(spawn, hostVel + dir * m_cfg.launchSpeed_mps,
                           m_ownerType, const_cast<Missile*>(tgt), m_ammo, cmd);
 

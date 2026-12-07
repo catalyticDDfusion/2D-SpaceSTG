@@ -40,6 +40,8 @@ public:
 
 private:
     void detonateBeamNukes(BattleWorld& world, solidImpact::World& sim);
+    // 核弹批次连锁：本帧任一枚核弹起爆 → 同批其余核弹同一帧起爆（伤害按枚叠加）。
+    void detonateNukeBatch(BattleWorld& world, solidImpact::World& sim);
 
     std::vector<ExhaustOccluder> m_exhaustOccluders;
 };

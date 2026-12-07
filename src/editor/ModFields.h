@@ -38,6 +38,10 @@ enum class ModField : uint8_t {
     RailReloads,
     RailTubesAcross, RailRows, RailLength, RailHalfWidth,
     RailRotSpeed, RailFiringArcStart, RailFiringArcEnd,
+    // 垂直发射器（长/宽为派生量，只读显示）
+    ThicknessFront,
+    VlsCellsAcross, VlsCellsDeep, VlsCellWidth, VlsCellDepth, VlsMode, VlsCooldown,
+    VlsLoadMissile, VlsLoadCount,   // 装填表条目：弹种 id 下拉 + 数量 (extra=条目)
     // 近防炮单弹种
     CiwsName, CiwsWarhead,
 };

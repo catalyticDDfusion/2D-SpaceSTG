@@ -42,7 +42,7 @@ inline constexpr float kMissileContactStandoff = 10.f;
 struct LaunchCommand {
     Body*        target    = nullptr;
     Mission      mission   = Mission::AntiShip;  // ★ 这一发的任务（选弹依据 + 弹内行为依据）
-    int          batchId   = -1;     // 所属 FireBatch ID（-1 = 不属于批次）
+    int          batchId   = -1;     // 所属批次 ID（-1 = 不属于批次）
     sf::Vector2f             aimPoint;   // 静态飞行方向点
     const sf::Vector2f*      aimSource = nullptr;  // ★ 动态指向源（驾束制导）
     const char*  missileId = nullptr;   // ★ 点名要发射的弹种 id（nullptr = 按 mission 自动挑）
@@ -67,7 +67,7 @@ struct MissileAmmoType {
     const WarheadDef* warhead() const { return Warheads::byName(warheadId); }
 
     // ---- 使用建议：我能干什么 + 有多适配（选弹依据；决策权在船，见 LaunchCommand::mission）----
-    // ★ 不声明某 Mission = 该任务选不到这枚弹（硬过滤，见 ShipHardware::pickSlot）。
+    // ★ 不声明某 Mission = 该任务选不到这枚弹（硬过滤，见 ShipHardware::pickAmmo）。
     std::vector<MissileRole> roles;
 
     float    navGain  = 2.f;                 // 导引率（PN 增益；0 = 纯追踪）

@@ -49,6 +49,9 @@ struct TelemetrySnapshot {
 
     int missileCount = 0;                 // 全弹架导弹总数
     float bulletSpeed_mps = 0.f;
+    // 水平发射管待发队列长度（每条 = 1 发；HUD 待发队列指示器用）
+    int pendingInterceptors = 0;
+    int pendingAsm          = 0;
     // 导弹发射能力：发射管【任一存活】即可发（多管互为备份）⇒ 全毁才为 false。
     //   UI 据此把"反舰弹 / 拦截弹"栏位的备弹条标红。无发射管 → true（与"没装导弹"区分）。
     bool  missileLaunchCapable = true;

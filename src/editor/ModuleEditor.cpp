@@ -5,6 +5,7 @@
 #include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
 #include "../shipyard/MissileRegistry.h"
+#include "../shipyard/VlsLayout.h"
 #include "../system/fluid/Tank.h"
 #include <algorithm>
 
@@ -131,15 +132,18 @@ const std::vector<const char*>* ModuleEditor::magCand() const {
 void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
     addModInput ("name",  mi, ModField::Name, -1);
     addModEnum ("role",  mi, ModField::Role, -1);
-    addModEnum ("shape", mi, ModField::Shape, -1);
-    if (M.role != ModuleRole::Tank) {          // 储罐长宽是实例参数
+    if (M.role != ModuleRole::VerticalLauncher) {   // 垂发外形由槽数反推，固定为矩形
+        addModEnum ("shape", mi, ModField::Shape, -1);
+    }
+    if (M.role != ModuleRole::Tank && M.role != ModuleRole::VerticalLauncher) {  // 长宽为派生量的角色不填
         addModInput("hw", mi, ModField::Hw, -1);
         if (M.role == ModuleRole::Engine)
             addModReadOnly("hh", "= hw (square)");
         else
             addModInput("hh", mi, ModField::Hh, -1);
     }
-    addModInput("bottomHW", mi, ModField::BottomHW, -1);
+    if (M.role != ModuleRole::VerticalLauncher)
+        addModInput("bottomHW", mi, ModField::BottomHW, -1);
     addModEnum ("material", mi, ModField::Material, -1);
     addModInput("thickness", mi, ModField::Thickness, -1);
     addModInput("color", mi, ModField::Color, -1);
@@ -248,6 +252,24 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModInput("railHalfWidth", mi, ModField::RailHalfWidth, -1);
         addModInput("rotSpeed",      mi, ModField::RailRotSpeed, -1);
         break;
+    case ModuleRole::VerticalLauncher: {
+        addModInput("cellsAcross", mi, ModField::VlsCellsAcross, -1);   // 横向槽数
+        addModInput("cellsDeep",   mi, ModField::VlsCellsDeep, -1);     // 纵向槽数（第三维）
+        addModInput("cellWidth",   mi, ModField::VlsCellWidth, -1);     // 槽位宽度
+        addModInput("cellDepth",   mi, ModField::VlsCellDepth, -1);     // 槽深
+        addModEnum ("mode",        mi, ModField::VlsMode, -1);          // 弹射方式
+        addModInput("cooldown",    mi, ModField::VlsCooldown, -1);
+        addModInput("frontArmor",  mi, ModField::ThicknessFront, -1);   // 正面甲厚（侧甲 = thickness）
+        // 派生量：长/宽由槽数反推，只读
+        const VlsDef& d = M.vls;
+        const float side  = std::max(0.f, M.geom.thickness);
+        const float front = (M.geom.thicknessFront >= 0.f) ? M.geom.thicknessFront : side;
+        addModReadOnly("box", ValueParse::formatFloat(VlsLayout::Length_m(d, side)) + " x "
+                           + ValueParse::formatFloat(VlsLayout::Depth_m(d, front)) + " m");
+        addModReadOnly("width(3rd)", ValueParse::formatFloat(VlsLayout::Width_m(d, side)) + " m");
+        addModReadOnly("cells", std::to_string(VlsLayout::CellCount(d)));
+        break;
+    }
     default:   // Hull / Nozzle：仅通用字段
         break;
     }
@@ -292,6 +314,20 @@ void ModuleEditor::buildMountRows(ShipModule& M, int mi) {
         }
         addModOp("slots —", "+slot", ModOp::AddMagSlot, mi, -1);
         break;
+    case ModuleRole::VerticalLauncher: {
+        // 装填表：按玩家添加顺序，一格一种弹（坑位布局在装配时按此表重排）
+        for (int s = 0; s < static_cast<int>(M.vls.load.size()); ++s) {
+            const std::string p = "s" + std::to_string(s);
+            addModEnum ((p + " missile").c_str(), mi, ModField::VlsLoadMissile, s);
+            addModInput((p + " count").c_str(),  mi, ModField::VlsLoadCount, s);
+            addModOp((p + " —").c_str(), "-slot", ModOp::DelVlsSlot, mi, s);
+        }
+        addModOp("slots —", "+slot", ModOp::AddVlsSlot, mi, -1);
+        int loaded = 0;
+        for (const auto& s : M.vls.load) loaded += s.count;
+        addModReadOnly("loaded", std::to_string(loaded) + " rounds");
+        break;
+    }
     case ModuleRole::Tank: {
         addModInput("hw", mi, ModField::Hw, -1);
         addModInput("hh", mi, ModField::Hh, -1);
@@ -458,8 +494,18 @@ void ModuleEditor::commitModField(const ModFieldKey& key) {
     const bool engineHw = M && M->role == ModuleRole::Engine && key.field == ModField::Hw;
     const bool tankSize = M && M->role == ModuleRole::Tank &&
                           (key.field == ModField::Hw || key.field == ModField::Hh);
+    // 垂发：几何/装填变化都会改派生量（长宽、坑位数、实际容纳量）→ 重建行刷新只读显示
+    const bool vlsDerived = M && M->role == ModuleRole::VerticalLauncher &&
+                            (key.field == ModField::VlsCellsAcross ||
+                             key.field == ModField::VlsCellsDeep ||
+                             key.field == ModField::VlsCellWidth ||
+                             key.field == ModField::VlsCellDepth ||
+                             key.field == ModField::VlsMode ||
+                             key.field == ModField::VlsLoadCount ||
+                             key.field == ModField::Thickness ||
+                             key.field == ModField::ThicknessFront);
     const bool derivedChanged =
-        key.field == ModField::Name || rackChanged || engineHw || tankSize;
+        key.field == ModField::Name || rackChanged || engineHw || tankSize || vlsDerived;
 
     if (M) syncDerivedModule(*M);
     if (derivedChanged) m_modRebuildPending = true;
@@ -707,6 +753,32 @@ void ModuleEditor::applyModOps() {
         if (M && extra >= 0 && extra < static_cast<int>(M->magazine.candidates.size())) {
             if (m_onBeforeChange) m_onBeforeChange();
             M->magazine.candidates.erase(M->magazine.candidates.begin() + extra);
+            m_modRebuildPending = true;
+        }
+        break;
+    }
+    case ModOp::AddVlsSlot: {
+        ShipModule* M = modAt(*m_doc, m_selModule);
+        if (!M) break;
+        VlsLoadSlot s;
+        const auto& ids = MissileRegistry::ids();
+        if (!ids.empty()) {
+            if (const MissileAmmoType* def = MissileRegistry::get(ids.front().c_str())) {
+                s.missileId = def->id;
+                s.ammo      = *def;
+            }
+        }
+        s.count = 1;
+        if (m_onBeforeChange) m_onBeforeChange();
+        M->vls.load.push_back(std::move(s));
+        m_modRebuildPending = true;
+        break;
+    }
+    case ModOp::DelVlsSlot: {
+        ShipModule* M = modAt(*m_doc, m_selModule);
+        if (M && extra >= 0 && extra < static_cast<int>(M->vls.load.size())) {
+            if (m_onBeforeChange) m_onBeforeChange();
+            M->vls.load.erase(M->vls.load.begin() + extra);
             m_modRebuildPending = true;
         }
         break;

@@ -14,13 +14,42 @@
 // ════════════════════════════════════════════════════════════
 namespace {
 
-// 候选槽 = 弹架下标 + 槽下标 + 优先级。
-struct AmmoCand { int magIdx; int slot; int priority; };
+// 候选槽 = 弹架下标+槽下标 或 垂发下标+坑位下标，附优先级。
+//   magIdx ≥ 0 → 弹架槽（vlsIdx = -1）；magIdx < 0 → 垂发坑位。
+struct AmmoCand { int magIdx; int slot; int vlsIdx; int cell; int priority; };
 
 typedef std::vector<ShipHardware::MagazineSlot> MagazineSlots;
+typedef std::vector<VlsLauncher> VlsLaunchers;
+
+const MissileAmmoType* candAmmo(const MagazineSlots& mags, const VlsLaunchers& vls,
+                                const AmmoCand& c) {
+    if (c.magIdx >= 0)
+        return mags[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+    return vls[static_cast<size_t>(c.vlsIdx)].cellAmmo(c.cell);
+}
+
+// 一次发射要消耗的发数：弹架槽按 ammoPerShot 折算；垂发 1 坑位 1 发。
+int candNeed(const MagazineSlots& mags, const VlsLaunchers& vls, const AmmoCand& c,
+             int minNeed) {
+    if (c.magIdx < 0) return std::max(minNeed, 1);
+    const MissileAmmoType* a = mags[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+    const int per = (a && a->ammoPerShot > 0) ? a->ammoPerShot : 1;
+    return std::max(minNeed, per);
+}
+
+bool candUsable(const MagazineSlots& mags, const VlsLaunchers& vls, const AmmoCand& c,
+                int need) {
+    if (c.magIdx >= 0)
+        return mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot,
+                                                                 candNeed(mags, vls, c, need));
+    const VlsLauncher& v = vls[static_cast<size_t>(c.vlsIdx)];
+    const MissileAmmoType* a = v.cellAmmo(c.cell);
+    return v.isAlive() && a && a->id && v.totalOf(a->id) > 0 && v.findCell(a->id) >= 0;
+}
 
 // 收集"声明了 mission 的弹"，按 priority 降序（stable_sort 保证同分保持 弹架序×槽序）。
-std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission mission) {
+std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, const VlsLaunchers& vls,
+                                        Mission mission) {
     std::vector<AmmoCand> cands;
     for (int mi = 0; mi < static_cast<int>(mags.size()); ++mi) {
         const MissileMagazine& mag = mags[static_cast<size_t>(mi)].mag;
@@ -28,7 +57,23 @@ std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission missi
             const MissileAmmoType* a = mag.getSlotAmmo(i);
             if (!a) continue;
             const int p = a->priorityOf(mission);
-            if (p > 0) cands.push_back({mi, i, p});
+            if (p > 0) cands.push_back({mi, i, -1, -1, p});
+        }
+    }
+    for (int vi = 0; vi < static_cast<int>(vls.size()); ++vi) {
+        const VlsLauncher& v = vls[static_cast<size_t>(vi)];
+        const char* seen[64] = {};
+        int seenN = 0;
+        for (int i = 0; i < v.cellCount(); ++i) {
+            const MissileAmmoType* a = v.cellAmmo(i);
+            const int p = (v.cell(i).count > 0 && a) ? a->priorityOf(mission) : 0;
+            if (p <= 0 || !a->id) continue;
+            bool dup = false;   // 同发射器同弹种只留一个候选（坑位由发射器自己取第一个）
+            for (int k = 0; k < seenN; ++k)
+                if (seen[k] && std::strcmp(seen[k], a->id) == 0) { dup = true; break; }
+            if (dup) continue;
+            if (seenN < 64) seen[seenN++] = a->id;
+            cands.push_back({-1, -1, vi, i, p});
         }
     }
     std::stable_sort(cands.begin(), cands.end(),
@@ -37,43 +82,39 @@ std::vector<AmmoCand> collectCandidates(const MagazineSlots& mags, Mission missi
 }
 
 int selectedIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
-                  const char* selectedId) {
+                  const VlsLaunchers& vls, const char* selectedId) {
     if (!selectedId) return -1;
     for (int k = 0; k < static_cast<int>(cands.size()); ++k) {
-        const AmmoCand& c = cands[k];
-        const MissileAmmoType* a = mags[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+        const MissileAmmoType* a = candAmmo(mags, vls, cands[static_cast<size_t>(k)]);
         if (a && a->id && std::strcmp(a->id, selectedId) == 0) return k;
     }
     return -1;
 }
 
 int pickCandidateIndex(const std::vector<AmmoCand>& cands, const MagazineSlots& mags,
-                       const char* selectedId, int need, bool strict) {
+                       const VlsLaunchers& vls, const char* selectedId, int need, bool strict) {
     const int n = static_cast<int>(cands.size());
     if (n == 0) return -1;
-    const int cur = selectedIndex(cands, mags, selectedId);
+    const int cur = selectedIndex(cands, mags, vls, selectedId);
     if (strict) {
         if (cur < 0) return -1;
-        const AmmoCand& c = cands[static_cast<size_t>(cur)];
-        return mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, need) ? cur : -1;
+        return candUsable(mags, vls, cands[static_cast<size_t>(cur)], need) ? cur : -1;
     }
     const int start = (cur >= 0) ? cur : 0;
     for (int k = 0; k < n; ++k) {
         const int idx = (start + k) % n;
-        const AmmoCand& c = cands[static_cast<size_t>(idx)];
-        if (mags[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, need)) return idx;
+        if (candUsable(mags, vls, cands[static_cast<size_t>(idx)], need)) return idx;
     }
     return -1;
 }
 
-const char* topUsableCandidateId(const MagazineSlots& mags, Mission mission) {
-    const std::vector<AmmoCand> cands = collectCandidates(mags, mission);
+const char* topUsableCandidateId(const MagazineSlots& mags, const VlsLaunchers& vls,
+                                 Mission mission) {
+    const std::vector<AmmoCand> cands = collectCandidates(mags, vls, mission);
     for (const AmmoCand& c : cands) {
-        const MissileMagazine& mag = mags[static_cast<size_t>(c.magIdx)].mag;
-        if (mag.canSpendAt(c.slot, 1)) {
-            const MissileAmmoType* a = mag.getSlotAmmo(c.slot);
-            return a ? a->id : nullptr;
-        }
+        if (!candUsable(mags, vls, c, 1)) continue;
+        const MissileAmmoType* a = candAmmo(mags, vls, c);
+        return a ? a->id : nullptr;
     }
     return nullptr;
 }
@@ -81,63 +122,37 @@ const char* topUsableCandidateId(const MagazineSlots& mags, Mission mission) {
 }  // namespace
 
 // ════════════════════════════════════════════════════════════
-// 发射管自取：尝试从 queue 拉一个请求发射
+// 待发架扫描辅助
 // ════════════════════════════════════════════════════════════
-enum class PullResult { Served, Blocked, Empty, Discarded };
-PullResult pullFrom(ShipHardware& hw, std::deque<LaunchCommand>& queue,
-                    MissileLauncher& tube, sf::Vector2f hostPos, sf::Vector2f hostVel,
-                    std::list<Missile>& missiles) {
-    if (queue.empty()) return PullResult::Empty;
+namespace {
 
-    // 队首请求目标存活校验（稳定 ID），死亡 → 弹出丢弃。
-    // 无目标也无指向源（驾束 aimSource）→ 无效请求丢弃；
-    // 只有 aimSource 的请求（驾束核弹）→ 放行，靠动态指向源制导。
-    LaunchCommand& front = queue.front();
-
-    // 该弹所属武器组被【关闭】→ 丢弃订单（不发射；重开也不会补发旧单）。
-    const WeaponGroup group = (front.mission == Mission::AntiMissile)
-                                  ? WeaponGroup::Interceptor : WeaponGroup::AntiShip;
-    if (hw.modeOf(group) == EngageMode::Off) { queue.pop_front(); return PullResult::Discarded; }
-    Body* liveTarget = nullptr;
-    if (front.targetId != 0) {
-        for (auto& m : missiles)
-            if (m.getId() == front.targetId && !m.isDead()) { liveTarget = &m; break; }
-        if (!liveTarget) { queue.pop_front(); return PullResult::Discarded; }
-    } else if (front.target) {
-        if (front.target->isDead()) { queue.pop_front(); return PullResult::Discarded; }
-        liveTarget = front.target;
-    } else if (!front.aimSource) {
-        queue.pop_front(); return PullResult::Discarded;
-    }
-
-    // 定位本次要发射的槽：按弹种 id 精确；未指定 → 按任务挑
-    MissileMagazine* mag = nullptr;
-    int slotIdx;
-    if (front.missileId)
-        slotIdx = hw.findSlotByMissileId(front.missileId, 1, &mag);
-    else
-        slotIdx = hw.pickSlot(front.mission, 1, &mag);
-    if (slotIdx < 0 || !mag) return PullResult::Blocked;   // 无可用备弹 → 保留请求等补弹/装填
-
-    const MissileAmmoType* ammo = mag->getSlotAmmo(slotIdx);
-    const int need = ammo ? ammo->ammoPerShot : 1;
-
-    if (!mag->canSpendAt(slotIdx, need)) return PullResult::Blocked;
-
-    LaunchCommand cmd = queue.front();
-    queue.pop_front();
-
-    if (tube.isModuleBound()) hostPos = tube.moduleCenter();
-
-    missiles.emplace_back(hostPos, hostVel, tube.ownerType(),
-                          liveTarget, *ammo, cmd);
-    mag->spendAt(slotIdx, need);
-
-    if (tube.ownerType() == 0) {
-        SoundEffectPlayer::getInstance().play("launch", 120.f, 1.f);
-    }
-    return PullResult::Served;
+WeaponGroup groupOfMission(Mission mission) {
+    return (mission == Mission::AntiMissile) ? WeaponGroup::Interceptor
+                                             : WeaponGroup::AntiShip;
 }
+
+Missile* findLiveMissile(std::list<Missile>& missiles, unsigned long long id) {
+    if (id == 0) return nullptr;
+    for (auto& m : missiles)
+        if (m.getId() == id && !m.isDead()) return &m;
+    return nullptr;
+}
+
+const Missile* findLiveMissile(const std::list<Missile>& missiles, unsigned long long id) {
+    if (id == 0) return nullptr;
+    for (const auto& m : missiles)
+        if (m.getId() == id && !m.isDead()) return &m;
+    return nullptr;
+}
+
+// 请求目标仍有效：拦截单按稳定 ID 查在飞导弹，反舰单看目标指针，驾束核弹看指向源。
+bool targetAlive(const LaunchCommand& c, const std::list<Missile>& missiles) {
+    if (c.targetId != 0) return findLiveMissile(missiles, c.targetId) != nullptr;
+    if (c.target) return !c.target->isDead();
+    return c.aimSource != nullptr;
+}
+
+}  // namespace
 
 static int RackExpandedCount(const ShipModule& m) {
     return (m.role == ModuleRole::Tank) ? std::clamp(m.tank.rack, 1, kTankRackMax) : 1;
@@ -312,14 +327,13 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.guns.clear(); out.ciws.clear();
     out.launchers.clear(); out.magazines.clear();
     out.railLaunchers.clear(); out.railQueue.clear();
-    out.interceptorQueue.clear(); out.asmQueue.clear();
+    out.vlsLaunchers.clear();
     out.moduleInstances.clear();
     out.tankSlots.clear();
     out.rcsNozzles.clear(); out.hasRcs = false;
     out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
     out.nozzlePivotLocal = {0.f, 0.f};
     out.engine = EngineDef{};
-    out.combat = cfg.combat;
     out.installedCaps = DeriveInstalled(cfg);
 
     BuildArmorGeometry(armor, cfg);
@@ -409,6 +423,16 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             out.railLaunchers.back().bindModule(&armor, i);
             break;
         }
+        case ModuleRole::VerticalLauncher: {
+            VlsLauncher::Config vc;
+            vc.def          = m.vls;              // 装填表随定义/挂载覆盖带入
+            vc.ownerType    = ownerType;
+            vc.localRoot    = sf::Vector2f{m.geom.cx, m.geom.cy};   // 发射面中心 = 模块锚点
+            vc.rotation_deg = m.geom.rotation_deg;
+            out.vlsLaunchers.emplace_back(vc); // 构造期按装填表重排坑位布局
+            out.vlsLaunchers.back().bindModule(&armor, i);
+            break;
+        }
         case ModuleRole::Magazine: {
             MagazineSlot slot;
             slot.canBeamRiding = m.magazine.canBeamRiding;
@@ -492,8 +516,10 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
         }
     }
 
-    out.m_asmSelectedId         = topUsableCandidateId(out.magazines, Mission::AntiShip);
-    out.m_interceptorSelectedId = topUsableCandidateId(out.magazines, Mission::AntiMissile);
+    out.m_asmSelectedId         = topUsableCandidateId(out.magazines, out.vlsLaunchers,
+                                                       Mission::AntiShip);
+    out.m_interceptorSelectedId = topUsableCandidateId(out.magazines, out.vlsLaunchers,
+                                                       Mission::AntiMissile);
 }
 
 
@@ -503,6 +529,7 @@ ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
         switch (m.role) {
         case ModuleRole::Gun:      caps.canFireGun = true; caps.gunSlots++; break;
         case ModuleRole::Launcher: caps.canLaunchMissile = true; caps.missileSlots++; break;
+        case ModuleRole::VerticalLauncher: caps.canLaunchMissile = true; caps.missileSlots++; break;
         case ModuleRole::Ciws:     caps.canCIWS = true; break;
         case ModuleRole::Engine:
             caps.canThrust = (m.engine.type != EngineDef::Type::None);
@@ -514,22 +541,25 @@ ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
         default: break;
         }
     }
-    // ── 反舰导弹能力：取所有弹架里声明了 AntiShip 的弹种，Δv / 动力段取最大 ──
+    // ── 反舰导弹能力：取所有弹架/垂发装填里声明了 AntiShip 的弹种，Δv / 动力段取最大 ──
     // Δv = Ve·ln(m0/mf)；动力段 = 推进剂 / (推力/Ve)。供发射决策估"追不追得上"。
+    auto considerAmmo = [&](const MissileAmmoType& a) {
+        if (!a.hasRole(Mission::AntiShip)) return;
+        const float dry  = a.dryMass_kg;
+        const float prop = a.propellantMass_kg;
+        if (dry > 1e-3f && prop > 0.f)
+            caps.missileDeltaV_mps = std::max(caps.missileDeltaV_mps,
+                a.exhaustVelocity_mps * std::log((dry + prop) / dry));
+        const float mdot = (a.exhaustVelocity_mps > 1e-3f)
+                         ? (a.thrust_N / a.exhaustVelocity_mps) : 0.f;
+        if (mdot > 1e-3f)
+            caps.missileBurnTime_s = std::max(caps.missileBurnTime_s, prop / mdot);
+    };
     for (const auto& m : cfg.modules) {
-        if (m.role != ModuleRole::Magazine) continue;
-        for (const auto& slot : m.magazine.slots) {
-            const MissileAmmoType& a = slot.ammo;
-            if (!a.hasRole(Mission::AntiShip)) continue;
-            const float dry  = a.dryMass_kg;
-            const float prop = a.propellantMass_kg;
-            if (dry > 1e-3f && prop > 0.f)
-                caps.missileDeltaV_mps = std::max(caps.missileDeltaV_mps,
-                    a.exhaustVelocity_mps * std::log((dry + prop) / dry));
-            const float mdot = (a.exhaustVelocity_mps > 1e-3f)
-                             ? (a.thrust_N / a.exhaustVelocity_mps) : 0.f;
-            if (mdot > 1e-3f)
-                caps.missileBurnTime_s = std::max(caps.missileBurnTime_s, prop / mdot);
+        if (m.role == ModuleRole::Magazine) {
+            for (const auto& slot : m.magazine.slots) considerAmmo(slot.ammo);
+        } else if (m.role == ModuleRole::VerticalLauncher) {
+            for (const auto& slot : m.vls.load) considerAmmo(slot.ammo);
         }
     }
 
@@ -593,64 +623,116 @@ void ShipHardware::collectBarrels(std::vector<BarrelRenderInfo>& out,
     }
 }
 
-const MissileMagazine* ShipHardware::findBeamRidingMagazine() const {
-    for (const auto& s : magazines)
-        if (s.canBeamRiding) return &s.mag;
+// V 键驾束核弹的弹种：优先弹架槽，其次垂发坑位；只认【核弹头】弹种。
+const MissileAmmoType* ShipHardware::findNukeAmmo() const {
+    auto isNuke = [](const MissileAmmoType* a) {
+        const WarheadDef* w = a ? a->warhead() : nullptr;
+        return w && w->kind == WarheadDef::Kind::Nuclear;
+    };
+    for (const auto& ms : magazines) {
+        if (!ms.mag.isAlive()) continue;
+        for (int i = 0; i < ms.mag.getSlotCount(); ++i) {
+            if (ms.mag.getSlotCount(i) <= 0) continue;
+            const MissileAmmoType* a = ms.mag.getSlotAmmo(i);
+            if (isNuke(a)) return a;
+        }
+    }
+    for (const auto& v : vlsLaunchers) {
+        if (!v.isAlive()) continue;
+        for (int i = 0; i < v.cellCount(); ++i) {
+            if (v.cell(i).count <= 0) continue;
+            const MissileAmmoType* a = v.cellAmmo(i);
+            if (isNuke(a)) return a;
+        }
+    }
     return nullptr;
 }
 
-// 跨所有弹架按弹种 id 定位"余量≥need"的槽。
-int ShipHardware::findSlotByMissileId(const char* missileId, int need, MissileMagazine** outMag) {
+int ShipHardware::availableShots(const char* missileId) const {
+    if (!missileId) return 0;
+    int shots = 0;
+    for (const auto& ms : magazines) {
+        if (!ms.mag.isAlive()) continue;
+        for (int i = 0; i < ms.mag.getSlotCount(); ++i) {
+            const MissileAmmoType* a = ms.mag.getSlotAmmo(i);
+            if (!a || !a->id || std::strcmp(a->id, missileId) != 0) continue;
+            const int per = (a->ammoPerShot > 0) ? a->ammoPerShot : 1;
+            shots += ms.mag.getSlotCount(i) / per;
+        }
+    }
+    for (const auto& v : vlsLaunchers) {   // 垂发：1 坑位 1 发
+        if (!v.isAlive()) continue;
+        shots += v.totalOf(missileId);
+    }
+    return shots;
+}
+
+bool ShipHardware::canLaunchType(const char* missileId, Mission mission) const {
+    if (!missileId) return false;
+    for (const auto& l : launchers)
+        if (l.isAlive() && l.accepts(mission, missileId)) return true;
+    for (const auto& v : vlsLaunchers)   // 垂发是通用发射平台（弹种由坑位决定）
+        if (v.isAlive()) return true;
+    return false;
+}
+
+int ShipHardware::findSlotForShot(const char* missileId, MissileMagazine** outMag,
+                                  int* outNeed) {
+    if (!missileId) return -1;
     for (auto& ms : magazines) {
-        const int idx = ms.mag.slotByMissileId(missileId);
-        if (idx >= 0 && ms.mag.canSpendAt(idx, need)) {
+        if (!ms.mag.isAlive()) continue;
+        for (int i = 0; i < ms.mag.getSlotCount(); ++i) {
+            const MissileAmmoType* a = ms.mag.getSlotAmmo(i);
+            if (!a || !a->id || std::strcmp(a->id, missileId) != 0) continue;
+            const int need = (a->ammoPerShot > 0) ? a->ammoPerShot : 1;
+            if (!ms.mag.canSpendAt(i, need)) continue;
             if (outMag) *outMag = &ms.mag;
-            return idx;
+            if (outNeed) *outNeed = need;
+            return i;
         }
     }
     return -1;
 }
 
 
-static WeaponGroup groupOfMission(Mission mission) {
-    return (mission == Mission::AntiMissile) ? WeaponGroup::Interceptor
-                                             : WeaponGroup::AntiShip;
-}
-
-int ShipHardware::pickSlot(Mission mission, int need, MissileMagazine** outMag) {
+bool ShipHardware::pickAmmo(Mission mission, int need, AmmoPick* out) const {
+    if (out) *out = AmmoPick{};
     const WeaponGroup g = groupOfMission(mission);
     const EngageMode  m = modeOf(g);
-    if (m == EngageMode::Off) return -1;
+    if (m == EngageMode::Off) return false;
 
     const char* selId = (mission == Mission::AntiMissile) ? m_interceptorSelectedId
                                                           : m_asmSelectedId;
-    const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
-    const int k = pickCandidateIndex(cands, magazines, selId, need,
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, vlsLaunchers, mission);
+    const int k = pickCandidateIndex(cands, magazines, vlsLaunchers, selId, need,
                                      /*strict=*/m == EngageMode::Manual);
-    if (k < 0) return -1;
+    if (k < 0) return false;
     const AmmoCand& c = cands[static_cast<size_t>(k)];
-    if (outMag) *outMag = &magazines[static_cast<size_t>(c.magIdx)].mag;
-    return c.slot;
+    if (out) {
+        out->ammo    = candAmmo(magazines, vlsLaunchers, c);
+        out->magIdx  = c.magIdx;
+        out->magSlot = c.slot;
+    }
+    return true;
 }
 
 const MissileAmmoType* ShipHardware::selectedAmmo(Mission mission) const {
-    const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, vlsLaunchers, mission);
     if (cands.empty()) return nullptr;
     const char* selId = (mission == Mission::AntiMissile) ? m_interceptorSelectedId
                                                           : m_asmSelectedId;
-    const int cur = selectedIndex(cands, magazines, selId);
+    const int cur = selectedIndex(cands, magazines, vlsLaunchers, selId);
     const int k = (cur >= 0) ? cur : 0;   // 未点名 → 优先级最高那枚
-    const AmmoCand& c = cands[static_cast<size_t>(k)];
-    return magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+    return candAmmo(magazines, vlsLaunchers, cands[static_cast<size_t>(k)]);
 }
 
 void ShipHardware::selectAmmo(Mission mission, const char* id) {
-    const std::vector<AmmoCand> cands = collectCandidates(magazines, mission);
-    const int cur = selectedIndex(cands, magazines, id);
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, vlsLaunchers, mission);
+    const int cur = selectedIndex(cands, magazines, vlsLaunchers, id);
     if (cur < 0) return;   // 不是该任务候选 → 忽略
     const AmmoCand& c = cands[static_cast<size_t>(cur)];
-    if (!magazines[static_cast<size_t>(c.magIdx)].mag.canSpendAt(c.slot, 1)) return;
-    const MissileAmmoType* a = magazines[static_cast<size_t>(c.magIdx)].mag.getSlotAmmo(c.slot);
+    if (!candUsable(magazines, vlsLaunchers, c, 1)) return;
+    const MissileAmmoType* a = candAmmo(magazines, vlsLaunchers, c);
     const char* chosen = a ? a->id : nullptr;
     if (mission == Mission::AntiMissile) m_interceptorSelectedId = chosen;
     else                                 m_asmSelectedId         = chosen;
@@ -667,37 +749,85 @@ const Gun* ShipHardware::primaryGun() const {
 
 
 void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
-                                   std::list<Missile>& missiles) {
+                                   std::list<Missile>& missiles,
+                                   std::deque<LaunchCommand>& rack) {
     for (auto& tube : launchers) {
         tube.advance(dt);
         if (!tube.isAlive()) continue;
 
         while (tube.getTimer() >= tube.getCooldown()) {
-            PullResult r = pullFrom(*this, interceptorQueue, tube, hostPos, hostVel, missiles);
-            if (r == PullResult::Empty || r == PullResult::Blocked)
-                r = pullFrom(*this, asmQueue, tube, hostPos, hostVel, missiles);
+            bool served = false;
 
-            // 自家两个队列都空、且斜发不可用 → 帮斜发打单
-            if (r == PullResult::Empty && interceptorQueue.empty() && asmQueue.empty()
-                && railUnavailable()
-                && modeOf(WeaponGroup::Interceptor) != EngageMode::Off)
-                r = pullFrom(*this, railQueue, tube, hostPos, hostVel, missiles);
+            // 逐条读待发架：跳过弹种不符/库存不足/目标失效的条目，打第一条能打的。
+            for (auto it = rack.begin(); it != rack.end(); ++it) {
+                LaunchCommand& cmd = *it;
+                if (!cmd.missileId || !tube.accepts(cmd.mission, cmd.missileId)) continue;
+                if (modeOf(groupOfMission(cmd.mission)) == EngageMode::Off) continue;
+                if (!targetAlive(cmd, missiles)) continue;
 
-            if (r == PullResult::Served) { tube.spendCooldown(); continue; }
-            if (r == PullResult::Discarded) continue;   // 弹出无效队首，继续找下一个
-            if (r == PullResult::Empty) tube.clampTimerIdle();  // 双队列全空 → 空闲封顶防静默连发
-            break;   // Blocked / Empty
+                MissileMagazine* mag = nullptr;
+                int need = 1;
+                const int slot = findSlotForShot(cmd.missileId, &mag, &need);
+                if (slot < 0 || !mag) continue;
+
+                const MissileAmmoType* ammo = mag->getSlotAmmo(slot);
+                if (!ammo) continue;
+
+                Body* liveTarget = (cmd.targetId != 0)
+                                       ? findLiveMissile(missiles, cmd.targetId)
+                                       : cmd.target;
+                const sf::Vector2f spawn = tube.isModuleBound() ? tube.moduleCenter()
+                                                                : hostPos;
+
+                missiles.emplace_back(spawn, hostVel, tube.ownerType(),
+                                      liveTarget, *ammo, cmd);
+                mag->spendAt(slot, need);
+
+                if (tube.ownerType() == 0)
+                    SoundEffectPlayer::getInstance().play("launch", 120.f, 1.f);
+
+                rack.erase(it);
+                tube.spendCooldown();
+                served = true;
+                break;
+            }
+
+            if (!served) {
+                tube.clampTimerIdle();   // 无可发射条目 → 空闲封顶防静默连发
+                break;
+            }
         }
     }
-}
 
-bool ShipHardware::horizontalUnavailable() {
-    bool anyAlive = false;
-    for (const auto& l : launchers)
-        if (l.isAlive()) { anyAlive = true; break; }
-    if (!anyAlive) return true;
-    // 管还在但拦截弹打空 → 同样不可用
-    return pickSlot(Mission::AntiMissile, 1, nullptr) < 0;
+    // ── 垂发：同一待发架 ──
+    // 顺序按用户规则：先看剩余总弹药数量 → 接单 → 遍历坑位取第一个符合的 → 发射并双扣。
+    for (auto& vls : vlsLaunchers) {
+        vls.advance(dt);
+        if (!vls.isAlive()) continue;
+
+        while (vls.canFire()) {
+            bool served = false;
+            for (auto it = rack.begin(); it != rack.end(); ++it) {
+                const LaunchCommand& cmd = *it;
+                if (!cmd.missileId) continue;
+                if (modeOf(groupOfMission(cmd.mission)) == EngageMode::Off) continue;
+                if (!targetAlive(cmd, missiles)) continue;
+                if (!vls.canTake(cmd.missileId)) continue;
+
+                Body* liveTarget = (cmd.targetId != 0)
+                                       ? findLiveMissile(missiles, cmd.targetId) : cmd.target;
+                if (vls.fire(cmd, liveTarget, hostVel, missiles)) {
+                    rack.erase(it);
+                    served = true;
+                }
+                break;
+            }
+            if (!served) {
+                vls.clampTimerIdle();
+                break;
+            }
+        }
+    }
 }
 
 bool ShipHardware::railUnavailable() const {
@@ -707,10 +837,10 @@ bool ShipHardware::railUnavailable() const {
     return true;
 }
 
-bool ShipHardware::interceptorSystemAvailable() {
-    if (!horizontalUnavailable()) return true;
+bool ShipHardware::railCanEverFire() const {
     for (const auto& r : railLaunchers)
-        if (r.isAlive() && (r.rounds() > 0 || r.reloadsLeft() > 0)) return true;
+        if (r.isAlive() && (r.rounds() > 0 || r.isReloading() || r.reloadsLeft() > 0))
+            return true;
     return false;
 }
 
@@ -719,11 +849,10 @@ void ShipHardware::updateRailLaunchers(float dt, sf::Vector2f hostPos, sf::Vecto
                                        std::list<Missile>& missiles) {
     const bool modeOff = (modeOf(WeaponGroup::Interceptor) == EngageMode::Off);
     if (modeOff) {
-        // 关闭：已拉走的单退回来源队列，等重新开启后继续
+        // 关闭：已接的单退回队列，等重新开启后继续
         for (auto& rl : railLaunchers) {
             if (rl.hasOrder()) {
-                if (rl.orderFromOwnQueue()) railQueue.push_front(rl.order());
-                else                        interceptorQueue.push_front(rl.order());
+                railQueue.push_front(rl.order());
                 rl.clearOrder();
             }
             rl.update(dt, hostPos, hostVel, shipWorldAngleRad, tolRad, missiles);
@@ -740,36 +869,20 @@ void ShipHardware::updateRailLaunchers(float dt, sf::Vector2f hostPos, sf::Vecto
             return true;
         }), railQueue.end());
 
-    const bool horizDown = horizontalUnavailable();
-
     for (auto& rl : railLaunchers) {
-        if (!rl.hasOrder() && !modeOff) {
-            // 自家队列：只挑目标在射界内的单
+        if (!rl.hasOrder()) {
             for (auto it = railQueue.begin(); it != railQueue.end(); ++it) {
                 if (rl.canTake(*it, shipWorldAngleRad, missiles)) {
-                    rl.takeOrder(*it, true);
+                    rl.takeOrder(*it);
                     railQueue.erase(it);
                     break;
                 }
             }
-            // 自家没有可接的单、且水平不可用 → 帮水平队列
-            if (!rl.hasOrder() && horizDown) {
-                for (auto it = interceptorQueue.begin(); it != interceptorQueue.end(); ++it) {
-                    if (rl.canTake(*it, shipWorldAngleRad, missiles)) {
-                        rl.takeOrder(*it, false);
-                        interceptorQueue.erase(it);
-                        break;
-                    }
-                }
-            }
         }
 
-        const RailLauncher::Result res =
-            rl.update(dt, hostPos, hostVel, shipWorldAngleRad, tolRad, missiles);
-
-        if (res == RailLauncher::Result::Returned) {
-            if (rl.orderFromOwnQueue()) railQueue.push_front(rl.order());
-            else                        interceptorQueue.push_front(rl.order());
+        if (rl.update(dt, hostPos, hostVel, shipWorldAngleRad, tolRad, missiles)
+            == RailLauncher::Result::Returned) {
+            railQueue.push_front(rl.order());
         }
     }
 }

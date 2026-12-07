@@ -2,6 +2,7 @@
 #include "MissileRegistry.h"
 #include "ModuleRegistry.h"
 #include "ValueParse.h"
+#include "VlsLayout.h"
 #include <fstream>
 #include <cstring>
 #include <filesystem>
@@ -59,9 +60,11 @@ const EnumEntry kModuleType[]  = { {"Structure",0}, {"Attack",1}, {"PowerGen",2}
                                    {"Ammo",6} };
 const EnumEntry kRole[]        = { {"Hull",0}, {"Gun",1}, {"Launcher",2}, {"Magazine",3},
                                    {"Ciws",4}, {"Tank",5}, {"Engine",6}, {"Nozzle",7},
-                                   {"Rcs",8}, {"RailLauncher",9} };
+                                   {"Rcs",8}, {"RailLauncher",9}, {"VerticalLauncher",10} };
 const EnumEntry kEngineType[]  = { {"None",0}, {"Fusion",1}, {"Chemical",2} };
 const EnumEntry kFluid[]       = { {"Deut",0}, {"H2O",1} };
+// 垂发弹射方式：电磁（可纵向堆叠） / 冷气 / 火药
+const EnumEntry kVlsMode[]     = { {"Electromagnetic",0}, {"ColdGas",1}, {"Pyro",2} };
 
 template <size_t N>
 bool enumFrom(const EnumEntry (&t)[N], const std::string& s, int& out) {
@@ -91,6 +94,7 @@ struct ParseCtx {
         ModuleLauncher,
         ModuleMagazine, ModuleMagazineSlot,
         ModuleCiws, ModuleTank, ModuleEngine, ModuleRcs, ModuleRail,
+        ModuleVls,
         Combat, Control
     };
 
@@ -212,6 +216,7 @@ bool applyModule(ParseCtx& c, const std::string& k, const std::string& v) {
     if (k == "bottomHW")   return setF(c, g.bottomHW, v);
     if (k == "material")   return setM(c, g.material, v);
     if (k == "thickness")  return setF(c, g.thickness, v);
+    if (k == "thicknessFront") return setF(c, g.thicknessFront, v);   // 正面甲厚（<0 缺省 = 同 thickness）
     if (k == "color")      return setC(c, g.color, v);
     if (k == "type")       { int e; if (!setE(c, e, kModuleType, v)) return false; g.type = (ModuleType)e; return true; }
     if (k == "canCookoff") return setB(c, m.canCookoff, v);
@@ -257,7 +262,7 @@ bool applyMount(ParseCtx& c, const std::string& k, const std::string& v) {
 
 bool applyMountSlot(ParseCtx& c, const std::string& k, const std::string& v) {
     ModuleMount& mt = *c.mount;
-    if (mt.role == ModuleRole::Magazine) {
+    if (mt.role == ModuleRole::Magazine || mt.role == ModuleRole::VerticalLauncher) {
         if (mt.mslots.empty()) return c.fail("[mount.slot] without slot");
         ModuleMount::MSlot& s = mt.mslots.back();
         if (k == "missile") {
@@ -451,8 +456,23 @@ bool applyModuleRail(ParseCtx& c, const std::string& k, const std::string& v) {
     return c.fail("unknown [module.rail] key: '" + k + "'");
 }
 
-bool applyCombat(ParseCtx& c, const std::string& k, const std::string& v) {
-    CombatDef& cd = c.doc->cfg.combat;
+bool applyModuleVls(ParseCtx& c, const std::string& k, const std::string& v) {
+    VlsDef& d = c.mod->vls;
+    if (k == "cellsAcross")  return setI(c, d.cellsAcross, v);
+    if (k == "cellsDeep")    return setI(c, d.cellsDeep, v);
+    if (k == "cellWidth")    return setF(c, d.cellWidth_m, v);
+    if (k == "cellDepth")    return setF(c, d.cellDepth_m, v);
+    if (k == "mode") {
+        int e;
+        if (!setE(c, e, kVlsMode, v)) return false;
+        d.mode = static_cast<VlsLaunchMode>(e);
+        return true;
+    }
+    if (k == "cooldown")     return setF(c, d.cooldown_s, v);
+    return c.fail("unknown [module.vls] key: '" + k + "'");
+}
+
+bool applyCombat(ParseCtx& c, const std::string& k, const std::string& v) {    CombatDef& cd = c.doc->cfg.combat;
     if (k == "phi")                return setF(c, cd.phi, v);
     if (k == "ciwsMaxTime")        return setF(c, cd.ciwsMaxTime, v);
     if (k == "interceptorMinRange_m") return true;   // 旧文件兼容：该门限已废弃
@@ -515,7 +535,10 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     }
     if (name == "mount.slot") {
         if (!c.mount) return c.fail("[mount.slot] before [mount]");
-        if (c.mount->role == ModuleRole::Magazine) c.mount->mslots.emplace_back();
+        // 弹架 / 垂发：逐槽弹种 + 数量
+        if (c.mount->role == ModuleRole::Magazine ||
+            c.mount->role == ModuleRole::VerticalLauncher)
+            c.mount->mslots.emplace_back();
         c.sub = ParseCtx::Sub::MountSlot;
         return true;
     }
@@ -535,6 +558,7 @@ bool handleSection(ParseCtx& c, const std::string& name) {
     if (name == "module.engine")                  { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleEngine; return true; }
     if (name == "module.rcs")                     { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleRcs; return true; }
     if (name == "module.rail")                    { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleRail; return true; }
+    if (name == "module.vls")                     { if (!c.mod) return c.fail("["+name+"] before [module]"); c.sub = ParseCtx::Sub::ModuleVls; return true; }
     if (name == "combat")                         { c.sub = ParseCtx::Sub::Combat; return true; }
     if (name == "control")                        { c.sub = ParseCtx::Sub::Control; return true; }
     return c.fail("unknown section: [" + name + "]");
@@ -560,6 +584,7 @@ bool applyField(ParseCtx& c, const std::string& k, const std::string& v) {
     case ParseCtx::Sub::ModuleEngine:            return applyModuleEngine(c, k, v);
     case ParseCtx::Sub::ModuleRcs:               return applyModuleRcs(c, k, v);
     case ParseCtx::Sub::ModuleRail:              return applyModuleRail(c, k, v);
+    case ParseCtx::Sub::ModuleVls:               return applyModuleVls(c, k, v);
     case ParseCtx::Sub::Combat:                  return applyCombat(c, k, v);
     case ParseCtx::Sub::Control:                 return applyControl(c, k, v);
     }
@@ -582,6 +607,7 @@ enum PayloadSeen : unsigned {
     PAY_ENGINE   = 1u << 10,
     PAY_RCS      = 1u << 11,
     PAY_RAIL     = 1u << 12,
+    PAY_VLS      = 1u << 13,
 };
 
 bool checkPayloadRoles(const ShipConfig& cfg,
@@ -612,6 +638,7 @@ bool checkPayloadRoles(const ShipConfig& cfg,
         case ModuleRole::Engine:   allowed = PAY_ENGINE; break;
         case ModuleRole::Rcs:      allowed = PAY_RCS; break;
         case ModuleRole::RailLauncher: allowed = PAY_RAIL; break;
+        case ModuleRole::VerticalLauncher: allowed = PAY_VLS; break;
         default: break;   // Hull / Nozzle 无载荷
         }
         if (s & ~allowed) {
@@ -664,6 +691,7 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
                 else if (name == "module.engine")                  bit = PAY_ENGINE;
                 else if (name == "module.rcs")                     bit = PAY_RCS;
                 else if (name == "module.rail")                    bit = PAY_RAIL;
+                else if (name == "module.vls")                     bit = PAY_VLS;
                 payloadSeen[static_cast<size_t>(curModule)] |= bit;
             }
             if (!handleSection(ctx, name)) break;
@@ -693,6 +721,11 @@ bool readFrom(std::istream& f, ShipConfigIO::ShipDocument& out, std::string* err
             return false;
         }
     }
+
+    // 垂发：派生几何（长/宽反推）+ 装填重排（超量数量在此截断为实际容纳量）
+    for (auto& m : out.cfg.modules)
+        if (m.role == ModuleRole::VerticalLauncher) VlsLayout::SyncModule(m);
+
     return true;
 }
 
@@ -756,6 +789,8 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
     f << "bottomHW = "    << fmtF(g.bottomHW) << "\n";
     f << "material = "    << materialNameStr(g.material) << "\n";
     f << "thickness = "   << fmtF(g.thickness) << "\n";
+    if (g.thicknessFront >= 0.f)
+        f << "thicknessFront = " << fmtF(g.thicknessFront) << "\n";
     f << "color = "       << fmtC(g.color) << "\n";
     f << "type = "        << enumStr(kModuleType, static_cast<int>(g.type)) << "\n";
     f << "canCookoff = "  << fmtB(m.canCookoff) << "\n";
@@ -870,6 +905,16 @@ void writeModuleBlockImpl(std::ostream& f, const ShipModule& m) {
         f << "rotSpeed = "      << fmtF(m.rail.rotSpeed_dps) << "\n";
         break;
     }
+    case ModuleRole::VerticalLauncher: {
+        f << "[module.vls]\n";
+        f << "cellsAcross = " << fmtI(m.vls.cellsAcross) << "\n";
+        f << "cellsDeep = "   << fmtI(m.vls.cellsDeep) << "\n";
+        f << "cellWidth = "   << fmtF(m.vls.cellWidth_m) << "\n";
+        f << "cellDepth = "   << fmtF(m.vls.cellDepth_m) << "\n";
+        f << "mode = "        << enumStr(kVlsMode, static_cast<int>(m.vls.mode)) << "\n";
+        f << "cooldown = "    << fmtF(m.vls.cooldown_s) << "\n";
+        break;
+    }
     default:
         break;  // Hull / Nozzle 无载荷
     }
@@ -975,6 +1020,16 @@ bool save(const ShipConfig& cfg, const std::string& path, std::string* err) {
         }
         case ModuleRole::Magazine: {
             for (const auto& s : m.magazine.slots) {
+                f << "[mount.slot]\n";
+                f << "missile = " << S(s.missileId) << "\n";
+                f << "count = "  << I(s.count) << "\n";
+            }
+            break;
+        }
+        case ModuleRole::VerticalLauncher: {
+            // 装填表（有序）：数量 = 实际容纳量（重排后已被截断）
+            for (const auto& s : m.vls.load) {
+                if (!s.missileId || s.count <= 0) continue;
                 f << "[mount.slot]\n";
                 f << "missile = " << S(s.missileId) << "\n";
                 f << "count = "  << I(s.count) << "\n";

@@ -8,6 +8,7 @@
 #include "AmmoSelectWidget.h"   // 右下：弹种切换 + 备弹显示（独立组件）
 #include "RailAmmoWidget.h"     // 左侧中部：倾斜发射器弹药格
 #include "GunAmmoWidget.h"      // 斜发下方：主炮弹种竖条
+#include "MissileQueueWidget.h" // 右侧：水平发射管待发队列（视觉测试）
 #include "../contract/CommandQueue.h"
 #include "core/Instrument.h"
 #include "core/Panel.h"
@@ -124,6 +125,9 @@ private:
   RailAmmoWidget m_railAmmo;
   // 斜发前端下方：主炮弹种竖条（前端测试）
   GunAmmoWidget m_gunAmmo;
+
+  // 右侧：水平发射管待发队列（视觉测试位置，不最终定稿）
+  MissileQueueWidget m_missileQueue;
 
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};

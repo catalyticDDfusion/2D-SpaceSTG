@@ -123,7 +123,16 @@ void ArmorSystem::BuildModules(const std::vector<ModuleSpec>& specs) {
         };
         std::vector<sf::Vector2f> verts = ModuleLocalPolygon(m);
         for (auto& v : verts) v = toShip(v);
-        AddModulePlates(id, verts, m.material, m.thickness);
+        // 垂发：边 2 = 锚点边 = 发射面（朝外），用正面甲厚；侧壁/背板用统一厚度。
+        if (m.thicknessFront >= 0.f && m.bodyPositiveY && verts.size() >= 4) {
+            for (size_t i = 0; i < verts.size(); ++i) {
+                const size_t j = (i + 1) % verts.size();
+                const float t = (i == 2) ? m.thicknessFront : m.thickness;
+                AddModulePlate(id, verts[i], verts[j], m.material, t);
+            }
+        } else {
+            AddModulePlates(id, verts, m.material, m.thickness);
+        }
 
         std::vector<sf::Vector2f> att = ModuleAttachmentLocalPolygon(m);
         if (!att.empty()) {

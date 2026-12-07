@@ -284,6 +284,7 @@ void Missile::detonate(sf::Vector2f hitPoint, sf::Vector2f flightDir,
                        const std::vector<ArmorSystem*>& armorTargets,
                        IProjectileSink* projectiles) {
     m_destroyed = true;
+    m_detonated = true;   // 起爆（区别于 destroy()：被拦截打爆不触发批次连锁）
 
     DetonationContext ctx{
         hitPoint, velocity, flightDir, ownerType,

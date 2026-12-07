@@ -109,8 +109,7 @@ space_stg/
 │   ├── aimBox.h / aimBox.cpp      # 屏幕目标指示器：阵营彩色括号框+预瞄三角+点击锁定+锁定标记+残骸白菱形
 │   ├── SensorTrack.h              # 威胁航迹数据：sinTheta判定+timeToClosest排序
 │   ├── TrackStore.h / .cpp        # ★ 航迹存储器：增量刷新+远离剔除(closingSpeed<0)
-│   ├── FireBatch.h / .cpp         # ★ 打击批次：全灭才补发，全局批次计数（用稳定targetId，无悬空指针）
-│   ├── FireControl.h / .cpp       # ★ 火控总指挥：TrackStore+CIWS+批次拦截+ASM+核弹
+│   ├── FireControl.h / .cpp       # ★ 火控：TrackStore+CIWS+拦截批次+待发架+ASM+核弹
 │   ├── effects.h / effects.cpp    # 全局粒子系统（单例）
 │   ├── Bloom.h / Bloom.cpp        # ★ 通用光晕渲染器：逐源+批量RT
 │   ├── AreaDamage.h / .cpp        # ★ 尾焰伤害（V2）：单一氢半角 + 余弦钟形角向 + 饱和沿程；射线密度与核弹同源
@@ -476,26 +475,27 @@ TrackStore (每舰一个实例)
 - **远离剔除**: 一旦 `closingSpeed < 0`（导弹已飞越/正在离开），航迹移除，停止消耗拦截弹
 - **拦截弹互锁防护**: `isInterceptor()` 的导弹不进入 TrackStore，防止双方互射拦截弹正反馈
 
-### 批次拦截系统（FireBatch + FireControl）
+### 拦截批次与待发架（FireControl）
 
 ```
 FireControl::evaluate():
-  updateBatches(allMissiles) → 清理死批次 → decGlobalBatches
-  for each threat (按TTI排序):
-    if 本舰已有活跃批次 → skip
-    if 全局批次数 >= maxBatchesGlobal → skip
-    → FireBatch(id, targetId, batchSize) → incGlobalBatches → launcher.submitBatch()
-
-FireBatch::update(allMissiles):
-  扫描 batchId 匹配的导弹，统计 alive（!isDoomed && !isDead）
-  totalCount 发全部发射 && alive == 0 → 批次死亡
+  剔除待发架不可发射条目（发射管能力 / 弹架余量 / 目标失效 / 武器组关闭）
+  刷新批次计数：pending（待发架）+ fired（在飞）；两者归零 → 批次结束
+  for each threat (按 TTI 排序):
+    > 10s      : 水平批次；水平不可用且斜发可用 → 斜发批次
+    2s ~ 10s   : 斜发批次；斜发不可用 → 水平批次
+    高接近加速度且已有水平批次 → 补 1 发斜发
+  < 2s         : 交给 CIWS
+  反舰 / 驾束核弹 → 入待发架
 ```
 
-- **Config**: `maxBatchesPerShip=1, maxBatchesGlobal=2, batchSize=2`
-- **isDoomed()**: `m_targetDied || m_wastedTimer > 0.f` — 当帧立刻解除锁定，不等 3s 销毁
-- **全局计数器**: `s_globalBatches[ownerType][target]`，跨舰共享—防止多舰对同一目标超发
-- **悬空指针保护**: `updateBatches()` 在 `entityCleanup::run` 的 `remove_if` 之前调用；批次用稳定 `targetId`（无 Body* 悬空）
-- **发射器 FIFO**: `MissileLauncher` 队列 `deque<LaunchCommand>`，`submitBatch()` 展开为 N 个入队
+- **批次**按“目标 × 发射方式”记账，只记发数不记弹种；`pending + fired == 0` 才允许分配下一批
+- **待发架**在火控内（`std::deque<LaunchCommand>`），条目存弹种 id；反舰/核弹也走同一待发架
+- **发射端扫描**：水平管逐条读待发架，跳过自己打不了的条目，打第一条能打的
+- **能力查询**：`canLaunchType`（存活发射管能打该弹种/任务）+ `availableShots`（弹架可打几发，按 ammoPerShot 折算）
+- **isDoomed()**: `m_targetDied || m_wastedTimer > 0.f` — 目标失效的拦截弹不计入 fired
+- **全局计数器**: `s_globalBatches[ownerType][target]`，跨舰共享，只约束水平批次
+- **悬空指针保护**: `updateBatches()` 在 `entityCleanup::run` 的 `remove_if` 之前调用；拦截批次用稳定 `targetId`
 
 ### 导弹碰撞（Swept AABB）
 

@@ -248,29 +248,56 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
 
     int totalMissiles = 0;
     for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
+    for (const auto& v : m_hardware.vlsLaunchers)  totalMissiles += v.totalRounds();
     snap.missileCount = totalMissiles;
     snap.missileLaunchCapable = m_hardware.missileLaunchCapable();
+    snap.pendingInterceptors = fireControl().pendingCount(Mission::AntiMissile);
+    snap.pendingAsm          = fireControl().pendingCount(Mission::AntiShip);
 
-    // 导弹逐弹型：遍历各弹架各槽（多槽混装 → 一弹型一状态）
+    // 导弹逐弹型：遍历各弹架各槽 + 垂发坑位（多槽/多坑混装 → 一弹型一状态）
     // ★ "选中"标记同样走选弹逻辑（selectedAmmo），标签才与实际会打出去的那枚一致。
-    //   指针相等即命中：两边都取的是 magazines 里的同一个 MissileAmmoType。
     const MissileAmmoType* selASM = m_hardware.selectedAmmo(Mission::AntiShip);
     const MissileAmmoType* selInt = m_hardware.selectedAmmo(Mission::AntiMissile);
+    auto isSel = [](const MissileAmmoType* sel, const char* id) {
+        return sel && sel->id && id && std::strcmp(sel->id, id) == 0;
+    };
+    auto pushType = [&](const MissileAmmoType* ammo, int count, int cap) {
+        TelemetrySnapshot::MissileTypeStatus ms;
+        ms.id       = ammo ? ammo->id   : "";
+        ms.name     = ammo ? ammo->name : "";
+        ms.count    = count;
+        ms.capacity = cap;
+        ms.asmCandidate         = ammo && ammo->hasRole(Mission::AntiShip);
+        ms.interceptorCandidate = ammo && ammo->hasRole(Mission::AntiMissile);
+        ms.asmSelected          = isSel(selASM, ms.id);
+        ms.interceptorSelected  = isSel(selInt, ms.id);
+        snap.missiles.push_back(std::move(ms));
+    };
+
     snap.missiles.clear();
     for (const auto& slot : m_hardware.magazines) {
         const MissileMagazine& mag = slot.mag;
         for (int i = 0; i < mag.getSlotCount(); ++i) {
             const MissileAmmoType* ammo = mag.getSlotAmmo(i);
-            TelemetrySnapshot::MissileTypeStatus ms;
-            ms.id       = ammo ? ammo->id   : "";
-            ms.name     = ammo ? ammo->name : "";
-            ms.count    = mag.getSlotCount(i);
-            ms.capacity = mag.getSlotCapacity(i);
-            ms.asmCandidate         = ammo && ammo->hasRole(Mission::AntiShip);
-            ms.interceptorCandidate = ammo && ammo->hasRole(Mission::AntiMissile);
-            ms.asmSelected          = (ammo && ammo == selASM);
-            ms.interceptorSelected  = (ammo && ammo == selInt);
-            snap.missiles.push_back(std::move(ms));
+            pushType(ammo, mag.getSlotCount(i), mag.getSlotCapacity(i));
+        }
+    }
+    // 垂发：同弹种按池聚合后并入同一张表（HUD 与选弹共用）
+    for (const auto& v : m_hardware.vlsLaunchers) {
+        for (int i = 0; i < v.cellCount(); ++i) {
+            const VlsLauncher::Cell& c = v.cell(i);
+            const MissileAmmoType* ammo = v.cellAmmo(i);
+            if (c.count <= 0 || !ammo || !ammo->id) continue;
+            auto it = std::find_if(snap.missiles.begin(), snap.missiles.end(),
+                                   [&](const TelemetrySnapshot::MissileTypeStatus& t) {
+                                       return t.id && std::strcmp(t.id, ammo->id) == 0;
+                                   });
+            if (it != snap.missiles.end()) {
+                it->count    += c.count;
+                it->capacity += c.capacity;
+            } else {
+                pushType(ammo, c.count, c.capacity);
+            }
         }
     }
 

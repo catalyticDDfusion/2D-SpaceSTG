@@ -70,6 +70,7 @@ public:
     FluidSystem m_fluid;    // 全舰流体：推进反应质量(H2O)从储罐抽取
 
     FireControl& fireControl() { return m_fireControl; }
+    const FireControl& fireControl() const { return m_fireControl; }
     ShipHardware&       hardware()       { return m_hardware; }
     const ShipHardware& hardware() const { return m_hardware; }
 

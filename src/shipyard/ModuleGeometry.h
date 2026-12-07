@@ -19,6 +19,12 @@ inline std::vector<sf::Vector2f> ModuleLocalPolygon(const ModuleSpec& g) {
     std::vector<sf::Vector2f> v;
     const float hw = g.hw, hh = g.hh;
 
+    // ★ 本体朝 +y（垂发）：锚点边 = 发射面（y=0），本体向船内延伸 2hh。
+    //   边序与朝 −y 时同义：边 2 = 锚点边（发射面），边 0 = 远端。
+    if (g.bodyPositiveY) {
+        return {{-hw, 2.f * hh}, {hw, 2.f * hh}, {hw, 0.f}, {-hw, 0.f}};
+    }
+
     if (g.shape == ModuleShape::Rect) {
         v = {{-hw, -2.f * hh}, {hw, -2.f * hh}, {hw, 0.f}, {-hw, 0.f}};
     } else if (g.shape == ModuleShape::Trap) {

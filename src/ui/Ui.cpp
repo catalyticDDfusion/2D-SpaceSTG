@@ -332,6 +332,8 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
 
     updateRailAmmo(snap);      // 倾斜发射器弹药格（只取第一个）
     updateGunAmmo(snap);       // 主炮弹种竖条
+    m_missileQueue.update(deltaTime, snap.pendingInterceptors, snap.pendingAsm,
+                          snap.missileLaunchCapable);
     refreshWindowBases();
 }
 
@@ -415,6 +417,7 @@ void GameUI::render(sf::RenderWindow& window) {
     m_ammoSelect.render(window);
     renderRailAmmo(window);
     renderGunAmmo(window);
+    m_missileQueue.render(window);
     m_fpsText.draw(window);
 }
 
@@ -427,6 +430,7 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_gauge.setCenter({winW * 0.5f,
                        winH - DualBarGaugeLayout::BOTTOM_MARGIN
                             - DualBarGaugeLayout::BAR_H * 0.5f});
+    m_missileQueue.layoutForWindow(m_winSize);
     refreshWindowBases();
     const float fpsW = m_fpsText.getLocalBounds().size.x;
     m_fpsText.setLeftCentered(sf::Vector2f(

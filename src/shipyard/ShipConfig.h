@@ -25,6 +25,7 @@ enum class ModuleRole {
     Nozzle,      // 尾焰锚点   → 记录身份，推进系统定位排焰
     Rcs,         // 姿控喷口   → 抽储罐工质（见 RcsDef）
     RailLauncher,// 倾斜发射架 → 生成 RailLauncher（炮塔瞄准，自带弹仓/装填）
+    VerticalLauncher, // 垂直发射器 → 生成 VlsLauncher（坑位逐格装填，可混装多弹种）
 };
 
 
@@ -158,6 +159,33 @@ struct RailLauncherDef {
     float firingArcEnd_deg   = 0.f;
 };
 
+// ── 垂直发射器 ──
+// 出筒方向 = 发射面法线（模块局部 −y）。屏幕内两轴 = 长(横向槽) × 深(坑深)；
+// 宽(纵向槽) 在第三维、屏幕上只做投影。
+enum class VlsLaunchMode : uint8_t {
+    Electromagnetic = 0,   // 电磁弹射：允许纵向堆叠层数；出筒初速 20 m/s
+    ColdGas         = 1,   // 冷气弹射：单层；出筒初速 50 m/s
+    Pyro            = 2,   // 火药弹射：单层；出筒初速 50 m/s
+};
+
+// 装填表条目（有序）：玩家按顺序添加弹种 + 数量；一格只放一种弹。
+struct VlsLoadSlot {
+    const char*     missileId = nullptr;  // 引用的全局弹种 id
+    MissileAmmoType ammo;                 // 注册表解析拷贝
+    int             count = 0;            // 实际装填数（重排后回写，超出部分丢弃）
+};
+
+struct VlsDef {
+    int   cellsAcross = 8;      // 横向槽数（屏幕内 = 长方向）
+    int   cellsDeep   = 8;      // 纵向槽数（第三维 = 宽方向）
+    float cellWidth_m = 0.5f;   // 槽位宽度（方形：横向与纵向同宽）
+    float cellDepth_m = 6.f;    // 槽深（弹体存放/出筒方向；屏幕内）
+    VlsLaunchMode mode = VlsLaunchMode::ColdGas;
+    float cooldown_s  = 0.5f;
+
+    std::vector<VlsLoadSlot> load;   // 装填表（装配时按此重排坑位）
+};
+
 // ── 火控 / 交战规则 ──
 struct CombatDef {
     float phi              = 0.2f;   // 威胁判定角度 (rad)
@@ -197,6 +225,7 @@ struct ShipModule {
     MagazineDef  magazine;
     CiwsDef      ciws;
     RailLauncherDef rail;
+    VlsDef        vls;
     TankDef      tank;
     EngineDef    engine;
     RcsDef       rcs;

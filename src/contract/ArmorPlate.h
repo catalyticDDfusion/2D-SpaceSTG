@@ -13,6 +13,12 @@
 // ---- 模块形状 ----
 enum class ModuleShape { Rect, Trap, Oct };
 
+// ---- 模块吸附方式（编辑器拖拽；预留表：新增方式只加枚举值 + 一个分支）----
+enum class ModuleSnap : uint8_t {
+    EdgeFlush    = 0,  // 底边贴合甲片外表面 +1cm，本体整体在外（炮塔/发射器）
+    FaceEmbedded = 1,  // 发射面对齐甲片外表面 +1cm，本体穿入船体（垂发）
+};
+
 // ---- 模块类型 (死亡判定用) ----
 enum class ModuleType : uint8_t {
     Structure    = 0,  // 结构件 — 不影响死亡判定
@@ -186,8 +192,7 @@ struct HullOutline {
     std::vector<HullEdgeDef> edges;
 };
 
-// 炮塔/倾斜发射器附带的矩形弹药库/旋转结构。
-// 局部坐标：模块锚点为原点、底边为 y=0、模块本体在 −y；矩形在 +y 侧（下沿之外）。
+// 炮塔/倾斜发射器附带的矩形弹药库/旋转结构。// 局部坐标：模块锚点为原点、底边为 y=0、模块本体在 −y；矩形在 +y 侧（下沿之外）。
 struct ModuleAttachment {
     bool enabled = false;
     float width_m = 0.f;      // 沿模块底边的横向宽度
@@ -209,7 +214,14 @@ struct ModuleSpec {
     float bottomHW = 0;       // 梯形底部半宽 (Rect=0)
     const Material* material = &Materials::STEEL;  // 模块专用材料
     float thickness = 0.1f;   // 模块专用厚度 (m)
+    // ★ 正面（发射面）甲厚：<0 = 与 thickness 相同。垂发用它区分朝外/内侧装甲。
+    float thicknessFront = -1.f;
     sf::Color color;
     ModuleType type = ModuleType::Structure;
     ModuleAttachment attachment;   // 可选：炮塔/倾斜发射器的矩形弹药库/旋转结构
+
+    // ── 几何派生标记（由 SyncDerivedGeometry 按角色回填，不落盘）──
+    //   本体朝局部 +y 延伸：普通模块朝 −y（船外），垂发朝 +y（穿进船体）。
+    bool bodyPositiveY = false;
+    ModuleSnap snap = ModuleSnap::EdgeFlush;
 };

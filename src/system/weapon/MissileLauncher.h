@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/System/Vector2.hpp>
 #include "../armor/ModuleLink.h"   // ModuleLink (模块坐标+健康)
+#include "../../contract/MissileAmmoType.h"   // Mission
 
 // ============================================================
 // MissileLauncher — 通用导弹发射管（无任务/无弹架绑定）
@@ -22,6 +23,9 @@ public:
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
     bool isModuleBound()   const { return m_module.bound(); }
     sf::Vector2f moduleCenter() const { return m_module.center(); }
+
+    // 发射管能力：当前所有水平管可打全部任务/弹种。
+    bool accepts(Mission, const char*) const { return true; }
 
 private:
     ModuleLink m_module;   // 发射管所属模块 (未绑定 = 从 hostPos 发射)
