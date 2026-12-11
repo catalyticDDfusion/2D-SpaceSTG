@@ -520,6 +520,37 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
                                                        Mission::AntiShip);
     out.m_interceptorSelectedId = topUsableCandidateId(out.magazines, out.vlsLaunchers,
                                                        Mission::AntiMissile);
+
+    // 斜发分组：一组 = 一个对称对（pairId），与 HUD 的组 / 行结构一一对应。
+    out.railGroups.clear();
+    out.railGroupOfLauncher.assign(out.railLaunchers.size(), -1);
+    for (int i = 0; i < static_cast<int>(out.railLaunchers.size()); ++i) {
+        const int moduleId = out.railLaunchers[static_cast<size_t>(i)].boundModuleId();
+        int pairId = moduleId;
+        if (moduleId >= 0 && moduleId < static_cast<int>(out.moduleInstances.size()))
+            pairId = out.moduleInstances[static_cast<size_t>(moduleId)].pairId;
+
+        int group = -1;
+        for (int g = 0; g < static_cast<int>(out.railGroups.size()); ++g)
+            if (out.railGroups[static_cast<size_t>(g)].pairId == pairId) { group = g; break; }
+
+        if (group < 0) {
+            RailGroup rg;
+            rg.pairId = pairId;
+            if (const ModuleDef* def = armor.GetModuleDef(moduleId))
+                rg.name = def->name.c_str();
+            out.railGroups.push_back(rg);
+            group = static_cast<int>(out.railGroups.size()) - 1;
+        }
+        out.railGroups[static_cast<size_t>(group)].launchers.push_back(i);
+        out.railGroupOfLauncher[static_cast<size_t>(i)] = group;
+    }
+}
+
+bool ShipHardware::setRailGroupEnabled(int group, bool enabled) {
+    if (group < 0 || group >= railGroupCount()) return false;
+    railGroups[static_cast<size_t>(group)].enabled = enabled;
+    return true;
 }
 
 
@@ -869,7 +900,22 @@ void ShipHardware::updateRailLaunchers(float dt, sf::Vector2f hostPos, sf::Vecto
             return true;
         }), railQueue.end());
 
-    for (auto& rl : railLaunchers) {
+    for (int i = 0; i < static_cast<int>(railLaunchers.size()); ++i) {
+        RailLauncher& rl = railLaunchers[static_cast<size_t>(i)];
+
+        // 组开关关闭：本组不接新单，手上的单退回队列（与整组 Idle 表现一致）
+        const int group = (i < static_cast<int>(railGroupOfLauncher.size()))
+                              ? railGroupOfLauncher[static_cast<size_t>(i)]
+                              : -1;
+        if (!railGroupEnabled(group)) {
+            if (rl.hasOrder()) {
+                railQueue.push_front(rl.order());
+                rl.clearOrder();
+            }
+            rl.update(dt, hostPos, hostVel, shipWorldAngleRad, tolRad, missiles);
+            continue;
+        }
+
         if (!rl.hasOrder()) {
             for (auto it = railQueue.begin(); it != railQueue.end(); ++it) {
                 if (rl.canTake(*it, shipWorldAngleRad, missiles)) {

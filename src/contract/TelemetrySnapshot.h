@@ -83,6 +83,19 @@ struct TelemetrySnapshot {
     };
     std::vector<MissileTypeStatus> missiles;   // 每弹型一槽
 
+    // ── 弹药池（HUD 的池行）：垂发 = VLS 坑位，水平 = 弹药架；都按弹种聚合 ──
+    //   capacity 含被毁部分；rounds + destroyed ≤ capacity。queued = 待发架该弹种条数。
+    struct MissilePoolStatus {
+        const char* id      = "";   // 弹种 id（选弹命令的载荷）
+        const char* name    = "";   // 弹种名（HUD 标签）
+        int rounds    = 0;          // 可用余量
+        int capacity  = 0;          // 满装量（含被毁）
+        int destroyed = 0;          // 被毁模块上的容量（红块）
+        int queued    = 0;          // 待发架里该弹种的条数
+    };
+    std::vector<MissilePoolStatus> vlsPools;         // 垂发
+    std::vector<MissilePoolStatus> horizontalPools;  // 水平
+
     // ── 模块实例（通用表；武器只引用 moduleId）──
     struct ModuleStatus {
         int         id       = -1;   // armor moduleId
@@ -92,9 +105,19 @@ struct TelemetrySnapshot {
     };
     std::vector<ModuleStatus> modules;
 
+    // ── 倾斜发射器分组（HUD 的组尾开关：一组 = 一个左右对称对 pairId）──
+    struct RailGroupStatus {
+        int         id      = -1;    // 组下标（SetRailGroupEnabled 的载荷）
+        int         pairId  = -1;
+        const char* name    = "";    // 组标签（模块名）
+        bool        enabled = true;  // OFF = 本组不再接火控订单
+    };
+    std::vector<RailGroupStatus> railGroups;
+
     // ── 倾斜发射器（只给 HUD 弹药展示用；当前只消费第一组）──
     struct RailAmmoStatus {
         int  moduleId    = -1;  // 查 modules[moduleId]
+        int  groupId     = -1;  // 查 railGroups[groupId]
         int  rounds      = 0;   // 当前格数
         int  capacity    = 0;   // 总格数
         int  reloads     = 0;   // 剩余重装次数

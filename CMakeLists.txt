@@ -72,7 +72,7 @@ target_link_libraries(main PRIVATE stg_game)
 # 为什么需要：运行时 cwd = 本构建目录，而代码里全是相对路径字面量
 #   "data/ships/…"（ShipConfigIO） / "data/modules/…"（ModuleDefIO）
 #   "data/missiles/…"（MissileRegistry） / "assets/*.frag"（Bloom / JetExhaust /
-#   SimpleExhaustRenderer / ExhaustImpingement） / "assets/*.ogg" 与 msyh.ttc
+#   SimpleExhaustRenderer / ExhaustImpingement） / "assets/*.ogg" 与 SarasaTermSC-Regular.ttf
 #   ⇒ 内容必须躺在构建目录下，否则读不到。
 #
 # ★ settings.txt 是【运行时玩家状态】（GameSettings::save() 会覆写），
@@ -101,6 +101,14 @@ add_custom_target(sync_content ALL
     COMMENT "sync content: data/ + assets/ -> run dir"
     VERBATIM)
 add_dependencies(main sync_content)
+
+# ============================================================# 终端 ASCII 渲染试验：独立可执行文件（不进游戏 main，不链接 stg_game）
+#   只链接 stg_core 复用 getSharedFont() / Palette；字体相对 cwd，故同样依赖
+#   sync_content 把 assets/ 同步到构建目录。
+# ============================================================
+add_executable(ascii_terminal_test "test/ascii_terminal_test.cpp")
+target_link_libraries(ascii_terminal_test PRIVATE stg_core)
+add_dependencies(ascii_terminal_test sync_content)
 
 # ============================================================# SFML 依赖：两种来源自动切换（跨平台，不动同学的 Windows 工作流）
 #   1) vendored 静态包 SFML-3.1.0/（Windows/MinGW 发布用，静态链接无需 DLL）

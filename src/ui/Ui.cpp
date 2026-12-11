@@ -12,7 +12,6 @@
 #include <limits>
 
 using namespace HUDLayout;
-using namespace AmmoSelectLayout;   // 右下弹种面板常量
 
 // ============================================================
 // ReactorKinematicsPanel（左上角：反应堆 / 运动学 两栏位）
@@ -328,96 +327,16 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
     m_pwrVal = snap.throttle * 100.f;       // 无量纲百分比
     m_abVal  = snap.afterburner * 100.f;
     m_gauge.setValues(m_pwrVal, m_abVal);
-    refreshAmmoSelect(snap);
 
-    updateRailAmmo(snap);      // 倾斜发射器弹药格（只取第一个）
-    updateGunAmmo(snap);       // 主炮弹种竖条
-    m_missileQueue.update(deltaTime, snap.pendingInterceptors, snap.pendingAsm,
-                          snap.missileLaunchCapable);
+    // 左下：终端面板（斜发/垂发/水平/主炮/近防 + 全局模式），版面与 hitbox 在此重建
+    m_termHud.update(deltaTime, snap);
     refreshWindowBases();
-}
-
-// 快照 → 弹种面板数据。组序固定 = WeaponGroup 顺序（0 主炮 / 1 反舰弹 / 2 拦截弹 / 3 CIWS）。
-// 列：0 = 拦截弹 + CIWS（左），1 = 主炮 + 反舰弹（右）。点击结果按组号映射回指令。
-void GameUI::refreshAmmoSelect(const TelemetrySnapshot& snap) {
-    std::vector<AmmoSelectWidget::Group> groups;
-    groups.reserve(4);
-
-    auto modeOf = [&](WeaponGroup g) {
-        return static_cast<int>(snap.weaponMode[weaponGroupIndex(g)]);
-    };
-    auto makeItem = [](const char* name, const char* id, float ammo, float cap, bool dead) {
-        AmmoSelectWidget::Item it;
-        it.name = (name && *name) ? name : "--";
-        it.id   = (id   && *id)   ? id   : "";
-        it.ammo = ammo;
-        it.cap  = cap;
-        it.dead = dead;
-        return it;
-    };
-
-    // ① 主炮（右列上）：以首门主炮槽表为准（切换是全舰统一的，显示哪门都一样）
-    AmmoSelectWidget::Group gun;
-    gun.title = "主炮";
-    gun.column = 1; gun.mode = modeOf(WeaponGroup::Gun);
-    if (!snap.mainGuns.empty()) {
-        const auto& t = snap.mainGuns.front();
-        const bool dead = !t.alive;          // ★ 主炮多门先用首门数据：首门失能 → 本栏位标红
-        gun.selected = t.currentSlot;
-        for (const auto& s : t.slots)
-            gun.items.push_back(makeItem(s.name, nullptr, s.ammo, s.capacity, dead));
-    }
-    groups.push_back(std::move(gun));
-
-    // ② 反舰弹（右列下）：只列对舰任务候选（双角色弹会同时出现在这里与拦截弹）
-    AmmoSelectWidget::Group asmG;
-    asmG.title = "反舰弹"; asmG.column = 1; asmG.mode = modeOf(WeaponGroup::AntiShip);
-    for (const auto& m : snap.missiles) {
-        if (!m.asmCandidate) continue;
-        if (m.asmSelected) asmG.selected = static_cast<int>(asmG.items.size());
-        asmG.items.push_back(makeItem(m.name, m.id,
-                                      static_cast<float>(m.count),
-                                      static_cast<float>(m.capacity),
-                                      !snap.missileLaunchCapable));
-    }
-    groups.push_back(std::move(asmG));
-
-    // ③ 拦截弹（左列上）：只列拦截任务候选
-    AmmoSelectWidget::Group itc;
-    itc.title = "拦截弹"; itc.column = 0; itc.mode = modeOf(WeaponGroup::Interceptor);
-    for (const auto& m : snap.missiles) {
-        if (!m.interceptorCandidate) continue;
-        if (m.interceptorSelected) itc.selected = static_cast<int>(itc.items.size());
-        itc.items.push_back(makeItem(m.name, m.id,
-                                     static_cast<float>(m.count),
-                                     static_cast<float>(m.capacity),
-                                     !snap.missileLaunchCapable));
-    }
-    groups.push_back(std::move(itc));
-
-    // ④ CIWS（左列下）：【逐门】一栏位（不共用备弹），大条横切成 N 段各示一门，数字取合计。
-    //    每门 Ciws 只 addAmmoSlot 一次 ⇒ 取首槽；无别的弹种 → 小条行留空。
-    AmmoSelectWidget::Group ciws;
-    ciws.title = "近防炮"; ciws.column = 0; ciws.mode = modeOf(WeaponGroup::Ciws);
-    ciws.segmented = true;
-    for (const auto& t : snap.ciwsGuns) {
-        const float a = t.slots.empty() ? 0.f : t.slots.front().ammo;
-        const float c = t.slots.empty() ? 0.f : t.slots.front().capacity;
-        const char* nm = t.slots.empty() ? "近防炮" : t.slots.front().name;
-        ciws.items.push_back(makeItem(nm, nullptr, a, c, !t.alive));
-    }
-    groups.push_back(std::move(ciws));
-
-    m_ammoSelect.setData(std::move(groups));
 }
 
 void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
     m_gauge.draw(window);
-    m_ammoSelect.render(window);
-    renderRailAmmo(window);
-    renderGunAmmo(window);
-    m_missileQueue.render(window);
+    m_termHud.render(window);
     m_fpsText.draw(window);
 }
 
@@ -430,7 +349,6 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_gauge.setCenter({winW * 0.5f,
                        winH - DualBarGaugeLayout::BOTTOM_MARGIN
                             - DualBarGaugeLayout::BAR_H * 0.5f});
-    m_missileQueue.layoutForWindow(m_winSize);
     refreshWindowBases();
     const float fpsW = m_fpsText.getLocalBounds().size.x;
     m_fpsText.setLeftCentered(sf::Vector2f(
@@ -445,10 +363,9 @@ void GameUI::refreshWindowBases() {
     m_reactorKinWin->setBase(sf::FloatRect(
         {HUD_WINDOW_PAD, RKP_TOP_Y}, {RKP_WIN_W, rkpH}));
 
-    // 左下：弹种面板；★ 传【左下角】—— 底部锚定，展开向上长
-    m_ammoSelect.setPosition(sf::Vector2f(
-        AmmoSelectLayout::LEFT_MARGIN,
-        h - AmmoSelectLayout::BOTTOM_MARGIN));
+    // 左下：终端面板；★ 传【左下角】—— 底部锚定，内容多了向上长
+    m_termHud.setAnchor(sf::Vector2f(
+        0.f, h - TerminalHudStyle::BOTTOM_MARGIN));
 }
 
 void GameUI::setFPS(float fps) {
@@ -460,23 +377,8 @@ void GameUI::setFPS(float fps) {
 bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     bool used = false;
 
-    if (const auto pick = m_ammoSelect.handleEvent(event, window)) {
-        used = true;
-        if (pick->kind == AmmoSelectWidget::Pick::Kind::ModeButton) {
-            const int next = (m_ammoSelect.groupMode(pick->group) + 1) % 3;
-            m_cmdQueue.push2(UICommandType::SetWeaponMode, pick->group, next);
-        } else if (pick->group == static_cast<int>(WeaponGroup::Gun)) {
-            m_cmdQueue.push(UICommandType::GunSelectSlot, pick->item);
-        } else if (pick->group == static_cast<int>(WeaponGroup::AntiShip) ||
-                   pick->group == static_cast<int>(WeaponGroup::Interceptor)) {
-            if (const auto* it = m_ammoSelect.itemAt(pick->group, pick->item)) {
-                const UICommandType t = (pick->group == static_cast<int>(WeaponGroup::AntiShip))
-                                            ? UICommandType::MissileSelectAmmo
-                                            : UICommandType::InterceptorSelectAmmo;
-                m_cmdQueue.push(t, 0, 0.f, it->id.c_str());
-            }
-        }   // WeaponGroup::Ciws 无小条 → 不会有点击
-    }
+    // 终端面板：命中即写命令队列（模式 / 斜发组开关 / 选弹 / 选槽）
+    if (m_termHud.handleEvent(event, window, m_cmdQueue)) used = true;
 
     if (m_reactorKinWin->handleEvent(event, window)) used = true;
 

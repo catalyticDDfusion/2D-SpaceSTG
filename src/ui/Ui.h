@@ -5,10 +5,7 @@
 #include "ReactorTelegraph.h"
 #include "Widget.h"
 #include "DualBarGauge.h"      // 底部：功率/加力 双横条仪表（一个组件、两根条）
-#include "AmmoSelectWidget.h"   // 右下：弹种切换 + 备弹显示（独立组件）
-#include "RailAmmoWidget.h"     // 左侧中部：倾斜发射器弹药格
-#include "GunAmmoWidget.h"      // 斜发下方：主炮弹种竖条
-#include "MissileQueueWidget.h" // 右侧：水平发射管待发队列（视觉测试）
+#include "hud/TerminalHud.h"    // 左下：终端风格 HUD 面板（斜发/垂发/水平/主炮/近防）
 #include "../contract/CommandQueue.h"
 #include "core/Instrument.h"
 #include "core/Panel.h"
@@ -103,11 +100,6 @@ public:
 
 private:
   void refreshWindowBases(); // 按窗口尺寸/内容重算各窗口内容基区
-  void refreshAmmoSelect(const TelemetrySnapshot &snap); // 快照 → 弹种面板数据
-  void updateRailAmmo(const TelemetrySnapshot &snap);    // 倾斜发射器弹药格数据
-  void renderRailAmmo(sf::RenderWindow &window);         // 左侧中部锚定 + 绘制
-  void updateGunAmmo(const TelemetrySnapshot &snap);     // 主炮弹种竖条数据
-  void renderGunAmmo(sf::RenderWindow &window);          // 斜发下方锚定 + 绘制
 
   CommandQueue m_cmdQueue;
 
@@ -119,15 +111,7 @@ private:
   float m_pwrVal = 100.f, m_abVal = 0.f;   // 本帧值（bind 写、render 读）
 
   // 右下：弹种切换 + 备弹显示（独立组件；屏幕锚定，不进信息框）
-  AmmoSelectWidget m_ammoSelect;
-
-  // 左侧中部：倾斜发射器弹药格（纯视觉，只取第一个发射架）
-  RailAmmoWidget m_railAmmo;
-  // 斜发前端下方：主炮弹种竖条（前端测试）
-  GunAmmoWidget m_gunAmmo;
-
-  // 右侧：水平发射管待发队列（视觉测试位置，不最终定稿）
-  MissileQueueWidget m_missileQueue;
+  TerminalHud m_termHud;   // 左下：终端风格 HUD（斜发/垂发/水平/主炮/近防 + 全局模式）
 
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};

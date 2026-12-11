@@ -166,6 +166,10 @@ void PlayerCmd::consumeUICommands(ShipCommand& cmd,
             cmd.weaponMode.group = uc.intParam;
             cmd.weaponMode.mode  = static_cast<EngageMode>(uc.intParam2);
             break;
+        case UICommandType::SetRailGroupEnabled:
+            cmd.railGroup.group   = uc.intParam;
+            cmd.railGroup.enabled = (uc.intParam2 != 0);
+            break;
         case UICommandType::SetReactorEquilTemp:
             cmd.reactor.active        = true;
             cmd.reactor.setEquilTemp  = true;

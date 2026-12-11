@@ -35,6 +35,10 @@
 !assets/**/*
 
 
+# --- 第七步：白名单：独立试验程序（终端 ASCII 渲染等）---
+!test/
+!test/**/*
+
 # --- 第六步：构建产物目录 ---
 #   build/ 整体不进仓库 —— 里面除 settings.txt 外都是产物：
 #     main.exe / libmain.dll.a / CMakeCache.txt / Makefile / CMakeFiles/ / buildBackups/

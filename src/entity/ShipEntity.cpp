@@ -103,6 +103,8 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
     if (cmd.missile.selectInterceptorId) m_hardware.selectInterceptorAmmo(cmd.missile.selectInterceptorId);
     if (cmd.weaponMode.group >= 0 && cmd.weaponMode.group < kWeaponGroupCount)
         m_hardware.setMode(static_cast<WeaponGroup>(cmd.weaponMode.group), cmd.weaponMode.mode);
+    if (cmd.railGroup.group >= 0)
+        m_hardware.setRailGroupEnabled(cmd.railGroup.group, cmd.railGroup.enabled);
 
     const EngageMode gunMode  = m_hardware.modeOf(WeaponGroup::Gun);
     const EngageMode ciwsMode = m_hardware.modeOf(WeaponGroup::Ciws);

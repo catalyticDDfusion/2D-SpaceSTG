@@ -35,7 +35,7 @@ MainMenuPage::MainMenuPage()
     m_brand.setLetterSpacing(1.08f);
     m_brand.setColor(UiTheme::paper(240));
 
-    m_subtitle.setText("ROCKET PHYSICS  /  TACTICAL COMMAND");
+    m_subtitle.setText("WORK_IN_PROGRESS");
     m_subtitle.setCharacterSize(12);
     m_subtitle.setLetterSpacing(1.85f);
     m_subtitle.setColor(UiTheme::paper(108));

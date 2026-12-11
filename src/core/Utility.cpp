@@ -8,10 +8,10 @@ const sf::Font& getSharedFont() {
 
     if (!attempted) {
         attempted = true;
-        // 微软雅黑（含中文）：.ttc 集合，FreeType 取 face 0 = "Microsoft YaHei"
-        loaded = font.openFromFile("assets/msyh.ttc");
+        // Sarasa Term SC Regular（含中文）：单个 .ttf
+        loaded = font.openFromFile("assets/SarasaTermSC-Regular.ttf");
         if (!loaded) {
-            std::cerr << "Failed to load font: msyh.ttc" << std::endl;
+            std::cerr << "Failed to load font: SarasaTermSC-Regular.ttf" << std::endl;
         }
     }
     return font;

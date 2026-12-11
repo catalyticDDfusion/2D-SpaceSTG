@@ -158,6 +158,25 @@ struct ShipHardware {
     EngageMode modeOf(WeaponGroup g) const { return weaponModes[weaponGroupIndex(g)]; }
     void setMode(WeaponGroup g, EngageMode m) { weaponModes[weaponGroupIndex(g)] = m; }
 
+    // ── 斜发分组（HUD 的组尾开关：一组 = 一个左右对称对 pairId）──
+    //   enabled = false 的组不接火控订单（已接的单退回 railQueue）。
+    struct RailGroup {
+        int              pairId  = -1;
+        const char*      name    = "";   // 模块名（Lifetime = ArmorSystem）
+        bool             enabled = true;
+        std::vector<int> launchers;      // railLaunchers 下标
+    };
+    std::vector<RailGroup> railGroups;
+    std::vector<int>       railGroupOfLauncher;   // 与 railLaunchers 同序
+
+    int  railGroupCount() const { return static_cast<int>(railGroups.size()); }
+    bool railGroupEnabled(int group) const {
+        return (group >= 0 && group < railGroupCount()) ? railGroups[static_cast<size_t>(group)].enabled
+                                                        : true;
+    }
+    // 越界/非法组号 → false（不动）。
+    bool setRailGroupEnabled(int group, bool enabled);
+
     // V 键驾束核弹用的弹种：弹架槽 → 垂发坑位里第一枚【核弹头】弹种；无 → nullptr。
     const MissileAmmoType* findNukeAmmo() const;
     const Gun* primaryGun() const;

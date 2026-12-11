@@ -152,7 +152,7 @@ space_stg/
 │   ├── include/SFML/              # 头文件(Audio/Graphics/Window/System)
 │   ├── lib/                       # 静态库(.a)
 │   └── bin/                       # 运行时DLL
-├── assets/                        # ★ 运行时资源（唯一源）: msyh.ttc + 7 个 .ogg + 4 个 GLSL shader
+├── assets/                        # ★ 运行时资源（唯一源）: SarasaTermSC-Regular.ttf + 7 个 .ogg + 4 个 GLSL shader
 ├── data/ships/                    # ★ 舰船配置数据源（*.txt，ShipConfigIO::load 读取；可手写编辑）
 ├── data/modules/                  # ★ 模块定义数据源（*.txt，ModuleRegistry / ModuleDefIO 读取）
 ├── data/missiles/                 # ★ 导弹弹种数据源（*.txt，MissileRegistry 读取）
@@ -597,7 +597,7 @@ cmake --build build -j 8                   # 编译（顺带把 data/ assets/ �
 
 **内容与资源（唯一源在仓库根）:**
 - `data/ships/*.txt`、`data/modules/*.txt`、`data/missiles/*.txt` — 舰船/模块/弹种配置
-- `assets/` — `msyh.ttc`（字体）、`shoot/hit/launch/nuke/thrust/bgm.ogg`（**6 个**）、4 个 `.frag`（见下节）
+- `assets/` — `SarasaTermSC-Regular.ttf`（字体）、`shoot/hit/launch/nuke/thrust/bgm.ogg`（**6 个**）、4 个 `.frag`（见下节）
 - 构建时由 `sync_content` 目标同步进 `build/`；`build/data/settings.txt` 是运行时玩家状态，**不会**被覆盖
 - ★ 改内容/着色器请改**仓库根**的 `data/`、`assets/`，再 `cmake --build build` —— 直接改 `build/` 下的副本会在下次构建被覆盖
 

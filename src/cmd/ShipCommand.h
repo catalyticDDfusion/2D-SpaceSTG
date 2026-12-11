@@ -45,6 +45,13 @@ struct ShipCommand {
         EngageMode mode  = EngageMode::Auto;
     } weaponMode;
 
+    // ── 斜发分组开关（组尾按钮 → UICommand → 这里）──
+    // group < 0 = 本次无变更。斜发只有开/关，没有 AUTO。
+    struct RailGroupCmd {
+        int  group   = -1;      // TelemetrySnapshot::railGroups 下标
+        bool enabled = true;
+    } railGroup;
+
     // ── 对舰导弹（玩家 C 键 / 敌人 AI 按节奏投送）──
     struct LaunchASM {
         bool active = false;

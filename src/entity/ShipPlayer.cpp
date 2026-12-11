@@ -301,6 +301,59 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         }
     }
 
+    // ── 弹药池：垂发（VLS 坑位）/ 水平（弹药架）分别按弹种聚合 ──
+    //   返回池下标：同弹种并入已有池，不再按模块拆分（HUD 一行一弹种）。
+    auto poolIndex = [](std::vector<TelemetrySnapshot::MissilePoolStatus>& pools,
+                        const MissileAmmoType* ammo) {
+        for (std::size_t i = 0; i < pools.size(); ++i)
+            if (pools[i].id && std::strcmp(pools[i].id, ammo->id) == 0)
+                return i;
+        TelemetrySnapshot::MissilePoolStatus p;
+        p.id   = ammo->id;
+        p.name = ammo->name;
+        pools.push_back(p);
+        return pools.size() - 1;
+    };
+
+    snap.vlsPools.clear();
+    for (const auto& v : m_hardware.vlsLaunchers) {
+        const bool alive = v.isAlive();
+        for (int i = 0; i < v.cellCount(); ++i) {
+            const MissileAmmoType* ammo = v.cellAmmo(i);
+            if (!ammo || !ammo->id) continue;
+            const VlsLauncher::Cell& c = v.cell(i);
+            TelemetrySnapshot::MissilePoolStatus& p = snap.vlsPools[poolIndex(snap.vlsPools, ammo)];
+            p.capacity += c.capacity;
+            if (alive) p.rounds    += c.count;
+            else       p.destroyed += c.capacity;
+        }
+    }
+
+    snap.horizontalPools.clear();
+    for (const auto& slot : m_hardware.magazines) {
+        const MissileMagazine& mag = slot.mag;
+        const bool alive = mag.isAlive();
+        for (int i = 0; i < mag.getSlotCount(); ++i) {
+            const MissileAmmoType* ammo = mag.getSlotAmmo(i);
+            if (!ammo || !ammo->id) continue;
+            const int cap = mag.getSlotCapacity(i);
+            TelemetrySnapshot::MissilePoolStatus& p =
+                snap.horizontalPools[poolIndex(snap.horizontalPools, ammo)];
+            p.capacity += cap;
+            if (alive) p.rounds    += mag.getSlotCount(i);
+            else       p.destroyed += cap;
+        }
+    }
+
+    // 待发：待发架按弹种计数，落到装了该弹种的池（VLS / 弹药架各自计）
+    for (const auto& cmd : fireControl().pendingRack()) {
+        if (!cmd.missileId) continue;
+        for (auto& p : snap.vlsPools)
+            if (p.id && std::strcmp(p.id, cmd.missileId) == 0) ++p.queued;
+        for (auto& p : snap.horizontalPools)
+            if (p.id && std::strcmp(p.id, cmd.missileId) == 0) ++p.queued;
+    }
+
     // 模块实例表：id 即 armor moduleId；对称对共享 pairId。
     snap.modules.clear();
     snap.modules.reserve(static_cast<size_t>(armor.GetModuleCount()));
@@ -319,11 +372,27 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         snap.modules.push_back(ms);
     }
 
-    // 倾斜发射器：逐发射架（HUD 按 modules[].pairId 组对）
+    // 倾斜发射器分组：一组 = 一个对称对（组尾开关的落点）
+    snap.railGroups.clear();
+    for (int g = 0; g < m_hardware.railGroupCount(); ++g) {
+        const auto& rg = m_hardware.railGroups[static_cast<size_t>(g)];
+        TelemetrySnapshot::RailGroupStatus gs;
+        gs.id      = g;
+        gs.pairId  = rg.pairId;
+        gs.name    = rg.name;
+        gs.enabled = rg.enabled;
+        snap.railGroups.push_back(gs);
+    }
+
+    // 倾斜发射器：逐发射架（HUD 按 groupId 归组、按 modules[].pairId 组对）
     snap.railLaunchers.clear();
-    for (const auto& r : m_hardware.railLaunchers) {
+    for (int i = 0; i < static_cast<int>(m_hardware.railLaunchers.size()); ++i) {
+        const auto& r = m_hardware.railLaunchers[static_cast<size_t>(i)];
         TelemetrySnapshot::RailAmmoStatus rs;
         rs.moduleId    = r.boundModuleId();
+        rs.groupId     = (i < static_cast<int>(m_hardware.railGroupOfLauncher.size()))
+                             ? m_hardware.railGroupOfLauncher[static_cast<size_t>(i)]
+                             : -1;
         rs.rounds      = r.rounds();
         rs.capacity    = r.capacity();
         rs.reloads     = r.reloadsLeft();
