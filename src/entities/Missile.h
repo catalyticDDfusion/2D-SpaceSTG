@@ -12,7 +12,6 @@ class IProjectileSink;
 
 class Missile : public Rocket {
 private:
-    sf::CircleShape shape;
     ArmorSystem m_armor;
     float selfDestructTimer = 0.f; // 燃料耗尽后的自毁计时器
     float m_bodyLength      = 2.f;  // 弹长 (m)，AABB 半宽计算用

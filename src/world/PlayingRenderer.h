@@ -11,6 +11,7 @@
 #include "../ui/Widget.h"            // TextRender
 #include "../ui/CrosshairReadout.h"  // 准心左下角快捷武器读数
 #include "../ui/layout/DefaultLayout.h"   // ReadoutLayout（右侧遥测读数的行数 / 标签 / 配色）
+#include "../levels/LevelDef.h"           // Levels::Condition（关卡目标字的排版缓存）
 #include "BulletLineOverlay.h"            // Tab 子弹 1px 线叠加层
 #include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/ConvexShape.hpp>
@@ -58,6 +59,7 @@ public:
     // 绘制整帧：世界层（相机 view）→ 切 UI 视图 → 覆盖层（窗口像素）。
     // ★ 世界视图的“对准”不在这里做 —— 它在物理阶段开头由 Camera::update 完成；
     //   全 tick 只有一个状态，故绘制只需 setView。
+    // ★ F2 关 UI（showUi=false）：覆盖层整块不画，只留帧率 —— 对比 UI 绘制开销用同一个读数。
     void draw(sf::RenderWindow& window, Camera& camera,
               BattleWorld& world,
               const Levels::LevelSession& level,
@@ -167,7 +169,19 @@ private:
     sf::FloatRect      m_readoutHitRect;    // 命中缓存 = 整个悬浮区（drawReadout 每帧建立）
     bool               m_readoutOpen = true;   // 常驻展开（点击可折叠；默认开 → HUD 一进来就有遥测）
 
-    TextRender m_dmgName;    // 模块名（左对齐）
+    // 损坏模块列表：模块名每行各一个对象（同一个模块每帧内容不变 ⇒ 命中内容缓存）；
+    // "损坏"是常量，共用一个对象即可。★ 旧写法两个对象轮流画所有行，缓存 100% 失效。
+    std::vector<TextRender> m_dmgNames;
     TextRender m_dmgState;   // 状态词（右对齐）
+
+    // ── 关卡目标字（OBJECTIVE 小标 + 步骤正文）──
+    // ★ 文字 / 字号 / 字距 / 颜色都是常量：只在【步骤变了 / 窗口宽度变了】时排一次版，
+    //   之后每帧只 setPosition。旧写法每帧 setLetterSpacing + setCentered（getLocalBounds
+    //   会强制重排整段文字）⇒ 等于每帧把这段中文重新排版一遍。
+    TextRender               m_objLabel;
+    const Levels::Condition* m_stepShown = nullptr;   // 已排版的步骤（nullptr = 还没排）
+    float                    m_stepCx    = -1.f;      // 已排版的中心 x（-1 = 未排）
+    float                    m_objHalfW  = 0.f;       // "OBJECTIVE" 半宽（画两侧发丝线用）
+
     sf::RenderTexture  m_aimTex;
 };

@@ -5,6 +5,7 @@
 #include "../contract/TelemetrySnapshot.h"
 #include "../shipyard/ShipConfig.h"   // ControlDef
 #include <SFML/Graphics.hpp>
+#include <string>
 
 // ============================================================
 // InputSnapshot — 一帧的原始输入快照 (纯数据)
@@ -68,4 +69,9 @@ private:
     bool m_cWasDown       = false;
     bool m_vWasDown       = false;
     bool m_spaceWasDown   = false;
+
+    // 点名弹种 id 的【本层副本】：ShipCommand 只持 const char*，
+    //   若直接指向 UICommand::strParam，命令队列一旦析构就悬空。
+    std::string m_selectAmmoId;
+    std::string m_selectInterceptorId;
 };

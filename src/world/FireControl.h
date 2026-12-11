@@ -55,7 +55,6 @@ public:
     // ── 待发架（火控分配/剔除，水平发射管消费）──
     std::deque<LaunchCommand>&       pendingRack()       { return m_rack; }
     const std::deque<LaunchCommand>& pendingRack() const { return m_rack; }
-    int pendingCount(Mission mission) const;
 
     // 刷新批次计数/结束批次；必须在 erase 死导弹前调用。
     void updateBatches(const std::list<Missile>& allMissiles, const ShipHardware& hw);

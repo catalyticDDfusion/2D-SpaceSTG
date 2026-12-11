@@ -100,13 +100,6 @@ void FireControl::triggerNuke() {
     m_nukePending = true;
 }
 
-int FireControl::pendingCount(Mission mission) const {
-    int n = 0;
-    for (const auto& c : m_rack)
-        if (c.mission == mission) ++n;
-    return n;
-}
-
 // 不可发射（能力/库存/目标/模式）的待发条目直接剔除；批次计数随之下降。
 void FireControl::cullRack(const std::list<Missile>& allMissiles,
                            const ShipHardware& hw) {

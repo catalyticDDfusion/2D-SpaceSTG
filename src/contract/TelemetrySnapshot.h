@@ -49,9 +49,6 @@ struct TelemetrySnapshot {
 
     int missileCount = 0;                 // 全弹架导弹总数
     float bulletSpeed_mps = 0.f;
-    // 水平发射管待发队列长度（每条 = 1 发；HUD 待发队列指示器用）
-    int pendingInterceptors = 0;
-    int pendingAsm          = 0;
     // 导弹发射能力：发射管【任一存活】即可发（多管互为备份）⇒ 全毁才为 false。
     //   UI 据此把"反舰弹 / 拦截弹"栏位的备弹条标红。无发射管 → true（与"没装导弹"区分）。
     bool  missileLaunchCapable = true;
@@ -85,13 +82,19 @@ struct TelemetrySnapshot {
 
     // ── 弹药池（HUD 的池行）：垂发 = VLS 坑位，水平 = 弹药架；都按弹种聚合 ──
     //   capacity 含被毁部分；rounds + destroyed ≤ capacity。queued = 待发架该弹种条数。
+    //   ★ 角色/选中态与 MissileTypeStatus 同一判据：HUD 据此决定该行能否点、点哪个任务，
+    //     不必再回头翻 MissileTypeStatus。
     struct MissilePoolStatus {
         const char* id      = "";   // 弹种 id（选弹命令的载荷）
         const char* name    = "";   // 弹种名（HUD 标签）
         int rounds    = 0;          // 可用余量
         int capacity  = 0;          // 满装量（含被毁）
         int destroyed = 0;          // 被毁模块上的容量（红块）
-        int queued    = 0;          // 待发架里该弹种的条数
+        int queued    = 0;          // 待发架里该弹种的条数（仅水平发射管有别）
+        bool asmCandidate         = false; // 声明了对舰任务 ⇒ 可点名到反舰组
+        bool interceptorCandidate = false; // 声明了拦截任务 ⇒ 可点名到拦截组
+        bool asmSelected          = false; // 反舰组当前点名这一弹种
+        bool interceptorSelected  = false; // 拦截组当前点名这一弹种
     };
     std::vector<MissilePoolStatus> vlsPools;         // 垂发
     std::vector<MissilePoolStatus> horizontalPools;  // 水平
@@ -122,8 +125,6 @@ struct TelemetrySnapshot {
         int  capacity    = 0;   // 总格数
         int  reloads     = 0;   // 剩余重装次数
         int  reloadsMax  = 0;   // 初始重装次数（底部分段条总段数）
-        int  tubesAcross = 0;   // 列数
-        int  rows        = 0;   // 行数
         bool  alive      = false;
         bool  reloading  = false;
         float reloadProgress = 0.f;   // 0..1，换弹滑动条

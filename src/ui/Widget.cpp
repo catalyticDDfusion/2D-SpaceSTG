@@ -4,7 +4,6 @@
 #include "Utility.h"  // getSharedFont()
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <algorithm>
 
 using SliderText::LABEL_SIZE;
@@ -39,14 +38,20 @@ TextRender::TextRender() : text(getSharedFont()) {
 }
 
 void TextRender::setText(const char* str) {
-    text.setString(sf::String::fromUtf8(str, str + std::strlen(str)));
+    setText(std::string(str ? str : ""));
 }
 
 void TextRender::setText(const std::string& str) {
-    text.setString(sf::String::fromUtf8(str.begin(), str.end()));
+    if (m_lastText == str) return;          // 同一内容不重排字形
+    m_lastText = str;
+    text.setString(sf::String::fromUtf8(m_lastText.begin(), m_lastText.end()));
 }
 
 void TextRender::setText(const sf::String& str) {
+    const sf::U8String u8 = str.toUtf8();
+    std::string utf8(reinterpret_cast<const char*>(u8.data()), u8.size());
+    if (m_lastText == utf8) return;
+    m_lastText = std::move(utf8);
     text.setString(str);
 }
 
@@ -55,10 +60,14 @@ void TextRender::setPosition(const sf::Vector2f& pos) {
 }
 
 void TextRender::setCharacterSize(unsigned size) {
+    if (m_lastSize == size) return;
+    m_lastSize = size;
     text.setCharacterSize(size);
 }
 
 void TextRender::setColor(sf::Color color) {
+    if (m_lastColor == color) return;
+    m_lastColor = color;
     text.setFillColor(color);
 }
 

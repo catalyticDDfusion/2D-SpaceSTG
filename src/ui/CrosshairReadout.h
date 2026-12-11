@@ -12,5 +12,4 @@ public:
 
 private:
     TextRender m_lines[3];
-    bool       m_init = false;   // 字号/颜色只写一次
 };

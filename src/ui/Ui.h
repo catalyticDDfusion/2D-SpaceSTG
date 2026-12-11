@@ -42,7 +42,7 @@ private:
   enum class Tab { None, Reactor, Kinematics };
   Tab tabAt(const sf::Vector2f &mouse) const;
   void drawTab(sf::RenderWindow &window, Tab tab, int index);   // index: 0 = 左，1 = 右
-  void drawNumber(sf::RenderWindow &window, float y, const char *label,
+  void drawNumber(sf::RenderWindow &window, int row, float y, const char *label,
                   const std::string &value);
 
   // ── 反应堆栏位 ──（★ 预览=比例+聚变功率两张；展开后 6 张竖排：比例/功率/压强/氘流率/温度/放能率）
@@ -59,7 +59,11 @@ private:
   LogBar m_veBar;             // 排气速度
   LogBar m_waterFlow, m_flow; // 水流率 / 合质量流率
   LogBar m_deutFlow;          // 氘流率（运动学栏位仍用对数条；反应堆栏位已改折线）
-  TextRender m_numLabel, m_numValue;
+  // 数字行（TIME / dV）：每行一对独立对象。标签是常量 ⇒ 命中内容缓存；
+  // 若两行共用一个对象，标签每帧互相覆盖，等于每帧把两行都重排一遍。
+  struct NumberRow { TextRender label; TextRender value; };
+  static constexpr int kNumberRows = 2;
+  NumberRow m_numRows[kNumberRows];
   TextRender m_tabText;
 
   // 反应堆模式列：REACTOR 栏位展开时画在折线图右侧；命令先入本地队列，GameUI 再并入总队列
@@ -90,6 +94,7 @@ public:
 
   void update(float deltaTime, const TelemetrySnapshot &snap);
   void render(sf::RenderWindow &window);
+  void renderFps(sf::RenderWindow &window);          // 只画帧率（F2 关 UI 时用）
   bool handleEvent(const sf::Event &event, const sf::RenderWindow &window);
 
   void layoutForWindow(const sf::RenderWindow &window);
@@ -110,8 +115,8 @@ private:
   DualBarGauge m_gauge;
   float m_pwrVal = 100.f, m_abVal = 0.f;   // 本帧值（bind 写、render 读）
 
-  // 右下：弹种切换 + 备弹显示（独立组件；屏幕锚定，不进信息框）
-  TerminalHud m_termHud;   // 左下：终端风格 HUD（斜发/垂发/水平/主炮/近防 + 全局模式）
+  // 左下：终端风格 HUD（斜发/垂发/水平/主炮/近防 + 全局模式；屏幕锚定，不进信息框）
+  TerminalHud m_termHud;
 
   TextRender m_fpsText;
   sf::Vector2u m_winSize{0, 0};

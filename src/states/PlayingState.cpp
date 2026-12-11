@@ -254,8 +254,9 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             std::cout << "[TimeScale] x" << TimeScale::getInstance().steps() << "\n";
         }
         if (key->code == sf::Keyboard::Key::F2) {
+            // 整块 UI 开关：关掉时只留帧率（对比 UI 绘制开销用）
             m_showUi = !m_showUi;
-            std::cout << "[UI] " << (m_showUi ? "ON" : "OFF") << "\n";
+            std::cout << "[UI] " << (m_showUi ? "ON" : "OFF (fps only)") << "\n";
         }
         if (key->code == sf::Keyboard::Key::F3) {
             m_debugNav = !m_debugNav;

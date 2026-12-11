@@ -72,8 +72,10 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
 
     m_tabText.setCharacterSize(RKP_TAB_FONT);   // 栏位项字号（比滑动条标签大）
     m_tabText.setLetterSpacing(1.35f);
-    m_numLabel.setCharacterSize(24);
-    m_numValue.setCharacterSize(24);
+    for (auto& r : m_numRows) {
+        r.label.setCharacterSize(24);
+        r.value.setCharacterSize(24);
+    }
 
     m_equilTemp.setDraggable(true);
     m_equilTemp.setOnChange([this](float keV) {
@@ -185,18 +187,21 @@ void ReactorKinematicsPanel::drawTab(sf::RenderWindow& window, Tab tab, int inde
     }
 }
 
-void ReactorKinematicsPanel::drawNumber(sf::RenderWindow& window, float y,
+void ReactorKinematicsPanel::drawNumber(sf::RenderWindow& window, int row, float y,
                                         const char* label, const std::string& value) {
-    const float cy = y + RKP_NUM_ROW_H * 0.5f;
-    m_numLabel.setText(label);
-    m_numLabel.setColor(TEXT_NORMAL);
-    m_numLabel.setLeftCentered({RKP_CONTENT_X, cy});
-    m_numLabel.draw(window);
+    if (row < 0 || row >= kNumberRows) return;
+    NumberRow& r = m_numRows[row];
 
-    m_numValue.setText(value);
-    m_numValue.setColor(TEXT_NORMAL);
-    m_numValue.setLeftCentered({RKP_CONTENT_X + RKP_NUM_LABEL_W, cy});
-    m_numValue.draw(window);
+    const float cy = y + RKP_NUM_ROW_H * 0.5f;
+    r.label.setText(label);
+    r.label.setColor(TEXT_NORMAL);
+    r.label.setLeftCentered({RKP_CONTENT_X, cy});
+    r.label.draw(window);
+
+    r.value.setText(value);
+    r.value.setColor(TEXT_NORMAL);
+    r.value.setLeftCentered({RKP_CONTENT_X + RKP_NUM_LABEL_W, cy});
+    r.value.draw(window);
 }
 
 float ReactorKinematicsPanel::contentHeight() const {
@@ -283,12 +288,12 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
             m_flow.setPosition(sf::Vector2f(cx, y));
             m_flow.render(window, m_flow_kgs, "kg/s");
             y += LEFT_READOUT_DY;
-            drawNumber(window, y, "TIME",
+            drawNumber(window, 0, y, "TIME",
                        m_burnValid
                            ? outputFormat::numFormat(m_burnTime_s, "s", outputFormat::Style::Prefix)
                            : std::string("--"));
             y += RKP_NUM_ROW_H;
-            drawNumber(window, y, "dV",
+            drawNumber(window, 1, y, "dV",
                        m_deltaVValid
                            ? outputFormat::numFormat(m_deltaV_mps, "m/s", outputFormat::Style::Prefix)
                            : std::string("--"));
@@ -337,6 +342,12 @@ void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
     m_gauge.draw(window);
     m_termHud.render(window);
+    renderFps(window);
+}
+
+// 只画帧率：F2 关掉整块 UI 后仍要能看帧率（对比 UI 绘制开销用同一套读数）。
+// ★ 调用方负责把视图设成屏幕像素坐标（与 render 同一套）。
+void GameUI::renderFps(sf::RenderWindow& window) {
     m_fpsText.draw(window);
 }
 

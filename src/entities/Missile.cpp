@@ -17,6 +17,13 @@ float wrapDeg180(float d) {
 }
 
 constexpr float kSideDeadband_mps = 0.1f;   // 侧推换向死区：|v_perp| 小于此值不点火
+
+// ── 尾焰（临时模型）：挂在弹底、短边 = 弹短边的一半 ──
+// ★ 与渲染用三角模型同一口径（硬编码：弹长 2 m、弹底宽 0.2 m）：
+//   nozzlePos 距弹心 kPlumeNozzleOffset_m（= 弹底），梯形短边 = 2·nearHalf = kPlumeShortSide_m。
+// ★ 尾焰长度仍随推力变化（3~11 m），半角 45° 不变。
+constexpr float kPlumeNozzleOffset_m = 1.0f;   // 弹心 → 弹底 (m)
+constexpr float kPlumeShortSide_m    = 0.1f;   // 尾焰短边 (m) = 弹底宽 0.2 m 的一半
 }  // namespace
 
 // 稳定唯一 ID 计数器
@@ -48,11 +55,6 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     , m_sideThrust_N(ammo.sideThrust_N)
     , m_id(s_nextId++)
 {
-    shape.setRadius(1.0f);
-    shape.setOrigin(sf::Vector2f(1.f, 1.f));
-    shape.setFillColor(ammo.color);
-    shape.setPosition(position);
-
     // 初始弹体朝向 = 发射速度方向；RCS 从这里开始转，而不是从 0° 开始
     const float v2 = velocity.x * velocity.x + velocity.y * velocity.y;
     angle = (v2 > 1e-9f) ? std::atan2(velocity.y, velocity.x) * 180.f / Const::PI : 0.f;
@@ -117,10 +119,11 @@ void Missile::update(float deltaTime) {
         auto result = thrust(deltaTime, 1.0f, bodyDir);
         if (result.active && m_exhaust) {
             SimpleExhaustState es;
-            es.nozzlePos    = position - bodyDir * 1.5f;
+            es.nozzlePos    = position - bodyDir * kPlumeNozzleOffset_m;  // 贴在弹底
             es.direction    = -bodyDir;
             es.length       = 3.f + 8.f * (result.thrustForce_N / getMaxThrust());
             es.halfAngleDeg = 45.f;               // 斜边与轴向 45°
+            es.nearHalf     = kPlumeShortSide_m * 0.5f;   // 梯形短边 = 2·nearHalf
             es.opacity      = 0.8f;
             es.color        = sf::Color::White;
             es.active       = true;
@@ -222,7 +225,6 @@ void Missile::updateRcs(float desiredDeg, float dt) {
 
 void Missile::updateKinematics(float deltaTime) {
     Rocket::commitStep(deltaTime);
-    shape.setPosition(position);
     m_armor.SetPosition(position);
     m_armor.SetVelocity(velocity);
     m_armor.SetRotation(angle+90.f);

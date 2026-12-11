@@ -51,6 +51,13 @@ public:
     float clusterRightX(std::uint32_t cluster) const;  // 第 cluster 个码点字形的右缘 x（输入框光标定位）
 
     void draw(sf::RenderWindow& window);
+
+private:
+    // 最近一次写入的文本 / 字号 / 颜色：重复设同一个值时直接跳过。
+    // ★ sf::Text::setString / setCharacterSize 会重排整套字形，逐帧重设同一内容纯属浪费。
+    std::string m_lastText;
+    unsigned    m_lastSize  = WidgetLayout::TEXT_SIZE_DEFAULT;
+    sf::Color   m_lastColor = WidgetLayout::TEXT_COLOR_DEFAULT;
 };
 
 // 通用 Button 组件

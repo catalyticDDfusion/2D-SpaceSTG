@@ -31,14 +31,14 @@ struct ShipCommand {
         int  selectSlot  = -1;
     } gun;
 
-    // ── 导弹选型（AmmoSelectWidget → UICommand → 这里）──
+    // ── 导弹选型（终端 HUD → UICommand → 这里）──
     // 点名要选的弹种 id（nullptr = 不切）。指向注册表驻留字符串，进程级存活。
     struct MissileCmd {
         const char* selectAmmoId        = nullptr;   // 反舰弹点名
         const char* selectInterceptorId = nullptr;   // 拦截弹点名
     } missile;
 
-    // ── 武器组交战模式（AmmoSelectWidget 三态按钮 → UICommand → 这里）──
+    // ── 武器组交战模式（终端 HUD 三态按钮 → UICommand → 这里）──
     // group < 0 = 本次无模式变更（此时 mode 无意义）。
     struct WeaponModeCmd {
         int        group = -1;                  // WeaponGroup

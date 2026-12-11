@@ -31,6 +31,13 @@ constexpr float kGroupEvictMargin = 1.25f;   // 剔除阈值 = 并入阈值 × �
 constexpr float kGroupZoomRebuildEps = 0.002f;  // zoom 增长超过此比例 → 判定为“拉远”并重建
 constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单枚已可分辨：不画组框
 
+// ── 导弹本体（临时模型）：白色三角，与装甲的三角甲片【同形同尺寸】，全部硬编码。
+//   ★ 本地坐标与装甲一致（见 Missile 构造的 AddHullPlate）：y 轴朝后，
+//     弹尖 = (0, -HalfLen)、弹底两角 = (±HalfW, +HalfLen)；交模型变换时旋转角 = angle + 90°。
+//   ★ 不读弹种参数（各型弹长/弹宽不同，这里统一成默认型）；将来换美术资源时整段替换。
+constexpr float kMissileTriHalfLen = 1.0f;   // 弹尖到弹底中点 (m)：默认弹长 2 m 的一半
+constexpr float kMissileTriHalfW   = 0.1f;   // 弹底半宽 (m)：默认弹宽 0.2 m 的一半
+
 ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
     const SensorTrack* tr = fc.trackFor(m.getId());
     if (!tr)                                return ThreatMark::None;
@@ -49,7 +56,14 @@ void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            const RenderSystems& fx, bool showUi,
                            bool showBulletLines) {
     drawWorldLayers(window, camera, world, level, fx, showBulletLines);   // 含 aimbox
-    if (showUi) drawOverlay(window, camera, world, level, fx);
+    if (showUi) {
+        drawOverlay(window, camera, world, level, fx);
+    } else {
+        // ★ F2 关掉整块 UI：只留帧率（对比 UI 绘制开销需要同一套读数）
+        camera.syncUiView(window.getSize());
+        window.setView(camera.uiView());
+        fx.ui.renderFps(window);
+    }
 }
 
 // ============================================================
@@ -195,8 +209,31 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     fx.exhaust.drawBatch(window);
     fx.exhaust.clear();
 
-    for (const auto& m : world.missiles) {           // 导弹本体（瞄准框绘制在 Targeting 层）
-        ShipRenderer::draw(window, m.getArmor());
+    // ══ 导弹本体：白色三角（与装甲三角甲片同形同尺寸、同一套变换）══
+    // ★ 全部导弹合进【一个】顶点数组、一帧一次 draw：枚数再多也只是顶点数线性增长，
+    //   没有每枚的 VertexArray / 临时 vector / 装甲带重建（那是掉帧的根源）。
+    {
+        const std::size_t n = world.missiles.size();
+        if (n > 0) {
+            sf::VertexArray tris(sf::PrimitiveType::Triangles);
+            tris.resize(n * 3);
+            std::size_t v = 0;
+            for (const auto& m : world.missiles) {
+                // 与 m_armor 完全相同的变换（ArmorSystem 的旋转角就是 angle + 90°）：
+                // 本地 → 世界 = position + R(angle+90°) · local
+                const float rad = (m.angle + 90.f) * Const::PI / 180.f;
+                const float c   = std::cos(rad), s = std::sin(rad);
+                const sf::Vector2f p = m.getPosition();
+                auto local = [&](float lx, float ly) {
+                    return sf::Vector2f(p.x + lx * c - ly * s,
+                                        p.y + lx * s + ly * c);
+                };
+                tris[v++] = sf::Vertex{local(0.f, -kMissileTriHalfLen),             Palette::WHITE};
+                tris[v++] = sf::Vertex{local(-kMissileTriHalfW, kMissileTriHalfLen), Palette::WHITE};
+                tris[v++] = sf::Vertex{local( kMissileTriHalfW, kMissileTriHalfLen), Palette::WHITE};
+            }
+            window.draw(tris);
+        }
     }
 
     // ══ 瞄准层 — 瞄准框/锁定标记/己方位置/准星（世界最上层）══
@@ -842,11 +879,15 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
         const float cy = listBot - ROW_H * (static_cast<float>(row) + 0.5f);
         if (cy < 0.f) break;                         // 顶出窗口就停，不画半行
 
-        m_dmgName.setCharacterSize(FONT);
-        m_dmgName.setColor(HUDLayout::TEXT_DANGER);
-        m_dmgName.setText(def->name);
-        m_dmgName.setLeftCentered({listLeft, cy});   // 左缘贴列表左缘
-        m_dmgName.draw(window);
+        // 行池：同一行永远是同一个模块 ⇒ 文字不变时不再重排
+        if (static_cast<std::size_t>(row) >= m_dmgNames.size())
+            m_dmgNames.resize(static_cast<std::size_t>(row) + 1);
+        TextRender& nameText = m_dmgNames[static_cast<std::size_t>(row)];
+        nameText.setCharacterSize(FONT);
+        nameText.setColor(HUDLayout::TEXT_DANGER);
+        nameText.setText(def->name);
+        nameText.setLeftCentered({listLeft, cy});   // 左缘贴列表左缘
+        nameText.draw(window);
 
         m_dmgState.setCharacterSize(FONT);
         m_dmgState.setColor(HUDLayout::TEXT_DANGER);
@@ -885,28 +926,37 @@ void PlayingRenderer::drawLevelOverlay(sf::RenderWindow& window,
         return;
     }
 
-    if (const Levels::Condition* step = level.currentStep()) {
-        const float cx = winSize.x * 0.5f;
-        TextRender label;
-        label.setText("OBJECTIVE");
-        label.setCharacterSize(13);
-        label.setLetterSpacing(2.0f);
-        label.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
-        label.setCentered({cx, 72.f});
-        label.draw(window);
+    const Levels::Condition* step = level.currentStep();
+    const float cx = winSize.x * 0.5f;
 
-        const float halfW = label.getLocalBounds().size.x * 0.5f;
-        const float wing = 320.f;
-        UiTheme::drawHLine(window, cx - wing, cx - halfW - 18.f, 72.f,
-                           Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
-        UiTheme::drawHLine(window, cx + halfW + 18.f, cx + wing, 72.f,
-                           Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
+    // ── 排版：只有【步骤换了 / 窗口宽度变了】才做一次；每帧不再碰字符串与字距 ──
+    if (step != m_stepShown || cx != m_stepCx) {
+        m_stepShown = step;
+        m_stepCx    = cx;
 
-        fx.stepText.setText(step->text);
+        m_objLabel.setText("OBJECTIVE");
+        m_objLabel.setCharacterSize(13);
+        m_objLabel.setLetterSpacing(2.0f);
+        m_objLabel.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
+        m_objLabel.setCentered({cx, 72.f});
+        m_objHalfW = m_objLabel.getLocalBounds().size.x * 0.5f;
+
+        // 无当前步骤时清空正文（下次有步骤会重新排版）
+        fx.stepText.setText(step ? step->text : "");
         fx.stepText.setCharacterSize(28);
         fx.stepText.setLetterSpacing(1.05f);
         fx.stepText.setColor(Palette::alpha(Palette::WHITE, Palette::A_EMPH));
-        fx.stepText.setCentered(sf::Vector2f(cx, 118.f));
-        fx.stepText.draw(window);
+        fx.stepText.setCentered({cx, 118.f});
     }
+    if (!step) return;
+
+    m_objLabel.draw(window);
+
+    const float wing = 320.f;
+    UiTheme::drawHLine(window, cx - wing, cx - m_objHalfW - 18.f, 72.f,
+                       Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
+    UiTheme::drawHLine(window, cx + m_objHalfW + 18.f, cx + wing, 72.f,
+                       Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
+
+    fx.stepText.draw(window);
 }

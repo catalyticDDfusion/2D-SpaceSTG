@@ -89,8 +89,8 @@ void TimeSeries::drawScaleLabels(sf::RenderWindow& window, const sf::FloatRect& 
 
 void TimeSeries::drawLegend(sf::RenderWindow& window) {
     if (m_series.empty()) return;
+    if (m_legendNames.size() != m_series.size()) m_legendNames.resize(m_series.size());
 
-    TextRender         label;
     sf::RectangleShape swatch;
     const float top = m_y + BOX_H + LEGEND_GAP;
     float       penX = m_x;      // 【横排】时的游标；竖排不用
@@ -108,20 +108,23 @@ void TimeSeries::drawLegend(sf::RenderWindow& window) {
         swatch.setFillColor(s.color);
         window.draw(swatch);
 
-        label.setCharacterSize(LEGEND_FONT);
-        label.setColor(LEGEND_TEXT);
-        label.setText(s.name);
-        label.setLeftCentered({x0 + LEGEND_SWATCH + LEGEND_SWATCH_GAP, cy});
-        label.draw(window);
+        // 名字：每曲线一个对象，内容不变 ⇒ 不重排
+        TextRender& name = m_legendNames[i];
+        name.setCharacterSize(LEGEND_FONT);
+        name.setColor(LEGEND_TEXT);
+        name.setText(s.name);
+        name.setLeftCentered({x0 + LEGEND_SWATCH + LEGEND_SWATCH_GAP, cy});
+        name.draw(window);
 
-        const float nameW = label.getLocalBounds().size.x;
+        const float nameW = name.getLocalBounds().size.x;
         const float valX  = x0 + LEGEND_SWATCH + LEGEND_SWATCH_GAP + nameW + LEGEND_VALUE_DX;
-        label.setColor(s.color);
-        label.setText(outputFormat::numFormat(s.last, s.unit, outputFormat::Style::Prefix));
-        label.setLeftCentered({valX, cy});
-        label.draw(window);
+        m_legendValue.setCharacterSize(LEGEND_FONT);
+        m_legendValue.setColor(s.color);
+        m_legendValue.setText(outputFormat::numFormat(s.last, s.unit, outputFormat::Style::Prefix));
+        m_legendValue.setLeftCentered({valX, cy});
+        m_legendValue.draw(window);
 
         if (m_legendHorizontal)
-            penX = valX + label.getLocalBounds().size.x + LEGEND_ITEM_GAP;
+            penX = valX + m_legendValue.getLocalBounds().size.x + LEGEND_ITEM_GAP;
     }
 }

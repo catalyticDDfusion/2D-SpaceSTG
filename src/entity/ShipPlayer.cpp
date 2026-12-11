@@ -251,8 +251,6 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     for (const auto& v : m_hardware.vlsLaunchers)  totalMissiles += v.totalRounds();
     snap.missileCount = totalMissiles;
     snap.missileLaunchCapable = m_hardware.missileLaunchCapable();
-    snap.pendingInterceptors = fireControl().pendingCount(Mission::AntiMissile);
-    snap.pendingAsm          = fireControl().pendingCount(Mission::AntiShip);
 
     // 导弹逐弹型：遍历各弹架各槽 + 垂发坑位（多槽/多坑混装 → 一弹型一状态）
     // ★ "选中"标记同样走选弹逻辑（selectedAmmo），标签才与实际会打出去的那枚一致。
@@ -303,6 +301,7 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
 
     // ── 弹药池：垂发（VLS 坑位）/ 水平（弹药架）分别按弹种聚合 ──
     //   返回池下标：同弹种并入已有池，不再按模块拆分（HUD 一行一弹种）。
+    //   角色标签在建池时一次写入（与 MissileTypeStatus 同一判据），HUD 不再逐行查找。
     auto poolIndex = [](std::vector<TelemetrySnapshot::MissilePoolStatus>& pools,
                         const MissileAmmoType* ammo) {
         for (std::size_t i = 0; i < pools.size(); ++i)
@@ -311,6 +310,8 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         TelemetrySnapshot::MissilePoolStatus p;
         p.id   = ammo->id;
         p.name = ammo->name;
+        p.asmCandidate         = ammo->hasRole(Mission::AntiShip);
+        p.interceptorCandidate = ammo->hasRole(Mission::AntiMissile);
         pools.push_back(p);
         return pools.size() - 1;
     };
@@ -345,14 +346,23 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         }
     }
 
-    // 待发：待发架按弹种计数，落到装了该弹种的池（VLS / 弹药架各自计）
+    // 待发：待发架是【水平发射管】的队列（垂发即时出筒、没有待发架），
+    //   所以只落到水平池；弹种 id 相同才算一条。
     for (const auto& cmd : fireControl().pendingRack()) {
         if (!cmd.missileId) continue;
-        for (auto& p : snap.vlsPools)
-            if (p.id && std::strcmp(p.id, cmd.missileId) == 0) ++p.queued;
         for (auto& p : snap.horizontalPools)
             if (p.id && std::strcmp(p.id, cmd.missileId) == 0) ++p.queued;
     }
+
+    // 选中态：与 MissileTypeStatus 同源（selectedAmmo），落到对应弹种的池行
+    auto markSelected = [&](std::vector<TelemetrySnapshot::MissilePoolStatus>& pools) {
+        for (auto& p : pools) {
+            p.asmSelected         = isSel(selASM, p.id);
+            p.interceptorSelected = isSel(selInt, p.id);
+        }
+    };
+    markSelected(snap.vlsPools);
+    markSelected(snap.horizontalPools);
 
     // 模块实例表：id 即 armor moduleId；对称对共享 pairId。
     snap.modules.clear();
@@ -397,8 +407,6 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         rs.capacity    = r.capacity();
         rs.reloads     = r.reloadsLeft();
         rs.reloadsMax  = r.reloadsMax();
-        rs.tubesAcross = r.tubesAcross();
-        rs.rows        = r.rows();
         rs.alive       = r.isAlive();
         rs.reloading   = r.isReloading();
         rs.reloadProgress = r.reloadProgress01();
