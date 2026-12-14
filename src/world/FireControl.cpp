@@ -28,7 +28,25 @@ static void decGlobalBatches(unsigned long long targetId, int ownerType) {
 
 int FireControl::s_nextBatchId = 1;
 
+// 帧号（beginFrame 自增）：供下面的"id → 存活弹"索引做惰性重建。
+static unsigned long long s_frameNo = 1;
+
+void FireControl::beginFrame() {
+    ++s_frameNo;
+}
+
 namespace {
+
+// ── 帧级"id → 存活弹"索引 ──
+// 目的：把 tgtAlive 之类的判定从【整条导弹表线性找 id】(O(M)) 降成 O(1)。
+// ★ 语义与旧的 findLiveMissile 完全一致：id 全局唯一，且查找时再判一次 isDead。
+// ★ 指针安全性：帧内不 erase 导弹（erase 只在 entityCleanup 末尾），
+//   故同一帧内指针始终有效；跨帧一律重建。
+struct LiveMissileTable {
+    unsigned long long frame = 0;
+    std::unordered_map<unsigned long long, const Missile*> byId;
+};
+LiveMissileTable s_liveTable;
 
 // 威胁分层（按接近时间）：>10s 水平；2–10s 斜发；<2s 只留近防炮。
 constexpr float kRailMaxTime_s = 10.f;
@@ -43,9 +61,17 @@ WeaponGroup groupOfMission(Mission m) {
 const Missile* findLiveMissile(const std::list<Missile>& allMissiles,
                                unsigned long long id) {
     if (id == 0) return nullptr;
-    for (const auto& m : allMissiles)
-        if (m.getId() == id && !m.isDead()) return &m;
-    return nullptr;
+
+    if (s_liveTable.frame != s_frameNo) {
+        s_liveTable.frame = s_frameNo;
+        s_liveTable.byId.clear();
+        s_liveTable.byId.reserve(allMissiles.size() * 2 + 8);
+        for (const auto& m : allMissiles) s_liveTable.byId[m.getId()] = &m;
+    }
+
+    auto it = s_liveTable.byId.find(id);
+    if (it == s_liveTable.byId.end()) return nullptr;
+    return it->second->isDead() ? nullptr : it->second;
 }
 
 bool targetAlive(const LaunchCommand& c, const std::list<Missile>& allMissiles) {
@@ -127,8 +153,13 @@ void FireControl::clearEngagement(const Batch& b) {
 
 void FireControl::updateBatches(const std::list<Missile>& allMissiles,
                                 const ShipHardware& hw) {
-    std::unordered_map<int, int> pending;
-    std::unordered_map<int, int> flying;
+    // 本舰无批次：pending/flying 全为 0，下面整段（全表扫描 + 两张哈希表）纯属浪费。
+    if (m_batches.empty()) return;
+
+    std::unordered_map<int, int>& pending = m_pendingBuf;
+    std::unordered_map<int, int>& flying  = m_flyingBuf;
+    pending.clear();
+    flying.clear();
 
     for (const auto& c : m_rack)
         if (c.batchId >= 0) ++pending[c.batchId];

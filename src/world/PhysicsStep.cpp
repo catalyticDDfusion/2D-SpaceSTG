@@ -58,7 +58,7 @@ void PhysicsStep::step(BattleWorld& world,
 
     for (auto& missile : world.missiles) {
         missile.setParticles(&particles);
-        missile.update(dt);
+        missile.update(dt, world.player->getPosition());
     }
 
     // ★ 尾焰渲染器注入必须在 update 之后：分开两次遍历是有意的，不要合并

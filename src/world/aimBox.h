@@ -3,6 +3,7 @@
 
 class ShipEntity;
 class Body;
+class Missile;
 
 // ============================================================
 // ThreatMark — 敌方来袭弹的「处置状态」
@@ -46,10 +47,16 @@ public:
 
     Body* hitTest(sf::Vector2i screenPos) const;
 
+    // 是否在屏幕外（调用方据此改用"边缘标记"而不是本体的标记形式）
+    bool isOffScreen(const sf::View& view, float zoom) const;
+
     virtual void draw(sf::RenderTarget& target, float zoom,
                        const ShipEntity& ship,
                        sf::Vector2f mouseWorldPos = {}) = 0;
 };
+
+// 敌方来袭弹的威胁配色（框 / 拖尾 / 边缘标记共用同一套）
+sf::Color threatMarkColor(ThreatMark mark);
 
 class enemyAimBox : public AimBox {
 public:
@@ -63,18 +70,16 @@ class enemyMissileAimBox : public AimBox {
 public:
     void setThreatMark(ThreatMark m) { m_threatMark = m; }
 
-    void setNoStackBlend(bool on) { m_noStack = on; }
-
-    // ★ 分组：组内成员(≥2 发)不再逐个画相对速度箭头 —— 箭头改由组框在组中心画一次。
-    void setShowRelVelArrow(bool on) { m_showRelVelArrow = on; }
+    // 屏幕外边缘标记的用色（屏内已改拖尾，本框现在只负责屏外标记）。
+    void setEdgeColor(sf::Color c) { m_edgeColor = c; m_edgeColorSet = true; }
 
     void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
 
 private:
     ThreatMark m_threatMark = ThreatMark::None;
-    bool       m_noStack    = false;
-    bool       m_showRelVelArrow = true;
+    sf::Color  m_edgeColor;
+    bool       m_edgeColorSet = false;
 };
 
 // ============================================================
@@ -91,10 +96,13 @@ private:
     sf::Vector2f m_halfSize{0.f, 0.f};
 };
 
-class playerMissileBox : public AimBox {
+// 导弹的标记：1px 轨迹拖尾（敌我通用）。颜色由调用方给：我方固定蓝，敌方按威胁状态。
+// ★ 不再逐枚 draw —— 所有导弹的拖尾追加进同一个顶点数组，整批一次提交。
+// ★ 顶点是【玩家相对坐标】（调用方须用"中心减去玩家位置"的视图绘制），数值小、精度好。
+class missileTrailMark {
 public:
-    void draw(sf::RenderTarget& target, float zoom,
-              const ShipEntity& ship, sf::Vector2f = {}) override;
+    static void appendTrail(const Missile& m, sf::VertexArray& va,
+                            sf::Color color, sf::Vector2f playerPos);
 };
 
 // 残骸（中立目标, ownerType −1, 敌舰死亡后永久保留）：空心白色正方形

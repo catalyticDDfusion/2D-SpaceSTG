@@ -15,9 +15,11 @@
 #include <SFML/System/Clock.hpp>          // sf::Clock（小地图单击/双击计时）
 #include <SFML/Window/Mouse.hpp>          // sf::Mouse（读数区悬浮展开）
 #include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
+#include <chrono>                         // 覆盖层分段计时（诊断用）
 #include <algorithm>                      // std::min / std::max（损伤示意图包围盒）
 #include <limits>                         // std::numeric_limits（读数"无解"用 inf）
 #include <unordered_set>                  // 导弹分组：loose/已入组 id 去重
+#include <unordered_map>                  // 导弹分组：id → alive 下标
 
 namespace {
 
@@ -37,6 +39,12 @@ constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单�
 //   ★ 不读弹种参数（各型弹长/弹宽不同，这里统一成默认型）；将来换美术资源时整段替换。
 constexpr float kMissileTriHalfLen = 1.0f;   // 弹尖到弹底中点 (m)：默认弹长 2 m 的一半
 constexpr float kMissileTriHalfW   = 0.1f;   // 弹底半宽 (m)：默认弹宽 0.2 m 的一半
+
+// 分段计时：steady_clock 时间差 → 毫秒（世界层的三段：本体 / 瞄准框 / 尾焰）
+float msBetween(std::chrono::steady_clock::time_point a,
+                std::chrono::steady_clock::time_point b) {
+    return std::chrono::duration<float, std::milli>(b - a).count();
+}
 
 ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
     const SensorTrack* tr = fc.trackFor(m.getId());
@@ -175,10 +183,6 @@ void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, fl
             g.minY = std::min(g.minY, v.pos.y); g.maxY = std::max(g.maxY, v.pos.y);
         }
     }
-
-    m_missileGroupOf.clear();
-    for (int gi = 0; gi < static_cast<int>(m_missileGroups.size()); ++gi)
-        for (auto id : m_missileGroups[gi].ids) m_missileGroupOf[id] = gi;
 }
 
 
@@ -206,16 +210,20 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     fx.impingement.draw(window);
     fx.impingement.clear();
 
+    const auto tExh0 = std::chrono::steady_clock::now();
     fx.exhaust.drawBatch(window);
     fx.exhaust.clear();
+    m_worldMs[3] = msBetween(tExh0, std::chrono::steady_clock::now());   // 尾焰批次
 
     // ══ 导弹本体：白色三角（与装甲三角甲片同形同尺寸、同一套变换）══
     // ★ 全部导弹合进【一个】顶点数组、一帧一次 draw：枚数再多也只是顶点数线性增长，
     //   没有每枚的 VertexArray / 临时 vector / 装甲带重建（那是掉帧的根源）。
     {
+        const auto tBody0 = std::chrono::steady_clock::now();
         const std::size_t n = world.missiles.size();
         if (n > 0) {
-            sf::VertexArray tris(sf::PrimitiveType::Triangles);
+            sf::VertexArray& tris = m_missileBodyVerts;
+            tris.clear();
             tris.resize(n * 3);
             std::size_t v = 0;
             for (const auto& m : world.missiles) {
@@ -234,6 +242,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             }
             window.draw(tris);
         }
+        m_worldMs[0] = msBetween(tBody0, std::chrono::steady_clock::now());   // 导弹本体
     }
 
     // ══ 瞄准层 — 瞄准框/锁定标记/己方位置/准星（世界最上层）══
@@ -253,15 +262,9 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     const FireControl& fc = world.player->fireControl();
 
     const float zoomNow = camera.zoom();
+    const auto  tBox0   = std::chrono::steady_clock::now();
     updateMissileGroups(world.missiles, zoomNow);
     const bool groupBoxes = (zoomNow >= kGroupBoxHideZoom);
-    auto inMultiGroup = [&](unsigned long long id) {
-        if (!groupBoxes) return false;
-        auto it = m_missileGroupOf.find(id);
-        return it != m_missileGroupOf.end() && m_missileGroups[it->second].count > 1;
-    };
-    // ★ 锁定玩家 = 本发的 m_target 就是玩家船（敌拦截弹/目标已清的弹不算）→ 只有这些才画速度箭头
-    auto lockedOnPlayer = [&](const Missile& m) { return m.m_target == world.player.get(); };
     for (const auto& g : m_missileGroups) {
         if (!groupBoxes || g.count < 2) continue;
         const float inv = 1.f / static_cast<float>(g.count);
@@ -277,46 +280,40 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         m_missileGroupBox.draw(window, zoomNow, *world.player, fx.mouseWorld);
     }
 
-    // ★ 不叠色：两组敌弹框先各自画进离屏 RT（max 混合 → 同色重叠不叠 alpha），再整体贴回。
-    const sf::View worldView   = camera.worldView();
-    const sf::Vector2u winSize = window.getSize();
-    if (m_aimTex.getSize() != winSize) (void)m_aimTex.resize(winSize);
+    // 屏幕内不再画框（改拖尾），两趟"不叠色"离屏 RT 随之废弃。
+    const sf::View worldView = camera.worldView();
+    m_worldMs[1] = msBetween(tBox0, std::chrono::steady_clock::now());   // 分组框
+    const auto tBoxDraw0 = std::chrono::steady_clock::now();
 
-    auto drawGroupNoStack = [&](ThreatMark want) {
-        m_aimTex.clear(sf::Color::Transparent);
-        m_aimTex.setView(worldView);
-        m_enemyMissileAimBox.setNoStackBlend(true);
-        for (const auto& m : world.missiles) {
-            if (m.ownerType != 1) continue;
-            if (enemyMissileMark(fc, m) != want) continue;
-            m_enemyMissileAimBox.setThreatMark(want);
-            m_enemyMissileAimBox.setShowRelVelArrow(lockedOnPlayer(m) && !inMultiGroup(m.getId()));
-            m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
-            m_enemyMissileAimBox.draw(m_aimTex, camera.zoom(), *world.player, fx.mouseWorld);
-        }
-        m_enemyMissileAimBox.setNoStackBlend(false);
-        m_aimTex.display();
-        window.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(winSize))));
-        window.draw(sf::Sprite(m_aimTex.getTexture()));
-        window.setView(worldView);
-    };
-    drawGroupNoStack(ThreatMark::None);
-    drawGroupNoStack(ThreatMark::Intercepted);
-
+    // 导弹标记：屏幕内 = 1px 轨迹拖尾（整批一次 draw）；屏幕外 = 边缘方向标记。
+    //   颜色：我方固定蓝；敌方按威胁状态（与原来的框同一套配色）。
+    //   敌方框的"屏内"形式已废弃 —— 拖尾本身已表达位置/方向/速度。
+    m_missileTrails.clear();
+    const sf::Vector2f playerNow = world.player->getPosition();
     for (const auto& m : world.missiles) {
-        if (m.ownerType == 1) {
-            const ThreatMark mk = enemyMissileMark(fc, m);
-            if (mk == ThreatMark::None || mk == ThreatMark::Intercepted)
-                continue;
-            m_enemyMissileAimBox.setThreatMark(mk);
-            m_enemyMissileAimBox.setShowRelVelArrow(lockedOnPlayer(m) && !inMultiGroup(m.getId()));
-            m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
+        const bool enemy = (m.ownerType == 1);
+        const ThreatMark mk = enemy ? enemyMissileMark(fc, m) : ThreatMark::None;
+        const sf::Color col = enemy ? threatMarkColor(mk)
+                                    : Palette::alpha(Palette::ALLY_MISSILE, 200);
+        m_enemyMissileAimBox.setThreatMark(mk);
+        m_enemyMissileAimBox.setEdgeColor(col);
+        m_enemyMissileAimBox.update(m.getPosition(), m.getVelocity());
+
+        if (m_enemyMissileAimBox.isOffScreen(worldView, camera.zoom())) {
             m_enemyMissileAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         } else {
-            m_playerMissileBox.update(m.getPosition(), m.getVelocity());
-            m_playerMissileBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
+            missileTrailMark::appendTrail(m, m_missileTrails, col, playerNow);
         }
     }
+    if (m_missileTrails.getVertexCount() > 0) {
+        // ★ 拖尾顶点是玩家相对坐标 ⇒ 视图中心也减去玩家位置，两者相消，画面与绝对坐标一致。
+        sf::View relView = worldView;
+        relView.setCenter(worldView.getCenter() - playerNow);
+        window.setView(relView);
+        window.draw(m_missileTrails);
+        window.setView(worldView);
+    }
+    m_worldMs[2] = msBetween(tBoxDraw0, std::chrono::steady_clock::now());   // 拖尾 + 屏外标记
     m_playerBox.update(world.player->getPosition(), world.player->getVelocity());
     // 预测刹车：终点角 = 指向 + ω符号 × brakeDist；扇形张开 = min(|ω| × 1s, brakeDist)。
     //   （算法本体：ShipPlayer::brakeDistDeg —— ω²/(2α)，α 取 1 s 滑窗实测最大值）
@@ -372,16 +369,29 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     // ★ UI view 按【当前】窗口尺寸重建后再用，不依赖 update 里缓存的值。
     camera.syncUiView(window.getSize());
     window.setView(camera.uiView());
+
+    // ── 分段计时（诊断用）：UI / 地图 / 读数 / 关卡字 / 损伤图 / 准星+其余 ──
+    auto tick = [] { return std::chrono::steady_clock::now(); };
+    auto ms   = [](auto a, auto b) {
+        return std::chrono::duration<float, std::milli>(b - a).count();
+    };
+    auto t0 = tick();
+
     fx.ui.render(window);
+    auto t1 = tick();
 
     drawMinimap(window, world, camera.zoom());
+    auto t2 = tick();
 
     drawReadout(window, world, fx.snap);
+    auto t3 = tick();
 
     drawLevelOverlay(window, level, fx);
+    auto t4 = tick();
 
     // 右下角损伤示意图：与主视图同渲染器、不同意图（全套换色、不压暗）。
     drawDamagePreview(window, world);
+    auto t5 = tick();
 
     window.setView(camera.uiView());
     UiTheme::drawCornerMarks(window, 26.f, 24.f, UiTheme::paper(40), 1.f);
@@ -403,6 +413,14 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
             Palette::alpha(Palette::WHITE, static_cast<std::uint8_t>(flashA)));
         window.draw(m_flashRect);
     }
+
+    const auto t6 = tick();
+    m_overlayMs[0] = ms(t0, t1);   // GameUI（面板/横条/终端 HUD/帧率）
+    m_overlayMs[1] = ms(t1, t2);   // 小地图
+    m_overlayMs[2] = ms(t2, t3);   // 遥测读数
+    m_overlayMs[3] = ms(t3, t4);   // 关卡目标字
+    m_overlayMs[4] = ms(t4, t5);   // 损伤示意图
+    m_overlayMs[5] = ms(t5, t6);   // 角标 + 准星 + 准星读数 + 白屏
 }
 
 // ============================================================
@@ -557,34 +575,44 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         return p;
     };
 
-    // 实心菱形（舰船 / 自己 / 残骸）
-    auto drawDiamond = [&](const sf::Vector2f& at, const sf::Color& col, float scale = 1.f) {
+    // ── 标记批次：本帧重建，顶点色一次性提交（逐枚 Shape + draw 在千枚级是瓶颈）──
+    m_mmVelLines.clear();
+    m_mmDiamonds.clear();
+    m_mmMissiles.clear();
+
+    auto pushTri = [](sf::VertexArray& va, sf::Vector2f a, sf::Vector2f b, sf::Vector2f d,
+                      sf::Color col) {
+        va.append(sf::Vertex{a, col});
+        va.append(sf::Vertex{b, col});
+        va.append(sf::Vertex{d, col});
+    };
+    auto pushQuad = [&](sf::VertexArray& va, sf::Vector2f a, sf::Vector2f b,
+                        sf::Vector2f d, sf::Vector2f e, sf::Color col) {
+        pushTri(va, a, b, d, col);
+        pushTri(va, a, d, e, col);
+    };
+
+    // 实心菱形（舰船 / 残骸）：四顶点 → 两个三角
+    auto pushDiamond = [&](const sf::Vector2f& at, const sf::Color& col, float scale = 1.f) {
         const float h = SHIP_DIA * 0.5f * scale;
-        m_minimapDiamond.setPointCount(4);
-        m_minimapDiamond.setPoint(0, {0.f, -h});
-        m_minimapDiamond.setPoint(1, {h, 0.f});
-        m_minimapDiamond.setPoint(2, {0.f, h});
-        m_minimapDiamond.setPoint(3, {-h, 0.f});
-        m_minimapDiamond.setPosition(at);
-        m_minimapDiamond.setFillColor(col);
-        window.draw(m_minimapDiamond);
+        const sf::Vector2f p0{at.x, at.y - h}, p1{at.x + h, at.y};
+        const sf::Vector2f p2{at.x, at.y + h}, p3{at.x - h, at.y};
+        pushTri(m_mmDiamonds, p0, p1, p2, col);
+        pushTri(m_mmDiamonds, p0, p2, p3, col);
     };
 
     // 实心三角（导弹）：顶点朝上，对齐 enemyMissileAimBox 的顶点朝上约定
-    auto drawTriangle = [&](const sf::Vector2f& at, const sf::Color& col) {
+    auto pushMissile = [&](const sf::Vector2f& at, const sf::Color& col) {
         const float h = MISSILE_SIZE * 0.5f;
-        m_minimapTriangle.setPointCount(3);
-        m_minimapTriangle.setPoint(0, {0.f, -h * 1.15f});
-        m_minimapTriangle.setPoint(1, {h, h * 0.6f});
-        m_minimapTriangle.setPoint(2, {-h, h * 0.6f});
-        m_minimapTriangle.setPosition(at);
-        m_minimapTriangle.setFillColor(col);
-        window.draw(m_minimapTriangle);
+        pushTri(m_mmMissiles,
+                {at.x, at.y - h * 1.15f},
+                {at.x + h, at.y + h * 0.6f},
+                {at.x - h, at.y + h * 0.6f}, col);
     };
 
-    // 相对速度线段（无箭头）：从标记中心沿 |v_rel| 方向伸出，【颜色与所属标记一致】。
+    // 相对速度线段（无箭头）：从标记外缘沿 |v_rel| 方向伸出，【颜色与所属标记一致】。
     // ★ 长度不随缩放变：用自己的 m/s→px 尺度（开根 + 封顶），与位置映射无关。
-    auto drawRelVel = [&](const sf::Vector2f& at, const sf::Vector2f& vRel,
+    auto pushRelVel = [&](const sf::Vector2f& at, const sf::Vector2f& vRel,
                           const sf::Color& col) {
         const float relSpeed = vRel.length();
         if (relSpeed < VEL_DEADZONE_MPS) return;   // 基本静止 → 不画线（标记照画）
@@ -593,17 +621,14 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         const float len = VEL_MAX_PX * std::sqrt(t);
         if (len <= 0.f) return;
         const sf::Vector2f u = vRel / relSpeed;
-        m_minimapVelLine.setSize({len, VEL_LINE_THICK});
-        m_minimapVelLine.setOrigin({0.f, VEL_LINE_THICK * 0.5f});   // 左中：绕起点伸出
-        // ★ 从标记【外缘】起画
-        m_minimapVelLine.setPosition(at + u * VEL_START_PX);
-        m_minimapVelLine.setRotation(sf::radians(std::atan2(u.y, u.x)));
-        m_minimapVelLine.setFillColor(col);
-        window.draw(m_minimapVelLine);
+        const sf::Vector2f a = at + u * VEL_START_PX;   // 起点在标记外缘
+        const sf::Vector2f b = a + u * len;
+        const sf::Vector2f n{-u.y * (VEL_LINE_THICK * 0.5f), u.x * (VEL_LINE_THICK * 0.5f)};
+        pushQuad(m_mmVelLines, a - n, a + n, b + n, b - n, col);
     };
 
     // ── 2) 舰船：敌舰（红菱形）/ 残骸（白菱形）。两者都给相对速度线段 ──
-    //    线段先画、标记后画，使线从标记底下伸出。
+    //    线段先入批、标记后入批 ⇒ 线从标记底下伸出。
     //    ★ 序号按 enemies 全表递增（含残骸）→ 调用方可直接映射回同一张表。
     m_minimapContacts.clear();
     const Body* locked = world.player->fireControl().lockedShip();
@@ -612,8 +637,8 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         const int idx = enemyIndex++;
         const sf::Vector2f d   = toMap(e.getPosition());
         const sf::Color    col = e.isWreck() ? WRECK_COLOR : ENEMY_COLOR;
-        drawRelVel(c + d, e.getVelocity() - selfVel, col);
-        drawDiamond(c + d, col, (&e == locked) ? MinimapLayout::SEL_SCALE : 1.f);
+        pushRelVel(c + d, e.getVelocity() - selfVel, col);
+        pushDiamond(c + d, col, (&e == locked) ? MinimapLayout::SEL_SCALE : 1.f);
         if (!e.isWreck()) m_minimapContacts.push_back({idx, c + d});   // 残骸不可选
     }
 
@@ -624,11 +649,27 @@ void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
         const bool      enemy = (m.ownerType == 1);     // 约定：1 = 敌，0 = 玩家
         const sf::Color col   = enemy ? MISSILE_ENEMY : MISSILE_ALLY;
         if (enemy && fc.trackFor(m.getId()))
-            drawRelVel(c + d, m.getVelocity() - selfVel, col);
-        drawTriangle(c + d, col);
+            pushRelVel(c + d, m.getVelocity() - selfVel, col);
+        pushMissile(c + d, col);
     }
 
-    drawDiamond(c, SELF_COLOR);
+    // 批次提交：线 → 菱形 → 导弹（原逐枚顺序的图层关系不变：线在标记之下）
+    if (m_mmVelLines.getVertexCount() > 0) window.draw(m_mmVelLines);
+    if (m_mmDiamonds.getVertexCount() > 0) window.draw(m_mmDiamonds);
+    if (m_mmMissiles.getVertexCount() > 0) window.draw(m_mmMissiles);
+
+    // 自己：菱形画在导弹批次之上（保持原图层顺序）
+    {
+        const float h = SHIP_DIA * 0.5f;
+        m_minimapDiamond.setPointCount(4);
+        m_minimapDiamond.setPoint(0, {0.f, -h});
+        m_minimapDiamond.setPoint(1, {h, 0.f});
+        m_minimapDiamond.setPoint(2, {0.f, h});
+        m_minimapDiamond.setPoint(3, {-h, 0.f});
+        m_minimapDiamond.setPosition(c);
+        m_minimapDiamond.setFillColor(SELF_COLOR);
+        window.draw(m_minimapDiamond);
+    }
 
     if (m_minimapLastClickS >= 0.f &&
         m_minimapClickClock.getElapsedTime().asSeconds() - m_minimapLastClickS > DBLCLICK_S) {

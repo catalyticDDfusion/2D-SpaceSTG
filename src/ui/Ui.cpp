@@ -322,6 +322,12 @@ GameUI::GameUI()
     m_fpsText.setCharacterSize(14);
     m_fpsText.setLetterSpacing(1.3f);
     m_fpsText.setColor(UiTheme::paper(92));
+
+    // 帧率下方的统计行：同样右上锚定（宽度随内容变，见 anchorStats）
+    m_statsText.setText("");
+    m_statsText.setCharacterSize(14);
+    m_statsText.setLetterSpacing(1.3f);
+    m_statsText.setColor(UiTheme::paper(70));
 }
 
 void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
@@ -349,6 +355,7 @@ void GameUI::render(sf::RenderWindow& window) {
 // ★ 调用方负责把视图设成屏幕像素坐标（与 render 同一套）。
 void GameUI::renderFps(sf::RenderWindow& window) {
     m_fpsText.draw(window);
+    m_statsText.draw(window);
 }
 
 void GameUI::layoutForWindow(const sf::RenderWindow& window) {
@@ -364,6 +371,16 @@ void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     const float fpsW = m_fpsText.getLocalBounds().size.x;
     m_fpsText.setLeftCentered(sf::Vector2f(
         static_cast<float>(m_winSize.x) - 48.f - fpsW, 30.f));
+    anchorStats();
+}
+
+// 统计行右对齐到与帧率相同的右缘（宽度随数字变化，故每次改文本/改窗口都要重锚）。
+// ★ 按【块顶】对齐到帧率下方：多行统计不能以块中心锚定，否则会压到帧率那行。
+void GameUI::anchorStats() {
+    const sf::FloatRect lb = m_statsText.getLocalBounds();
+    m_statsText.setLeftCentered(sf::Vector2f(
+        static_cast<float>(m_winSize.x) - 48.f - lb.size.x,
+        48.f + lb.size.y * 0.5f));
 }
 
 void GameUI::refreshWindowBases() {
@@ -383,6 +400,11 @@ void GameUI::setFPS(float fps) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%d FPS", static_cast<int>(fps));
     m_fpsText.setText(buf);
+}
+
+void GameUI::setStats(const char* stats) {
+    m_statsText.setText(stats ? stats : "");
+    anchorStats();
 }
 
 bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {

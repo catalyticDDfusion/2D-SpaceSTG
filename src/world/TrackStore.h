@@ -1,6 +1,7 @@
 #pragma once
 #include "SensorTrack.h"
 #include <list>
+#include <unordered_set>
 #include <vector>
 
 class Missile;
@@ -29,4 +30,6 @@ public:
 private:
     std::list<SensorTrack> m_tracks;
     std::vector<SensorTrack*> m_threatBuf;  // 复用输出缓冲
+    // 本帧已在册的弹指针集合（refresh 内重建）：新增判定 O(1)，替代逐弹扫航迹表。
+    std::unordered_set<const Missile*> m_tracked;
 };

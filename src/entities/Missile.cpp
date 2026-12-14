@@ -24,6 +24,8 @@ constexpr float kSideDeadband_mps = 0.1f;   // 侧推换向死区：|v_perp| 小
 // ★ 尾焰长度仍随推力变化（3~11 m），半角 45° 不变。
 constexpr float kPlumeNozzleOffset_m = 1.0f;   // 弹心 → 弹底 (m)
 constexpr float kPlumeShortSide_m    = 0.1f;   // 尾焰短边 (m) = 弹底宽 0.2 m 的一半
+
+// ── 拖尾（纯视觉）：kTrailPoints 个采样点覆盖 kTrailWindow_s 的轨迹（常量在 Missile.h）──
 }  // namespace
 
 // 稳定唯一 ID 计数器
@@ -72,7 +74,7 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     m_armor.SetVelocity(velocity);
 }
 
-void Missile::update(float deltaTime) {
+void Missile::update(float deltaTime, sf::Vector2f playerPos) {
     if (m_destroyed) return;
     sf::Vector2f targetPos(0.f, 0.f);
     sf::Vector2f targetVel(0.f, 0.f);
@@ -173,10 +175,24 @@ void Missile::update(float deltaTime) {
         }
     }
 
+    // 拖尾采样：直接记录【相对玩家】的位置（视觉效应跟随玩家，不占以太系精度）。
+    m_trailTimer += deltaTime;
+    if (m_trailTimer >= kTrailInterval_s) {
+        m_trailTimer -= kTrailInterval_s;
+        m_trail[m_trailNext] = position - playerPos;
+        m_trailNext = (m_trailNext + 1) % kTrailPoints;
+        if (m_trailCount < kTrailPoints) ++m_trailCount;
+    }
 }
 
-// 虚拟 RCS：无外力矩，θ̈ = α（|α| ≤ a）；按时间最优 bang-bang 解析积分。
-// 目标停在 desired、ω=0；误差 → 加速/减速切换，tick 内能停则精确落在目标。
+// 拖尾采样点读取：环形缓冲按时间顺序展开（0 = 最旧）。存的是【相对玩家】的坐标。
+sf::Vector2f Missile::trailAt(int i) const {
+    if (i < 0 || i >= m_trailCount) return position;
+    const int first = (m_trailNext - m_trailCount + kTrailPoints) % kTrailPoints;
+    return m_trail[(first + i) % kTrailPoints];
+}
+
+// 虚拟 RCS：无外力矩，θ̈ = α（|α| ≤ a）；按时间最优 bang-bang 解析积分。// 目标停在 desired、ω=0；误差 → 加速/减速切换，tick 内能停则精确落在目标。
 void Missile::updateRcs(float desiredDeg, float dt) {
     const float a = m_rcsAngAccel_dps2;
     if (a <= 0.f) return;   // 无 RCS：不产生角加速度，弹体朝向不变

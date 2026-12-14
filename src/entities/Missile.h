@@ -48,7 +48,7 @@ public:
             Body* target,
             const MissileAmmoType& ammo, const LaunchCommand& cmd);
 
-    void update(float deltaTime);           // 物理阶段：制导/推力/燃料与自毁计时
+    void update(float deltaTime, sf::Vector2f playerPos);   // 物理阶段：制导/推力/燃料与自毁计时（playerPos 仅供拖尾采样）
     void updateKinematics(float deltaTime); // 帧末：运动学推进 + 弹体/装甲位姿同步
     void destroy();  // 摧毁导弹：破片云 + 设 m_destroyed
     bool isDestroyed()   const { return m_destroyed; }
@@ -72,6 +72,15 @@ public:
     void setParticles(ParticleSystem* ps) { m_particles = ps; }
     void setExhaustRenderer(SimpleExhaustRenderer* r) { m_exhaust = r; }
 
+    // ── 拖尾采样（纯视觉）：直接存【相对玩家】的位置，覆盖 kTrailWindow_s ──
+    //   ★ 采样时就减去玩家位置，渲染时不再加回：拖尾活在玩家的参考系里。
+    static constexpr int   kTrailPoints   = 16;
+    static constexpr float kTrailWindow_s = 2.0f;                                   // 覆盖时长 (s)
+    static constexpr float kTrailInterval_s = kTrailWindow_s / (kTrailPoints - 1);   // 采样间隔 (s)
+    int trailCount() const { return m_trailCount; }
+    float trailTimer() const { return m_trailTimer; }   // 距上次采样的时间（算点龄用）
+    sf::Vector2f trailAt(int i) const;          // 相对玩家（0 = 最旧）
+
     ArmorSystem& getArmor() { return m_armor; }
     const ArmorSystem& getArmor() const { return m_armor; }
     ArmorSystem* getArmorSystem() override { return &m_armor; }
@@ -88,4 +97,10 @@ private:
 
     ParticleSystem* m_particles = nullptr;
     SimpleExhaustRenderer* m_exhaust = nullptr;
+
+    // 拖尾采样环形缓冲（玩家相对坐标，最旧 → 最新，见 appendTrail）
+    sf::Vector2f m_trail[kTrailPoints]{};
+    int   m_trailCount = 0;      // 已采样点数（≤ kTrailPoints）
+    int   m_trailNext  = 0;      // 环形写入位置
+    float m_trailTimer = 0.f;    // 距下次采样的剩余时间
 };

@@ -122,12 +122,20 @@ private:
     bool m_stepPending = false;   // 本帧收到一次步进请求
     bool m_stepApply   = false;   // 本帧放行（update 算 → updateKinematics 读）
 
-    bool         m_testShot    = false;   // 本帧请求发射一枚测试弹
-    sf::Vector2f m_testShotPos;           // 发射点（鼠标世界坐标，按下当帧换算）
+    bool         m_spawnSwarm    = false;   // 本帧请求虚空生成一批测试导弹
+    sf::Vector2f m_spawnSwarmPos;           // 生成点（鼠标世界坐标，按下当帧换算）
+    float        m_statsTimer    = 0.f;     // 调试统计行的刷新计时
+    float        m_msCmd = 0.f, m_msPhys = 0.f, m_msClean = 0.f, m_msRender = 0.f;  // 分段耗时 EMA (ms)
+    float        m_msKin = 0.f;             // 帧末运动学（updateKinematics）耗时 EMA (ms)
+    float        m_msRenderRaw = 0.f;       // render() 写、update() 折进 EMA（跨函数传值）
+    float        m_uiMs[6] = {};            // 覆盖层分段耗时 EMA (ms)：UI/地图/读数/关卡字/损伤图/准星
+    float        m_worldMs[4] = {};         // 世界层分段 EMA (ms)：本体/分组框/拖尾+屏外标记/尾焰
+    float        m_msKinRaw = 0.f;          // updateKinematics() 写、update() 折进 EMA
 
     void initWorld();
     bool spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
     void spawnEnemies(const Levels::LevelDef& level);  // 按关卡表逐条生成（空表 = 空场）
+    void spawnTestMissileSwarm(sf::Vector2f center);   // 中键：虚空生成一批导弹（性能测试）
     void destroyWorld();
     void rebuildUiView();  // 相机视图对齐窗口 + 重建模糊 RT
 

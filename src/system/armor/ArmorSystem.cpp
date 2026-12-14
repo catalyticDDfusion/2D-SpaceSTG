@@ -11,8 +11,10 @@
 static constexpr float kReflectiveTransmit = 0.0f;   // 反射舰 = 100% 辐射免疫（原 1% 透过）
 
 // 块级温度
-static constexpr float kAmbientTemp      = 293.f;    // 环境温度 (K)
-static constexpr float kAmbientTemp4     = kAmbientTemp * kAmbientTemp * kAmbientTemp * kAmbientTemp;
+static constexpr float kAmbientTemp      = 293.f;    // 初始/重置温度 (K)
+// 散热门限：低于此温度整片甲不再做辐射计算（远低于材料失效温度，散热对玩法无意义）。
+// ★ 只算纯辐射 σT⁴：深空本底（CMB ~3K）可忽略，故不再减 T_amb⁴。
+static constexpr float kThermalFloorK    = 400.f;
 static constexpr float kStefanBoltzmann  = 5.67e-8f; // σ (W/(m²·K⁴))
 static constexpr float kEmissivity       = 1.0f;     // 黑体
 
@@ -611,6 +613,9 @@ void ArmorSystem::AddImpactHeat(int plateIdx, sf::Vector2f worldHitPoint, float 
     float c = (s->specificHeat > 0.f) ? s->specificHeat : 450.f;
     float mBlk = s->density * (p.blockWidth_m * 1.f) * p.maxThickness_m;
     blk.temperature += heat_J / (mBlk * c);
+    // ★ 必须同步甲片最高温：UpdateThermal 靠它做"整片低于门限就跳过"的早退，
+    //   否则刚被打热的甲片会一直被跳过（既不散热也不判熔）。
+    if (blk.temperature > p.maxTemperature) p.maxTemperature = blk.temperature;
 }
 
 sf::Vector2f ArmorSystem::NukeNormal(const ArmorPlate& p, sf::Vector2f rayDir) const {
@@ -666,6 +671,11 @@ void ArmorSystem::UpdateThermal(float dt) {
         if (!(p.maxThickness_m > 0.f)) continue;
         const float c     = (s->specificHeat > 0.f) ? s->specificHeat : 450.f;
         const float meltT = (s->meltTemp > 0.f) ? s->meltTemp : 1e9f;
+        // 本片甲的散热门限：默认 kThermalFloorK；熔点更低时以熔点为界（低熔点材料仍需逐块判熔）。
+        const float floorK = std::min(kThermalFloorK, meltT);
+        // ★ 整片甲都在门限以下 → 不散热、不可能熔化，直接跳过整个块循环。
+        if (p.maxTemperature <= floorK) continue;
+
         const float mBlk  = s->density * (p.blockWidth_m * 1.f) * p.maxThickness_m;
         const float A     = p.blockWidth_m * 1.f;   // 单面散热面积
 
@@ -673,14 +683,12 @@ void ArmorSystem::UpdateThermal(float dt) {
         bool  melted = false;
         for (auto& blk : p.blocks) {
             if (blk.destroyed) continue;
-            if (blk.temperature > kAmbientTemp) {
-                float T2 = blk.temperature * blk.temperature;
-                float T4 = T2 * T2;
-                blk.temperature -= kEmissivity * kStefanBoltzmann * (T4 - kAmbientTemp4)
+            if (blk.temperature > floorK) {
+                const float T2 = blk.temperature * blk.temperature;
+                const float T4 = T2 * T2;
+                blk.temperature -= kEmissivity * kStefanBoltzmann * T4
                                  * A * dt / (mBlk * c);
-                if (blk.temperature < kAmbientTemp) blk.temperature = kAmbientTemp;
-            } else {
-                blk.temperature = kAmbientTemp;
+                if (blk.temperature < floorK) blk.temperature = floorK;
             }
             if (blk.temperature >= meltT) {
                 blk.destroyed = true;

@@ -7,6 +7,7 @@
 #include "../entities/Missile.h"
 #include "core/Nagv.h"
 #include <cmath>
+#include <cstdint>
 #include <algorithm>
 #include <limits>
 #include <SFML/Graphics.hpp>
@@ -84,23 +85,6 @@ constexpr float kLeadNearAabbPx = 60.f;
 constexpr float kNonThreatScale      = 0.5f;
 constexpr float kNonThreatThickScale = 0.75f;
 
-// ── 同色不叠色混合（黄/青两组各用一次，配合离屏 RT）──
-// 用 max 方程：dst = max(src, dst)。写进【清成全透明的离屏 RT】时，同色重叠像素的
-//   color/alpha 都取 max → 不再累加；透明填充(max(dst,0)=dst)也不会擦掉已有内容。
-const sf::BlendMode kNoStackBlend(
-    sf::BlendMode::Factor::One, sf::BlendMode::Factor::One, sf::BlendMode::Equation::Max,
-    sf::BlendMode::Factor::One, sf::BlendMode::Factor::One, sf::BlendMode::Equation::Max);
-
-sf::Color threatMarkColor(ThreatMark m) {
-    switch (m) {
-        case ThreatMark::Tracked:       return Palette::alpha(Palette::THREAT_TRACKED, 196);        // 橙
-        case ThreatMark::CiwsCandidate: return Palette::alpha(Palette::THREAT_CIWS_CANDIDATE, 196); // 紫
-        case ThreatMark::Intercepted:   return Palette::alpha(Palette::THREAT_INTERCEPTED, 196);    // 青
-        case ThreatMark::CiwsTarget:    return Palette::alpha(Palette::THREAT_CIWS_TARGET, 255);    // 品红
-        case ThreatMark::None: default: return Palette::alpha(Palette::ENEMY_MISSILE, 128);         // 黄(现状)
-    }
-}
-
 // ── 命中提前量 ──
 // 预瞄框位置 = 瞄准射线(玩家位置 + aimDir) ∩ 相对速度直线(目标位置 + Vrel)。
 //   Vrel = 目标速度 − 玩家速度；只要落在【直线】上即可，不要求碰到箭头线段。
@@ -140,20 +124,6 @@ void drawHollowPoly(sf::RenderTarget& w, sf::Vector2f center, int sides,
     p.setOutlineColor(color);
     p.setOutlineThickness(thickness * zoom);
     w.draw(p, rs);
-}
-
-void drawHollowY(sf::RenderTarget& w, sf::Vector2f center, sf::Color color, float zoom,
-                 float thickness, float length, float innerGap) {
-    float angles[3] = {90.f, 210.f, 330.f};
-    for (int i = 0; i < 3; ++i) {
-        float a = angles[i] * Const::PI / 180.f;
-        sf::RectangleShape r(sf::Vector2f(length * zoom, thickness * zoom));
-        r.setOrigin(sf::Vector2f(0.f, thickness * zoom / 2.f));
-        r.setPosition(center + sf::Vector2f(std::cos(a), std::sin(a)) * (innerGap * zoom));
-        r.setRotation(sf::degrees(angles[i]));
-        r.setFillColor(color);
-        w.draw(r);
-    }
 }
 
 void drawEdgeMarker(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
@@ -290,6 +260,22 @@ void drawFourStrokes(sf::RenderTarget& w, sf::Vector2f center,
 }  // namespace
 
 
+sf::Color threatMarkColor(ThreatMark m) {
+    switch (m) {
+        case ThreatMark::Tracked:       return Palette::alpha(Palette::THREAT_TRACKED, 196);        // 橙
+        case ThreatMark::CiwsCandidate: return Palette::alpha(Palette::THREAT_CIWS_CANDIDATE, 196); // 紫
+        case ThreatMark::Intercepted:   return Palette::alpha(Palette::THREAT_INTERCEPTED, 196);    // 青
+        case ThreatMark::CiwsTarget:    return Palette::alpha(Palette::THREAT_CIWS_TARGET, 255);    // 品红
+        case ThreatMark::None: default: return Palette::alpha(Palette::ENEMY_MISSILE, 128);         // 黄(现状)
+    }
+}
+
+bool AimBox::isOffScreen(const sf::View& view, float zoom) const {
+    sf::Vector2f p, d;
+    return getOffScreenEdge(view, p, d, 20.f * zoom);
+}
+
+
 void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
                         const ShipEntity& player, sf::Vector2f mouseWorldPos) {
     sf::Vector2f edgePos, dir;
@@ -310,15 +296,14 @@ void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
 void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
                           const ShipEntity& player, sf::Vector2f mouseWorldPos) {
     sf::Vector2f edgePos, dir;
-    const sf::Color col = fade(threatMarkColor(m_threatMark), transparency);
-
-    // 组渲染（离屏 RT）：用 max 混合，使同色重叠不叠 alpha
-    sf::RenderStates rs;
-    if (m_noStack) rs.blendMode = kNoStackBlend;
+    // 屏外标记用色：调用方显式指定（敌我/威胁状态不同）；未指定则按威胁状态取。
+    const sf::Color col = m_edgeColorSet ? m_edgeColor
+                                         : fade(threatMarkColor(m_threatMark), transparency);
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
-        drawEdgeMarker(window, edgePos, dir, col, zoom, rs);
+        drawEdgeMarker(window, edgePos, dir, col, zoom);
     } else {
+        // 屏内兜底（当前调用方只在屏外调本函数；保留以备将来恢复"框选"）
         const bool  nonThreat = (m_threatMark == ThreatMark::None);
         const float hostR = 10.f * (nonThreat ? kNonThreatScale : 1.f);
         const float hostT =  2.f * (nonThreat ? kNonThreatThickScale : 1.f);
@@ -326,7 +311,7 @@ void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
                         col,
                         /*host*/3, hostR, -90.f, hostT, // 与玩家准心同厚；顶点朝上
                         /*lead*/3, 6.f,        1.f,     // 预瞄保持细
-                        m_showRelVelArrow, mouseWorldPos, rs);
+                        /*showArrow*/false, mouseWorldPos);
     }
 }
 
@@ -346,13 +331,7 @@ void missileGroupBox::draw(sf::RenderTarget& window, float zoom,
     rect.setOutlineColor(col);
     rect.setOutlineThickness(2.f * zoom);
     window.draw(rect);
-
-    sf::Vector2f relVel = targetVel - player.getVelocity();
-    float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
-    if (relSpeed > 1e-4f) {
-        drawRelVelArrow(window, targetPos, relVel / relSpeed,
-                        kRelVelArrowTime * relSpeed, col, zoom);
-    }
+    // ★ 组内导弹已用轨迹拖尾表达速度，框内不再画相对速度箭头。
 }
 
 
@@ -371,23 +350,67 @@ void debrisBox::draw(sf::RenderTarget& window, float zoom,
 
 
 namespace {
-constexpr float kPlayerMissileScale      = 0.5f;   // 玩家导弹 Y 框：臂长 / 内隙
-constexpr float kPlayerMissileThickScale = 0.75f;  // 线宽
+// 拖尾：Catmull-Rom 每段细分数（越大越圆滑；2 s / 16 点下两点间距仅百余米，2 份足够）
+constexpr int kTrailSubdiv = 2;
 }  // namespace
 
-void playerMissileBox::draw(sf::RenderTarget& window, float zoom,
-                            const ShipEntity& player, sf::Vector2f) {
-    sf::Vector2f edgePos, dir;
-    const sf::Color col = fade(Palette::ALLY_MISSILE, transparency);
+void missileTrailMark::appendTrail(const Missile& m, sf::VertexArray& va,
+                                   sf::Color color, sf::Vector2f playerPos) {
+    const int n = m.trailCount();
+    if (n < 2) return;   // 不足两点画不出线
 
-    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
-        drawEdgeMarker(window, edgePos, dir, col, zoom);
-    } else {
-        drawHollowY(window, targetPos, col, zoom,
-                    5.f  * kPlayerMissileThickScale,
-                    14.f * kPlayerMissileScale,
-                    10.f * kPlayerMissileScale);
+    // 控制点 = 历史采样（最旧 → 最新），全部已是【玩家相对坐标】。
+    // ★ 当前位置【不参与】曲线：它一旦当控制点，就会带动最后一小段的起点切线，
+    //   让头部每 1/8 s 甩一下。曲线只由采样点决定 ⇒ 每帧形状一致，头段单独接。
+    sf::Vector2f pts[Missile::kTrailPoints];
+    for (int i = 0; i < n; ++i) pts[i] = m.trailAt(i);
+
+    // 透明度按【点龄】连续计算（秒）：最新采样 = 距上次采样的时间，最旧 = 满窗。
+    // ★ 不能按索引比例算 —— 环形缓冲每加一个点，所有点的索引整体挪一格，
+    //   按索引算会让整条拖尾的亮度每次采样跳一级（7.5 Hz 的脉动）。
+    const float timer = m.trailTimer();
+    auto ageOf = [&](int i) {
+        return static_cast<float>(n - 1 - i) * Missile::kTrailInterval_s + timer;
+    };
+    auto pushSeg = [&](sf::Vector2f a, float ageA, sf::Vector2f b, float ageB) {
+        const float ga = std::clamp(1.f - ageA / Missile::kTrailWindow_s, 0.f, 1.f);
+        const float gb = std::clamp(1.f - ageB / Missile::kTrailWindow_s, 0.f, 1.f);
+        sf::Color ca = color, cb = color;
+        ca.a = static_cast<std::uint8_t>(static_cast<float>(color.a) * ga);
+        cb.a = static_cast<std::uint8_t>(static_cast<float>(color.a) * gb);
+        va.append(sf::Vertex{a, ca});
+        va.append(sf::Vertex{b, cb});
+    };
+
+    for (int i = 0; i + 1 < n; ++i) {
+        // 端点用自身复制（Catmull-Rom 需要前后各一个控制点）
+        const sf::Vector2f p0 = pts[(i > 0) ? i - 1 : 0];
+        const sf::Vector2f p1 = pts[i];
+        const sf::Vector2f p2 = pts[i + 1];
+        const sf::Vector2f p3 = pts[(i + 2 < n) ? i + 2 : n - 1];
+        const float a0 = ageOf(i), a1 = ageOf(i + 1);
+
+        sf::Vector2f prev    = p1;
+        float        prevAge = a0;
+        for (int s = 1; s <= kTrailSubdiv; ++s) {
+            const float t  = static_cast<float>(s) / static_cast<float>(kTrailSubdiv);
+            const float t2 = t * t, t3 = t2 * t;
+            const sf::Vector2f q(
+                0.5f * (2.f * p1.x + (-p0.x + p2.x) * t
+                      + (2.f * p0.x - 5.f * p1.x + 4.f * p2.x - p3.x) * t2
+                      + (-p0.x + 3.f * p1.x - 3.f * p2.x + p3.x) * t3),
+                0.5f * (2.f * p1.y + (-p0.y + p2.y) * t
+                      + (2.f * p0.y - 5.f * p1.y + 4.f * p2.y - p3.y) * t2
+                      + (-p0.y + 3.f * p1.y - 3.f * p2.y + p3.y) * t3));
+            const float age = a0 + (a1 - a0) * t;
+            pushSeg(prev, prevAge, q, age);
+            prev    = q;
+            prevAge = age;
+        }
     }
+
+    // 头部：最后一个采样点 → 当前位置。曲线已冻结，这里只是把线平滑地拉长。
+    pushSeg(pts[n - 1], ageOf(n - 1), m.getPosition() - playerPos, 0.f);
 }
 
 namespace {

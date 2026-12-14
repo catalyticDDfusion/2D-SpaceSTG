@@ -27,6 +27,8 @@ public:
     ~FireControl();
 
     static void resetGlobalBatches();
+    // 帧号自增：让"id → 存活弹"索引按帧惰性重建（每帧最多重建一次，全舰共享）。
+    static void beginFrame();
 
     void lockShip(Body* ship);
     void unlockShip();
@@ -98,6 +100,10 @@ private:
     std::unordered_map<unsigned long long, Engagement> m_engagements;
     std::unordered_map<int, Batch> m_batches;
     static int s_nextBatchId;
+
+    // 批次聚合的复用缓冲（避免每舰每帧两次调用各新建两个哈希表）
+    std::unordered_map<int, int> m_pendingBuf;
+    std::unordered_map<int, int> m_flyingBuf;
 
     void cullRack(const std::list<Missile>& allMissiles, const ShipHardware& hw);
     void clearEngagement(const Batch& b);

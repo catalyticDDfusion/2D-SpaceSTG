@@ -100,11 +100,13 @@ public:
   void layoutForWindow(const sf::RenderWindow &window);
 
   void setFPS(float fps);
+  void setStats(const char *stats);   // 调试统计行（导弹数 / 分段耗时），画在帧率下方
 
   CommandQueue &getCommandQueue() { return m_cmdQueue; }
 
 private:
   void refreshWindowBases(); // 按窗口尺寸/内容重算各窗口内容基区
+  void anchorStats();        // 统计行右对齐到帧率同一右缘
 
   CommandQueue m_cmdQueue;
 
@@ -119,6 +121,7 @@ private:
   TerminalHud m_termHud;
 
   TextRender m_fpsText;
+  TextRender m_statsText;       // 帧率下方的调试统计行（同一锚定风格）
   sf::Vector2u m_winSize{0, 0};
 
   ReactorKinematicsPanel *m_tabPanelObs = nullptr; // 转发内容事件 / 查 contentHeight() / 取模式命令

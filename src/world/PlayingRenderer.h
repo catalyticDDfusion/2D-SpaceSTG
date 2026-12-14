@@ -17,10 +17,8 @@
 #include <SFML/Graphics/ConvexShape.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/RenderWindow.hpp>
-#include <SFML/Graphics/RenderTexture.hpp>
-#include <SFML/Graphics/Sprite.hpp>
+#include <SFML/Graphics/VertexArray.hpp>
 #include <SFML/System/Vector2.hpp>
-#include <unordered_map>
 #include <vector>
 
 class Camera;
@@ -70,12 +68,20 @@ public:
     bool toggleReadout(sf::Vector2i screenPos);
 
     bool capturesMinimap(const sf::Vector2i& pixel) const;
-
     int minimapHitTest(const sf::Vector2i& pixel) const;
 
     bool minimapClick(const sf::Vector2i& pixel);
 
+    // 诊断：世界层各段（本体 / 分组框+RT / 逐枚框 / 尾焰）与覆盖层各段的逐帧耗时 (ms)
+    static constexpr int kOverlayParts = 6;
+    static constexpr int kWorldParts   = 4;
+    const float* overlayMs() const { return m_overlayMs; }
+    const float* worldMs()   const { return m_worldMs; }
+
 private:
+    float m_overlayMs[kOverlayParts] = {};
+    float m_worldMs[kWorldParts]     = {};
+    sf::VertexArray m_missileBodyVerts{sf::PrimitiveType::Triangles};  // 导弹本体批次（复用，避免每帧分配）
     void drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                          BattleWorld& world,
                          const Levels::LevelSession& level,
@@ -114,14 +120,13 @@ private:
         std::vector<unsigned long long> ids;
     };
     void updateMissileGroups(const std::list<Missile>& missiles, float zoom);
-    std::vector<MissileGroup> m_missileGroups;
-    std::unordered_map<unsigned long long, int> m_missileGroupOf;  // id → 组下标
+    std::vector<MissileGroup> m_missileGroups;   // 反舰弹分组（只用于组框；敌拦截弹不入组）
     float m_lastGroupZoom = -1.f;   // 上次分组时的 zoom：拉远(zoom 变大) → 清空重建
 
     enemyAimBox        m_enemyAimBox;
     enemyMissileAimBox m_enemyMissileAimBox;
     missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形 + 组中心箭头）
-    playerMissileBox   m_playerMissileBox;
+    sf::VertexArray m_missileTrails{sf::PrimitiveType::Lines};  // 我方导弹拖尾批次（1px，一次 draw）
     playerBox          m_playerBox;
     debrisBox          m_debrisBox;          // 残骸(敌舰死后中立目标)
     levelTargetBox     m_levelTargetBox;     // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
@@ -132,9 +137,12 @@ private:
     sf::RectangleShape m_minimapGridLine;  // 网格线（同一条复用：横/竖重设尺寸）
     sf::RectangleShape m_minimapCross;     // 中心十字（同一条复用：水平原样、垂直转 90°）
     TextRender         m_minimapScaleText; // 比例尺数值（只标第一条网格线）
-    sf::ConvexShape    m_minimapDiamond;   // 实心菱形：舰船 / 自己 / 残骸
-    sf::ConvexShape    m_minimapTriangle;  // 实心三角：导弹
-    sf::RectangleShape m_minimapVelLine;   // 相对速度线段（无箭头）
+    sf::ConvexShape    m_minimapDiamond;   // 实心菱形：只画"自己"（在导弹批次之上）
+    // 小地图标记批次（每帧重建，顶点色）：速度线段 / 菱形 / 导弹三角，各一次 draw。
+    // ★ 枚数上千时"逐枚一个 Shape + draw"是渲染瓶颈，这里全部合批提交。
+    sf::VertexArray    m_mmVelLines{sf::PrimitiveType::Triangles};
+    sf::VertexArray    m_mmDiamonds{sf::PrimitiveType::Triangles};
+    sf::VertexArray    m_mmMissiles{sf::PrimitiveType::Triangles};
 
     // 小地图命中缓存（drawMinimap 填，capturesMinimap / minimapHitTest 读）
     sf::Vector2f m_minimapCenter{0.f, 0.f};
@@ -182,6 +190,4 @@ private:
     const Levels::Condition* m_stepShown = nullptr;   // 已排版的步骤（nullptr = 还没排）
     float                    m_stepCx    = -1.f;      // 已排版的中心 x（-1 = 未排）
     float                    m_objHalfW  = 0.f;       // "OBJECTIVE" 半宽（画两侧发丝线用）
-
-    sf::RenderTexture  m_aimTex;
 };

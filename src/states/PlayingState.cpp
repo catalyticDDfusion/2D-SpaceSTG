@@ -13,11 +13,13 @@
 #include "../core/Palette.h"   // 配色真源
 #include "../ui/UiTheme.h"     // 结算面板的逻辑画布坐标
 #include "../shipyard/ShipConfigIO.h"
+#include "../shipyard/MissileRegistry.h"
 #include "../shipyard/ShipHardware.h"
 #include "../levels/LevelDef.h"
 #include <cmath>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <iostream>
 #include <string>
 #include <cstdio>
@@ -41,16 +43,23 @@ bool loadShipDoc(ShipConfigIO::ShipDocument& doc, const char* shipFile) {
     return false;
 }
 
-// ── 中键测试炮（甲弹对抗调试）：从鼠标位置朝玩家当前位置直射一枚纯动能弹 ──
-// ★ owner 必须 ≠ 0：宽相按 owner 分侧（SolidImpact.cpp:302 的 playerBulletFilter），
-//   owner==0 的弹只拿去测敌舰装甲，碰不到玩家自己的甲 —— 会直接穿过去。
-//   所以测试弹算敌方的（1）。
-constexpr int   kTestShotOwner     = 1;
-constexpr float kTestShotRadius_m  = 0.03f;      // 弹芯半径 (Ø6cm)
-constexpr float kTestShotLength_m  = 0.03f;    // 弹芯长度 (m)
-constexpr float kTestShotSpeed_mps = 6000.f;    // 初速 (m/s)
-constexpr float kTestShotLife_s    = 6.f;        // 寿命 (s)
-const Material* kTestShotMaterial  = &Materials::STEEL;
+// ── 中键性能测试：在鼠标位置虚空生成一批反舰导弹（同屏大量导弹的负载注入）──
+// ★ 不走发射器、不扣弹药、不属于任何批次（batchId = -1）。
+//   初速方向 360° 均匀分布：避免 100 枚叠在同一点、同一方向起飞。
+constexpr int         kTestSwarmCount      = 100;      // 每次点击生成的枚数
+constexpr float       kTestSwarmSpeed_mps  = 20.f;     // 初速绝对值 (m/s)
+constexpr const char* kTestSwarmMissileId  = "KE_IV";  // 动能弹种（data/missiles）
+
+// ── 调试统计行（帧率下方）的刷新周期 ──
+constexpr float kStatsInterval_s = 0.1f;
+// 分段耗时的平滑系数（指数滑动平均）：τ ≈ 1/(10Hz × 0.3) ≈ 0.33 s，切开关后 1 秒内收敛
+constexpr float kStatsEmaAlpha = 0.3f;
+
+// 分段计时：steady_clock 时间差 → 毫秒
+float msBetween(std::chrono::steady_clock::time_point a,
+                std::chrono::steady_clock::time_point b) {
+    return std::chrono::duration<float, std::milli>(b - a).count();
+}
 
 // ── F 单步（调试）的固定步长 ──
 // ★ update 与 updateKinematics 必须同值，否则位姿推进步长与物理步长不一致。
@@ -93,6 +102,9 @@ void PlayingState::initWorld() {
     // 本局生命周期（锁存 / 用时 / 余韵 / 定格 / 结算数据）绑定本关并清零。
     // level 指向进程级 static 表，存活期覆盖本状态，可安全持有裸指针。
     m_level.begin(*level);
+
+    // 诊断开关复位：F2 的隐藏状态不跨局继承（否则新一局看着像 UI 坏了）
+    m_showUi = true;
 
     spawnPlayer(*level);
     if (!m_world.player) {
@@ -331,12 +343,12 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
                     m_world.player->fireControl().lockShip(clicked);
                 }
             }
-            // 中键：调试测试炮 —— 此处就把发射点换算成世界坐标，
-            //   真正的生成在 update 的物理阶段之前（好让它在同一 tick 就参与碰撞）。
+            // 中键：性能测试 —— 在鼠标位置虚空生成一批导弹。此处就把生成点换算成世界坐标，
+            //   真正的生成在 update 的物理阶段之前（好让它们在同一 tick 就参与物理）。
             if (mb->button == sf::Mouse::Button::Middle && m_world.player
                 && !m_world.player->isDead() && m_window) {
-                m_testShot    = true;
-                m_testShotPos = m_window->mapPixelToCoords(mb->position, m_camera.worldView());
+                m_spawnSwarm    = true;
+                m_spawnSwarmPos = m_window->mapPixelToCoords(mb->position, m_camera.worldView());
             }
             if (mb->button == sf::Mouse::Button::Left) {
                 const sf::Vector2i px(mb->position.x, mb->position.y);
@@ -361,6 +373,9 @@ void PlayingState::update(float deltaTime) {
     m_stepPending = false;
     if (!m_stepApply) return;
     if (m_stepMode) deltaTime = kStepDt_s;
+
+    const auto tFrameStart = std::chrono::steady_clock::now();
+    FireControl::beginFrame();   // 帧号 +1：火控的"id → 存活弹"索引按帧惰性重建
 
     ScreenFlash::getInstance().setObserver(m_world.player->getPosition());
 
@@ -462,20 +477,11 @@ void PlayingState::update(float deltaTime) {
         results.insert(results.end(), fireRes.begin(), fireRes.end());
     }
 
-    // ── 中键测试炮：从鼠标位置朝玩家【当前位置】直射一枚纯动能弹（不预判）──
-    //   放在玩家开火之后、物理阶段之前 ⇒ 本 tick 就参与碰撞判定。
-    if (m_testShot) {
-        m_testShot = false;
-        const sf::Vector2f toPlayer = m_world.player->getPosition() - m_testShotPos;
-        const float d2 = toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y;
-        if (d2 > 1e-6f) {
-            const sf::Vector2f dir = toPlayer / std::sqrt(d2);
-            m_world.bullets.emplace_back(
-                m_testShotPos, dir * kTestShotSpeed_mps,
-                m_world.bulletId++, kTestShotMaterial,
-                kTestShotRadius_m, kTestShotLength_m,
-                kTestShotOwner, sf::Color::Yellow, kTestShotLife_s);
-        }
+    // ── 中键性能测试：虚空生成一批动能反舰导弹 ──
+    //   放在玩家开火之后、物理阶段之前 ⇒ 本 tick 就参与碰撞/制导/渲染。
+    if (m_spawnSwarm) {
+        m_spawnSwarm = false;
+        spawnTestMissileSwarm(m_spawnSwarmPos);
     }
 
     {
@@ -544,14 +550,20 @@ void PlayingState::update(float deltaTime) {
 
     m_playerCmd.syncAfterburner(m_world.player->cmdAfterburner());
 
+    const auto tCmdDone = std::chrono::steady_clock::now();   // 指令/火控段结束
+
     // 物理阶段（弹道 → 碰撞 → 制导 → 核弹 → 尾焰）。段内顺序即契约，见 world/PhysicsStep.h
     m_physics.step(m_world, m_particles, m_simpleExhaust, m_impingement,
                    deltaTime, m_playerInvincible);
+
+    const auto tPhysDone = std::chrono::steady_clock::now();  // 物理段结束
 
     // 物理阶段末回收（渲染前）。★ 位置是契约：物理之后、关卡判定与遥测之前 ——
     //   判定读到的存活数必须是本帧最终值；放在 render 之前，死物就不会多画一帧。
     //   见 world/EntityCleanup.h
     entityCleanup::run(m_world);
+
+    const auto tCleanDone = std::chrono::steady_clock::now(); // 回收段结束
 
     // 曳光参考原点 = 玩家位姿 —— ★ 第二轮同步（物理后）：本帧新生成的投射物
     //   （玩家/敌舰开火、物理阶段的蜕皮/破片）没赶上函数开头那一轮。若不补，
@@ -573,6 +585,53 @@ void PlayingState::update(float deltaTime) {
         if (m_ringCount < 20) m_ringCount++;
         m_fps = 1.f / (m_dtSum / static_cast<float>(m_ringCount));
         m_ui.setFPS(m_fps);
+    }
+
+    // 调试统计行：导弹数 + 分段耗时，4 Hz 刷新 —— 逐帧改文本会每帧重排字形。
+    m_statsTimer += frameDt;
+    if (m_statsTimer >= kStatsInterval_s) {
+        m_statsTimer = 0.f;
+        int total = 0, ours = 0, foes = 0, interceptors = 0;
+        for (const Missile& m : m_world.missiles) {
+            if (m.isDead()) continue;
+            ++total;
+            if (m.ownerType == 0) ++ours; else ++foes;
+            if (m.isInterceptor()) ++interceptors;
+        }
+        // 分段耗时（EMA 平滑）：CMD = 指令/火控，PHYS = 物理，CLEAN = 回收，
+        //                      KIN = 帧末运动学推进，REND = 渲染
+        m_msCmd    += (msBetween(tFrameStart, tCmdDone)  - m_msCmd)    * kStatsEmaAlpha;
+        m_msPhys   += (msBetween(tCmdDone, tPhysDone)    - m_msPhys)   * kStatsEmaAlpha;
+        m_msClean  += (msBetween(tPhysDone, tCleanDone)  - m_msClean)  * kStatsEmaAlpha;
+        m_msKin    += (m_msKinRaw                        - m_msKin)    * kStatsEmaAlpha;
+        m_msRender += (m_msRenderRaw                     - m_msRender) * kStatsEmaAlpha;
+
+        // 覆盖层分段（UI / 地图 / 读数 / 关卡字 / 损伤图 / 准星）
+        const float* uiMs = m_renderer.overlayMs();
+        for (int i = 0; i < PlayingRenderer::kOverlayParts; ++i)
+            m_uiMs[i] += (uiMs[i] - m_uiMs[i]) * kStatsEmaAlpha;
+
+        // 世界层分段（导弹本体 / 瞄准框 / 尾焰）
+        const float* wMs = m_renderer.worldMs();
+        for (int i = 0; i < PlayingRenderer::kWorldParts; ++i)
+            m_worldMs[i] += (wMs[i] - m_worldMs[i]) * kStatsEmaAlpha;
+
+        char buf[256];
+        snprintf(buf, sizeof(buf),
+                 "MISSILES %d  OURS %d  ENEMY %d  INTERCEPT %d\n"
+                 "CMD %.2f  PHYS %.2f  CLEAN %.2f  KIN %.2f  REND %.2f  ms\n"
+                 "UI %.2f  MAP %.2f  RDO %.2f  LVL %.2f  DMG %.2f  XHI %.2f\n"
+                 "BODY %.2f  GRP %.2f  TRAIL %.2f  EXH %.2f",
+                 total, ours, foes, interceptors,
+                 static_cast<double>(m_msCmd), static_cast<double>(m_msPhys),
+                 static_cast<double>(m_msClean), static_cast<double>(m_msKin),
+                 static_cast<double>(m_msRender),
+                 static_cast<double>(m_uiMs[0]), static_cast<double>(m_uiMs[1]),
+                 static_cast<double>(m_uiMs[2]), static_cast<double>(m_uiMs[3]),
+                 static_cast<double>(m_uiMs[4]), static_cast<double>(m_uiMs[5]),
+                 static_cast<double>(m_worldMs[0]), static_cast<double>(m_worldMs[1]),
+                 static_cast<double>(m_worldMs[2]), static_cast<double>(m_worldMs[3]));
+        m_ui.setStats(buf);
     }
 
     TelemetrySnapshot snap = m_world.player->snapshot();
@@ -618,6 +677,37 @@ void PlayingState::captureLevelResult() {
 }
 
 // ============================================================
+// spawnTestMissileSwarm — 中键性能测试：在鼠标位置虚空生成一批导弹
+// ============================================================
+// ★ 不走发射器/弹架：不扣弹药、不占坑位、batchId = -1（不进火控批次统计与核爆连锁）。
+//   归属 = 玩家(0)：敌舰火控会按真实逻辑把它们当威胁处理（这正是要测的负载）。
+//   无锁定目标则不生成 —— 没有制导的弹会直线飞走，负载一秒就散了。
+
+void PlayingState::spawnTestMissileSwarm(sf::Vector2f center) {
+    Body* target = m_world.player->fireControl().lockedShip();
+    if (!target || target->isDead()) return;
+
+    const MissileAmmoType* ammo = MissileRegistry::get(kTestSwarmMissileId);
+    if (!ammo) {
+        std::cerr << "[Test] missile type unavailable: " << kTestSwarmMissileId << "\n";
+        return;
+    }
+
+    LaunchCommand cmd;
+    cmd.target  = target;
+    cmd.mission = Mission::AntiShip;
+    cmd.batchId = -1;
+
+    for (int i = 0; i < kTestSwarmCount; ++i) {
+        const float rad = 2.f * Const::PI * static_cast<float>(i)
+                        / static_cast<float>(kTestSwarmCount);
+        const sf::Vector2f dir(std::cos(rad), std::sin(rad));
+        m_world.missiles.emplace_back(center, dir * kTestSwarmSpeed_mps,
+                                      0, target, *ammo, cmd);
+    }
+}
+
+// ============================================================
 // updateKinematics — 本 tick 末尾的运动学推进（位姿唯一写点）
 // ============================================================
 // ★ 本函数晚于 render 被调用，所以本帧的物理与本帧画面读到的永远是同一份状态。
@@ -629,12 +719,14 @@ void PlayingState::updateKinematics(float deltaTime) {
     if (!m_stepApply) return;           // F 单步冻结：本帧未放行 → 位姿不推进
     if (m_stepMode) deltaTime = kStepDt_s;   // ★ 必须与 update 的固定步长一致
 
+    const auto tKinStart = std::chrono::steady_clock::now();
     m_world.player->updateKinematics(deltaTime);      // 船（含装甲世界位姿同步）
     for (auto& enemy : m_world.enemies) enemy.updateKinematics(deltaTime);
     for (auto& b : m_world.bullets)   b.updateKinematics(deltaTime);
     for (auto& f : m_world.fragments) f.updateKinematics(deltaTime);
     for (auto& m : m_world.missiles)  m.updateKinematics(deltaTime);
     m_particles.updateKinematics(deltaTime);
+    m_msKinRaw = msBetween(tKinStart, std::chrono::steady_clock::now());
 }
 
 // ============================================================
@@ -645,7 +737,9 @@ void PlayingState::render(sf::RenderWindow& window) {
     if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap};
+    const auto tRenderStart = std::chrono::steady_clock::now();
     m_renderer.draw(window, m_camera, m_world, m_level, fx, m_showUi, m_tabHeld);
+    m_msRenderRaw = msBetween(tRenderStart, std::chrono::steady_clock::now());
 
     if (m_debugNav) {
         window.setView(m_camera.worldView());

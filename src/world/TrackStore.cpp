@@ -55,16 +55,19 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         return t.closingSpeed < 0.f;
     });
 
+    // ★ 新增判定：先按"已在册的弹指针"建集合，再逐弹 O(1) 查。
+    //   原来每枚弹都扫一遍 m_tracks（M×T 次链表跳），是全舰火控里最贵的一项。
+    //   集合只在本函数内有效：插入/删除都发生在本次 refresh 的 add 循环之前。
+    m_tracked.clear();
+    m_tracked.reserve(m_tracks.size() * 2);
+    for (const auto& t : m_tracks) m_tracked.insert(t.ptr);
+
     for (const auto& m : allMissiles) {
         if (m.isDead()) continue;
         if (m.ownerType == selfOwnerType) continue;
         if (m.isInterceptor()) continue;  // 拦截弹不进入威胁筛查（只撞自己的 m_target）
 
-        bool exists = false;
-        for (const auto& t : m_tracks) {
-            if (t.ptr == &m) { exists = true; break; }
-        }
-        if (exists) continue;
+        if (m_tracked.count(&m)) continue;
 
         sf::Vector2f relPos = m.getPosition() - hostPos;
         sf::Vector2f relVel = m.getVelocity() - hostVel;
