@@ -16,9 +16,6 @@ HudWindow::HudWindow(const sf::FloatRect& contentBase)
     m_titleText.setCharacterSize(HUD_TITLE_FONT);
     m_titleText.setLetterSpacing(1.35f);
     m_titleText.setColor(HUD_TITLE_TEXT);
-
-    m_arrow.setPointCount(3);
-    m_arrow.setFillColor(HUD_ARROW);
 }
 
 // ── 几何 ──
@@ -168,10 +165,8 @@ void HudWindow::drawLock(sf::RenderWindow& window) const {
 void HudWindow::render(sf::RenderWindow& window) {
     const sf::FloatRect box = boxRect();
 
-    sf::RectangleShape bg(box.size);
-    bg.setPosition(box.position);
-    bg.setFillColor(HUD_BOX);
-    window.draw(bg);
+    // 卡片底 + 1px 描边：与菜单页完全同一套外观
+    UiTheme::drawPanel(window, box, HUD_BOX, PANEL_LINE, 1.f);
 
     // 内容：viewport 裁剪到框内 + 平移 view（内容位置不动，整块随拖动位移）
     const sf::Vector2u ws = window.getSize();
@@ -194,9 +189,9 @@ void HudWindow::render(sf::RenderWindow& window) {
     m_titleText.setLeftCentered(
         {tb.position.x + HUD_TITLE_TEXT_DX, tb.position.y + tb.size.y * 0.5f});
     m_titleText.draw(window);
-    UiTheme::drawHLine(window, tb.position.x + HUD_TITLE_TEXT_DX,
-                       tb.position.x + tb.size.x - HUD_TITLE_TEXT_DX * 2.f,
-                       tb.position.y + tb.size.y - 1.f, UiTheme::paper(30), 1.f);
+    UiTheme::drawHLine(window, box.position.x + HUD_WINDOW_PAD,
+                       box.position.x + box.size.x - HUD_WINDOW_PAD,
+                       tb.position.y + tb.size.y - 1.f, PANEL_RULE, 1.f);
 
     const sf::FloatRect ar = arrowRect();
     const float cx = ar.position.x + ar.size.x * 0.5f;

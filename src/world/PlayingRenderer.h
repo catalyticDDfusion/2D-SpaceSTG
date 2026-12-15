@@ -96,16 +96,13 @@ private:
     void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
     float        minimapRadius() const;                            // 当前显示半边长
     sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前中心（右上角，放大时向左下扩）
-    // 底部组的遥测读数：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
-    // ★ 【底边】对齐底部组下缘，行序自下而上（原列表上下倒置）；
-    //   展开两种方式并行（无动画）：【悬浮】临时展开、【点击】底部三角形常驻切换；
-    //   三角形按当前实际是否展开画：展开 = 尖端朝上 Δ，关闭 = 尖端朝下 ▽。
-    // ★ |加速度| > FORCE_ACCEL_MPS2 时强制显示「加速度」行。
+    // 右上角 TELEMETRY 卡片（贴在小地图下方）：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
+    // ★ 点标题行折叠/展开；卡片宽度与小地图卡片一致。
     void drawReadout(sf::RenderWindow& window, const BattleWorld& world,
                      const TelemetrySnapshot& snap);
-    // 右下角护甲/模块损伤示意图：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
-    // ★ 损坏模块列表在面板【左侧】、底边与面板下缘对齐（向上生长）。
-    // ★ 无背板/边框，直接叠在场景上。画完会留下【预览视图】——调用方随后自行还原 uiView。
+    // 右下角 HULL 卡片：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
+    // ★ 损坏模块卡片在左侧、底边与 HULL 卡片对齐；没有损坏模块就不出现。
+    // ★ 画完会留下【预览视图】——调用方随后自行还原 uiView。
     void drawDamagePreview(sf::RenderWindow& window, const BattleWorld& world);
     void drawLevelOverlay(sf::RenderWindow& window,
                           const Levels::LevelSession& level,
@@ -127,6 +124,7 @@ private:
     enemyMissileAimBox m_enemyMissileAimBox;
     missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形 + 组中心箭头）
     sf::VertexArray m_missileTrails{sf::PrimitiveType::Lines};  // 我方导弹拖尾批次（1px，一次 draw）
+    sf::VertexArray m_projectileTrails{sf::PrimitiveType::Lines};  // 系统识别的玩家/敌方射弹曳光
     playerBox          m_playerBox;
     debrisBox          m_debrisBox;          // 残骸(敌舰死后中立目标)
     levelTargetBox     m_levelTargetBox;     // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
@@ -160,34 +158,35 @@ private:
     float m_minimapLastClickS = -1.f;     // 挂起的单击时刻（-1 = 无；超时结算为切模式）
     sf::Clock  m_minimapClickClock;       // 单击 / 双击计时
     TextRender m_minimapModeText;         // “自动 / 手动”标签
+    TextRender m_minimapTitle;            // 卡片标题（NAV）
 
-    // ── 底部组的遥测读数（每行一对 TextRender）──
+    // ── TELEMETRY 卡片的读数（每行一对 TextRender）──
     struct ReadoutRow {
         TextRender label;
         TextRender value;
         bool       init = false;   // 字号/颜色/静态标签是否已写过
     };
     ReadoutRow m_readout[ReadoutLayout::ROW_COUNT];
+    TextRender m_readoutTitle;            // 卡片标题（TELEMETRY）
 
     CrosshairReadout m_crosshairReadout;   // 准心左下角：主炮/反舰/拦截 快捷读数
 
-    // 读数底部三角形（展开/关闭指示 + 点击目标）；SFML 图形，非文字。
+    // 读数标题行的折叠指示（三角形）；高度区就是点击命中区。
     sf::ConvexShape    m_readoutTri;
-    sf::RectangleShape m_readoutUnderline;  // 锁定（常驻展开）时三角形下方的横线
-    sf::FloatRect      m_readoutHitRect;    // 命中缓存 = 整个悬浮区（drawReadout 每帧建立）
-    bool               m_readoutOpen = true;   // 常驻展开（点击可折叠；默认开 → HUD 一进来就有遥测）
+    sf::FloatRect      m_readoutHitRect;    // 命中缓存 = 标题行（drawReadout 每帧建立）
+    bool               m_readoutOpen = true;   // 点击标题行折叠；默认展开
 
     // 损坏模块列表：模块名每行各一个对象（同一个模块每帧内容不变 ⇒ 命中内容缓存）；
     // "损坏"是常量，共用一个对象即可。★ 旧写法两个对象轮流画所有行，缓存 100% 失效。
     std::vector<TextRender> m_dmgNames;
     TextRender m_dmgState;   // 状态词（右对齐）
+    TextRender m_hullTitle;  // 损伤图卡片标题（HULL）
+    TextRender m_dmgTitle;   // 损坏列表卡片标题（DAMAGE）
 
-    // ── 关卡目标字（OBJECTIVE 小标 + 步骤正文）──
-    // ★ 文字 / 字号 / 字距 / 颜色都是常量：只在【步骤变了 / 窗口宽度变了】时排一次版，
-    //   之后每帧只 setPosition。旧写法每帧 setLetterSpacing + setCentered（getLocalBounds
-    //   会强制重排整段文字）⇒ 等于每帧把这段中文重新排版一遍。
-    TextRender               m_objLabel;
+    // ── 关卡教学提示（无框、底部居中、紧贴 PROPULSION 卡片上方）──
+    // ★ 文字 / 字号 / 字距 / 颜色都是常量：只在【步骤变了 / 窗口尺寸变了】时排一次版，
+    //   之后每帧只绘制；getLocalBounds 会强制重排整段文字，放在变化分支里避免每帧重排。
     const Levels::Condition* m_stepShown = nullptr;   // 已排版的步骤（nullptr = 还没排）
     float                    m_stepCx    = -1.f;      // 已排版的中心 x（-1 = 未排）
-    float                    m_objHalfW  = 0.f;       // "OBJECTIVE" 半宽（画两侧发丝线用）
+    float                    m_stepWinH  = -1.f;      // 已排版的窗口高（底部锚定需要）
 };

@@ -13,6 +13,10 @@
 
 using namespace HUDLayout;
 
+namespace {
+constexpr float kDebugStripY = 12.f;   // 顶部调试条文字中心 y
+}
+
 // ============================================================
 // ReactorKinematicsPanel（左上角：反应堆 / 运动学 两栏位）
 // ============================================================
@@ -26,16 +30,8 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     , m_fusionRate(0.f, 0.f)
     , m_equilTemp(static_cast<float>(FusionEngine::EQUIL_TEMP_MIN_KEV),
                   static_cast<float>(FusionEngine::EQUIL_TEMP_MAX_KEV),
-                  20.f, SLIDER_BAR_W, SLIDER_BAR_H, "T EQU", "    80", "10",
+                  20.f, SLIDER_BAR_W, SLIDER_BAR_H, "T EQU", "80", "10",
                   true, SLIDER_BAR, SLIDER_BACKING)
-    , m_deutFlow(-3, 0, SLIDER_BAR_W, LOGBAR_H, "fDEUT", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_h2o(0.f, 100.f, 0.f, SLIDER_BAR_W, SLIDER_BAR_H, "H2O", "100%", "0%",
-            false, SLIDER_BAR, SLIDER_BACKING)
-    , m_deut(0.f, 100.f, 100.f, SLIDER_BAR_W, SLIDER_BAR_H, "DEUT", "100%", "0%",
-             false, SLIDER_BAR, SLIDER_BACKING)
-    , m_veBar(3, 7, SLIDER_BAR_W, LOGBAR_H, "Ve", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_waterFlow(-1, 3, SLIDER_BAR_W, LOGBAR_H, "fH2O", false, SLIDER_BAR, SLIDER_BACKING)
-    , m_flow(-3, 3, SLIDER_BAR_W, LOGBAR_H, "flow", false, SLIDER_BAR, SLIDER_BACKING)
     , m_tabX(tabX), m_topY(topY)
 {
     // 核反应贡献比例：传【原始功率 W】，归一化由图表自己做 ⇒ 单位写 "%"
@@ -73,8 +69,11 @@ ReactorKinematicsPanel::ReactorKinematicsPanel(float tabX, float topY)
     m_tabText.setCharacterSize(RKP_TAB_FONT);   // 栏位项字号（比滑动条标签大）
     m_tabText.setLetterSpacing(1.35f);
     for (auto& r : m_numRows) {
-        r.label.setCharacterSize(24);
-        r.value.setCharacterSize(24);
+        r.label.setCharacterSize(SliderText::LABEL_SIZE);
+        r.label.setLetterSpacing(SliderText::LABEL_TRACK);
+        r.label.setColor(SLIDER_LABEL);
+        r.value.setCharacterSize(SliderText::VALUE_SIZE);
+        r.value.setColor(SLIDER_VALUE);
     }
 
     m_equilTemp.setDraggable(true);
@@ -104,18 +103,7 @@ void ReactorKinematicsPanel::bind(const TelemetrySnapshot& snap) {
     m_deutFlowChart.bind(snap);
     m_tempChart.bind(snap);
     m_fusionRate.bind(snap);
-
-    m_h2oVal  = (snap.maxPropellant_kg > 0.001f)
-              ? (snap.propellant_kg / snap.maxPropellant_kg * 100.f) : 0.f;
-    m_deutVal = (snap.maxFusionFuel_kg > 0.001f)
-              ? (snap.fusionFuel_kg / snap.maxFusionFuel_kg * 100.f) : 0.f;
-    m_h2oKg   = snap.propellant_kg;
-    m_deutKg  = snap.fusionFuel_kg;
-
-    m_waterFlow_kgs = snap.waterFlow_kgs;
-    m_deutFlow_kgs  = snap.deutFlow_kgs;
-    m_flow_kgs      = snap.massFlow_kgs;
-    m_ve            = snap.exhaustVel_mps;
+    m_schematic.bind(snap);
 
     // 剩余燃烧时间 = min(水/水流率, 氘/氘流率)；某路流率为 0 ⇒ 该项视为∞（不构成限制）
     const float tWater = (snap.waterFlow_kgs > 1e-6f)
@@ -153,14 +141,26 @@ bool ReactorKinematicsPanel::handleContentEvent(const sf::Event& event, sf::Vect
 
     const Tab hit = tabAt(mouse);
 
+    if (event.is<sf::Event::MouseLeft>() || event.is<sf::Event::FocusLost>()) {
+        m_schematic.clearHover();
+        return false;
+    }
     if (event.is<sf::Event::MouseMoved>()) {
         m_hover = hit;
+        if (m_expanded == Tab::Kinematics) {
+            m_schematic.setHoverAt(mouse, sf::Vector2f(
+                RKP_CONTENT_X,
+                m_topY + RKP_TAB_H + RKP_TAB_GAP_Y + RKP_FIRST_DY_KINEM));
+        } else {
+            m_schematic.clearHover();
+        }
         return false;
     }
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left && hit != Tab::None) {
             m_expanded = (m_expanded == hit) ? Tab::None : hit;
             m_hover    = hit;
+            if (m_expanded != Tab::Kinematics) m_schematic.clearHover();
             return true;
         }
     }
@@ -194,17 +194,21 @@ void ReactorKinematicsPanel::drawNumber(sf::RenderWindow& window, int row, float
 
     const float cy = y + RKP_NUM_ROW_H * 0.5f;
     r.label.setText(label);
-    r.label.setColor(TEXT_NORMAL);
+    r.label.setColor(SLIDER_LABEL);
     r.label.setLeftCentered({RKP_CONTENT_X, cy});
     r.label.draw(window);
 
     r.value.setText(value);
-    r.value.setColor(TEXT_NORMAL);
-    r.value.setLeftCentered({RKP_CONTENT_X + RKP_NUM_LABEL_W, cy});
+    r.value.setColor(SLIDER_VALUE);
+    const float vw = r.value.getLocalBounds().size.x;
+    r.value.setLeftCentered({RKP_CONTENT_X + SLIDER_BAR_W - vw, cy});
     r.value.draw(window);
 }
 
 float ReactorKinematicsPanel::contentHeight() const {
+    // 没有展开栏位、也没有悬停预览：只留栏位行，不预留到内容的间距
+    if (m_expanded == Tab::None && m_hover == Tab::None) return RKP_TAB_H;
+
     const float tabsH = RKP_TAB_H + RKP_TAB_GAP_Y;   // 栏位行 + 与内容的纵向间距
     const Tab full    = m_expanded;
     const Tab preview = (m_expanded == Tab::None) ? m_hover : Tab::None;
@@ -218,13 +222,20 @@ float ReactorKinematicsPanel::contentHeight() const {
                + RKP_CHART_GAP + m_deutFlowChart.contentHeight()
                + RKP_CHART_GAP + m_tempChart.contentHeight()
                + RKP_CHART_GAP + m_fusionRate.contentHeight()
-               + RKP_CHART_ROW_GAP + LEFT_READOUT_DY;
+               + RKP_CHART_ROW_GAP + RKP_SLIDER_BLOCK_H;
     } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
-        c = RKP_FIRST_DY_KINEM + ((full == Tab::Kinematics)
-          ? (6.f * LEFT_READOUT_DY + 2.f * RKP_NUM_ROW_H)
-          : LEFT_READOUT_DY);
+        c = RKP_FIRST_DY_KINEM + PropulsionSchematic::kHeight
+          + ((full == Tab::Kinematics) ? 2.f * RKP_NUM_ROW_H : 0.f);
     }
     return tabsH + std::max(c, 0.f);
+}
+
+// 运动学栏位比反应堆窄：卡片不为了空栏位留白（宽度判据与 contentHeight 同一套）
+float ReactorKinematicsPanel::contentWidth() const {
+    if (m_expanded == Tab::None && m_hover == Tab::None) return RKP_TAB_ONLY_W;
+
+    const Tab preview = (m_expanded == Tab::None) ? m_hover : Tab::None;
+    return (m_expanded == Tab::Reactor || preview == Tab::Reactor) ? RKP_WIN_W : RKP_KIN_W;
 }
 
 void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
@@ -259,7 +270,7 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
 
             y += m_fusionRate.contentHeight() + RKP_CHART_ROW_GAP;
             m_equilTemp.setPosition(sf::Vector2f(cx, y));
-            m_equilTemp.render(window, m_equilTempVal);
+            m_equilTemp.render(window, m_equilTempVal, 0.f, m_equilTempVal, "keV");
 
             // 反应堆模式列：折线图右侧，与首张图顶部对齐（只在展开的 REACTOR 栏位出现）
             m_mode.layoutAt(sf::Vector2f(
@@ -269,25 +280,9 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
         }
     } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
         y += RKP_FIRST_DY_KINEM;
-        m_h2o.setPosition(sf::Vector2f(cx, y));
-        m_h2o.render(window, m_h2oVal, 0.f, m_h2oKg, "kg");
-        y += LEFT_READOUT_DY;
+        m_schematic.render(window, sf::Vector2f(cx, y));
+        y += PropulsionSchematic::kHeight;
         if (full == Tab::Kinematics) {
-            m_deut.setPosition(sf::Vector2f(cx, y));
-            m_deut.render(window, m_deutVal, 0.f, m_deutKg, "kg");
-            y += LEFT_READOUT_DY;
-            m_veBar.setPosition(sf::Vector2f(cx, y));
-            m_veBar.render(window, m_ve, "m/s", outputFormat::Style::Prefix);
-            y += LEFT_READOUT_DY;
-            m_waterFlow.setPosition(sf::Vector2f(cx, y));
-            m_waterFlow.render(window, m_waterFlow_kgs, "kg/s");
-            y += LEFT_READOUT_DY;
-            m_deutFlow.setPosition(sf::Vector2f(cx, y));
-            m_deutFlow.render(window, m_deutFlow_kgs, "kg/s");
-            y += LEFT_READOUT_DY;
-            m_flow.setPosition(sf::Vector2f(cx, y));
-            m_flow.render(window, m_flow_kgs, "kg/s");
-            y += LEFT_READOUT_DY;
             drawNumber(window, 0, y, "TIME",
                        m_burnValid
                            ? outputFormat::numFormat(m_burnTime_s, "s", outputFormat::Style::Prefix)
@@ -318,7 +313,7 @@ GameUI::GameUI()
         });
 
 
-    m_fpsText.setText("-- FPS");   // 位置由 layoutForWindow 右上锚定
+    m_fpsText.setText("-- FPS");   // 位置由 layoutForWindow 锚定在顶部细条右侧
     m_fpsText.setCharacterSize(14);
     m_fpsText.setLetterSpacing(1.3f);
     m_fpsText.setColor(UiTheme::paper(92));
@@ -347,40 +342,36 @@ void GameUI::update(float deltaTime, const TelemetrySnapshot& snap) {
 void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
     m_gauge.draw(window);
-    m_termHud.render(window);
+    // 左上卡片展开后若会盖到左下武器卡片，则武器卡片让位；不重叠时两块都在
+    if (!armamentHidden()) m_termHud.render(window);
     renderFps(window);
 }
 
-// 只画帧率：F2 关掉整块 UI 后仍要能看帧率（对比 UI 绘制开销用同一套读数）。
+// 画帧率与顶部调试条：F2 关掉整块 UI 后仍要能看帧率；调试条由 F3 开关。
 // ★ 调用方负责把视图设成屏幕像素坐标（与 render 同一套）。
 void GameUI::renderFps(sf::RenderWindow& window) {
     m_fpsText.draw(window);
-    m_statsText.draw(window);
+    if (m_statsVisible) m_statsText.draw(window);
 }
 
 void GameUI::layoutForWindow(const sf::RenderWindow& window) {
     m_winSize = window.getSize();
     m_reactorKinWin->panel().layoutForWindow(window);
-    // 底部：两根横条并排、整体水平居中；条下缘距窗口下缘 BOTTOM_MARGIN，作用名在其下方
+    // 底部居中：PROPULSION 卡片，底边距窗口下缘 SCREEN_MARGIN
     const float winW = static_cast<float>(m_winSize.x);
     const float winH = static_cast<float>(m_winSize.y);
     m_gauge.setCenter({winW * 0.5f,
-                       winH - DualBarGaugeLayout::BOTTOM_MARGIN
-                            - DualBarGaugeLayout::BAR_H * 0.5f});
+                       winH - SCREEN_MARGIN - DualBarGaugeLayout::CARD_H * 0.5f});
     refreshWindowBases();
     const float fpsW = m_fpsText.getLocalBounds().size.x;
     m_fpsText.setLeftCentered(sf::Vector2f(
-        static_cast<float>(m_winSize.x) - 48.f - fpsW, 30.f));
+        static_cast<float>(m_winSize.x) - SCREEN_MARGIN - fpsW, kDebugStripY));
     anchorStats();
 }
 
-// 统计行右对齐到与帧率相同的右缘（宽度随数字变化，故每次改文本/改窗口都要重锚）。
-// ★ 按【块顶】对齐到帧率下方：多行统计不能以块中心锚定，否则会压到帧率那行。
+// 调试统计是一条屏幕顶部细条：左对齐到屏幕左边距，与右上角的帧率读数同一行。
 void GameUI::anchorStats() {
-    const sf::FloatRect lb = m_statsText.getLocalBounds();
-    m_statsText.setLeftCentered(sf::Vector2f(
-        static_cast<float>(m_winSize.x) - 48.f - lb.size.x,
-        48.f + lb.size.y * 0.5f));
+    m_statsText.setLeftCentered(sf::Vector2f(SCREEN_MARGIN, kDebugStripY));
 }
 
 void GameUI::refreshWindowBases() {
@@ -388,12 +379,13 @@ void GameUI::refreshWindowBases() {
 
     // 左上：合并栏位面板（高度随栏位状态变化：悬浮预览 < 展开）
     const float rkpH = m_tabPanelObs ? m_tabPanelObs->contentHeight() : 0.f;
+    const float rkpW = m_tabPanelObs ? m_tabPanelObs->contentWidth() : RKP_WIN_W;
     m_reactorKinWin->setBase(sf::FloatRect(
-        {HUD_WINDOW_PAD, RKP_TOP_Y}, {RKP_WIN_W, rkpH}));
+        {SCREEN_MARGIN + HUD_WINDOW_PAD, RKP_TOP_Y}, {rkpW, rkpH}));
 
     // 左下：终端面板；★ 传【左下角】—— 底部锚定，内容多了向上长
     m_termHud.setAnchor(sf::Vector2f(
-        0.f, h - TerminalHudStyle::BOTTOM_MARGIN));
+        SCREEN_MARGIN, h - SCREEN_MARGIN));
 }
 
 void GameUI::setFPS(float fps) {
@@ -411,7 +403,8 @@ bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     bool used = false;
 
     // 终端面板：命中即写命令队列（模式 / 斜发组开关 / 选弹 / 选槽）
-    if (m_termHud.handleEvent(event, window, m_cmdQueue)) used = true;
+    if (!armamentHidden() &&
+        m_termHud.handleEvent(event, window, m_cmdQueue)) used = true;
 
     if (m_reactorKinWin->handleEvent(event, window)) used = true;
 
@@ -425,4 +418,13 @@ bool GameUI::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     }
 
     return used;
+}
+
+// 左上栏位卡片的下缘 = 内容基区顶 + 内容高 + 外扩；左下武器卡片的上缘 = 窗口高 − 下边距 − 面板高。
+bool GameUI::armamentHidden() const {
+    if (!m_tabPanelObs || !m_reactorKinWin) return false;
+    if (m_reactorKinWin->isCollapsed()) return false;   // 折叠后只剩标题栏，不会盖到
+    const float cardBottom = RKP_TOP_Y + m_tabPanelObs->contentHeight() + HUD_WINDOW_PAD;
+    const float armTop = static_cast<float>(m_winSize.y) - SCREEN_MARGIN - m_termHud.panelHeight();
+    return cardBottom + PANEL_GAP > armTop;
 }

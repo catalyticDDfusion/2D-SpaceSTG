@@ -1,19 +1,11 @@
 #include "PlayingRenderer.h"
 #include "Camera.h"
-#include "ShipRenderer.h"
 #include "core/ScreenFlash.h"
 #include "FireControl.h"
-#include "../core/Body.h"                 // 右侧读数：读锁定目标的位姿/速度（Body 接口）
+#include "../core/Body.h"                 // 火控/锁定目标接口（Body）
 #include "../core/Constants.h"            // Const::PI（小地图中心十字旋转）
-#include "../ui/outputFormat.h"            // numFormat（小地图比例尺数值）
-#include "../ui/UiTheme.h"                  // 角标 / 发丝线（HUD 边框语言）
 #include "../levels/LevelSession.h"
-#include "../ui/layout/DefaultLayout.h"   // MinimapLayout / DamagePreviewLayout（HUD 常量与配色）
-#include "../system/armor/ArmorSystem.h"   // 损伤示意图：读甲片本地几何
 #include "../core/Palette.h"              // 配色真源
-#include <SFML/System/Angle.hpp>          // sf::radians（小地图速度线段旋转）
-#include <SFML/System/Clock.hpp>          // sf::Clock（小地图单击/双击计时）
-#include <SFML/Window/Mouse.hpp>          // sf::Mouse（读数区悬浮展开）
 #include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
 #include <chrono>                         // 覆盖层分段计时（诊断用）
 #include <algorithm>                      // std::min / std::max（损伤示意图包围盒）
@@ -32,6 +24,7 @@ constexpr float kGroupBoxMaxPx    = 150.f;   // 组框最大边（屏幕像素�
 constexpr float kGroupEvictMargin = 1.25f;   // 剔除阈值 = 并入阈值 × 此值（滞回，抑制闪烁）
 constexpr float kGroupZoomRebuildEps = 0.002f;  // zoom 增长超过此比例 → 判定为“拉远”并重建
 constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单枚已可分辨：不画组框
+constexpr float kProjectileTrailWindow_s = 0.05f;  // 玩家/敌方射弹识别曳光的覆盖时长 (s)
 
 // ── 导弹本体（临时模型）：白色三角，与装甲的三角甲片【同形同尺寸】，全部硬编码。
 //   ★ 本地坐标与装甲一致（见 Missile 构造的 AddHullPlate）：y 轴朝后，
@@ -305,12 +298,35 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             missileTrailMark::appendTrail(m, m_missileTrails, col, playerNow);
         }
     }
-    if (m_missileTrails.getVertexCount() > 0) {
+
+    // 玩家/敌方射弹的系统识别轨迹：等宽、等 alpha 的直线；起点/斜率取初始化快照，
+    // 线头接实际弹体。尾端只沿冻结轨迹向前推进，弹龄不足一个窗口时停在起始点。
+    m_projectileTrails.clear();
+    const float trailWindow = kProjectileTrailWindow_s;
+    for (const auto& b : world.bullets) {
+        const int owner = b.getOwnerType();
+        if (!b.hasSystemTrail() || (owner != 0 && owner != 1)) continue;
+        const float age = b.systemTrailAge();
+        if (age <= 0.f) continue;
+
+        const float tailAge = std::max(0.f, age - trailWindow);
+        const sf::Vector2f tail = b.systemTrailStart()
+                                + b.systemTrailRelVel() * tailAge;
+        const sf::Vector2f head = b.GetPosition() - playerNow;
+        const sf::Color col = Palette::alpha(
+            (owner == 0) ? Palette::ALLY_MISSILE : Palette::ENEMY_MISSILE, 200);
+        m_projectileTrails.append(sf::Vertex{tail, col});
+        m_projectileTrails.append(sf::Vertex{head, col});
+    }
+
+    if (m_missileTrails.getVertexCount() > 0 ||
+        m_projectileTrails.getVertexCount() > 0) {
         // ★ 拖尾顶点是玩家相对坐标 ⇒ 视图中心也减去玩家位置，两者相消，画面与绝对坐标一致。
         sf::View relView = worldView;
         relView.setCenter(worldView.getCenter() - playerNow);
         window.setView(relView);
-        window.draw(m_missileTrails);
+        if (m_missileTrails.getVertexCount() > 0) window.draw(m_missileTrails);
+        if (m_projectileTrails.getVertexCount() > 0) window.draw(m_projectileTrails);
         window.setView(worldView);
     }
     m_worldMs[2] = msBetween(tBoxDraw0, std::chrono::steady_clock::now());   // 拖尾 + 屏外标记
@@ -377,6 +393,9 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     };
     auto t0 = tick();
 
+    // 准心快捷读数：垫在所有 HUD 卡片之下（鼠标压到卡片上时被卡片盖住，不抢内容）
+    m_crosshairReadout.draw(window, fx.snap);
+
     fx.ui.render(window);
     auto t1 = tick();
 
@@ -393,16 +412,10 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     drawDamagePreview(window, world);
     auto t5 = tick();
 
-    window.setView(camera.uiView());
-    UiTheme::drawCornerMarks(window, 26.f, 24.f, UiTheme::paper(40), 1.f);
-
     // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
     // ★ 必须在 UI/结算面板之后画，指针是交互主体、不能被面板盖住。
     window.setView(camera.uiView());
     m_mouseCrosshair.drawAt(window, 1.5f);
-
-    // 准心左下角：主炮弹种/autoAIM/备弹比 + 反舰/拦截弹种与备弹比
-    m_crosshairReadout.draw(window, fx.snap);
 
     // ── 核爆白屏：比准星还高一层（连指针一起盖住）──
     if (const float flashA = ScreenFlash::getInstance().alpha(); flashA > 0.5f) {
@@ -420,584 +433,5 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     m_overlayMs[2] = ms(t2, t3);   // 遥测读数
     m_overlayMs[3] = ms(t3, t4);   // 关卡目标字
     m_overlayMs[4] = ms(t4, t5);   // 损伤示意图
-    m_overlayMs[5] = ms(t5, t6);   // 角标 + 准星 + 准星读数 + 白屏
-}
-
-// ============================================================
-// drawMinimap — 右上角方形小地图：我方恒在中心，其余按相对位置/相对速度
-// ============================================================
-// ★ 不遍历 bullets：炮弹数量最大且无信息量（破片更甚），是唯一有量级成本的一张表。
-
-void PlayingRenderer::drawMinimap(sf::RenderWindow& window,
-                                  const BattleWorld& world, float cameraZoom) {
-    using namespace MinimapLayout;
-
-    if (!world.player) return;
-
-    const sf::Vector2f winSize(static_cast<float>(window.getSize().x),
-                               static_cast<float>(window.getSize().y));
-    if (winSize.x <= 0.f || winSize.y <= 0.f) return;
-
-    const float curR = minimapRadius();
-    const sf::Vector2f c = minimapCenter(winSize);
-
-    // 目标量程：手动 = 主视图可见半对角线 × 系数（滚轮同步）；自动 = 兜住所有在役敌舰
-    float target = 0.5f * std::hypot(winSize.x * cameraZoom, winSize.y * cameraZoom)
-                 * MINIMAP_RANGE_FACTOR;
-    if (m_minimapAuto) {
-        const sf::Vector2f pl = world.player->getPosition();
-        float far = 0.f;
-        for (const ShipEnemy& e : world.enemies)
-            if (!e.isWreck()) far = std::max(far, (e.getPosition() - pl).length());
-        target = (far > 0.f) ? far : m_minimapRangeM;   // 无在役敌舰 → 保持当前量程
-    }
-    if (m_minimapRangeM <= 0.f)        m_minimapRangeM = target;
-    else if (m_minimapRangeM < target) m_minimapRangeM = std::min(m_minimapRangeM * AUTO_ZOOM_IN,  target);
-    else if (m_minimapRangeM > target) m_minimapRangeM = std::max(m_minimapRangeM * AUTO_ZOOM_OUT, target);
-    const float rangeM = m_minimapRangeM;
-
-    // 命中缓存（同 aimBox：绘制时建立、输入时消费）
-    m_minimapCenter = c;
-    m_minimapR      = curR;
-
-    m_minimapSquare.setSize({curR * 2.f, curR * 2.f});
-    m_minimapSquare.setOrigin({curR, curR});
-    m_minimapSquare.setPosition(c);
-    m_minimapSquare.setFillColor(BG);   // CRT 绿底（低 alpha）
-    window.draw(m_minimapSquare);
-
-    const sf::Vector2f selfPos = world.player->getPosition();
-    const sf::Vector2f selfVel = world.player->getVelocity();
-    const float lim = curR - EDGE_PAD;
-
-    // ── 1b) 比例尺：方形网格 + 第一条网格线数值 ──
-    {
-        // 1-2-5-10 阶梯（世界米）：idx → 1,2,5,10,20,50,…（每十进制 1/2/5）
-        auto ladderWorld = [](int idx) -> double {
-            const double base = std::pow(10.0, idx / 3);
-            const int    m    = idx % 3;                 // 0→1, 1→2, 2→5
-            return base * (m == 0 ? 1.0 : (m == 1 ? 2.0 : 5.0));
-        };
-        // 世界距离 → 像素半径：与 toMap 同一映射（不钳位；超量程的网格线不画）
-        auto pxRadius = [&](double worldM) {
-            return static_cast<float>(lim * std::sqrt(worldM / static_cast<double>(rangeM)));
-        };
-
-        // 每轴总格数 = 2×每半轴线数 + 2（中心线 + 最外框）
-        auto cellsFor = [&](float px) {
-            if (px <= 0.f) return 0;
-            const int n = static_cast<int>(lim / px);
-            return 2 * n + 2;
-        };
-
-        // 从最细档往上找：格数在 [MIN, MAX] 内的档；选中后画该档全部线（不截断）
-        int stepIdx = -1;
-        for (int i = 0; i < 40; ++i) {
-            const int cells = cellsFor(pxRadius(ladderWorld(i)));
-            if (cells >= SCALE_MIN_CELLS && cells <= SCALE_MAX_CELLS) { stepIdx = i; break; }
-        }
-        // 1-2-5 阶梯可能没有正好落在带内的档：取离带最近的档，而不是少画
-        if (stepIdx < 0) {
-            int best = 1000000;
-            for (int i = 0; i < 40; ++i) {
-                const int cells = cellsFor(pxRadius(ladderWorld(i)));
-                const int d = (cells < SCALE_MIN_CELLS) ? (SCALE_MIN_CELLS - cells)
-                            : (cells > SCALE_MAX_CELLS) ? (cells - SCALE_MAX_CELLS) : 0;
-                if (d < best) { best = d; stepIdx = i; }
-            }
-        }
-        if (stepIdx < 0) stepIdx = 0;
-        const double stepWorld = ladderWorld(stepIdx);
-        const float  stepPx    = pxRadius(stepWorld);
-
-        m_minimapGridLine.setFillColor(RING);
-        for (int k = 1; static_cast<float>(k) * stepPx <= lim + 0.001f; ++k) {
-            const float off = stepPx * static_cast<float>(k);
-            // 竖线（左右各一条）
-            m_minimapGridLine.setSize({RING_THICK, curR * 2.f});
-            m_minimapGridLine.setOrigin({RING_THICK * 0.5f, curR});
-            m_minimapGridLine.setPosition({c.x + off, c.y});
-            window.draw(m_minimapGridLine);
-            m_minimapGridLine.setPosition({c.x - off, c.y});
-            window.draw(m_minimapGridLine);
-            // 横线（上下各一条）
-            m_minimapGridLine.setSize({curR * 2.f, RING_THICK});
-            m_minimapGridLine.setOrigin({curR, RING_THICK * 0.5f});
-            m_minimapGridLine.setPosition({c.x, c.y + off});
-            window.draw(m_minimapGridLine);
-            m_minimapGridLine.setPosition({c.x, c.y - off});
-            window.draw(m_minimapGridLine);
-        }
-
-        // 最外框
-        m_minimapGridLine.setSize({RING_THICK, curR * 2.f});
-        m_minimapGridLine.setOrigin({RING_THICK * 0.5f, curR});
-        m_minimapGridLine.setPosition({c.x + curR, c.y});
-        window.draw(m_minimapGridLine);
-        m_minimapGridLine.setPosition({c.x - curR, c.y});
-        window.draw(m_minimapGridLine);
-        m_minimapGridLine.setSize({curR * 2.f, RING_THICK});
-        m_minimapGridLine.setOrigin({curR, RING_THICK * 0.5f});
-        m_minimapGridLine.setPosition({c.x, c.y + curR});
-        window.draw(m_minimapGridLine);
-        m_minimapGridLine.setPosition({c.x, c.y - curR});
-        window.draw(m_minimapGridLine);
-
-        // 第一条网格线的数值：标在 +x 轴第一条竖线旁
-        m_minimapScaleText.setText(
-            outputFormat::numFormat(stepWorld, "m", outputFormat::Style::Prefix, 4));
-        m_minimapScaleText.setCharacterSize(SCALE_TEXT_SIZE);
-        m_minimapScaleText.setColor(RING_TEXT);
-        m_minimapScaleText.setCentered({c.x + stepPx, c.y - SCALE_TEXT_SIZE * 0.8f});
-        m_minimapScaleText.draw(window);
-    }
-
-    {
-        m_minimapCross.setSize({curR * 2.f, CROSS_THICK});
-        m_minimapCross.setOrigin({curR, CROSS_THICK * 0.5f});   // 左中点 = 中心 ⇒ 旋转绕中心、不偏心
-        m_minimapCross.setPosition(c);
-        m_minimapCross.setFillColor(CROSS);
-        m_minimapCross.setRotation(sf::radians(0.f));
-        window.draw(m_minimapCross);
-        m_minimapCross.setRotation(sf::radians(Const::PI / 2.f));
-        window.draw(m_minimapCross);
-    }
-
-    // 世界 → 小地图屏幕偏移：径向【开根】，再按方框边 clamp（保方向）
-    //   |结果| = lim × sqrt(dist / rangeM)，然后 max(|x|,|y|) ≤ lim
-    auto toMap = [&](const sf::Vector2f& worldPos) {
-        const sf::Vector2f rel = worldPos - selfPos;
-        const float dist = rel.length();
-        if (dist <= 0.f) return sf::Vector2f{0.f, 0.f};
-        sf::Vector2f p = rel / dist * (lim * std::sqrt(dist / rangeM));
-        const float m = std::max(std::abs(p.x), std::abs(p.y));
-        if (m > lim) p *= lim / m;
-        return p;
-    };
-
-    // ── 标记批次：本帧重建，顶点色一次性提交（逐枚 Shape + draw 在千枚级是瓶颈）──
-    m_mmVelLines.clear();
-    m_mmDiamonds.clear();
-    m_mmMissiles.clear();
-
-    auto pushTri = [](sf::VertexArray& va, sf::Vector2f a, sf::Vector2f b, sf::Vector2f d,
-                      sf::Color col) {
-        va.append(sf::Vertex{a, col});
-        va.append(sf::Vertex{b, col});
-        va.append(sf::Vertex{d, col});
-    };
-    auto pushQuad = [&](sf::VertexArray& va, sf::Vector2f a, sf::Vector2f b,
-                        sf::Vector2f d, sf::Vector2f e, sf::Color col) {
-        pushTri(va, a, b, d, col);
-        pushTri(va, a, d, e, col);
-    };
-
-    // 实心菱形（舰船 / 残骸）：四顶点 → 两个三角
-    auto pushDiamond = [&](const sf::Vector2f& at, const sf::Color& col, float scale = 1.f) {
-        const float h = SHIP_DIA * 0.5f * scale;
-        const sf::Vector2f p0{at.x, at.y - h}, p1{at.x + h, at.y};
-        const sf::Vector2f p2{at.x, at.y + h}, p3{at.x - h, at.y};
-        pushTri(m_mmDiamonds, p0, p1, p2, col);
-        pushTri(m_mmDiamonds, p0, p2, p3, col);
-    };
-
-    // 实心三角（导弹）：顶点朝上，对齐 enemyMissileAimBox 的顶点朝上约定
-    auto pushMissile = [&](const sf::Vector2f& at, const sf::Color& col) {
-        const float h = MISSILE_SIZE * 0.5f;
-        pushTri(m_mmMissiles,
-                {at.x, at.y - h * 1.15f},
-                {at.x + h, at.y + h * 0.6f},
-                {at.x - h, at.y + h * 0.6f}, col);
-    };
-
-    // 相对速度线段（无箭头）：从标记外缘沿 |v_rel| 方向伸出，【颜色与所属标记一致】。
-    // ★ 长度不随缩放变：用自己的 m/s→px 尺度（开根 + 封顶），与位置映射无关。
-    auto pushRelVel = [&](const sf::Vector2f& at, const sf::Vector2f& vRel,
-                          const sf::Color& col) {
-        const float relSpeed = vRel.length();
-        if (relSpeed < VEL_DEADZONE_MPS) return;   // 基本静止 → 不画线（标记照画）
-        float t = relSpeed / VEL_FULL_MPS;
-        if (t > 1.f) t = 1.f;
-        const float len = VEL_MAX_PX * std::sqrt(t);
-        if (len <= 0.f) return;
-        const sf::Vector2f u = vRel / relSpeed;
-        const sf::Vector2f a = at + u * VEL_START_PX;   // 起点在标记外缘
-        const sf::Vector2f b = a + u * len;
-        const sf::Vector2f n{-u.y * (VEL_LINE_THICK * 0.5f), u.x * (VEL_LINE_THICK * 0.5f)};
-        pushQuad(m_mmVelLines, a - n, a + n, b + n, b - n, col);
-    };
-
-    // ── 2) 舰船：敌舰（红菱形）/ 残骸（白菱形）。两者都给相对速度线段 ──
-    //    线段先入批、标记后入批 ⇒ 线从标记底下伸出。
-    //    ★ 序号按 enemies 全表递增（含残骸）→ 调用方可直接映射回同一张表。
-    m_minimapContacts.clear();
-    const Body* locked = world.player->fireControl().lockedShip();
-    int enemyIndex = 0;
-    for (const ShipEnemy& e : world.enemies) {
-        const int idx = enemyIndex++;
-        const sf::Vector2f d   = toMap(e.getPosition());
-        const sf::Color    col = e.isWreck() ? WRECK_COLOR : ENEMY_COLOR;
-        pushRelVel(c + d, e.getVelocity() - selfVel, col);
-        pushDiamond(c + d, col, (&e == locked) ? MinimapLayout::SEL_SCALE : 1.f);
-        if (!e.isWreck()) m_minimapContacts.push_back({idx, c + d});   // 残骸不可选
-    }
-
-    const FireControl& fc = world.player->fireControl();
-    for (const Missile& m : world.missiles) {
-        if (m.isDead()) continue;
-        const sf::Vector2f d = toMap(m.getPosition());
-        const bool      enemy = (m.ownerType == 1);     // 约定：1 = 敌，0 = 玩家
-        const sf::Color col   = enemy ? MISSILE_ENEMY : MISSILE_ALLY;
-        if (enemy && fc.trackFor(m.getId()))
-            pushRelVel(c + d, m.getVelocity() - selfVel, col);
-        pushMissile(c + d, col);
-    }
-
-    // 批次提交：线 → 菱形 → 导弹（原逐枚顺序的图层关系不变：线在标记之下）
-    if (m_mmVelLines.getVertexCount() > 0) window.draw(m_mmVelLines);
-    if (m_mmDiamonds.getVertexCount() > 0) window.draw(m_mmDiamonds);
-    if (m_mmMissiles.getVertexCount() > 0) window.draw(m_mmMissiles);
-
-    // 自己：菱形画在导弹批次之上（保持原图层顺序）
-    {
-        const float h = SHIP_DIA * 0.5f;
-        m_minimapDiamond.setPointCount(4);
-        m_minimapDiamond.setPoint(0, {0.f, -h});
-        m_minimapDiamond.setPoint(1, {h, 0.f});
-        m_minimapDiamond.setPoint(2, {0.f, h});
-        m_minimapDiamond.setPoint(3, {-h, 0.f});
-        m_minimapDiamond.setPosition(c);
-        m_minimapDiamond.setFillColor(SELF_COLOR);
-        window.draw(m_minimapDiamond);
-    }
-
-    if (m_minimapLastClickS >= 0.f &&
-        m_minimapClickClock.getElapsedTime().asSeconds() - m_minimapLastClickS > DBLCLICK_S) {
-        m_minimapAuto = !m_minimapAuto;
-        m_minimapLastClickS = -1.f;
-    }
-    m_minimapModeText.setText(m_minimapAuto ? "AUTO" : "MANUAL");
-    m_minimapModeText.setCharacterSize(SCALE_TEXT_SIZE);
-    m_minimapModeText.setColor(RING_TEXT);
-    m_minimapModeText.setLeftCentered({c.x - curR, c.y + curR + MODE_LABEL_DY});
-    m_minimapModeText.draw(window);
-}
-// ★ 命中区由 drawReadout 每帧建立（同准星/锁定缓存那套：绘制时才知道窗口尺寸）。
-bool PlayingRenderer::toggleReadout(sf::Vector2i screenPos) {
-    if (!m_readoutHitRect.contains(sf::Vector2f(screenPos))) return false;
-    m_readoutOpen = !m_readoutOpen;
-    return true;
-}
-
-bool PlayingRenderer::capturesMinimap(const sf::Vector2i& pixel) const {
-    if (m_minimapR <= 0.f) return false;
-    const sf::Vector2f p(static_cast<float>(pixel.x), static_cast<float>(pixel.y));
-    const sf::Vector2f d = p - m_minimapCenter;
-    return std::abs(d.x) <= m_minimapR && std::abs(d.y) <= m_minimapR;   // 方形命中
-}
-
-int PlayingRenderer::minimapHitTest(const sf::Vector2i& pixel) const {
-    const sf::Vector2f p(static_cast<float>(pixel.x), static_cast<float>(pixel.y));
-    int   best   = -1;
-    float bestD2 = MinimapLayout::PICK_R * MinimapLayout::PICK_R;
-    for (const MinimapContact& ct : m_minimapContacts) {
-        const sf::Vector2f d = ct.screen - p;
-        const float d2 = d.x * d.x + d.y * d.y;
-        if (d2 <= bestD2) { bestD2 = d2; best = ct.enemyIndex; }
-    }
-    return best;
-}
-
-float PlayingRenderer::minimapRadius() const {
-    return MinimapLayout::R * (m_minimapZoom ? MinimapLayout::ZOOM_SCALE : 1.f);
-}
-
-sf::Vector2f PlayingRenderer::minimapCenter(const sf::Vector2f& winSize) const {
-    const float curR = minimapRadius();
-    return sf::Vector2f(winSize.x - MinimapLayout::RIGHT_MARGIN - curR,
-                        MinimapLayout::TOP_MARGIN + curR);
-}
-
-// 左键点在小地图方框内：0.2s 内第二击 = 双击（放大/还原）；否则延迟结算为单击（切模式）
-bool PlayingRenderer::minimapClick(const sf::Vector2i& pixel) {
-    if (!capturesMinimap(pixel)) return false;
-    const float t = m_minimapClickClock.getElapsedTime().asSeconds();
-    if (m_minimapLastClickS >= 0.f && t - m_minimapLastClickS <= MinimapLayout::DBLCLICK_S) {
-        m_minimapZoom = !m_minimapZoom;
-        m_minimapLastClickS = -1.f;
-    } else {
-        m_minimapLastClickS = t;
-    }
-    return true;
-}
-
-// ============================================================
-// drawReadout — 底部组的遥测读数（与小地图解耦：直接 TextRender 到屏幕）
-// ============================================================
-
-void PlayingRenderer::drawReadout(sf::RenderWindow& window,
-                                  const BattleWorld& world,
-                                  const TelemetrySnapshot& snap) {
-    using namespace ReadoutLayout;
-    if (!world.player) return;
-
-    const sf::Vector2u ws = window.getSize();
-    if (ws.x == 0u || ws.y == 0u) return;
-
-    constexpr float kInf = std::numeric_limits<float>::infinity();
-
-    // ── 本舰 ──
-    //   加速度：快照存的是 g（ShipPlayer 里 /9.8f），此处换回 m/s²。
-    //   功率 = 【反应堆聚变功率】（snap.fusionPower_MW 存 MW，换回 W）。
-    //   ★ 不是喷射功率 ½·T·Ve —— 那只是推力侧的一个切面，不是反应堆输出。
-    const float accel_mps2 = snap.accel_gees * 9.8f;
-    const float power_W    = snap.fusionPower_MW * 1e6f;
-
-    // ── 锁定目标：连线(LOS)正交分解 ──
-    //   r = 目标 − 玩家（连线）；u = r/|r|；v_rel = 目标速度 − 玩家速度
-    //   接近速度 = −(v_rel·u)   （正 = 在接近，负 = 在拉开）
-    //   水平速度 = v_rel 垂直于连线的分量模长（恒 ≥ 0，与接近/拉开无关）
-    //   最近点：t = −(r·v_rel)/|v_rel|²；d = |r + v_rel·t|（垂直距离）
-    float dist_m = kInf, vrel_mps = kInf, closing_mps = kInf;
-    float lateral_mps = kInf, tCpa_s = kInf, dCpa_m = kInf;
-
-    // ★ 没锁定目标就【不显示目标参数】：本舰那 2 行照画，目标那 6 行整段不出。
-    const Body* tgt = world.player->fireControl().lockedShip();
-    if (tgt) {
-        const sf::Vector2f r  = tgt->getPosition() - world.player->getPosition();
-        const sf::Vector2f vr = tgt->getVelocity() - world.player->getVelocity();
-        const auto dot = [](const sf::Vector2f& a, const sf::Vector2f& b) {
-            return a.x * b.x + a.y * b.y;
-        };
-        dist_m   = std::hypot(r.x, r.y);
-        vrel_mps = std::hypot(vr.x, vr.y);
-
-        if (dist_m > 1e-3f) {                       // 连线为零向量时 u 无定义 → 保持 inf
-            const sf::Vector2f u = r / dist_m;
-            const float along = dot(vr, u);          // 沿连线分量（> 0 = 沿连线远离）
-            closing_mps = -along;
-            lateral_mps = std::sqrt(std::max(vrel_mps * vrel_mps - along * along, 0.f));
-        }
-        if (vrel_mps > 1e-3f) {
-            const float tRaw = -dot(r, vr) / (vrel_mps * vrel_mps);
-            if (tRaw > 0.f) tCpa_s = tRaw;          // t ≤ 0（已过去）→ 保持 inf = 无解
-            dCpa_m = std::hypot(r.x + vr.x * tRaw, r.y + vr.y * tRaw);
-        } else {
-            dCpa_m = dist_m;                         // 相对静止：距离恒定 ⇒ 最近点距离 = 当前距离
-        }
-    }
-
-    const auto fmt = [](float v, const char* unit, outputFormat::Style st) {
-        if (!std::isfinite(v)) return std::string("inf");
-        return outputFormat::numFormat(v, unit, st);
-    };
-    const std::string values[ROW_COUNT] = {
-        fmt(accel_mps2,  "m/s²", outputFormat::Style::Prefix),
-        fmt(power_W,     "W",    outputFormat::Style::Prefix),
-        fmt(dist_m,      "m",    outputFormat::Style::Prefix),
-        fmt(vrel_mps,    "m/s",  outputFormat::Style::Prefix),
-        fmt(closing_mps, "m/s",  outputFormat::Style::Prefix),
-        fmt(lateral_mps, "m/s",  outputFormat::Style::Prefix),
-        fmt(tCpa_s,      "s",    outputFormat::Style::Prefix),
-        fmt(dCpa_m,      "m",    outputFormat::Style::Prefix),
-    };
-
-    // 左缘 = 底部组锚点 + R + GAP_X；【底边】= 底部组锚点下缘（行块自下而上堆）
-    const sf::Vector2f mc(BottomCenterLayout::mapCX(static_cast<float>(ws.x)),
-                          BottomCenterLayout::mapCY(static_cast<float>(ws.y)));
-    const float curR = MinimapLayout::R;
-    const float x    = mc.x + curR + GAP_X;
-    const float yBot = mc.y + curR;
-    const float xVal = x + LABEL_W;
-
-    const sf::FloatRect hitRect({x - 8.f, yBot - (ROW_H * ROW_COUNT + HANDLE_H)},
-                                {HOVER_W + 8.f, ROW_H * ROW_COUNT + HANDLE_H});
-    const sf::Vector2i mp = sf::Mouse::getPosition(window);
-    const bool hovered = hitRect.contains(
-        {static_cast<float>(mp.x), static_cast<float>(mp.y)});
-    const bool expanded = m_readoutOpen || hovered;
-    m_readoutHitRect = hitRect;   // 命中缓存：供 toggleReadout
-
-    // ★ 加速度过大时，即使未展开也强制多画一行
-    const bool forceAccel = (std::abs(accel_mps2) > FORCE_ACCEL_MPS2);
-    const int  rows = expanded ? (tgt ? ROW_COUNT : ROW_SELF)
-                               : (forceAccel ? 1 : 0);
-
-    // ★ 行序【自下而上】：行 0 贴最底（紧贴句柄之上），即原列表上下倒置
-    for (int i = 0; i < rows; ++i) {
-        const float cy = yBot - HANDLE_H - ROW_H * (static_cast<float>(i) + 0.5f);
-        ReadoutRow& row = m_readout[i];
-
-        // 字号/颜色/静态标签只写一次
-        if (!row.init) {
-            // 行 0-1 = 本舰（自家仪表：雷达绿）；行 2+ = 锁定敌舰（威胁信息：标准红）
-            const bool isTarget = (i >= ROW_SELF);
-            row.label.setCharacterSize(FONT);
-            row.value.setCharacterSize(FONT);
-            row.label.setColor(isTarget ? TARGET_LABEL : LABEL);
-            row.value.setColor(isTarget ? TARGET_VALUE : VALUE);
-            row.label.setText(LABELS[i]);
-            row.init = true;
-        }
-
-        row.label.setLeftCentered({x, cy});
-        row.label.draw(window);
-        row.value.setText(values[i]);
-        row.value.setLeftCentered({xVal, cy});
-        row.value.draw(window);
-    }
-
-    const float cx = x + HANDLE_TRI_W * 0.5f;
-    const float cy = yBot - HANDLE_H * 0.5f;
-    const float hw = HANDLE_TRI_W * 0.5f, hh = HANDLE_TRI_H * 0.5f;
-    m_readoutTri.setPointCount(3);
-    if (expanded) {
-        m_readoutTri.setPoint(0, {0.f, -hh});   // 尖端朝上
-        m_readoutTri.setPoint(1, {-hw,  hh});
-        m_readoutTri.setPoint(2, { hw,  hh});
-    } else {
-        m_readoutTri.setPoint(0, {0.f,  hh});   // 尖端朝下
-        m_readoutTri.setPoint(1, {-hw, -hh});
-        m_readoutTri.setPoint(2, { hw, -hh});
-    }
-    m_readoutTri.setPosition({cx, cy});
-    m_readoutTri.setFillColor(LABEL);
-    window.draw(m_readoutTri);
-
-    if (m_readoutOpen) {
-        m_readoutUnderline.setSize({HANDLE_TRI_W, HANDLE_LOCK_TH});
-        m_readoutUnderline.setPosition({cx - hw, cy + hh + HANDLE_LOCK_GAP});
-        m_readoutUnderline.setFillColor(LABEL);
-        window.draw(m_readoutUnderline);
-    }
-}
-
-// ============================================================
-// drawDamagePreview — 右下角护甲/模块损伤示意图
-// ============================================================
-// ★ 视图【只平移、不旋转】：船保持自身朝向 → 看到的就是船真实的样子。
-// ★ 跨度取【本地包围盒对角线】× LOCAL_FIT：本地量旋转无关 ⇒ 转起来不"呼吸"；
-//   且任意朝向都塞得下。方形面板 + 方形视图 ⇒ 不拉伸。
-// ★ 无背板、无边框：直接叠在场景上。画完【留在预览视图上】，由调用方还原 uiView。
-
-void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
-                                        const BattleWorld& world) {
-    using namespace DamagePreviewLayout;
-    if (!world.player) return;
-
-    const ArmorSystem& armor = *world.player->getArmorSystem();
-    const auto& plates = armor.GetPlates();
-    if (plates.empty()) return;
-
-    sf::Vector2f lo(1e30f, 1e30f), hi(-1e30f, -1e30f);
-    auto grow = [&](const sf::Vector2f& v) {
-        lo.x = std::min(lo.x, v.x); lo.y = std::min(lo.y, v.y);
-        hi.x = std::max(hi.x, v.x); hi.y = std::max(hi.y, v.y);
-    };
-    for (const auto& p : plates) { grow(p.localA); grow(p.localB); }
-
-    const float diag = std::hypot(hi.x - lo.x, hi.y - lo.y);
-    if (!(diag > 0.f)) return;
-
-    const sf::Vector2u ws = window.getSize();
-    const float left = static_cast<float>(ws.x) - RIGHT_MARGIN - PANEL;
-    const float top  = static_cast<float>(ws.y) - BOTTOM_MARGIN - PANEL;
-    // 损坏列表在面板【左侧】：右缘 = 面板左缘 − LIST_GAP
-    const float listRight = left - LIST_GAP;
-    const float listLeft  = listRight - LIST_W;
-    if (left < 0.f || top < 0.f || listLeft < 0.f) return;
-
-    // ── 损坏模块列表：底边与面板下缘对齐，逐行【向上】生长 ──
-    //   格式：模块名【左对齐】、状态词【右对齐】，两端分贴列表的左右缘。
-    //   ★ 摧毁 = 功能失能，不等于"甲打烂了"：阈值按模块类型分档（反应堆仅 5%），
-    //     所以这里会列出外观仍完好的模块 —— 列表说"功能没了"，预览说"甲还有多厚"。
-    const float listBot = static_cast<float>(ws.y) - BOTTOM_MARGIN;   // = 面板下缘
-    for (int i = 0, row = 0; i < armor.GetModuleCount(); ++i) {
-        if (!armor.IsModuleDestroyed(i)) continue;
-        const ModuleDef* def = armor.GetModuleDef(i);
-        if (!def) continue;                          // 越界返回 nullptr（API 契约）
-
-        const float cy = listBot - ROW_H * (static_cast<float>(row) + 0.5f);
-        if (cy < 0.f) break;                         // 顶出窗口就停，不画半行
-
-        // 行池：同一行永远是同一个模块 ⇒ 文字不变时不再重排
-        if (static_cast<std::size_t>(row) >= m_dmgNames.size())
-            m_dmgNames.resize(static_cast<std::size_t>(row) + 1);
-        TextRender& nameText = m_dmgNames[static_cast<std::size_t>(row)];
-        nameText.setCharacterSize(FONT);
-        nameText.setColor(HUDLayout::TEXT_DANGER);
-        nameText.setText(def->name);
-        nameText.setLeftCentered({listLeft, cy});   // 左缘贴列表左缘
-        nameText.draw(window);
-
-        m_dmgState.setCharacterSize(FONT);
-        m_dmgState.setColor(HUDLayout::TEXT_DANGER);
-        m_dmgState.setText("损坏");
-        m_dmgState.setLeftCentered(
-            {listRight - m_dmgState.getLocalBounds().size.x, cy});
-        m_dmgState.draw(window);
-
-        ++row;
-    }
-
-    sf::View pv;
-    pv.setSize({diag * LOCAL_FIT, diag * LOCAL_FIT});
-    pv.setCenter(armor.LocalToWorld((lo + hi) * 0.5f));
-    pv.setViewport(sf::FloatRect({left / static_cast<float>(ws.x),
-                                  top  / static_cast<float>(ws.y)},
-                                 {PANEL / static_cast<float>(ws.x),
-                                  PANEL / static_cast<float>(ws.y)}));
-    window.setView(pv);
-    world.player->draw(window, ShipRenderStyle::DamageSchematic);
-}
-
-
-void PlayingRenderer::drawLevelOverlay(sf::RenderWindow& window,
-                                       const Levels::LevelSession& level,
-                                       const RenderSystems& fx) {
-    const sf::Vector2f winSize(static_cast<float>(window.getSize().x),
-                               static_cast<float>(window.getSize().y));
-
-    if (level.frozen()) {
-        fx.endPanel.layoutForWindow(window);
-        const sf::View saved = window.getView();
-        window.setView(UiTheme::canvasView(window));
-        fx.endPanel.render(window);
-        window.setView(saved);
-        return;
-    }
-
-    const Levels::Condition* step = level.currentStep();
-    const float cx = winSize.x * 0.5f;
-
-    // ── 排版：只有【步骤换了 / 窗口宽度变了】才做一次；每帧不再碰字符串与字距 ──
-    if (step != m_stepShown || cx != m_stepCx) {
-        m_stepShown = step;
-        m_stepCx    = cx;
-
-        m_objLabel.setText("OBJECTIVE");
-        m_objLabel.setCharacterSize(13);
-        m_objLabel.setLetterSpacing(2.0f);
-        m_objLabel.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
-        m_objLabel.setCentered({cx, 72.f});
-        m_objHalfW = m_objLabel.getLocalBounds().size.x * 0.5f;
-
-        // 无当前步骤时清空正文（下次有步骤会重新排版）
-        fx.stepText.setText(step ? step->text : "");
-        fx.stepText.setCharacterSize(28);
-        fx.stepText.setLetterSpacing(1.05f);
-        fx.stepText.setColor(Palette::alpha(Palette::WHITE, Palette::A_EMPH));
-        fx.stepText.setCentered({cx, 118.f});
-    }
-    if (!step) return;
-
-    m_objLabel.draw(window);
-
-    const float wing = 320.f;
-    UiTheme::drawHLine(window, cx - wing, cx - m_objHalfW - 18.f, 72.f,
-                       Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
-    UiTheme::drawHLine(window, cx + m_objHalfW + 18.f, cx + wing, 72.f,
-                       Palette::alpha(Palette::WHITE, Palette::A_TRACE), 1.f);
-
-    fx.stepText.draw(window);
+    m_overlayMs[5] = ms(t5, t6);   // 准星 + 白屏
 }

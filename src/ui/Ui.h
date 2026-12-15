@@ -15,6 +15,33 @@
 #include <vector>
 
 // ============================================================
+// PropulsionSchematic — 运动学展开态：推进流程示意
+// ============================================================
+class PropulsionSchematic {
+public:
+  static constexpr float kHeight = 460.f;   // 内容局部高度（含底部留白）
+  PropulsionSchematic();
+  void bind(const TelemetrySnapshot &snap);
+  void setHoverAt(sf::Vector2f mouse, sf::Vector2f origin);
+  void clearHover() { m_hoverDeut = m_hoverWater = false; }
+  void render(sf::RenderWindow &window, sf::Vector2f origin);
+
+private:
+  float m_waterKg = 0.f, m_waterMaxKg = 0.f;
+  float m_deutKg = 0.f, m_deutMaxKg = 0.f;
+  float m_waterFlow_kgs = 0.f, m_deutFlow_kgs = 0.f;
+  float m_fusionPower_MW = 0.f;
+  float m_thrust_N = 0.f, m_exhaustVel_mps = 0.f;
+
+  TextRender m_deutLabel, m_deutValue;
+  TextRender m_waterLabel, m_waterValue;
+  TextRender m_reactorLabel, m_nozzleLabel, m_powerValue;
+  TextRender m_thrustValue, m_veValue;
+  TextRender m_deutFlowText, m_waterFlowText;
+  bool m_hoverDeut = false, m_hoverWater = false;   // 鼠标悬停罐心读数切质量
+};
+
+// ============================================================
 // 具体 Instrument 实现
 // ============================================================
 
@@ -33,6 +60,7 @@ public:
   void render(sf::RenderWindow &window) override;
   bool handleContentEvent(const sf::Event &event, sf::Vector2f mouse);
   float contentHeight() const;
+  float contentWidth() const;
   bool reactorOpen() const { return m_expanded == Tab::Reactor; }
   bool reactorHovered() const { return m_hover == Tab::Reactor; }
   bool takeEquilTempRequest(float& keV);
@@ -55,10 +83,7 @@ private:
   slider    m_equilTemp;      // 平衡温度拖动条（唯一可拖动的条；范围见 FusionEngine::EQUIL_TEMP_*）
   float     m_equilTempVal   = 20.f;    // 当前设定值 (keV)
   bool      m_equilTempDirty = false;   // 有变更待 GameUI 取走
-  slider m_h2o, m_deut;       // 剩余水 / 氘余量
-  LogBar m_veBar;             // 排气速度
-  LogBar m_waterFlow, m_flow; // 水流率 / 合质量流率
-  LogBar m_deutFlow;          // 氘流率（运动学栏位仍用对数条；反应堆栏位已改折线）
+  PropulsionSchematic m_schematic;      // 运动学栏位：推进系统流程示意
   // 数字行（TIME / dV）：每行一对独立对象。标签是常量 ⇒ 命中内容缓存；
   // 若两行共用一个对象，标签每帧互相覆盖，等于每帧把两行都重排一遍。
   struct NumberRow { TextRender label; TextRender value; };
@@ -75,9 +100,6 @@ private:
   Tab m_expanded = Tab::None;
 
   // 本帧缓存（bind 写、render 读）
-  float m_h2oVal = 0.f, m_deutVal = 0.f, m_h2oKg = 0.f, m_deutKg = 0.f;
-  float m_waterFlow_kgs = 0.f, m_deutFlow_kgs = 0.f, m_flow_kgs = 0.f;
-  float m_ve = 0.f;
   float m_burnTime_s = 0.f;  bool m_burnValid = false;
   float m_deltaV_mps = 0.f;  bool m_deltaVValid = false;
 
@@ -94,34 +116,38 @@ public:
 
   void update(float deltaTime, const TelemetrySnapshot &snap);
   void render(sf::RenderWindow &window);
-  void renderFps(sf::RenderWindow &window);          // 只画帧率（F2 关 UI 时用）
+  void renderFps(sf::RenderWindow &window);          // 帧率 + 可开关的调试统计条（F2 关 UI 时也用）
   bool handleEvent(const sf::Event &event, const sf::RenderWindow &window);
 
   void layoutForWindow(const sf::RenderWindow &window);
 
   void setFPS(float fps);
-  void setStats(const char *stats);   // 调试统计行（导弹数 / 分段耗时），画在帧率下方
+  void setStats(const char *stats);   // 单行调试统计（导弹数 / 分段耗时），屏幕顶部细条
+  void toggleStats() { m_statsVisible = !m_statsVisible; }
+  bool statsVisible() const { return m_statsVisible; }
 
   CommandQueue &getCommandQueue() { return m_cmdQueue; }
 
 private:
   void refreshWindowBases(); // 按窗口尺寸/内容重算各窗口内容基区
-  void anchorStats();        // 统计行右对齐到帧率同一右缘
+  void anchorStats();        // 统计条左对齐到屏幕左边距
+  bool armamentHidden() const;   // 左上卡片完全展开且会盖到左下卡片时让位
 
   CommandQueue m_cmdQueue;
 
   // 每个信息分组一个可拖拽窗口
   std::unique_ptr<HudWindow> m_reactorKinWin; // 左上：反应堆/运动学（合并栏位面板）
 
-  // 底部：功率 / 加力 双横条仪表（左加力、右功率；条内百分比、条下作用名）
+  // 底部居中：PROPULSION 卡片（油门 / 加力两行）
   DualBarGauge m_gauge;
   float m_pwrVal = 100.f, m_abVal = 0.f;   // 本帧值（bind 写、render 读）
 
-  // 左下：终端风格 HUD（斜发/垂发/水平/主炮/近防 + 全局模式；屏幕锚定，不进信息框）
+  // 左下：ARMAMENT 卡片（斜发/垂发/水平/主炮/近防 + 全局模式；展开左上卡片时让位）
   TerminalHud m_termHud;
 
   TextRender m_fpsText;
-  TextRender m_statsText;       // 帧率下方的调试统计行（同一锚定风格）
+  TextRender m_statsText;       // 顶部调试统计条（单行）
+  bool       m_statsVisible = true;   // F3 开关
   sf::Vector2u m_winSize{0, 0};
 
   ReactorKinematicsPanel *m_tabPanelObs = nullptr; // 转发内容事件 / 查 contentHeight() / 取模式命令

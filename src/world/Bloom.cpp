@@ -137,7 +137,7 @@ void BloomRenderer::drawBatched(sf::RenderTarget& target) {
         m_ribbonVerts.resize(m_ribbons.size() * 6);
         std::size_t vi = 0;
         for (const auto& rib : m_ribbons) {
-            float halfW = std::max(std::sqrt(rib.width) * zoomScale * 20.f, 0.5f * zoomScale);
+            float halfW = std::max(std::sqrt(rib.width) * zoomScale * 10.f, 0.5f * zoomScale);
             const sf::Vector2f a = rib.pts[0];
             sf::Vector2f b = rib.pts[1];
             float dx = b.x - a.x, dy = b.y - a.y;

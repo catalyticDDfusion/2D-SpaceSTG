@@ -24,7 +24,7 @@ public:
     float coreFraction   = 0.12f;  // 光晕占比
     float glowBrightness = 1.0f;   // 亮度倍率
     float excessScale    = 1.5f;   // 功率→范围
-    float zoomPower      = -0.7f;
+    float zoomPower      = -0.35f;   // 曳光只作命中光效，弱化对视野缩放的补偿
 
     float batchGaussSigma  = 2.2f;   // 高斯模糊 σ (RT 像素)
     float batchBlurGain    = 1.5f;

@@ -271,6 +271,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             std::cout << "[UI] " << (m_showUi ? "ON" : "OFF (fps only)") << "\n";
         }
         if (key->code == sf::Keyboard::Key::F3) {
+            m_ui.toggleStats();
+            std::cout << "[Perf] debug stats " << (m_ui.statsVisible() ? "ON" : "OFF") << "\n";
+        }
+        if (key->code == sf::Keyboard::Key::F4) {
             m_debugNav = !m_debugNav;
             std::cout << "[Nav] debug print " << (m_debugNav ? "ON" : "OFF") << "\n";
         }
@@ -311,6 +315,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         if (mr->button == sf::Mouse::Button::Left) m_uiMouseCaptured = false;
     }
 
+    bool uiRightPress = false;
     {
         sf::View prevView = window.getView();
         window.setView(m_camera.uiView());
@@ -320,13 +325,16 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         if (uiUsed) {
             if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>())
                 if (mb->button == sf::Mouse::Button::Left) m_uiMouseCaptured = true;
+            if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>())
+                if (mb->button == sf::Mouse::Button::Right) uiRightPress = true;
         }
     }
 
     if (!m_uiMouseCaptured) {
         if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
             // 右键选中敌舰：小地图方框内只查小地图标记，否则退回主视图命中（命中即锁定/解锁）
-            if (mb->button == sf::Mouse::Button::Right && m_world.player && !m_world.player->isDead()) {
+            if (mb->button == sf::Mouse::Button::Right && !uiRightPress &&
+                m_world.player && !m_world.player->isDead()) {
                 const sf::Vector2i px(mb->position.x, mb->position.y);
                 Body* clicked = nullptr;
                 if (m_renderer.capturesMinimap(px)) {
@@ -381,8 +389,9 @@ void PlayingState::update(float deltaTime) {
 
     {
         const sf::Vector2f trailRef = m_world.player->getPosition();
-        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef);
-        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef);
+        const sf::Vector2f trailVel = m_world.player->getVelocity();
+        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef, trailVel);
+        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef, trailVel);
     }
 
     // ★ 结算定格：世界整体停摆 —— 不采输入、不积分、不推进判定、不刷 HUD。
@@ -569,10 +578,12 @@ void PlayingState::update(float deltaTime) {
     //   （玩家/敌舰开火、物理阶段的蜕皮/破片）没赶上函数开头那一轮。若不补，
     //   它们的第一段曳光会以 m_trailRef={0,0}（世界原点）记录 ⇒ 渲染时沿玩家
     //   速度方向少掉一个 dt 的位移 v_p·dt（表现为“曳光滞后 1dt”）。
+    //   ★ 这一轮也负责给新射弹拍下系统识别轨迹的玩家参考系快照；已初始化者不更新。
     {
         const sf::Vector2f trailRef = m_world.player->getPosition();
-        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef);
-        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef);
+        const sf::Vector2f trailVel = m_world.player->getVelocity();
+        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef, trailVel);
+        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef, trailVel);
     }
 
     {
@@ -616,11 +627,11 @@ void PlayingState::update(float deltaTime) {
         for (int i = 0; i < PlayingRenderer::kWorldParts; ++i)
             m_worldMs[i] += (wMs[i] - m_worldMs[i]) * kStatsEmaAlpha;
 
-        char buf[256];
+        char buf[512];
         snprintf(buf, sizeof(buf),
-                 "MISSILES %d  OURS %d  ENEMY %d  INTERCEPT %d\n"
-                 "CMD %.2f  PHYS %.2f  CLEAN %.2f  KIN %.2f  REND %.2f  ms\n"
-                 "UI %.2f  MAP %.2f  RDO %.2f  LVL %.2f  DMG %.2f  XHI %.2f\n"
+                 "MISSILES %d  OURS %d  ENEMY %d  INTERCEPT %d | "
+                 "CMD %.2f  PHYS %.2f  CLEAN %.2f  KIN %.2f  REND %.2f ms | "
+                 "UI %.2f  MAP %.2f  RDO %.2f  LVL %.2f  DMG %.2f  XHI %.2f | "
                  "BODY %.2f  GRP %.2f  TRAIL %.2f  EXH %.2f",
                  total, ours, foes, interceptors,
                  static_cast<double>(m_msCmd), static_cast<double>(m_msPhys),

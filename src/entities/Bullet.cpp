@@ -38,10 +38,13 @@ void Bullet::ApplyPenetration(float exitLength_m, float plateDensity, float newS
 }
 
 // 首次把预填的世界坐标转成相对坐标；之后只换参考原点（旧段固定在观察者参考系）。
-void Bullet::setTrailOrigin(sf::Vector2f ref) {
+void Bullet::setTrailOrigin(sf::Vector2f ref, sf::Vector2f refVel) {
     if (!m_trailInit) {
         m_prevPos -= ref;
         m_trailInit = true;
+        m_systemTrailStart = position - ref;
+        m_systemTrailRelVel = velocity - refVel;
+        m_systemTrailReady = true;
     }
     m_trailRef = ref;
 }
@@ -59,6 +62,7 @@ void Bullet::updateKinematics(float deltaTime) {
         active = false;
         return;
     }
+    if (m_systemTrailReady) m_systemTrailAge += deltaTime;
     pushPrevPos(position);
     position += velocity * deltaTime;
     mTime -= deltaTime;

@@ -6,7 +6,7 @@
 #include "Widget.h"   // TextRender（标题文字）
 
 // ============================================================
-// HudWindow — 可拖拽、可折叠的半透明信息窗
+// HudWindow — 可拖拽、可折叠的卡片式信息窗
 // ============================================================
 class HudWindow {
 public:
@@ -16,6 +16,7 @@ public:
     void setBase(const sf::FloatRect& base) { m_base = base; }   // 内容基区（未拖动）
     void setTitle(const std::string& title) { m_title = title; } // 标题栏文字
     void setCollapsed(bool collapsed);
+    bool isCollapsed() const { return m_collapsed; }   // 目标态：折叠时不占内容高度
     void setLocked(bool locked) { m_locked = locked; }
 
     /// 内容区事件转发：展开态下把鼠标事件换算到【内容坐标】（= 屏幕 − 拖动位移）交给它；
@@ -45,7 +46,6 @@ private:
     bool  m_locked = true;             // 锁定态：true = 不可拖动（默认锁定）
 
     TextRender m_titleText;            // 标题文字
-    sf::ConvexShape m_arrow;           // 右侧斜切三角（随折叠旋转）
 
     bool m_dragging = false;
     sf::Vector2f m_dragMouse{0.f, 0.f};

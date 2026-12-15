@@ -12,61 +12,70 @@
 
 namespace HUDLayout {
 
-constexpr std::uint8_t HUD_WINDOW_ALPHA = 0;
+// ── 卡片外观（游戏内 HUD 与菜单页共用同一套）：近黑底 + 1px 描边 + 发丝线 ──
+constexpr float SCREEN_MARGIN = 28.f;   // 卡片距屏幕边缘
+constexpr float PANEL_PAD = 14.f;       // 卡片内边距
+constexpr float PANEL_HEADER_H = 28.f;  // 卡片标题行高
+constexpr float PANEL_GAP = 12.f;       // 卡片之间的间距
+constexpr unsigned PANEL_TITLE_FONT = 15;
+constexpr float PANEL_TITLE_TRACK = 1.35f;
+inline const sf::Color PANEL_FILL(9, 10, 13, 255);
+inline const sf::Color PANEL_LINE = Palette::alpha(Palette::WHITE, 52);
+inline const sf::Color PANEL_RULE = Palette::alpha(Palette::WHITE, 28);
+
+constexpr float HUD_WINDOW_PAD = 14.f;   // HudWindow 相对内容基区的外扩
+constexpr float HUD_TITLE_H = 32.f;      // 标题栏高
 
 // ── 左上角：合并栏位面板（反应堆 / 运动学）：栏位项【横排顶部】，内容在其下方纵向堆叠 ──
 //   ★ 坐标为内容坐标（= 屏幕坐标 − 窗口拖动位移），与 HudWindow 内容渲染一致。
-constexpr float LEFT_READOUT_DY = 120.f; // 行高（滑条+标签整体堆叠间距）
-constexpr float LOGBAR_H = 20.f;        // 对数条高度（流率/功率/压强）
+constexpr float LOGBAR_H = 6.f;          // 对数条高度（细条语言，与弹药条一致）
 // 栏位项：横排在顶部（无底色，命中区只决定点击范围/文字左对齐）
-constexpr float RKP_TAB_X = 56.f;         // 首个栏位项左缘
-constexpr float RKP_TAB_W = 240.f;
+constexpr float RKP_TAB_X = 26.f;         // 首个栏位项命中区左缘（文字左缘 = RKP_CONTENT_X）
+constexpr float RKP_TAB_W = 180.f;         // 单个栏位项宽（贴合标签，不拖出右侧空区）
 constexpr float RKP_TAB_H = 52.f;
 constexpr float RKP_TAB_GAP_X = 36.f;
 constexpr float RKP_TAB_GAP_Y = 24.f;     // 栏位行 → 内容 的纵向间距
 // 内容【首行】额外下移（两个栏位【各自独立】；0 = 紧接栏位行下方）
 constexpr float RKP_FIRST_DY_REACTOR = 0.f;   // 反应堆
-constexpr float RKP_FIRST_DY_KINEM   = 24.f;   // 运动学
+constexpr float RKP_FIRST_DY_KINEM   = 41.4f;  // 运动学（原 24 + 半边长 17.4，整体下移）
 constexpr float RKP_TAB_PAD_X = 16.f;     // 栏位项文字距命中区左缘（左对齐）
 constexpr unsigned RKP_TAB_FONT = 30;
-constexpr float RKP_TOP_Y = 78.f;         // 栏位行顶 y（= 内容基区顶；上方留出标题栏）
+constexpr float RKP_TOP_Y = SCREEN_MARGIN + HUD_WINDOW_PAD + HUD_TITLE_H;   // 栏位行顶 y（= 内容基区顶）
 // 内容列左缘 = 栏位项【文字】左缘（含内缩）⇒ 下方图表/滑条起点与"REACTOR"文字左侧对齐
 constexpr float RKP_CONTENT_X = RKP_TAB_X + RKP_TAB_PAD_X;
+// 无展开、无悬停预览时只显示栏位行：卡片宽收到第二个栏位项右缘
+constexpr float RKP_TAB_ONLY_W =
+    RKP_TAB_X + 2.f * RKP_TAB_W + RKP_TAB_GAP_X - RKP_CONTENT_X;
 constexpr float RKP_MODE_DX = 548.f;   // 模式列相对内容左缘：460 图宽 + 88 间隙（右侧刻度也不碰）
 constexpr float RKP_CHART_GAP = 18.f;
 // 图后接【滑条行】的间隙（滑条标签浮在条上方）
 constexpr float RKP_CHART_ROW_GAP = 60.f;
-constexpr float RKP_NUM_ROW_H = 38.f;
-constexpr float RKP_NUM_LABEL_W = 120.f;// 数字行标签列宽（值自标签右缘起）
-constexpr float RKP_WIN_W = 860.f;      // 窗口内容基区宽（图表 + 右侧刻度数字 + 余量）
+constexpr float RKP_SLIDER_BLOCK_H = 24.f;   // 反应堆栏位 T EQU 滑条块：条顶到内容下缘（含 8px 余量）
+constexpr float RKP_NUM_ROW_H = 30.f;
+constexpr float RKP_WIN_W = 768.f;      // 反应堆栏位内容宽（图表 + 右侧模式列 + 内边距）
+constexpr float RKP_KIN_W = 500.f;      // 运动学栏位内容宽（滑条列 + 栏位行）
 // 栏位项三态文字色：常态暗、悬浮亮、展开高亮
 inline const sf::Color RKP_TAB_IDLE_TEXT  = Palette::alpha(Palette::WHITE, Palette::A_LABEL);
 inline const sf::Color RKP_TAB_HOVER_TEXT = Palette::alpha(Palette::WHITE, Palette::A_EMPH);
 inline const sf::Color RKP_TAB_ACTIVE_TEXT = Palette::WHITE;
 
-constexpr float SLIDER_BAR_W = 240.f;
-constexpr float SLIDER_BAR_H = 16.f;
-
-// ── 竖版滑条组（功率 Z/X、加力 LShift/LCtrl）──
-// ★ 位置由 BottomCenterLayout 算（屏幕下方居中组），本处只放尺寸。
-constexpr float VSLIDER_BOTTOM_MARGIN = 40.f; // 竖条下缘距窗口下缘（也是整组底边）
+constexpr float SLIDER_BAR_W = 500.f;   // 与运动学栏位内容等宽（整行铺满卡片）
+constexpr float SLIDER_BAR_H = 6.f;
 
 inline const sf::Color SLIDER_BACKING = Palette::alpha(Palette::WHITE, Palette::A_SURFACE); // 衬底
 inline const sf::Color SLIDER_BAR     = Palette::alpha(Palette::WHITE, Palette::A_LABEL);   // 血条
-inline const sf::Color SLIDER_VALUE            = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 当前值文本
+inline const sf::Color SLIDER_VALUE            = Palette::alpha(Palette::WHITE, Palette::A_EMPH); // 当前值文本
 inline const sf::Color SLIDER_LIMIT            = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // 上下限文本
 inline const sf::Color SLIDER_TICK_LINE        = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // LogBar 刻度线
 inline const sf::Color SLIDER_TICK_TEXT        = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // LogBar 刻度标签
-inline const sf::Color SLIDER_LABEL  = Palette::WHITE; // 滑动条标签（构造时赋值，不动态改）
-inline const sf::Color LOGBAR_LABEL  = Palette::WHITE; // 对数条标签（构造时赋值，不动态改）
+inline const sf::Color SLIDER_LABEL  = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 滑动条标签（小标）
+inline const sf::Color LOGBAR_LABEL  = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 对数条标签（小标）
 
 
-constexpr float HUD_WINDOW_PAD = 14.f;
 constexpr float HUD_SNAP_DISTANCE = 40.f;   // 拖动松手时距目标位置多近自动吸附
-constexpr float HUD_TITLE_H = 32.f;
 // 吸附目标的顶部留白 = 标题栏高度：默认外框顶边就在这个位置，拖动松手不会跳成贴顶
 constexpr float HUD_SNAP_MARGIN_TOP = HUD_TITLE_H;
-constexpr unsigned int HUD_TITLE_FONT = 17;
+constexpr unsigned int HUD_TITLE_FONT = PANEL_TITLE_FONT;
 constexpr float HUD_TITLE_TEXT_DX = 14.f;
 constexpr float HUD_FOLD_SECONDS = 0.18f;
 constexpr float HUD_ARROW_W = 16.f;
@@ -79,11 +88,10 @@ inline const sf::Color HUD_LOCK_ON     = Palette::alpha(Palette::WHITE, Palette:
 inline const sf::Color HUD_LOCK_OFF    = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 解锁（暗）
 inline const sf::Color HUD_TITLE_TEXT  = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 标题文字
 inline const sf::Color HUD_ARROW       = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // 折叠箭头
-// 信息窗背景（alpha 由 HUD_WINDOW_ALPHA 统一控制，见本文件顶部）
-inline const sf::Color HUD_BOX = Palette::alpha(Palette::GRAY, HUD_WINDOW_ALPHA);
+// 信息窗背景：与菜单卡片同一套近黑底
+inline const sf::Color HUD_BOX = PANEL_FILL;
 
 inline const sf::Color TEXT_NORMAL = Palette::WHITE;
-inline const sf::Color TEXT_DANGER = Palette::DANGER;
 
 } // namespace HUDLayout
 
@@ -97,8 +105,10 @@ constexpr float MARKER_SCALE = 1.0f;   // ★ 旋钮②：标记 / 速度线段�
 
 constexpr float R             = 110.f * MAP_SCALE;    // 方框半边长（像素）
 constexpr float EDGE_PAD      =   8.f * MAP_SCALE;    // 贴边内缩，避免标记压住方框边
-constexpr float TOP_MARGIN    =  70.f;                // 方框上缘距窗口上缘（让过 FPS）
-constexpr float RIGHT_MARGIN  =  40.f;                // 方框右缘距窗口右缘
+constexpr float CARD_TOP      = HUDLayout::SCREEN_MARGIN;                  // 与其他 HUD 卡片顶边对齐
+constexpr float RIGHT_MARGIN  = HUDLayout::SCREEN_MARGIN;                 // 卡片右缘距窗口右缘
+constexpr float CARD_PAD      = HUDLayout::PANEL_PAD;                     // 卡片内边距
+constexpr float CARD_HEADER   = HUDLayout::PANEL_HEADER_H;                // 卡片标题行高（NAV + 模式）
 constexpr float SHIP_DIA      =  11.f * MARKER_SCALE; // 舰船/自己/残骸 菱形对角线全长
 constexpr float MISSILE_SIZE  =   9.f * MARKER_SCALE; // 导弹 三角边长（略小于菱形 → 一眼可辨）
 constexpr float SEL_SCALE     =   2.f;                // 被锁定目标的标记放大倍数
@@ -106,7 +116,6 @@ constexpr float ZOOM_SCALE    =   2.f;                // 双击后小地图显�
 constexpr float DBLCLICK_S    =   0.2f;               // 双击判定时标（秒）
 constexpr float AUTO_ZOOM_IN  =   1.05f;              // 自动量程：需变大时每帧乘
 constexpr float AUTO_ZOOM_OUT =   0.95f;              // 自动量程：需变小时每帧乘
-constexpr float MODE_LABEL_DY =  14.f;                // “自动/手动”文字距方框下缘
 // 小地图点选命中半径（px）：只对在役敌舰生效
 constexpr float PICK_R        =  26.f;
 constexpr int   SCALE_MIN_CELLS = 3;      // 每轴总格数下限（3 = 中心 + 外框 + 一条内线）
@@ -145,45 +154,31 @@ inline const sf::Color MISSILE_ALLY  = Palette::alpha(Palette::ALLY_MISSILE, Pal
 } // namespace MinimapLayout
 
 // ============================================================
-// BottomCenterLayout — 屏幕下方居中锚点
-// ============================================================
-namespace BottomCenterLayout {
-
-constexpr float MAP_CX_FRAC = 0.5f;                            // 底部组横向锚点（占窗口宽比例）
-constexpr float BOTTOM      = HUDLayout::VSLIDER_BOTTOM_MARGIN;// 整组底边距窗口下缘
-
-inline float mapCX(float winW) { return winW * MAP_CX_FRAC; }
-inline float mapCY(float winH) { return winH - BOTTOM - MinimapLayout::R; }
-
-} // namespace BottomCenterLayout
-
-// ============================================================
 // DualBarGaugeLayout — 底部：功率 / 加力 双横条仪表
 // ============================================================
-// 两根粗横条并排、整体水平居中：左 = 加力，右 = 功率。
+// 卡片 + 两行「标签 / 条 / 数值」；底边距窗口下缘 SCREEN_MARGIN。
 namespace DualBarGaugeLayout {
 
-constexpr float    BAR_W         = 220.f;
-constexpr float    BAR_H         =  40.f;
-constexpr float    BAR_GAP       =  40.f;
-constexpr float    BOTTOM_MARGIN =  40.f;   // 条下缘距窗口下缘
-constexpr float    LABEL_GAP     =   8.f;   // 作用名距条下缘
-constexpr float    PCT_PAD_X     =  16.f;   // 百分比距条左缘
-constexpr unsigned PCT_FONT      =  28;
-constexpr unsigned LABEL_FONT    =  20;
+constexpr float    CONTENT_W = 380.f;
+constexpr float    CARD_W   = HUDLayout::PANEL_PAD * 2.f + CONTENT_W;
+constexpr float    ROW_H    = 56.f;     // 行高：标题行（标签/数值）+ 全宽细条
+constexpr float    CARD_H   = HUDLayout::PANEL_HEADER_H + ROW_H * 2.f + HUDLayout::PANEL_PAD;
+constexpr float    BAR_H    = 8.f;
+constexpr float    HEADER_DY = 16.f;    // 行顶 → 标签/数值行中心
+constexpr float    BAR_DY    = 30.f;    // 行顶 → 条顶
+constexpr unsigned TITLE_FONT = HUDLayout::PANEL_TITLE_FONT;
+constexpr unsigned ROW_LABEL_FONT = 13;
+constexpr unsigned ROW_VALUE_FONT = 24;
+constexpr unsigned LIMIT_FONT = 12;
+constexpr float    LABEL_TRACK = 1.35f;
+constexpr float    LIMIT_DY = 10.f;     // 条底 → 上下限行中心
 
-// 封口：两端 = 条厚 × 1.1，当前位置 = 条厚 × 1.1，线宽 4px
-constexpr float BAR_CAP_SIDE  = 1.1f;
-constexpr float BAR_CAP_VALUE = 1.1f;
-constexpr float BAR_CAP_W     = 4.f;
-
-// 常态色；数值无变化时各降一档
-inline const sf::Color TRACK(Palette::alpha(Palette::INSTRUMENT, Palette::A_SURFACE)); // 衬底
-inline const sf::Color FILL (Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL));   // 填充
-inline const sf::Color MARK (Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));    // 两端堵头
-inline const sf::Color MARK_VALUE(Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL)); // 中间刻度
-inline const sf::Color TEXT (Palette::alpha(Palette::INSTRUMENT, Palette::A_EMPH));    // 百分比
-inline const sf::Color LABEL(Palette::alpha(Palette::INSTRUMENT, Palette::A_LABEL));   // 作用名
+inline const sf::Color TRACK  = Palette::alpha(Palette::WHITE, Palette::A_SURFACE);
+inline const sf::Color FILL   = Palette::alpha(Palette::WHITE, Palette::A_LABEL);
+inline const sf::Color MARK   = Palette::alpha(Palette::WHITE, Palette::A_EMPH);   // 有变化时提亮
+inline const sf::Color TEXT   = Palette::alpha(Palette::WHITE, Palette::A_EMPH);   // 数值
+inline const sf::Color LABEL  = Palette::alpha(Palette::WHITE, Palette::A_LABEL);  // 标签
+inline const sf::Color LIMIT  = Palette::alpha(Palette::WHITE, Palette::A_TRACE);  // 上下限
 
 } // namespace DualBarGaugeLayout
 
@@ -194,22 +189,15 @@ namespace ReadoutLayout {
 
 constexpr int      ROW_COUNT = 8;      // ★ 行数（须与 LABELS 长度一致）
 constexpr int      ROW_SELF  = 2;      // 前 2 行 = 本舰（无锁定目标时【只画这 2 行】）
-constexpr float    GAP_X     = 30.f;   // 与底部组锚点的横向间隔（R 右侧）
-constexpr float    ROW_H     = 36.f;   // 行高（须 ≥ FONT × 字形高比，否则叠行）
-constexpr float    LABEL_W   = 130.f;  // 标签列宽（值自标签右缘起，两端都左对齐）
-constexpr unsigned FONT      = 22;     // 字号（TextRender 默认 24）
-constexpr float    HANDLE_H        = 28.f;    // 句柄带高（占最底部，行块在其上）
-constexpr float    HANDLE_TRI_W    = 16.f;    // 三角形底宽
-constexpr float    HANDLE_TRI_H    = 13.f;
-constexpr float    HANDLE_LOCK_TH  = 2.f;
-constexpr float    HANDLE_LOCK_GAP = 4.f;     // 锁定横线距三角形底边的间距
-constexpr float    HOVER_W         = 270.f;   // 悬浮/点击判定区宽（覆盖标签列 + 值列）
-constexpr float    FORCE_ACCEL_MPS2 = 100.f;  // |加速度| 超过此值 → 强制显示加速度行
+constexpr float    ROW_H     = 28.f;   // 行高
+constexpr float    TOP_GAP   = 8.f;    // 标题行下缘到首行的间距
+constexpr unsigned FONT      = 18;
+constexpr unsigned TITLE_FONT = HUDLayout::PANEL_TITLE_FONT;
 
 // 行序：0-1 = 本舰（加速度 / 引擎功率）；2+ = 锁定目标的运动学（连线正交分解）
 inline const char* const LABELS[ROW_COUNT] = {
-    "加速度", "引擎功率", "目标距离", "相对速度",
-    "接近速度", "水平速度", "最近点时间", "最近点距离",
+    "ACCEL", "ENGINE", "DIST", "V-REL",
+    "CLOSING", "LATERAL", "T-CPA", "D-CPA",
 };
 
 inline const sf::Color LABEL(MinimapLayout::crtGreen(Palette::A_LABEL));
@@ -237,15 +225,18 @@ inline const sf::Color COLOR(MinimapLayout::crtGreen(Palette::A_EMPH));
 // ============================================================
 namespace DamagePreviewLayout {
 
-constexpr float PANEL         = 420.f;   // 面板边长（正方形）
-constexpr float RIGHT_MARGIN  =  40.f;   // 面板右缘距窗口右缘
-constexpr float BOTTOM_MARGIN =  40.f;   // 面板下缘距窗口下缘
+constexpr float PANEL         = 420.f;   // 损伤图边长（正方形）
+constexpr float RIGHT_MARGIN  = HUDLayout::SCREEN_MARGIN;
+constexpr float BOTTOM_MARGIN = HUDLayout::SCREEN_MARGIN;
+constexpr float CARD_PAD      = HUDLayout::PANEL_PAD;
+constexpr float CARD_HEADER   = HUDLayout::PANEL_HEADER_H;
 constexpr float LOCAL_FIT     = 1.05f;   // 视图跨度 = 本地包围盒对角线 × 本裕量
 
-constexpr float    LIST_W   = 300.f;  // 列表宽（右缘贴面板左缘 − LIST_GAP）
-constexpr float    LIST_GAP =  14.f;  // 列表右缘 ↔ 预览面板左缘的横向间距
-constexpr float    ROW_H    = 32.f;   // 行高（= FONT × 1.3）
-constexpr unsigned FONT     = 20;     // 字号（TextRender 默认 24）
+constexpr float    LIST_W   = 300.f;  // 列表内容宽（卡片 = LIST_W + 2×CARD_PAD）
+constexpr float    LIST_GAP = HUDLayout::PANEL_GAP;   // 列表卡片右缘 ↔ 损伤图卡片左缘
+constexpr float    LIST_CARD_W = LIST_W + 2.f * CARD_PAD;
+constexpr float    ROW_H    = 28.f;   // 行高
+constexpr unsigned FONT     = 18;
+constexpr unsigned TITLE_FONT = HUDLayout::PANEL_TITLE_FONT;
 
 } // namespace DamagePreviewLayout
-

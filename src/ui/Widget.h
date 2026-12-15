@@ -11,20 +11,17 @@
 // 滑条 / 对数条 字体尺寸常量（统一基准 = 线性滑动条）
 // ============================================================
 namespace SliderText {
-    constexpr unsigned LABEL_SIZE = 20;   // 标签
-    constexpr unsigned VALUE_SIZE = 17;   // 当前值
-    constexpr unsigned LIMIT_SIZE = 14;   // 上下限文本（线性条）
-    constexpr unsigned TICK_SIZE  = 14;   // 对数条刻度标签
+    constexpr unsigned LABEL_SIZE = 13;   // 标签（小标）
+    constexpr unsigned VALUE_SIZE = 18;   // 当前值
+    constexpr unsigned LIMIT_SIZE = 12;   // 上下限文本（线性条）
+    constexpr unsigned TICK_SIZE  = 12;   // 对数条刻度标签
+    constexpr float    LABEL_TRACK = 1.35f;   // 标签字距（小标语言）
 }
 
 namespace SliderGeom {
-    // 标签悬于血条上方，数值在血条右端外
-    constexpr float T0_LABEL_DX    = 0.f;     // 标签水平（与血条左缘对齐）
-    constexpr float T0_LABEL_DY    = -32.f;   // 标签垂直（血条上方）
-    constexpr float T0_LIMIT_GAP   = 3.f;     // 上下限距血条下缘
-    constexpr float T0_UPPER_INSET = 46.f;    // 上限文本自血条右缘向内缩进（≈4字符宽）
-    constexpr float T0_VALUE_DX    = 8.f;     // 数值距血条右缘
-    constexpr float T0_VALUE_DY    = -22.f;   // 数值垂直（略高于血条上缘）
+    // 条上方一行：标签左对齐 / 数值右对齐；条下方：上下限或刻度标签。
+    constexpr float HEADER_DY = 16.f;   // 条顶 → 标签 / 数值行中心
+    constexpr float LIMIT_DY  = 10.f;   // 条底 → 上下限行中心
 }
 
 
@@ -168,9 +165,7 @@ private:
     sf::RectangleShape m_backing;   // 衬底
     sf::RectangleShape m_fill;      // 血条
     sf::RectangleShape m_pending;   // 待发/目标条
-    sf::ConvexShape     m_indicator; // 指示三角
-    sf::RectangleShape  m_capL, m_capR; // 两端封口（垂直于滑条，长度 = 厚度 × 1.2）
-    sf::RectangleShape  m_current;      // 当前位置标记（穿过滑条，一端埋进三角）
+    sf::RectangleShape  m_current;      // 当前位置标记（竖线：可拖动时加宽加长）
 
     bool m_draggable = false;            // 可拖动模式（默认关）
     bool m_dragging  = false;            // 本帧是否正在拖动
@@ -221,9 +216,7 @@ private:
     sf::RectangleShape m_backing;   // 衬底
     sf::RectangleShape m_fill;      // 血条
     sf::RectangleShape m_tickLine;  // 刻度线
-    sf::ConvexShape     m_indicator; // 指示三角
-    sf::RectangleShape  m_capL, m_capR; // 两端封口
-    sf::RectangleShape  m_current;      // 当前位置标记
+    sf::RectangleShape  m_current;      // 当前位置标记（竖线）
     std::vector<TextRender> m_tickTexts;
 
     void initCommon();  // 构造时初始化静态几何/文本

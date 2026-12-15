@@ -1,7 +1,8 @@
 #include "TerminalHud.h"
 #include "../../core/Palette.h"
-#include "../../core/Utility.h"
-#include "../UiMath.h"          // ui::percentCeil
+#include "../UiTheme.h"
+#include "../layout/DefaultLayout.h"
+#include "../UiMath.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -10,81 +11,51 @@ namespace {
 
 namespace S = TerminalHudStyle;
 
-// ── 配色角色（与测试原型 HudColor 一致）──
-sf::Color labelC()   { return Palette::alpha(Palette::BLUE, Palette::A_LABEL); }
-sf::Color valueC()   { return Palette::alpha(Palette::BLUE, Palette::A_EMPH); }
-sf::Color fillC()    { return Palette::alpha(Palette::BLUE, Palette::A_LABEL); }
-sf::Color ghostC()   { return Palette::alpha(Palette::BLUE, Palette::A_TRACE); }
-sf::Color surfaceC() { return Palette::alpha(Palette::BLUE, Palette::A_SURFACE); }
+// ── 配色角色：与全局同一套四档 alpha（surface / trace / label / emph）──
+sf::Color valueC()   { return Palette::alpha(Palette::WHITE, Palette::A_EMPH); }
+sf::Color labelC()   { return Palette::alpha(Palette::WHITE, Palette::A_LABEL); }
+sf::Color muteC()    { return Palette::alpha(Palette::WHITE, Palette::A_TRACE); }
+sf::Color surfaceC() { return Palette::alpha(Palette::WHITE, Palette::A_SURFACE); }
 sf::Color alarmC()   { return Palette::alpha(Palette::RED,  Palette::A_EMPH); }
-sf::Color lostC()    { return Palette::alpha(Palette::RED,  Palette::A_TRACE); }  // 被毁：浅红
+sf::Color lostC()    { return Palette::alpha(Palette::RED,  Palette::A_TRACE); }
 
-// ── 字形 ──
-inline constexpr const char* GLYPH_FULL  = "█";
-inline constexpr const char* GLYPH_GHOST = "░";
-
-// 一根弹药条的四段配色（斜发没有待发/被毁段 → 后两段不参与）
-struct BarPaint {
-    sf::Color fill;
-    sf::Color queued;
-    sf::Color lost;
-    sf::Color frame;
-};
-
-// 没有主炮时的占位槽表（avoid 空指针 / 分支）
-const std::vector<TelemetrySnapshot::SlotStatus> kNoGunSlots;
-
-// ── 弹药池满装量 → 条的单位数：<24 一发一单位；≥24 起每翻四倍 +2，封顶 ──
-int poolBarUnits(int capacity) {
-    if (capacity < S::POOL_BAR_UNIT_START) return std::max(0, capacity);
-    int quadruplings = 0;
-    for (long long base = S::POOL_BAR_UNIT_START; base * 4 <= capacity; base *= 4)
-        ++quadruplings;
-    return std::min(S::POOL_BAR_UNIT_START + 2 * quadruplings, S::MAX_POOL_BAR_UNITS);
+// 弹药行的三阶 alpha：未选中（trace）/ 选中（label）/ 正在改变（emph）
+sf::Color rowTierC(bool selectable, bool selected, bool changing) {
+    if (changing) return Palette::alpha(Palette::WHITE, Palette::A_EMPH);
+    if (selectable && !selected) return Palette::alpha(Palette::WHITE, Palette::A_TRACE);
+    return Palette::alpha(Palette::WHITE, Palette::A_LABEL);
 }
 
-// 单位数 → 格数（每格两根竖条，向上取整）
-int barsForUnits(int units) {
-    if (units <= 0) return 0;
-    return (units + S::MISSILE_BARS_PER_CELL - 1) / S::MISSILE_BARS_PER_CELL;
+// 按钮二态：选中 = 白底黑字；未选中 = 黑底（卡片底）白字；均无描边
+sf::Color buttonFillC() { return Palette::alpha(Palette::WHITE, 236); }
+sf::Color buttonInkC()  { return Palette::alpha(Palette::DARK_BASE, 240); }
+
+// 关闭模块的内容：alpha 整体降一档（emph → label → trace → surface）
+sf::Color dimmedC(sf::Color c) {
+    if (c.a > Palette::A_LABEL) return Palette::alpha(c, Palette::A_LABEL);
+    if (c.a > Palette::A_TRACE) return Palette::alpha(c, Palette::A_TRACE);
+    if (c.a > Palette::A_SURFACE) return Palette::alpha(c, Palette::A_SURFACE);
+    return c;
 }
 
-// 计数 → 点亮根数：满装必为满格（向上取整，value > 0 至少 1 根）
-int fillCells(int value, int capacity, int total) {
-    if (total <= 0 || capacity <= 0 || value <= 0) return 0;
-    const long long num = static_cast<long long>(value) * total + capacity - 1;
-    return std::min(total, static_cast<int>(num / capacity));
+// 弹药读数：整数放得下就印整数，放不下改印百分比（两个分支都不压后面的列）
+std::string ammoText(int value, int capacity, int intMax) {
+    char buf[24];
+    if (capacity > 0 && value > intMax)
+        std::snprintf(buf, sizeof(buf), "%d%%", ui::percentCeil(value, capacity));
+    else
+        std::snprintf(buf, sizeof(buf), "%d", std::max(0, value));
+    return std::string(buf);
 }
 
-// 装填 / 备弹读数：放得进 intWidth 格就印整数，否则印百分比（含 %，pctWidth 格）。
-// 两个宽度都是字符格数，由各段列位决定 ⇒ 两个分支都不会压到后面的弹药条。
-std::string ammoReadout(int value, int capacity, int intWidth, int pctWidth) {
-    char buf[16];
-    int intMax = 1;
-    for (int i = 0; i < intWidth; ++i) intMax *= 10;
-    --intMax;
-    if (capacity <= 0 || value <= intMax) {
-        std::snprintf(buf, sizeof(buf), "%*d", intWidth, std::max(0, value));
-    } else {
-        std::snprintf(buf, sizeof(buf), "%*d%%", pctWidth - 1,
-                      ui::percentCeil(value, capacity));
-    }
-    return buf;
-}
-
-std::string repeat(const char* glyph, int count) {
-    std::string s;
-    if (count <= 0) return s;
-    for (int i = 0; i < count; ++i) s += glyph;
-    return s;
-}
-
-const char* modeLabel(EngageMode m) {
-    switch (m) {
-    case EngageMode::Manual: return "MAN";
-    case EngageMode::Off:    return "OFF";
-    default:                 return "AUTO";
-    }
+// 屏内直角矩形 → 两个三角（a = 左上，b = 右下）
+void appendQuad(sf::VertexArray& va, sf::Vector2f a, sf::Vector2f b, sf::Color c) {
+    va.append(sf::Vertex{a, c});
+    va.append(sf::Vertex{{b.x, a.y}, c});
+    va.append(sf::Vertex{b, c});
+    va.append(sf::Vertex{a, c});
+    va.append(sf::Vertex{b, c});
+    va.append(sf::Vertex{{a.x, b.y}, c});
 }
 
 }  // namespace
@@ -95,35 +66,7 @@ void ChangeFlash::update(float dt, int value) {
     else if (m_timer > 0.f) m_timer = std::max(0.f, m_timer - dt);
 }
 
-TerminalHud::TerminalHud() {
-    const sf::Font& font = getSharedFont();
-    m_cellW = font.getGlyph(U'0', S::CHAR_SIZE, false).advance;
-
-    // █ 墨迹满格 1.25em（30px@24），中括号只有 23.18px → 竖向压缩到括号高度再压比例
-    const sf::Glyph& block   = font.getGlyph(U'\u2588', S::CHAR_SIZE, false);
-    const sf::Glyph& bracket = font.getGlyph(U'[', S::CHAR_SIZE, false);
-    m_inkH = bracket.bounds.size.y;
-    m_barH = m_inkH * S::MISSILE_BAR_HEIGHT_RATIO;
-
-    // ★ 字体缺字时墨迹高度为 0，压缩比会算成 inf/nan → 全部方块/竖条消失。
-    //   这里退回"不压缩"，版面难看但不会画崩。
-    if (m_inkH > 0.f && block.bounds.size.y > 0.f) {
-        m_blockScale = m_inkH / block.bounds.size.y * S::MISSILE_BAR_HEIGHT_RATIO;
-        m_blockDY    = bracket.bounds.position.y - block.bounds.position.y
-                     + m_inkH * (1.f - S::MISSILE_BAR_HEIGHT_RATIO) * 0.5f;
-    }
-
-    // 架数槽用：两侧括号的墨迹左右偏移（让括号刚好括住方块）
-    const sf::Glyph& closeGlyph = font.getGlyph(U']', S::CHAR_SIZE, false);
-    m_openInkLeft  = bracket.bounds.position.x;
-    m_openInkWidth = bracket.bounds.size.x;
-    m_closeInkLeft = closeGlyph.bounds.position.x;
-
-    // 矩形条要和括号墨迹对齐：量一次真实墨迹顶（Text 自带一个 ascent 偏移）
-    sf::Text probe(font, "[", S::CHAR_SIZE);
-    probe.setPosition({0.f, 0.f});
-    m_inkTop = probe.getGlobalBounds().position.y;
-}
+TerminalHud::TerminalHud() = default;
 
 void TerminalHud::setAnchor(sf::Vector2f bottomLeft) { m_anchor = bottomLeft; }
 
@@ -135,338 +78,357 @@ void TerminalHud::clearLayout() {
     m_texts.clear();
     m_bars.clear();
     m_squares.clear();
+    m_boxes.clear();
+    m_rules.clear();
     m_hits.clear();
     m_y = 0.f;
 }
 
-void TerminalHud::addText(std::string text, float x, float y, sf::Color color,
-                          float scaleY, float dy) {
+void TerminalHud::addText(std::string text, float x, float yCenter, sf::Color color,
+                          unsigned size, TextItem::Align align, float tracking) {
     if (text.empty()) return;
     TextItem it;
-    it.text   = std::move(text);
-    it.pos    = {x, y};
-    it.color  = color;
-    it.scaleY = scaleY;
-    it.dy     = dy;
+    it.text     = std::move(text);
+    it.pos      = {x, yCenter};
+    it.color    = color;
+    it.size     = size;
+    it.tracking = tracking;
+    it.align    = align;
     m_texts.push_back(std::move(it));
 }
 
-void TerminalHud::addHit(Hit::Kind kind, int a, int b, float x, float y, float w, float h,
+void TerminalHud::addBar(float x, float yCenter, float remain, float queued, float lost,
+                         sf::Color fill, sf::Color queuedC, sf::Color lostC) {
+    BarItem bar;
+    bar.rect    = sf::FloatRect({x, yCenter - S::BAR_H * 0.5f}, {S::BAR_W, S::BAR_H});
+    bar.remain  = remain;
+    bar.queued  = queued;
+    bar.lost    = lost;
+    bar.cFill   = fill;
+    bar.cQueued = queuedC;
+    bar.cLost   = lostC;
+    m_bars.push_back(bar);
+}
+
+void TerminalHud::addHit(Hit::Kind kind, int a, int b, const sf::FloatRect& rect,
                          const char* id) {
     Hit hit;
     hit.kind = kind;
     hit.a    = a;
     hit.b    = b;
-    hit.rect = sf::FloatRect({x, y}, {w, h});
+    hit.rect = rect;
     if (id) hit.id = id;
     m_hits.push_back(std::move(hit));
 }
 
-void TerminalHud::addBar(float x, float y, int cells, int fillBars, int queuedBars,
-                         int lostBars, sf::Color fill, sf::Color queued, sf::Color lost) {
-    BarItem bar;
-    bar.rect       = sf::FloatRect({x, y}, {m_cellW * static_cast<float>(cells), m_barH});
-    bar.cells      = cells;
-    bar.fillBars   = fillBars;
-    bar.queuedBars = queuedBars;
-    bar.lostBars   = lostBars;
-    bar.cFill      = fill;
-    bar.cQueued    = queued;
-    bar.cLost      = lost;
-    m_bars.push_back(bar);
-}
-
-void TerminalHud::addSquare(float x, float y, float size, sf::Color color, bool hollow) {
-    Square sq;
-    sq.rect   = sf::FloatRect({x, y}, {size, size});
-    sq.color  = color;
-    sq.hollow = hollow;
-    m_squares.push_back(sq);
-}
-
 void TerminalHud::build(const TelemetrySnapshot& snap) {
     clearLayout();
-    const float cell  = m_cellW;
-    const float x0    = S::MARGIN_X;
-    const float lineH = S::LINE_PITCH;
+    const float x0 = HUDLayout::PANEL_PAD;   // 内容左缘（卡片内坐标）
+    m_y = S::CONTENT_TOP;
 
-    auto colX = [&](int col) { return x0 + static_cast<float>(col) * cell; };
-    auto barTop = [&]() { return rowTop() + m_inkTop + (m_inkH - m_barH) * 0.5f; };
+    // ── 标题行 ──
+    addText("ARMAMENT", x0, HUDLayout::PANEL_HEADER_H * 0.5f, labelC(),
+            S::TITLE_FONT, TextItem::Align::Left, S::TEXT_TRACKING);
+    m_rules.push_back(HUDLayout::PANEL_HEADER_H);
 
-    // ── 三态按钮 [MAN][AUTO][OFF]：顺序 = EngageMode（Manual 0 / Auto 1 / Off 2）──
-    auto modeButtons = [&](WeaponGroup g, int col) {
-        const EngageMode cur = snap.weaponMode[weaponGroupIndex(g)];
-        for (int m = 0; m < 3; ++m) {
-            const auto em = static_cast<EngageMode>(m);
-            const float bx = colX(col + m * S::MODE_BTN_CELLS);
-            addText(std::string("[") + modeLabel(em) + "]", bx, rowTop(),
-                    em == cur ? valueC() : ghostC());
-            addHit(Hit::Kind::WeaponMode, static_cast<int>(g), m, bx, rowTop(),
-                   static_cast<float>(S::MODE_BTN_CELLS) * cell, lineH);
-        }
+    // 右端两个切换按钮：左 = MAN/AUTO，右 = ON/OFF；斜发只占右侧的启停按钮
+    auto toggleButtonRect = [&](int col, float yc) {
+        const float ctrlW = 2.f * S::MODE_BTN_W + S::MODE_GROUP_GAP;
+        const float bx0   = x0 + S::CONTENT_W - ctrlW;
+        return sf::FloatRect(
+            {bx0 + static_cast<float>(col) * (S::MODE_BTN_W + S::MODE_GROUP_GAP),
+             yc - S::MODE_BTN_H * 0.5f},
+            {S::MODE_BTN_W, S::MODE_BTN_H});
     };
 
-    // ── 导弹细竖条（斜发/垂发/水平共用）：x = 左括号，cells 格 ──
-    auto missileBar = [&](float x, int cells, int fillBars, int queuedBars, int lostBars,
-                          const BarPaint& paint) {
-        addText("[", x, rowTop(), paint.frame);
-        addBar(x + cell, barTop(), cells, fillBars, queuedBars, lostBars,
-               paint.fill, paint.queued, paint.lost);
-        addText("]", x + cell * (1.f + static_cast<float>(cells)), rowTop(), paint.frame);
+    // 切换按钮显示当前值：ON = 白底黑字；OFF = 黑底白字（模块内容由所属区域降档）
+    auto addToggleButton = [&](int col, float yc, const char* text, bool on,
+                               Hit::Kind kind, int a, int b = 0) {
+        const sf::FloatRect r = toggleButtonRect(col, yc);
+        if (on) m_boxes.push_back({r, buttonFillC()});
+        addText(text, r.position.x + r.size.x * 0.5f, yc,
+                on ? buttonInkC() : valueC(), S::BTN_FONT,
+                TextItem::Align::Center, 1.f);
+        addHit(kind, a, b, r);
     };
 
-    // ── ① 顶部两条全局模式 ──
-    const struct { WeaponGroup g; const char* name; } globals[] = {
-        {WeaponGroup::Interceptor, "INTERCEPT"},
-        {WeaponGroup::AntiShip,    "ANTI-SHIP"},
+    // ── 左：交战模式（MAN/AUTO 切换）；右：该武器组是否开火（ON/OFF 切换）──
+    auto modeButtons = [&](WeaponGroup g, float yc) {
+        const int gi = weaponGroupIndex(g);
+        // MAN/AUTO 不是二态开关，始终白底黑字
+        addToggleButton(0, yc, m_modePref[gi] == EngageMode::Manual ? "MAN" : "AUTO",
+                        true, Hit::Kind::WeaponMode, gi);
+        addToggleButton(1, yc, m_groupOn[gi] ? "ON" : "OFF", m_groupOn[gi],
+                        Hit::Kind::WeaponEnable, gi);
     };
-    for (const auto& gm : globals) {
-        addText(gm.name, colX(0), rowTop(), valueC());
-        modeButtons(gm.g, S::MODE_COL_GLOBAL);
-        nextRow();
+
+    // ── 分组标题行（可带模式按钮）与组分隔线 ──
+    auto sectionLabel = [&](const char* label, bool withMode, WeaponGroup g) {
+        const float yc = m_y + S::SECTION_H * 0.5f;
+        addText(label, x0, yc, labelC(), S::SECTION_FONT,
+                TextItem::Align::Left, S::TEXT_TRACKING);
+        if (withMode) modeButtons(g, yc);
+        m_y += S::SECTION_H;
+    };
+    auto sectionBreak = [&]() {
+        m_y += S::SECTION_GAP;
+        m_rules.push_back(m_y);
+        m_y += S::SECTION_GAP;
+    };
+
+    // ── ① 全局交战模式 ──
+    {
+        const struct { WeaponGroup g; const char* name; } globals[] = {
+            {WeaponGroup::Interceptor, "INTERCEPT"},
+            {WeaponGroup::AntiShip,    "ANTI-SHIP"},
+        };
+        for (const auto& gm : globals) sectionLabel(gm.name, true, gm.g);
     }
 
-    // ── ② 斜发：组头（组尾开关）+ 每个发射架一行 ──
-    for (int g = 0; g < static_cast<int>(snap.railGroups.size()); ++g) {
-        const auto& rg = snap.railGroups[static_cast<std::size_t>(g)];
-        addText(std::string("斜发 ") + (rg.name ? rg.name : "--"), colX(S::COL_NAME),
-                rowTop(), valueC());
-        const float bx = colX(S::COL_STATUS);
-        addText(rg.enabled ? "[ON]" : "[OFF]", bx, rowTop(), rg.enabled ? valueC() : ghostC());
-        addHit(Hit::Kind::RailToggle, g, rg.enabled ? 1 : 0, bx, rowTop(),
-               static_cast<float>(S::TOGGLE_BTN_CELLS) * cell, lineH);
-        nextRow();
+    // ── ② 斜发：组名（组尾 ON/OFF 切换按钮）+ 每个发射架一行 ──
+    if (!snap.railGroups.empty()) {
+        sectionBreak();
+        sectionLabel("RAIL", false, WeaponGroup::Interceptor);
+        for (int g = 0; g < static_cast<int>(snap.railGroups.size()); ++g) {
+            const auto& rg = snap.railGroups[static_cast<std::size_t>(g)];
+            if (g > 0) m_y += 6.f;
 
-        int rowIdx = 0;
-        for (int li = 0; li < static_cast<int>(snap.railLaunchers.size()); ++li) {
-            const auto& r = snap.railLaunchers[static_cast<std::size_t>(li)];
-            if (r.groupId != g) continue;
-            ++rowIdx;
+            const auto tone = [&](sf::Color c) { return rg.enabled ? c : dimmedC(c); };
+            const float gy = m_y + S::ROW_H * 0.5f;
+            addText(rg.name && *rg.name ? rg.name : "--", x0, gy, tone(valueC()),
+                    S::ROW_FONT, TextItem::Align::Left, 1.f);
+            addToggleButton(1, gy, rg.enabled ? "ON" : "OFF", rg.enabled,
+                            Hit::Kind::RailToggle, g, rg.enabled ? 0 : 1);
+            m_y += S::ROW_H;
 
-            const bool hot = (li < static_cast<int>(m_railFlash.size())) &&
-                             m_railFlash[static_cast<std::size_t>(li)].active();
-            // 架体被打爆：整行换红降档（与近防同一套语言）
-            const sf::Color frame = !r.alive ? lostC() : (hot ? valueC() : labelC());
-            const sf::Color body  = !r.alive ? lostC() : (hot ? valueC() : fillC());
-            const sf::Color nameC = !r.alive ? lostC() : labelC();
+            int rowIdx = 0;
+            for (int li = 0; li < static_cast<int>(snap.railLaunchers.size()); ++li) {
+                const auto& r = snap.railLaunchers[static_cast<std::size_t>(li)];
+                if (r.groupId != g) continue;
+                ++rowIdx;
 
-            // 行标：字母序 A/B/C…（组内第几台，非数字编号）
-            char label[8];
-            std::snprintf(label, sizeof(label), "%c", static_cast<char>(
-                'A' + (rowIdx - 1) % S::RACK_LABEL_LETTERS));
-            addText(label, colX(S::COL_NAME), rowTop(), nameC);
+                const bool hot = (li < static_cast<int>(m_railFlash.size())) &&
+                                 m_railFlash[static_cast<std::size_t>(li)].active();
+                const sf::Color rowCol = tone(r.alive ? rowTierC(false, true, hot) : lostC());
+                const float yc = m_y + S::ROW_H * 0.5f;
 
-            // ── 剩余满弹药架数 + 谓「架」方块 ──
-            const int racks     = r.reloads;      // 剩余【满】弹药架（不含正在用的那架）
-            const int rackTotal = r.reloadsMax;
-            char num[16];
-            std::snprintf(num, sizeof(num), "%2d", racks);
-            addText(num, colX(S::COL_RACK_NUM), rowTop(), valueC());
+                // 行标：组内第几台（A/B/C…）
+                char label[8];
+                std::snprintf(label, sizeof(label), "%c", static_cast<char>(
+                    'A' + (rowIdx - 1) % S::RACK_LABEL_LETTERS));
+                addText(label, x0, yc, rowCol, S::ROW_FONT, TextItem::Align::Left, 1.f);
 
-            // 架数方块：≤4 一排、>4 两排；最多 8 个，超出按比例压缩、余量画空心
-            int      squareCount   = std::clamp(racks, 0, S::MAX_RACK_SQUARES);
-            bool     squarePartial = false;
-            if (rackTotal > S::MAX_RACK_SQUARES) {
-                const float exact = static_cast<float>(racks) *
-                                    static_cast<float>(S::MAX_RACK_SQUARES) /
-                                    static_cast<float>(rackTotal);
-                squareCount   = std::clamp(static_cast<int>(std::floor(exact)),
-                                           0, S::MAX_RACK_SQUARES);
-                squarePartial = (exact - static_cast<float>(squareCount) > S::RACK_PARTIAL_EPS) &&
-                                (squareCount < S::MAX_RACK_SQUARES);
-            }
-            {
-                const int   totalSquares = squareCount + (squarePartial ? 1 : 0);
-                const int   rows    = (totalSquares <= S::RACK_SLOT_CELLS) ? 1 : 2;
-                const float pitch   = S::RACK_SQUARE + S::RACK_GAP;
-                const float baseX   = colX(S::COL_RACK);
-                const float squaresX0 = baseX + m_openInkWidth + 1.f;   // 左对齐，紧贴左括号
-                const float blockH  = static_cast<float>(rows) * S::RACK_SQUARE
-                                    + static_cast<float>(rows - 1) * S::RACK_GAP;
-                const float topY    = barTop() + (m_barH - blockH) * 0.5f;
-
-                // 括号只括住最宽那排（行数 > 1 时第一排就是最宽排）
-                int widest = 0;
-                int drawn  = 0;
-                for (int row = 0; row < rows; ++row) {
-                    const int inRow = std::min(S::RACK_SLOT_CELLS, totalSquares - drawn);
-                    float x = squaresX0;
-                    for (int k = 0; k < inRow; ++k) {
-                        const bool hollow = squarePartial && (drawn + k == totalSquares - 1);
-                        addSquare(x, topY + static_cast<float>(row) * pitch,
-                                  S::RACK_SQUARE, body, hollow);
-                        x += pitch;
+                // 剩余满架数 + 方块（≤8 块一排；超出按比例，余量画空心）
+                const int racks     = r.reloads;
+                const int rackTotal = r.reloadsMax;
+                addText(std::to_string(racks), x0 + S::COL_RACK_NUM_R, yc, rowCol,
+                        S::ROW_FONT, TextItem::Align::Right, 1.f);
+                {
+                    int  squareCount = std::clamp(racks, 0, S::MAX_RACK_SQUARES);
+                    bool partial     = false;
+                    if (rackTotal > S::MAX_RACK_SQUARES) {
+                        const float exact = static_cast<float>(racks) *
+                                            static_cast<float>(S::MAX_RACK_SQUARES) /
+                                            static_cast<float>(rackTotal);
+                        squareCount = std::clamp(static_cast<int>(std::floor(exact)),
+                                                 0, S::MAX_RACK_SQUARES);
+                        partial = (exact - static_cast<float>(squareCount) > S::RACK_PARTIAL_EPS) &&
+                                  (squareCount < S::MAX_RACK_SQUARES);
                     }
-                    widest = std::max(widest, inRow);
-                    drawn += inRow;
+                    const int total = squareCount + (partial ? 1 : 0);
+                    const float sq0 = x0 + S::COL_RACK_X;
+                    for (int k = 0; k < total; ++k) {
+                        const bool hollow = partial && (k == total - 1);
+                        const sf::FloatRect sr(
+                            {sq0 + static_cast<float>(k) * (S::RACK_SQUARE + S::RACK_GAP),
+                             yc - S::RACK_SQUARE * 0.5f},
+                            {S::RACK_SQUARE, S::RACK_SQUARE});
+                        m_squares.push_back({sr, rowCol, hollow});
+                    }
                 }
 
-                if (totalSquares > 0) {
-                    const float rowW = static_cast<float>(widest) * pitch - S::RACK_GAP;
-                    addText("[", baseX - m_openInkLeft, rowTop(), frame);
-                    addText("]", squaresX0 + rowW + 1.f - m_closeInkLeft, rowTop(), frame);
+                // 弹数
+                addText(ammoText(r.rounds, r.capacity, 99), x0 + S::COL_COUNT_R, yc,
+                        rowCol, S::ROW_FONT, TextItem::Align::Right, 1.f);
+
+                // 弹药条：装填时显示进度，否则显示余量
+                {
+                    float remain = 0.f;
+                    if (r.capacity > 0) {
+                        remain = r.reloading
+                               ? std::clamp(r.reloadProgress, 0.f, 1.f)
+                               : std::clamp(static_cast<float>(r.rounds) /
+                                            static_cast<float>(r.capacity), 0.f, 1.f);
+                    }
+                    addBar(x0 + S::COL_BAR_X, yc, remain, 0.f, 0.f,
+                           rowCol, tone(muteC()), tone(lostC()));
                 }
-            }
 
-            // ── 弹数：放不进 2 格就用百分比（共 4 格，不压到弹药条）──
-            addText(ammoReadout(r.rounds, r.capacity, 2, 4), colX(S::COL_AMMO_NUM),
-                    rowTop(), valueC());
-
-            // ── 弹药 / 装填槽：细竖条，装填按进度平推 ──
-            {
-                const int units = std::min(r.capacity, S::MAX_RAIL_ROUNDS);
-                const int cells = barsForUnits(units);
-                const int total = cells * S::MISSILE_BARS_PER_CELL;
-                int filled = 0;
-                if (r.reloading) {
-                    filled = std::clamp(
-                        static_cast<int>(std::ceil(r.reloadProgress * static_cast<float>(total))),
-                        0, total);
-                } else {
-                    filled = fillCells(r.rounds, r.capacity, total);
+                // 状态词：只有 RELOAD / EMPTY
+                if (r.alive) {
+                    if (r.reloading)
+                        addText("RELOAD", x0 + S::COL_STATUS_X, yc, tone(valueC()),
+                                S::BTN_FONT, TextItem::Align::Left, S::TEXT_TRACKING);
+                    else if (r.rounds <= 0)
+                        addText("EMPTY", x0 + S::COL_STATUS_X, yc, tone(alarmC()),
+                                S::BTN_FONT, TextItem::Align::Left, S::TEXT_TRACKING);
                 }
-                missileBar(colX(S::COL_BAR), cells, filled, 0, 0,
-                           {body, ghostC(), lostC(), frame});
+                m_y += S::ROW_H;
             }
-
-            // ── 状态词：只有 RELOAD / EMPTY（架体已毁不报状态）──
-            if (r.alive) {
-                if (r.reloading)       addText("RELOAD", colX(S::COL_STATUS), rowTop(), valueC());
-                else if (r.rounds <= 0) addText("EMPTY", colX(S::COL_STATUS), rowTop(), alarmC());
-            }
-            nextRow();
         }
     }
 
-    // ── ③ 导弹池：垂发 / 水平（细竖条，每格两根，无衬底）──
+    // ── ③ 导弹池：垂发 / 水平 ──
     auto poolSection = [&](const char* title,
                            const std::vector<TelemetrySnapshot::MissilePoolStatus>& pools,
-                           Hit::Kind kind, std::vector<ChangeFlash>& flashes) {
+                           std::vector<ChangeFlash>& flashes) {
         if (pools.empty()) return;
-        addText(title, colX(S::COL_POOL_LABEL), rowTop(), labelC());
-        nextRow();
+        const bool asmOn = m_groupOn[weaponGroupIndex(WeaponGroup::AntiShip)];
+        const bool intOn = m_groupOn[weaponGroupIndex(WeaponGroup::Interceptor)];
+        sectionBreak();
+        sectionLabel(title, false, WeaponGroup::Interceptor);
+        addText("LMB ASM   RMB INT", x0 + S::COL_COUNT_R, m_y - S::SECTION_H * 0.5f,
+                labelC(), S::SECTION_FONT, TextItem::Align::Right, S::TEXT_TRACKING);
 
         for (int i = 0; i < static_cast<int>(pools.size()); ++i) {
             const auto& p = pools[static_cast<std::size_t>(i)];
             const bool hot = (i < static_cast<int>(flashes.size())) &&
                              flashes[static_cast<std::size_t>(i)].active();
+            const bool active = (p.asmCandidate && asmOn) || (p.interceptorCandidate && intOn);
+            const bool selected  = (p.asmSelected && asmOn) || (p.interceptorSelected && intOn);
+            const float yc = m_y + S::ROW_H * 0.5f;
+            const sf::Color rowCol = active ? rowTierC(true, selected, hot)
+                                            : dimmedC(rowTierC(true, selected, hot));
 
-            // 角色 / 选中态由快照直接给出（不再逐行回头 strcmp 查弹种表）
-            const bool clickable = p.asmCandidate || p.interceptorCandidate;
-            const bool selected  = p.asmSelected || p.interceptorSelected;
+            addText(p.name && *p.name ? p.name : "--", x0, yc, rowCol, S::ROW_FONT,
+                    TextItem::Align::Left, 1.f);
+            addText(ammoText(p.rounds, p.capacity, 999), x0 + S::COL_COUNT_R, yc,
+                    rowCol, S::ROW_FONT,
+                    TextItem::Align::Right, 1.f);
 
-            addText(p.name && *p.name ? p.name : "--", colX(S::COL_POOL_LABEL), rowTop(),
-                    selected ? labelC() : ghostC());
-
-            // 读数：放不进 3 格就用百分比（共 4 格，与弹药条之间仍留 0 格）
-            addText(ammoReadout(p.rounds, p.capacity, 3, 4), colX(S::COL_POOL_NUM),
-                    rowTop(), selected ? valueC() : labelC());
-
-            const int cells  = barsForUnits(poolBarUnits(p.capacity));
-            const int total  = cells * S::MISSILE_BARS_PER_CELL;
-            const int remain = fillCells(p.rounds, p.capacity, total);
-            const int q      = std::min(fillCells(p.queued, p.capacity, total), remain);
-            const int red    = std::min(fillCells(p.destroyed, p.capacity, total),
-                                        total - remain);
-
-            const sf::Color frame = hot ? valueC() : (selected ? labelC() : ghostC());
-            missileBar(colX(S::COL_POOL_BAR), cells, remain, q, red,
-                       {hot ? valueC() : (selected ? fillC() : ghostC()),
-                        hot ? valueC() : (selected ? ghostC() : surfaceC()),
-                        lostC(), frame});
-
-            if (clickable) {
-                addHit(kind, p.asmCandidate ? 1 : 0, p.interceptorCandidate ? 1 : 0,
-                       colX(0), rowTop(),
-                       cell * static_cast<float>(S::COL_POOL_BAR + cells +
-                                                 S::ROW_HIT_TAIL_CELLS),
-                       lineH, p.id);
+            float remain = 0.f, queued = 0.f, destroyed = 0.f;
+            if (p.capacity > 0) {
+                const float inv = 1.f / static_cast<float>(p.capacity);
+                remain    = std::clamp(static_cast<float>(p.rounds) * inv, 0.f, 1.f);
+                queued    = std::min(std::clamp(static_cast<float>(p.queued) * inv, 0.f, 1.f), remain);
+                destroyed = std::min(std::clamp(static_cast<float>(p.destroyed) * inv, 0.f, 1.f),
+                                     1.f - remain);
             }
-            nextRow();
+            addBar(x0 + S::COL_BAR_X, yc, remain, queued, destroyed,
+                   rowCol, active ? muteC() : dimmedC(muteC()),
+                   active ? lostC() : dimmedC(lostC()));
+
+            // 反舰 / 拦截任务标签（只在候选时出现；白底=该任务当前点名它）
+            auto addRoleChip = [&](const char* label, float chipX, bool cand, bool sel,
+                                   bool roleOn) {
+                if (!cand) return;
+                const sf::FloatRect r({chipX, yc - S::ROLE_CHIP_H * 0.5f},
+                                      {S::ROLE_CHIP_W, S::ROLE_CHIP_H});
+                if (sel) m_boxes.push_back({r, roleOn ? buttonFillC() : dimmedC(buttonFillC())});
+                const sf::Color col = sel ? buttonInkC() : valueC();
+                addText(label, r.position.x + r.size.x * 0.5f, yc,
+                        roleOn ? col : dimmedC(col), S::ROLE_FONT,
+                        TextItem::Align::Center, S::ROLE_TRACK);
+            };
+            addRoleChip("ASM", x0 + S::COL_ROLE_ASM_X, p.asmCandidate, p.asmSelected, asmOn);
+            addRoleChip("INT", x0 + S::COL_ROLE_INT_X, p.interceptorCandidate,
+                        p.interceptorSelected, intOn);
+
+            addHit(Hit::Kind::AmmoRow, p.asmCandidate ? 1 : 0,
+                   p.interceptorCandidate ? 1 : 0,
+                   sf::FloatRect({x0, m_y}, {S::CONTENT_W, S::ROW_H}), p.id);
+            m_y += S::ROW_H;
         }
     };
-    poolSection("垂发", snap.vlsPools, Hit::Kind::VlsPool, m_vlsFlash);
-    poolSection("水平", snap.horizontalPools, Hit::Kind::HorizPool, m_horizFlash);
+    poolSection("VLS", snap.vlsPools, m_vlsFlash);
+    poolSection("HORIZ", snap.horizontalPools, m_horizFlash);
 
-    // ── ④ 炮弹 ASCII 条：█ 已装 + ░ 空槽 ──
-    auto asciiBar = [&](float x, int rounds, int capacity, sf::Color body, sf::Color frame) {
-        const int cells = S::GUN_BAR_CELLS;
-        // ★ 容量未知别画成满格（旧代码默认 cells → 0/0 也画满一条）
-        int filled = 0;
-        if (capacity > 0) {
-            const double exact = static_cast<double>(rounds) * cells /
-                                 static_cast<double>(capacity);
-            filled = std::clamp(static_cast<int>(std::floor(exact)), 0, cells);
-        }
-        addText("[", x, rowTop(), frame);
-        addText(repeat(GLYPH_FULL, filled), x + cell, rowTop(), body, m_blockScale, m_blockDY);
-        addText(repeat(GLYPH_GHOST, cells - filled),
-                x + cell * (1.f + static_cast<float>(filled)), rowTop(), ghostC(),
-                m_blockScale, m_blockDY);
-        addText("]", x + cell * (1.f + static_cast<float>(cells)), rowTop(), frame);
-    };
-
+    // ── ④ 主炮：多门时只显示第一门（切槽命令作用于全部主炮）──
     if (!snap.mainGuns.empty()) {
-        // ★ 主炮多门时只显示第一门（GunSelectSlot 作用于全部主炮），存活按该门判
-        const auto& t   = snap.mainGuns.front();
-        const bool  on  = t.alive;
-        addText("主炮", colX(S::COL_GUN_LABEL), rowTop(), on ? valueC() : lostC());
-        modeButtons(WeaponGroup::Gun, S::MODE_COL_SECTION);
-        nextRow();
+        sectionBreak();
+        sectionLabel("MAIN GUN", true, WeaponGroup::Gun);
+        const auto tone = [&](sf::Color c) {
+            return m_groupOn[weaponGroupIndex(WeaponGroup::Gun)] ? c : dimmedC(c);
+        };
 
+        const auto& t  = snap.mainGuns.front();
+        const bool  on = t.alive;
         for (int i = 0; i < static_cast<int>(t.slots.size()); ++i) {
             const auto& s   = t.slots[static_cast<std::size_t>(i)];
             const bool  sel = (i == t.currentSlot);
             const bool  hot = (i < static_cast<int>(m_gunFlash.size())) &&
                               m_gunFlash[static_cast<std::size_t>(i)].active();
+            const float yc = m_y + S::ROW_H * 0.5f;
+            const sf::Color rowCol = tone(on ? rowTierC(true, sel, hot) : lostC());
 
-            addText(s.name && *s.name ? s.name : "--", colX(S::COL_GUN_LABEL), rowTop(),
-                    on ? (sel ? labelC() : ghostC()) : lostC());
+            addText(s.name && *s.name ? s.name : "--", x0, yc, rowCol, S::ROW_FONT,
+                    TextItem::Align::Left, 1.f);
 
             const int rounds = static_cast<int>(s.ammo);
             const int cap    = static_cast<int>(s.capacity);
-            addText(ammoReadout(rounds, cap, 4, 5), colX(S::COL_GUN_NUM), rowTop(),
-                    on ? (sel ? valueC() : labelC()) : labelC());
+            addText(ammoText(rounds, cap, 9999), x0 + S::COL_COUNT_R, yc,
+                    rowCol, S::ROW_FONT,
+                    TextItem::Align::Right, 1.f);
 
-            asciiBar(colX(S::COL_GUN_BAR), rounds, cap,
-                     on ? (hot ? valueC() : (sel ? fillC() : ghostC())) : lostC(),
-                     on ? (hot ? valueC() : (sel ? labelC() : ghostC())) : lostC());
-            addHit(Hit::Kind::GunRow, i, 0, colX(0), rowTop(),
-                   cell * static_cast<float>(S::COL_GUN_BAR + S::GUN_BAR_CELLS +
-                                             S::ROW_HIT_TAIL_CELLS),
-                   lineH);
-            nextRow();
+            const float remain = (cap > 0)
+                               ? std::clamp(static_cast<float>(rounds) /
+                                            static_cast<float>(cap), 0.f, 1.f)
+                               : 0.f;
+            addBar(x0 + S::COL_BAR_X, yc, remain, 0.f, 0.f,
+                   rowCol, tone(muteC()), tone(lostC()));
+
+            addHit(Hit::Kind::GunRow, i, 0, sf::FloatRect({x0, m_y}, {S::CONTENT_W, S::ROW_H}));
+            m_y += S::ROW_H;
         }
     }
 
     // ── ⑤ 近防炮：逐门一行，模式为全组一个 ──
     if (!snap.ciwsGuns.empty()) {
-        addText("近防", colX(S::COL_GUN_LABEL), rowTop(), valueC());
-        modeButtons(WeaponGroup::Ciws, S::MODE_COL_SECTION);
-        nextRow();
+        sectionBreak();
+        sectionLabel("CIWS", true, WeaponGroup::Ciws);
+        const auto tone = [&](sf::Color c) {
+            return m_groupOn[weaponGroupIndex(WeaponGroup::Ciws)] ? c : dimmedC(c);
+        };
 
         for (int i = 0; i < static_cast<int>(snap.ciwsGuns.size()); ++i) {
             const auto& t = snap.ciwsGuns[static_cast<std::size_t>(i)];
+            const bool hot = (i < static_cast<int>(m_ciwsFlash.size())) &&
+                             m_ciwsFlash[static_cast<std::size_t>(i)].active();
+            const float yc = m_y + S::ROW_H * 0.5f;
+            const sf::Color rowCol = tone(t.alive ? rowTierC(false, true, hot) : lostC());
+
             char label[16];
             std::snprintf(label, sizeof(label), "CIWS-%d", i + 1);
-            addText(label, colX(S::COL_GUN_LABEL), rowTop(), t.alive ? labelC() : lostC());
+            addText(label, x0, yc, rowCol, S::ROW_FONT,
+                    TextItem::Align::Left, 1.f);
 
             const int rounds = t.slots.empty() ? 0 : static_cast<int>(t.slots.front().ammo);
             const int cap    = t.slots.empty() ? 0 : static_cast<int>(t.slots.front().capacity);
-            addText(ammoReadout(rounds, cap, 4, 5), colX(S::COL_GUN_NUM), rowTop(),
-                    t.alive ? valueC() : labelC());
+            addText(ammoText(rounds, cap, 9999), x0 + S::COL_COUNT_R, yc,
+                    rowCol, S::ROW_FONT,
+                    TextItem::Align::Right, 1.f);
 
-            asciiBar(colX(S::COL_GUN_BAR), rounds, cap,
-                     t.alive ? fillC() : lostC(),
-                     t.alive ? labelC() : lostC());
-            nextRow();
+            const float remain = (cap > 0)
+                               ? std::clamp(static_cast<float>(rounds) /
+                                            static_cast<float>(cap), 0.f, 1.f)
+                               : 0.f;
+            addBar(x0 + S::COL_BAR_X, yc, remain, 0.f, 0.f,
+                   rowCol, tone(muteC()), tone(lostC()));
+            m_y += S::ROW_H;
         }
     }
 
-    m_height = m_y;
+    m_height = m_y + HUDLayout::PANEL_PAD;
 }
 
 void TerminalHud::update(float dt, const TelemetrySnapshot& snap) {
+    // OFF 不抹掉模式偏好：只有快照给出非 OFF 模式时才更新它
+    for (int i = 0; i < kWeaponGroupCount; ++i) {
+        m_groupOn[i] = (snap.weaponMode[i] != EngageMode::Off);
+        if (m_groupOn[i])
+            m_modePref[i] = snap.weaponMode[i];
+    }
+
     // 变化提亮：先推进计时，再重建版面（各表与快照等长、下标对齐）
     advanceFlashes(m_railFlash, snap.railLaunchers, dt,
                    [](const TelemetrySnapshot::RailAmmoStatus& r) { return r.rounds; });
@@ -476,102 +438,104 @@ void TerminalHud::update(float dt, const TelemetrySnapshot& snap) {
                    [](const TelemetrySnapshot::MissilePoolStatus& p) { return p.rounds; });
 
     // 主炮亮的是"第一门"的槽（与版面一致）
-    const auto& gunSlots = snap.mainGuns.empty() ? kNoGunSlots : snap.mainGuns.front().slots;
+    static const std::vector<TelemetrySnapshot::SlotStatus> kNoSlots;
+    const auto& gunSlots = snap.mainGuns.empty() ? kNoSlots : snap.mainGuns.front().slots;
     advanceFlashes(m_gunFlash, gunSlots, dt,
                    [](const TelemetrySnapshot::SlotStatus& s) {
                        return static_cast<int>(s.ammo);
+                   });
+    // 近防炮：每门只跟踪第一槽的弹数
+    advanceFlashes(m_ciwsFlash, snap.ciwsGuns, dt,
+                   [](const TelemetrySnapshot::TurretStatus& t) {
+                       return t.slots.empty() ? 0 : static_cast<int>(t.slots.front().ammo);
                    });
 
     build(snap);
 }
 
-// 导弹横条：每格 MISSILE_BARS_PER_CELL 根细竖条；可用 / 待发 / 被毁三段各自配色
-void TerminalHud::appendMissileBar(const BarItem& bar, sf::Vector2f off) {
-    const float cw    = m_cellW;
-    const int   total = bar.cells * S::MISSILE_BARS_PER_CELL;
-    const int   fillEnd     = bar.fillBars;
-    const int   queuedStart = fillEnd - bar.queuedBars;
-    const int   lostStart   = total - bar.lostBars;
-    const float barW  = cw * S::BAR_WIDTH_RATIO;
-    const float halfW = cw * S::BAR_HALF_RATIO;
-
-    for (int i = 0; i < total; ++i) {
-        sf::Color c;
-        if (bar.lostBars > 0 && i >= lostStart)   c = bar.cLost;
-        else if (i >= queuedStart && i < fillEnd) c = bar.cQueued;
-        else if (i < fillEnd)                     c = bar.cFill;
-        else continue;
-
-        const int   cellIdx = i / S::MISSILE_BARS_PER_CELL;
-        const int   half    = i % S::MISSILE_BARS_PER_CELL;
-        const float x = off.x + bar.rect.position.x + static_cast<float>(cellIdx) * cw
-                      + static_cast<float>(half) * halfW;
-        const float y = off.y + bar.rect.position.y;
-        const float h = bar.rect.size.y;
-
-        // 一根竖条 = 两个三角（整帧所有条合成一次 draw）
-        m_barVerts.append(sf::Vertex{{x, y}, c});
-        m_barVerts.append(sf::Vertex{{x + barW, y}, c});
-        m_barVerts.append(sf::Vertex{{x + barW, y + h}, c});
-        m_barVerts.append(sf::Vertex{{x, y}, c});
-        m_barVerts.append(sf::Vertex{{x + barW, y + h}, c});
-        m_barVerts.append(sf::Vertex{{x, y + h}, c});
-    }
-}
-
 void TerminalHud::render(sf::RenderWindow& window) {
     const sf::Vector2f off = screenOffset();
+    if (m_height <= 0.f) return;
 
-    // 竖条：全部合成一个顶点缓冲
-    m_barVerts.clear();
-    for (const auto& b : m_bars) appendMissileBar(b, off);
-    if (m_barVerts.getVertexCount() > 0) window.draw(m_barVerts);
+    // ── 卡片底 + 描边（与菜单页同一套）──
+    UiTheme::drawPanel(window, sf::FloatRect({off.x, off.y},
+                                             {TerminalHudStyle::PANEL_W, m_height}),
+                       HUDLayout::PANEL_FILL, HUDLayout::PANEL_LINE, 1.f);
 
-    // 架数方块：实心 = 整架；空心 = 非整数余量
-    for (const auto& s : m_squares) {
-        m_rect.setPosition({s.rect.position.x + off.x, s.rect.position.y + off.y});
-        m_rect.setSize(s.rect.size);
-        if (s.hollow) {
-            m_rect.setFillColor(sf::Color::Transparent);
-            m_rect.setOutlineThickness(1.f);
-            m_rect.setOutlineColor(s.color);
-        } else {
-            m_rect.setFillColor(s.color);
-            m_rect.setOutlineThickness(0.f);
+    // ── 实心矩形一帧一次 draw：底轨 / 条段 / 方块 / 分隔线 / 控件底 ──
+    m_quads.clear();
+    auto addRect = [&](const sf::FloatRect& r, sf::Color c) {
+        const sf::Vector2f a{r.position.x + off.x, r.position.y + off.y};
+        appendQuad(m_quads, a, {a.x + r.size.x, a.y + r.size.y}, c);
+    };
+    auto addOutline = [&](const sf::FloatRect& r, sf::Color c) {
+        addRect({r.position, {r.size.x, 1.f}}, c);
+        addRect({{r.position.x, r.position.y + r.size.y - 1.f}, {r.size.x, 1.f}}, c);
+        addRect({r.position, {1.f, r.size.y}}, c);
+        addRect({{r.position.x + r.size.x - 1.f, r.position.y}, {1.f, r.size.y}}, c);
+    };
+
+    for (const auto& b : m_bars) {
+        const sf::FloatRect& r = b.rect;
+        addRect(r, surfaceC());   // 底轨
+        if (b.remain > 0.f)
+            addRect({r.position, {r.size.x * b.remain, r.size.y}}, b.cFill);
+        if (b.queued > 0.f) {
+            const float x = r.position.x + r.size.x * (b.remain - b.queued);
+            addRect({{x, r.position.y}, {r.size.x * b.queued, r.size.y}}, b.cQueued);
         }
-        window.draw(m_rect);
+        if (b.lost > 0.f) {
+            const float x = r.position.x + r.size.x * (1.f - b.lost);
+            addRect({{x, r.position.y}, {r.size.x * b.lost, r.size.y}}, b.cLost);
+        }
     }
-    m_rect.setOutlineThickness(0.f);
+    for (const auto& s : m_squares) {
+        if (s.hollow) addOutline(s.rect, s.color);
+        else          addRect(s.rect, s.color);
+    }
+    for (float ry : m_rules)
+        addRect({{HUDLayout::PANEL_PAD, ry}, {TerminalHudStyle::CONTENT_W, 1.f}},
+                HUDLayout::PANEL_RULE);
+    for (const auto& bx : m_boxes) addRect(bx.rect, bx.fill);
+    if (m_quads.getVertexCount() > 0) window.draw(m_quads);
 
-    // 文本池：与 m_texts 等长；内容相同的文字不会重排字形（见 TextRender::setText）
-    while (m_slots.size() < m_texts.size()) {
-        m_slots.emplace_back();
-        m_slots.back().setCharacterSize(S::CHAR_SIZE);
-    }
+    // ── 文本池：内容相同的文字不重排字形 ──
+    while (m_slots.size() < m_texts.size()) m_slots.emplace_back();
     for (std::size_t i = 0; i < m_texts.size(); ++i) {
         const TextItem& t = m_texts[i];
-        GlyphText&      g = m_slots[i];
+        TextRender&     g = m_slots[i];
+        g.setCharacterSize(t.size);
+        g.setLetterSpacing(t.tracking);
         g.setText(t.text);
         g.setColor(t.color);
-        if (t.scaleY != 1.f || t.dy != 0.f) {
-            g.drawScaled(window, t.pos.x + off.x, t.pos.y + off.y, t.scaleY, t.dy);
-        } else {
-            g.setPosition({t.pos.x + off.x, t.pos.y + off.y});
-            g.draw(window);
+        const sf::Vector2f p{t.pos.x + off.x, t.pos.y + off.y};
+        switch (t.align) {
+        case TextItem::Align::Left:
+            g.setLeftCentered(p);
+            break;
+        case TextItem::Align::Right: {
+            const float w = g.getLocalBounds().size.x;
+            g.setLeftCentered({p.x - w, p.y});
+            break;
         }
+        case TextItem::Align::Center:
+            g.setCentered(p);
+            break;
+        }
+        g.draw(window);
     }
-    // 版面变小后回收多余槽（不长期占着旧文本缓存）
     if (m_slots.size() > m_texts.size()) m_slots.resize(m_texts.size());
 }
 
 bool TerminalHud::handleEvent(const sf::Event& event, const sf::RenderWindow& window,
                               CommandQueue& out) {
-    // 只关心左键按下/抬起：其他事件不换算坐标、不遍历 hitbox
+    // 只关心左右键按下/抬起：其他事件不换算坐标、不遍历 hitbox
     const auto* press   = event.getIf<sf::Event::MouseButtonPressed>();
     const auto* release = event.getIf<sf::Event::MouseButtonReleased>();
     if (!press && !release) return false;
-    if (press && press->button != sf::Mouse::Button::Left) return false;
-    if (release && release->button != sf::Mouse::Button::Left) return false;
+    const sf::Mouse::Button button = press ? press->button : release->button;
+    if (button != sf::Mouse::Button::Left && button != sf::Mouse::Button::Right) return false;
+    const bool rightButton = (button == sf::Mouse::Button::Right);
 
     const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
     const sf::Vector2f off   = screenOffset();
@@ -583,25 +547,39 @@ bool TerminalHud::handleEvent(const sf::Event& event, const sf::RenderWindow& wi
     }
     if (hit < 0) return false;
 
-    // ★ 按下沿也消费：命中 HUD 的点击不许穿透成"开炮"（PlayingState 靠返回值挂鼠标捕获）。
+    // ★ 按下沿也消费：命中 HUD 的点击不许穿透成开火或锁定（PlayingState 靠返回值拦截）。
     //   命令只在抬起沿发出，两态都算消费。
     if (press) return true;
 
     const Hit& h = m_hits[static_cast<std::size_t>(hit)];
+    // 右键只用于弹种行；模式、开关、主炮行仍只响应左键（右键按下已消费，不再穿透去锁定）
+    if (rightButton && h.kind != Hit::Kind::AmmoRow) return true;
     switch (h.kind) {
-    case Hit::Kind::WeaponMode:
-        out.push2(UICommandType::SetWeaponMode, h.a, h.b);
+    case Hit::Kind::WeaponMode: {
+        if (h.a < 0 || h.a >= kWeaponGroupCount) break;
+        m_modePref[h.a] = (m_modePref[h.a] == EngageMode::Manual)
+                        ? EngageMode::Auto : EngageMode::Manual;
+        // OFF 时只改模式偏好，不擅自开启；下次 ON 沿用它
+        if (m_groupOn[h.a])
+            out.push2(UICommandType::SetWeaponMode, h.a,
+                      static_cast<int>(m_modePref[h.a]));
+        break;
+    }
+    case Hit::Kind::WeaponEnable:
+        if (h.a < 0 || h.a >= kWeaponGroupCount) break;
+        out.push2(UICommandType::SetWeaponMode, h.a,
+                  m_groupOn[h.a] ? static_cast<int>(EngageMode::Off)
+                                 : static_cast<int>(m_modePref[h.a]));
         break;
     case Hit::Kind::RailToggle:
-        out.push2(UICommandType::SetRailGroupEnabled, h.a, h.b != 0 ? 0 : 1);
+        out.push2(UICommandType::SetRailGroupEnabled, h.a, h.b);
         break;
-    case Hit::Kind::VlsPool:
-    case Hit::Kind::HorizPool:
-        // 一行弹种可能同时是反舰/拦截候选：点一次就把它同时点名到两个任务
-        if (!h.id.empty()) {
-            if (h.a) out.push(UICommandType::MissileSelectAmmo, 0, 0.f, h.id.c_str());
-            if (h.b) out.push(UICommandType::InterceptorSelectAmmo, 0, 0.f, h.id.c_str());
-        }
+    case Hit::Kind::AmmoRow:
+        if (h.id.empty()) break;
+        if (rightButton && h.b != 0)
+            out.push(UICommandType::InterceptorSelectAmmo, 0, 0.f, h.id.c_str());
+        else if (!rightButton && h.a != 0)
+            out.push(UICommandType::MissileSelectAmmo, 0, 0.f, h.id.c_str());
         break;
     case Hit::Kind::GunRow:
         out.push(UICommandType::GunSelectSlot, h.a);

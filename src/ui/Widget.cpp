@@ -361,12 +361,6 @@ using namespace SliderGeom;
 
 void slider::setPosition(const sf::Vector2f& newPos) {
     pos = newPos;
-    label.setPosition(sf::Vector2f(pos.x + T0_LABEL_DX, pos.y + T0_LABEL_DY));
-    lowLim.setPosition(sf::Vector2f(pos.x, pos.y + barHeight + T0_LIMIT_GAP));
-    uppLim.setPosition(sf::Vector2f(pos.x + barWidth - T0_UPPER_INSET,
-                                    pos.y + barHeight + T0_LIMIT_GAP));
-    m_value.setPosition(sf::Vector2f(pos.x + barWidth + T0_VALUE_DX,
-                                     pos.y + T0_VALUE_DY));
 }
 
 void slider::setBarColor(sf::Color c) { barColor = c; }
@@ -403,9 +397,7 @@ bool slider::handleEvent(const sf::Event& event, const sf::Vector2f& mouse) {
 }
 
 void slider::initCommon() {
-    m_backing.setSize(sf::Vector2f(barWidth, barHeight));
     m_backing.setFillColor(backingColor);
-
 
     m_value.setCharacterSize(VALUE_SIZE);
     m_value.setColor(HUDLayout::SLIDER_VALUE);
@@ -416,99 +408,75 @@ void slider::initCommon() {
     lowLim.setColor(HUDLayout::SLIDER_LIMIT);
 
     label.setCharacterSize(LABEL_SIZE);
+    label.setLetterSpacing(SliderText::LABEL_TRACK);
     label.setColor(HUDLayout::SLIDER_LABEL);
-
-    m_indicator.setPointCount(3);
-    m_indicator.setPoint(0, sf::Vector2f(0.f, 0.f));
-    m_indicator.setPoint(1, sf::Vector2f(-6.f, -10.f));
-    m_indicator.setPoint(2, sf::Vector2f(6.f, -10.f));
-    if (hasIndicator) {
-        m_indicator.setFillColor(barColor);
-        m_indicator.setOutlineThickness(0.f);
-    } else {
-        m_indicator.setFillColor(sf::Color::Transparent);
-        m_indicator.setOutlineColor(barColor);
-        m_indicator.setOutlineThickness(-2.f);
-    }
 }
 
 
 void slider::render(sf::RenderWindow& window, float var, float pending,
                     float displayVal, const char* unit) {
-        currentPercent = (maxValue > minValue)
-            ? (var - minValue) / (maxValue - minValue) : 0.f;
+    currentPercent = (maxValue > minValue)
+        ? (var - minValue) / (maxValue - minValue) : 0.f;
+    currentPercent = std::clamp(currentPercent, 0.f, 1.f);
 
-    if (currentPercent < 0.f) currentPercent = 0.f;
-    else if (currentPercent > 1.f) currentPercent = 1.f;
-
-    const float fillW   = currentPercent * barWidth;
+    const float xEnd     = pos.x + barWidth;
+    const float fillW    = currentPercent * barWidth;
     const float fillEndX = pos.x + fillW;
 
-    float pendBeg = 0.f, pendEnd = 0.f;
-    bool  hasPend = false;
-    if (pendingColor.a > 0 && pending != 0.f && maxValue > minValue) {
-        float len = std::fabs(pending) / (maxValue - minValue) * barWidth;
-        if (len > barWidth) len = barWidth;
-        if (len > 0.5f) {
-            float px = (pending > 0.f) ? fillEndX : (fillEndX - len);
-            px = std::max(pos.x, px);
-            px = std::min(pos.x + barWidth - len, px);
-            if (px < pos.x + barWidth) { pendBeg = px; pendEnd = px + len; hasPend = true; }
-        }
-    }
-
-    const float xEnd    = pos.x + barWidth;
-    const float fillEnd = hasPend ? std::min(fillEndX, pendBeg) : fillEndX;
-    const float backBeg = hasPend ? std::max(fillEndX, pendEnd) : fillEndX;
-
-    if (fillEnd - pos.x > 0.5f) {
-        m_fill.setSize(sf::Vector2f(fillEnd - pos.x, barHeight));
+    // 底轨 + 填充（细条）
+    m_backing.setSize({barWidth, barHeight});
+    m_backing.setFillColor(backingColor);
+    m_backing.setPosition(pos);
+    window.draw(m_backing);
+    if (fillW > 0.5f) {
+        m_fill.setSize({fillW, barHeight});
         m_fill.setFillColor(barColor);
         m_fill.setPosition(pos);
         window.draw(m_fill);
     }
-    if (hasPend && pendEnd - pendBeg > 0.5f) {
-        m_pending.setSize(sf::Vector2f(pendEnd - pendBeg, barHeight));
-        m_pending.setFillColor(pendingColor);
-        m_pending.setPosition(sf::Vector2f(pendBeg, pos.y));
-        window.draw(m_pending);
-    }
-    if (xEnd - backBeg > 0.5f) {
-        m_backing.setSize(sf::Vector2f(xEnd - backBeg, barHeight));
-        m_backing.setFillColor(backingColor);
-        m_backing.setPosition(sf::Vector2f(backBeg, pos.y));
-        window.draw(m_backing);
+
+    // 待发 / 目标段（可选叠加）
+    if (pendingColor.a > 0 && pending != 0.f && maxValue > minValue) {
+        float len = std::fabs(pending) / (maxValue - minValue) * barWidth;
+        len = std::min(len, barWidth);
+        if (len > 0.5f) {
+            float px = (pending > 0.f) ? fillEndX : (fillEndX - len);
+            px = std::clamp(px, pos.x, xEnd - len);
+            m_pending.setSize({len, barHeight});
+            m_pending.setFillColor(pendingColor);
+            m_pending.setPosition({px, pos.y});
+            window.draw(m_pending);
+        }
     }
 
+    // 当前位置：竖线（可拖动 = 更粗更长）
     {
-        const sf::Color markCol = barColor;
-        const float capLen = barHeight * 1.2f;
-        const float capY   = pos.y - (capLen - barHeight) * 0.5f;
-        m_capL.setSize({2.f, capLen});
-        m_capL.setFillColor(markCol);
-        m_capL.setPosition({pos.x - 1.f, capY});
-        window.draw(m_capL);
-        m_capR.setSize({2.f, capLen});
-        m_capR.setFillColor(markCol);
-        m_capR.setPosition({pos.x + barWidth - 1.f, capY});
-        window.draw(m_capR);
-
-        const float markTop = pos.y - 10.f;   // 指示三角高 10px
-        m_current.setSize({2.f, pos.y + barHeight - markTop});
-        m_current.setFillColor(markCol);
-        m_current.setPosition({fillEndX - 1.f, markTop});
+        const float th = hasIndicator ? 4.f : 2.f;
+        const float h  = barHeight + (hasIndicator ? 12.f : 6.f);
+        m_current.setSize({th, h});
+        m_current.setFillColor(HUDLayout::SLIDER_VALUE);
+        m_current.setPosition({fillEndX - th * 0.5f, pos.y - (h - barHeight) * 0.5f});
         window.draw(m_current);
     }
 
-    m_indicator.setPosition(sf::Vector2f(fillEndX, pos.y));
-    window.draw(m_indicator);
-
-    m_value.setText(valueText(displayVal, var, unit, outputFormat::Style::Prefix));
-    m_value.draw(window);
-
+    // 标题行：标签左 / 数值右
+    label.setLeftCentered({pos.x, pos.y - HEADER_DY});
     label.draw(window);
-    uppLim.draw(window);
+    m_value.setText(valueText(displayVal, var, unit, outputFormat::Style::Prefix));
+    {
+        const float w = m_value.getLocalBounds().size.x;
+        m_value.setLeftCentered({xEnd - w, pos.y - HEADER_DY});
+        m_value.draw(window);
+    }
+
+    // 上下限：左 / 右
+    lowLim.setLeftCentered({pos.x, pos.y + barHeight + LIMIT_DY});
     lowLim.draw(window);
+    {
+        const float w = uppLim.getLocalBounds().size.x;
+        uppLim.setLeftCentered({xEnd - w, pos.y + barHeight + LIMIT_DY});
+        uppLim.draw(window);
+    }
 }
 
 void slider::render(sf::RenderWindow& window, float var) {
@@ -547,34 +515,20 @@ LogBar::LogBar(int logMin, int logMax, float width, float height,
 
 void LogBar::setPosition(const sf::Vector2f& newPos) {
     pos = newPos;
-    label.setPosition(sf::Vector2f(pos.x, pos.y - 32.f));
 }
 
 void LogBar::initCommon() {
-    m_backing.setSize(sf::Vector2f(barWidth, barHeight));
     m_backing.setFillColor(backingColor);
 
     m_value.setCharacterSize(VALUE_SIZE);
     m_value.setColor(HUDLayout::SLIDER_VALUE);
 
     label.setCharacterSize(LABEL_SIZE);
+    label.setLetterSpacing(SliderText::LABEL_TRACK);
     label.setColor(HUDLayout::LOGBAR_LABEL);
 
-    m_tickLine.setSize(sf::Vector2f(1.f, 8.f));
+    m_tickLine.setSize(sf::Vector2f(1.f, 4.f));
     m_tickLine.setFillColor(HUDLayout::SLIDER_TICK_LINE);
-
-    m_indicator.setPointCount(3);
-    m_indicator.setPoint(0, sf::Vector2f(0.f, 0.f));
-    m_indicator.setPoint(1, sf::Vector2f(-6.f, -10.f));
-    m_indicator.setPoint(2, sf::Vector2f(6.f, -10.f));
-    if (hasIndicator) {
-        m_indicator.setFillColor(barColor);
-        m_indicator.setOutlineThickness(0.f);
-    } else {
-        m_indicator.setFillColor(sf::Color::Transparent);
-        m_indicator.setOutlineColor(barColor);
-        m_indicator.setOutlineThickness(-2.f);
-    }
 }
 
 void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
@@ -589,71 +543,72 @@ void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
     if (currentFrac < 0.f) currentFrac = 0.f;
     else if (currentFrac > 1.f) currentFrac = 1.f;
 
+    const float xEnd = pos.x + barWidth;
     const float fillW = currentFrac * barWidth;
 
+    // 底轨 + 填充（细条）
+    m_backing.setSize({barWidth, barHeight});
+    m_backing.setFillColor(backingColor);
+    m_backing.setPosition(pos);
+    window.draw(m_backing);
     if (fillW > 0.5f) {
-        m_fill.setSize(sf::Vector2f(fillW, barHeight));
+        m_fill.setSize({fillW, barHeight});
         m_fill.setFillColor(barColor);
         m_fill.setPosition(pos);
         window.draw(m_fill);
     }
-    if (barWidth - fillW > 0.5f) {
-        m_backing.setSize(sf::Vector2f(barWidth - fillW, barHeight));
-        m_backing.setFillColor(backingColor);
-        m_backing.setPosition(sf::Vector2f(pos.x + fillW, pos.y));
-        window.draw(m_backing);
-    }
 
+    // 当前位置：竖线
     {
-        const sf::Color markCol = barColor;
-        const float capLen = barHeight * 1.2f;
-        const float capY   = pos.y - (capLen - barHeight) * 0.5f;
-        m_capL.setSize({2.f, capLen});
-        m_capL.setFillColor(markCol);
-        m_capL.setPosition({pos.x - 1.f, capY});
-        window.draw(m_capL);
-        m_capR.setSize({2.f, capLen});
-        m_capR.setFillColor(markCol);
-        m_capR.setPosition({pos.x + barWidth - 1.f, capY});
-        window.draw(m_capR);
-
-        const float markTop = pos.y - 10.f;
-        m_current.setSize({2.f, pos.y + barHeight - markTop});
-        m_current.setFillColor(markCol);
-        m_current.setPosition({pos.x + fillW - 1.f, markTop});
+        const float th = hasIndicator ? 4.f : 2.f;
+        const float h  = barHeight + (hasIndicator ? 12.f : 6.f);
+        m_current.setSize({th, h});
+        m_current.setFillColor(HUDLayout::SLIDER_VALUE);
+        m_current.setPosition({pos.x + fillW - th * 0.5f,
+                               pos.y - (h - barHeight) * 0.5f});
         window.draw(m_current);
     }
 
-    m_indicator.setPosition(sf::Vector2f(pos.x + fillW, pos.y));
-    window.draw(m_indicator);
+    // 标题行：标签左 / 数值右
+    label.setLeftCentered({pos.x, pos.y - HEADER_DY});
+    label.draw(window);
+    {
+        std::string valStr;
+        if (unit == nullptr) {
+            char buf[16];
+            if (std::fabs(var) < 1e-6f)
+                snprintf(buf, sizeof(buf), "0");
+            else
+                snprintf(buf, sizeof(buf), "%g", var);
+            valStr = buf;
+        } else {
+            valStr = outputFormat::numFormat(var, unit, style, 4);
+        }
+        m_value.setText(valStr);
+        const float w = m_value.getLocalBounds().size.x;
+        m_value.setLeftCentered({xEnd - w, pos.y - HEADER_DY});
+        m_value.draw(window);
+    }
 
+    // 刻度：细刻度线 + 首尾小标（首左对齐 / 尾右对齐 / 中间居中）
     const float range = (float)(logMax - logMin);
-    for (int i = 0; i < (int)m_tickTexts.size(); ++i) {
+    const int   n     = static_cast<int>(m_tickTexts.size());
+    for (int i = 0; i < n; ++i) {
         const float fx = ((float)(logMin + i) - (float)logMin) / range;
         const float tx = pos.x + fx * barWidth;
-        m_tickLine.setPosition(sf::Vector2f(tx, pos.y + barHeight - 8.f));
+        m_tickLine.setPosition({tx - 0.5f, pos.y + barHeight + 2.f});
         window.draw(m_tickLine);
-        m_tickTexts[i].setCentered(sf::Vector2f(
-            tx, pos.y + barHeight + 3.f + static_cast<float>(TICK_SIZE) * 0.5f));
+        const float ly = pos.y + barHeight + 12.f;
+        if (i == 0) {
+            m_tickTexts[i].setLeftCentered({pos.x, ly});
+        } else if (i == n - 1) {
+            const float w = m_tickTexts[i].getLocalBounds().size.x;
+            m_tickTexts[i].setLeftCentered({xEnd - w, ly});
+        } else {
+            m_tickTexts[i].setCentered({tx, ly});
+        }
         m_tickTexts[i].draw(window);
     }
-
-    std::string valStr;
-    if (unit == nullptr) {
-        char buf[16];
-        if (std::fabs(var) < 1e-6f)
-            snprintf(buf, sizeof(buf), "0");
-        else
-            snprintf(buf, sizeof(buf), "%g", var);
-        valStr = buf;
-    } else {
-        valStr = outputFormat::numFormat(var, unit, style, 4);
-    }
-    m_value.setText(valStr);
-    m_value.setPosition(sf::Vector2f(pos.x + barWidth + 8.f, pos.y - 22.f));
-    m_value.draw(window);
-
-    label.draw(window);
 }
 
 
