@@ -15,7 +15,7 @@ class ParticleSystem {
 public:
     std::vector<Particle> particles;
 
-    void emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color);
+    void emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color, sf::Color colorMax = sf::Color::Transparent);
 
     void update(float dt);
     void updateKinematics(float dt);

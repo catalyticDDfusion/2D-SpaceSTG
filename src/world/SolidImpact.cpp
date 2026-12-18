@@ -1,5 +1,7 @@
 #include "SolidImpact.h"
 #include "../system/armor/ArmorCollision.h"
+#include "HitFlash.h"
+#include "HitCamera.h"
 #include "core/audio/music.h"  // SoundEffectPlayer (命中音)
 #include "core/Constants.h"   // Const::PI
 #include <cmath>
@@ -18,6 +20,14 @@ constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, �
 // 破片中立全伤 owner：异于 玩家0/敌1/残骸−1，故对任何装甲目标 owner 都不相等
 // → 在"owner≠目标 才命中"规则下天然全伤（含残骸）；且 −2≠−2 破片互不打（本不互打）。
 constexpr int FRAG_NEUTRAL_OWNER = -2;
+
+void emitHitFlashes(const std::vector<HitInfo>& hits, HitFlashSystem& hitFlashes) {
+    for (const HitInfo& hi : hits) {
+        if (hi.warhead || !hi.armor) continue;   // 战斗部走独立引爆表现
+        hitFlashes.spawn(hi.worldPoint, hi.armor->GetVelocity(),
+                         hi.fragOutput.depositedEnergy_J);
+    }
+}
 
 void detonateShell(const WarheadDef& def, sf::Vector2f boom,
                    sf::Vector2f velocity, sf::Vector2f flightDir, int ownerType,
@@ -198,7 +208,7 @@ ArmorTargets ArmorTargets::build(World& w) {
     return t;
 }
 
-void run(World& w, float dt) {
+void run(World& w, float dt, HitFlashSystem& hitFlashes) {
     auto& m_bullets   = w.bullets;
     auto& m_fragments = w.fragments;
     auto& m_missiles  = w.missiles;
@@ -218,7 +228,11 @@ void run(World& w, float dt) {
         ArmorSystem* tgtArmor = m.m_target->getArmorSystem();
         if (!tgtArmor) continue;
 
-        if (m.resolveProximityFuse(allTargets, &sink, dt)) continue;
+        if (m.resolveProximityFuse(allTargets, &sink, dt)) {
+            if (m.ownerType == 0 && m.m_target)
+                HitCameraSystem::getInstance().notifyHit(m.m_target->getArmorSystem());
+            continue;
+        }
 
         sf::FloatRect missileAABB = m.GetSweptAABB(dt);
         auto opt = missileAABB.findIntersection(tgtArmor->GetAABB());
@@ -275,10 +289,11 @@ void run(World& w, float dt) {
     std::vector<FuseBoom> fuses;
     for (int i = 0; i < static_cast<int>(m_bullets.size()); ++i) {
         Bullet& b = m_bullets[i];
-        if (!b.hasWarhead() || b.fuseTimer() <= 0.f) continue;
+        if (!b.IsAlive() || !b.hasWarhead() || b.fuseTimer() <= 0.f) continue;
         const float rem = b.fuseTimer();          // 本 tick 起点剩余秒数
         if (rem > dt) { b.setFuseTimer(rem - dt); continue; }
 
+        b.setFuseTimer(0.f);   // 消费引信：本 tick 之后即使尚未清理也不可再次引爆
         fuses.push_back({i, b.GetPosition() + b.GetVelocity() * rem});
     }
     for (const auto& fb : fuses) {
@@ -308,6 +323,13 @@ void run(World& w, float dt) {
         SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
     cs.ProcessFrameFiltered(m_bullets, wreckArmors, playerBulletFilter, dt, allHits);
     cs.ProcessFrameFiltered(m_bullets, wreckArmors, enemyBulletFilter, dt, allHits);
+    emitHitFlashes(allHits, hitFlashes);
+
+    // 命中观察摄像头：只记录玩家方实弹对敌舰的命中，目标名册由 HitCamera 过滤。
+    if (allHits.size() > 0) {
+        for (const HitInfo& hi : allHits)
+            if (hi.ownerType == 0) HitCameraSystem::getInstance().notifyHit(hi.armor);
+    }
 
     // ── 弹丸碰炸引信：命中点沿飞行方向后退炸高 → 引爆 ──
     for (const auto& hi : allHits) {
@@ -337,6 +359,7 @@ void run(World& w, float dt) {
             fragCs.ProcessFrameFiltered(m_fragments, wreckArmors,  fragFilter, dt, fragHits, scanFrom);
 
             scanFrom = scanTo;
+            emitHitFlashes(fragHits, hitFlashes);
             spawnFragmentsFrom(fragHits, m_fragments, w.rng, w.bulletId);
         }
     }

@@ -26,9 +26,6 @@ public:
     float excessScale    = 1.5f;   // 功率→范围
     float zoomPower      = -0.35f;   // 曳光只作命中光效，弱化对视野缩放的补偿
 
-    float batchGaussSigma  = 2.2f;   // 高斯模糊 σ (RT 像素)
-    float batchBlurGain    = 1.5f;
-
     void add(const BloomSource& src);
     void draw(sf::RenderTarget& target);
 
@@ -41,19 +38,13 @@ public:
     void clear();
     static float computeViewZoom(const sf::RenderTarget& target);
 
-    void resetRT() { m_batchInited = false; }
-
 private:
     std::vector<BloomSource> m_sources;
     std::vector<BatchedRibbon> m_ribbons;
-    // 跨帧复用（resize 缩容不释放容量）。
+    // 跨帧复用（resize 缩容不释放容量）：软边丝带 + 高亮芯线。
     sf::VertexArray m_ribbonVerts{sf::PrimitiveType::Triangles};
+    sf::VertexArray m_ribbonCoreVerts{sf::PrimitiveType::Lines};
 
     mutable sf::Shader m_shader;
     mutable bool       m_inited = false;
-
-    mutable sf::RenderTexture m_batchTex;      // 几何源 (ribbon)
-    mutable sf::RenderTexture m_blurTex;       // 水平高斯中间缓冲 (可分离 blur)
-    mutable sf::Shader        m_batchBlurShader;  // 方向性高斯 (loadFromMemory)
-    mutable bool              m_batchInited = false;
 };

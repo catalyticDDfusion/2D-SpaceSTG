@@ -12,6 +12,7 @@
 
 void PhysicsStep::step(BattleWorld& world,
                        ParticleSystem& particles,
+                       HitFlashSystem& hitFlashes,
                        SimpleExhaustRenderer& exhaust,
                        ExhaustImpingement& impingement,
                        float dt,
@@ -42,7 +43,7 @@ void PhysicsStep::step(BattleWorld& world,
         enemyShips, playerShips, wreckShips,
         world.bulletId, world.rng,
     };
-    solidImpact::run(sim, dt);
+    solidImpact::run(sim, dt, hitFlashes);
 
     {
         // 收集可碰撞舰体（含残骸）→ 物理模块只读遍历、对称施力。玩家/敌 = 有装甲者。

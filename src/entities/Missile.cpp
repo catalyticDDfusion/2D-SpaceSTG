@@ -261,7 +261,7 @@ void Missile::destroy() {
             speed * 0.3f, 50.f,
             count,
             0.8f, 0.3f,
-            isInterceptor() ? sf::Color(100, 200, 255) : sf::Color(255, 200, 80)
+            sf::Color::White, sf::Color(255, 240, 180)
         );
     }
 }
@@ -341,4 +341,3 @@ sf::FloatRect Missile::GetSweptAABB(float dt) const {
     float y1 = std::max(position.y, end.y) + halfH;
     return sf::FloatRect({x0, y0}, {x1 - x0, y1 - y0});
 }
-

@@ -18,20 +18,13 @@ public:
 
     void updateKinematics(float deltaTime);
 
-    void setTrailOrigin(sf::Vector2f ref, sf::Vector2f refVel);
+    void setTrailOrigin(sf::Vector2f ref);
 
     void addBloom(BloomRenderer& bloom, const sf::FloatRect& viewRect) const;
 
     sf::Vector2f   GetPosition()         const { return position; }
     sf::Vector2f   GetVelocity()         const { return velocity; }
-    sf::Vector2f   getTrailTail()        const { return m_prevPos + m_trailRef; }
     bool           IsAlive()             const { return active && !m_dying; }
-
-    // ── 系统识别轨迹（纯视觉）：初始化时冻结玩家相对位置/速度，之后只累计弹龄 ──
-    bool           hasSystemTrail()      const { return m_systemTrailReady; }
-    sf::Vector2f   systemTrailStart()    const { return m_systemTrailStart; }
-    sf::Vector2f   systemTrailRelVel()   const { return m_systemTrailRelVel; }
-    float          systemTrailAge()      const { return m_systemTrailAge; }
 
     // 命中即定格：把弹体钉在命中点上（曳光延伸到命中点）并标记退休。
     void Kill(sf::Vector2f deathWorldPos);
@@ -69,11 +62,6 @@ private:
     sf::Vector2f m_prevPos;              // 上一 tick 位置（相对 m_trailRef），曳光尾点
     sf::Vector2f m_trailRef{0.f, 0.f};   // 观察者原点（玩家位姿，世界系）
     bool         m_trailInit = false;    // m_prevPos 是否已从世界坐标转成相对坐标
-    // 系统识别轨迹：只保存生成时的玩家参考系快照，弹龄由运动学推进。
-    sf::Vector2f m_systemTrailStart;
-    sf::Vector2f m_systemTrailRelVel;
-    float        m_systemTrailAge = 0.f;
-    bool         m_systemTrailReady = false;
     sf::Vector2f velocity;
     sf::Color  m_color;
     const Material* m_material;

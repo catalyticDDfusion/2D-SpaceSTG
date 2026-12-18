@@ -77,12 +77,15 @@ bool Gun::tryFire(float dt,
     sf::Vector2f muzzlePos = mount + aimDir * m_barrel.length_m;
 
     const WarheadDef* wh = ammo->warhead();
+    // 核炮弹走碰炸：丢弃调用方装订的定时值，只由命中碰撞层引爆。
+    const float shellFuseTime = (wh && wh->kind != WarheadDef::Kind::Nuclear)
+        ? fuseTime_s : 0.f;
     bullets.emplace_back(muzzlePos, bulletVel, bulletId++,
                          ammo->projMaterial, ammo->projRadius_m, ammo->projLength_m,
                          ownerType, color, 6.f,
                          wh,
                          wh ? wh->burstHeight_m : 0.f,
-                         wh ? fuseTime_s : 0.f);
+                         shellFuseTime);
 
     m_slots[m_currentSlot].current -= perShot;
     timer = 0.f;

@@ -5,11 +5,11 @@
 // ============================================================
 // ScreenFlash — 核爆白屏（全屏致盲）
 // ============================================================
-// 峰值 = 一次反比 falloff（夹到 [0,255]）：
-//     alpha_peak(d) = clamp(128 × 1000m / d, 0, 255)
-//   ⇒ d = 1 km → 128；d → 0 → 255（夹断）；d = 2 km → 64。
+// 峰值 = 一次反比 distance falloff × 当量平方根（夹到 [0,255]）：
+//     alpha_peak(d,Y) = clamp(128 × 1000m / d × √(Y / Y_10kt), 0, 255)
+//   ⇒ 10kt、d = 1 km → 128；d → 0 → 255（夹断）；d = 2 km → 64。
 //
-// 时间包络：即时到峰，kFlashSeconds(0.5s) 内 (1 − u)² 平滑归零。
+// 时间包络：即时到峰，先保持一段峰值模拟过曝留存，再在 kFlashSeconds(0.4s) 内 (1 − u)² 归零。
 //
 // ★ 时间轴走【墙上时钟】而非帧 dt：暂停 / 结算定格 / 掉帧时白幕都能正常散尽，
 //   因此 alpha() 可以在任意状态直接调用，不需要 update()。
@@ -20,7 +20,7 @@ public:
 
     void setObserver(sf::Vector2f p) { m_observer = p; }
 
-    void trigger(sf::Vector2f nukePos);
+    void trigger(sf::Vector2f nukePos, float yield_J);
 
     float alpha() const;
 

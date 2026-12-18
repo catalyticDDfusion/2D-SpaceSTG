@@ -1,0 +1,23 @@
+# Space STG module definition (written by ModuleDefIO::save)
+version = 11
+[module]
+id = "newmodule_10"
+name = "vert"
+role = VerticalLauncher
+shape = Rect
+hw = 3.02
+hh = 2.125
+bottomHW = 0
+material = Titanium
+thickness = 0.02
+thicknessFront = 0.05
+color = 200,200,200
+type = Structure
+canCookoff = false
+[module.vls]
+cellsAcross = 25
+cellsDeep = 20
+cellWidth = 0.24
+cellDepth = 4.2
+mode = ColdGas
+cooldown = 0.05

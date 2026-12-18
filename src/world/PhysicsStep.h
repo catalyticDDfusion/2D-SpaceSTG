@@ -3,6 +3,7 @@
 #include "SimpleExhaustRenderer.h"
 #include "ExhaustImpingement.h"
 #include "effects.h"
+#include "HitFlash.h"
 #include "SolidImpact.h"                        // solidImpact::World（私有方法签名）
 #include "../system/propulsion/JetExhaust.h"   // ExhaustOccluder
 
@@ -28,6 +29,7 @@ public:
     //（即双方的意图与力都已落到刚体上，只差帧末的运动学推进）。
     void step(BattleWorld& world,
               ParticleSystem& particles,
+              HitFlashSystem& hitFlashes,
               SimpleExhaustRenderer& exhaust,
               ExhaustImpingement& impingement,
               float dt,

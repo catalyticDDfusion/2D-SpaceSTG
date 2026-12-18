@@ -7,6 +7,8 @@
 #include <vector>
 #include <random>
 
+class HitFlashSystem;
+
 // ============================================================
 // SolidImpact — 弹道-甲片物理核（导弹碰炸/动能蜕皮 + 弹丸-甲片 + 破片生成）
 // ============================================================
@@ -26,7 +28,7 @@ struct World {
     std::mt19937&             rng;              // 破片随机源
 };
 
-void run(World& w, float dt);
+void run(World& w, float dt, HitFlashSystem& hitFlashes);
 
 // ============================================================
 // BulletSink — 战斗部"生成弹丸"的输出端口（适配器）

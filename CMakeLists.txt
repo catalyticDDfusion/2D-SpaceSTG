@@ -66,6 +66,9 @@ target_include_directories(main PRIVATE
 
 target_link_libraries(stg_game PUBLIC stg_core)
 target_link_libraries(main PRIVATE stg_game)
+if(WIN32)
+    target_link_libraries(main PRIVATE imm32)   # 游戏窗口禁用输入法上下文
+endif()
 
 # ============================================================# 内容同步：仓库根 data/ 与 assets/ 是唯一内容源 → 同步到运行目录
 # ============================================================

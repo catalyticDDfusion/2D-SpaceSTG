@@ -1,5 +1,5 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 7
+version = 11
 [module]
 id = "newmodule_4"
 name = "7kps30mmECannon"
@@ -28,7 +28,7 @@ barrelRadius = 0.5
 name = "AP"
 material = Steel
 radius = 0.03
-length = 0.12
+length = 0.03
 speed = 5500
 spreadParallel = 0
 spreadPerp = 0

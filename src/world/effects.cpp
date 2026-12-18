@@ -10,7 +10,7 @@ float randomFloat() {
     return (rand() / (float)RAND_MAX) * 2.f - 1.f;
 }
 
-void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color) {
+void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Vector2f direction, float spreadAngle, float baseSpeed, float speedVar, int count, float avgLifetime, float lifeVar, sf::Color color, sf::Color colorMax) {
     // ★ 全局数量上限
     static const size_t kMaxParticles = 10000;
 
@@ -38,6 +38,14 @@ void ParticleSystem::emit(sf::Vector2f pos, sf::Vector2f emitterVelocity, sf::Ve
         p.lifetime = p.maxLifetime;
 
         p.color = color;
+        if (colorMax.a != 0) {
+            const float t = 0.5f * (randomFloat() + 1.f);
+            p.color = sf::Color(
+                static_cast<std::uint8_t>(color.r + (colorMax.r - color.r) * t),
+                static_cast<std::uint8_t>(color.g + (colorMax.g - color.g) * t),
+                static_cast<std::uint8_t>(color.b + (colorMax.b - color.b) * t),
+                color.a);
+        }
 
         // 6. 大小（★单位 = 屏幕像素；draw 里按 px→world 换算，与 zoom 解耦）
         p.size = 3.f + (randomFloat() + 1.f) * 2.f;

@@ -154,6 +154,22 @@ inline const sf::Color MISSILE_ALLY  = Palette::alpha(Palette::ALLY_MISSILE, Pal
 } // namespace MinimapLayout
 
 // ============================================================
+// HitCameraLayout — 小地图左侧的命中观察摄像头
+// ============================================================
+namespace HitCameraLayout {
+
+constexpr float FEED_W = 220.f;                 // 方形画面内容边长（像素）
+constexpr float FEED_H = 220.f;
+constexpr float CARD_W = FEED_W + HUDLayout::PANEL_PAD * 2.f;
+constexpr float CARD_H = HUDLayout::PANEL_HEADER_H + HUDLayout::PANEL_PAD * 2.f + FEED_H;
+constexpr float GAP_TO_MINIMAP = HUDLayout::PANEL_GAP;
+constexpr float OSD_MARGIN = 9.f;               // 画面内读数/比例尺距边距离
+constexpr float SCALE_BAR_TARGET_PX = 56.f;     // 比例尺期望宽度（最终吸附到 1/2/5 档）
+constexpr unsigned OSD_FONT = 13;               // 画面内读数/比例尺字号
+
+} // namespace HitCameraLayout
+
+// ============================================================
 // DualBarGaugeLayout — 底部：功率 / 加力 双横条仪表
 // ============================================================
 // 卡片 + 两行「标签 / 条 / 数值」；底边距窗口下缘 SCREEN_MARGIN。

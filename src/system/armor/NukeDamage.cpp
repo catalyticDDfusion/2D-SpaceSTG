@@ -114,6 +114,50 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
 // 传播衰减系数：命中距离 r 处能量 = 携带能量 × kPropK / r。0.5 → 1/(2r)。
 constexpr float kPropK = 0.5f;
 
+// 强制摧毁区：热辐射能流达到该阈值的位置，甲片不参与射线判定而直接整片摧毁。
+constexpr float kForcedDestroyFluence_Jpm2 = 10.f * 1e9f;
+
+namespace {
+
+inline float lengthSq(sf::Vector2f v) {
+    return v.x * v.x + v.y * v.y;
+}
+
+// 强制摧毁区先删甲，让本帧后续射线直接穿过这些孔洞命中内部结构。
+// 这是有意的“核心透明化”语义，被删甲片不扣射线能量、也不产生该次爆炸的冲量。
+void crumplePlatesInForcedCore(ArmorSystem& armor, sf::Vector2f worldOrigin,
+                               float radius, float radius2) {
+    const sf::FloatRect box = armor.GetAABB();
+    const sf::Vector2f boxCenter(box.position.x + box.size.x * 0.5f,
+                                 box.position.y + box.size.y * 0.5f);
+    const float halfDiagonal = 0.5f * std::sqrt(lengthSq({box.size.x, box.size.y}));
+    const float reach = radius + halfDiagonal;
+    if (lengthSq(boxCenter - worldOrigin) > reach * reach) return;   // 粗筛：球与 AABB 的包围球不相交
+
+    const sf::Vector2f lo = armor.WorldToLocal(worldOrigin);
+    const auto& plates = armor.GetPlates();
+    for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
+        if (plates[i].IsDestroyed()) continue;
+
+        const sf::Vector2f dA = plates[i].localA - lo;
+        if (lengthSq(dA) <= radius2) { armor.CrumplePlate(i); continue; }
+        const sf::Vector2f dB = plates[i].localB - lo;
+        if (lengthSq(dB) <= radius2) { armor.CrumplePlate(i); continue; }
+
+        // 两端都在圆外：仅当最近点落在段内时才可能穿过圆。
+        const sf::Vector2f e = plates[i].localB - plates[i].localA;
+        const float len2 = lengthSq(e);
+        if (!(len2 > 1e-12f)) continue;
+        const float p = dA.x * e.x + dA.y * e.y;
+        if (p >= 0.f || -p >= len2) continue;
+        const float t = -p / len2;
+        const sf::Vector2f closest{dA.x + e.x * t, dA.y + e.y * t};
+        if (lengthSq(closest) <= radius2) armor.CrumplePlate(i);
+    }
+}
+
+} // namespace
+
 void ProcessNuke(sf::Vector2f origin, float yield_J,
                  float warheadMass_kg, float eta_kinetic,
                  const std::vector<ArmorSystem*>& targets) {
@@ -123,9 +167,16 @@ void ProcessNuke(sf::Vector2f origin, float yield_J,
 
     // 热辐射总能量（动能份额 η 走等离子冲量，不在射线里）
     float E_thermal = yield_J * (1.f - eta_kinetic);
+    const float forcedR2 = (E_thermal > 0.f && std::isfinite(E_thermal))
+        ? E_thermal / (4.f * Const::PI * kForcedDestroyFluence_Jpm2) : 0.f;
+    const float forcedR = std::sqrt(forcedR2);
 
     for (auto* armor : targets) {
         if (!armor) continue;
+
+        // 反射舰 100% 辐射免疫，不进入强制摧毁区；其射线冲量仍按原路径处理。
+        if (forcedR2 > 0.f && !armor->IsReflective())
+            crumplePlatesInForcedCore(*armor, origin, forcedR, forcedR2);
 
         // 扇区：瞄质心、盖整船、密度由甲片标准长度定（见 ArmorSystem::ComputeRayFan）
         ArmorSystem::RayFan fan = armor->ComputeRayFan(origin);

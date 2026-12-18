@@ -12,16 +12,18 @@
 #include "../ui/CrosshairReadout.h"  // 准心左下角快捷武器读数
 #include "../ui/layout/DefaultLayout.h"   // ReadoutLayout（右侧遥测读数的行数 / 标签 / 配色）
 #include "../levels/LevelDef.h"           // Levels::Condition（关卡目标字的排版缓存）
-#include "BulletLineOverlay.h"            // Tab 子弹 1px 线叠加层
 #include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/ConvexShape.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
+#include <SFML/Graphics/RenderTexture.hpp>
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
 #include <SFML/System/Vector2.hpp>
+#include <cstdint>
 #include <vector>
 
 class Camera;
+class HitFlashSystem;
 namespace Levels { class LevelSession; }
 
 // ============================================================
@@ -43,6 +45,7 @@ struct RenderSystems {
     const sf::Vector2f&    mouseWorld;   // 本帧鼠标世界坐标（瞄准框/准星用）
     // 本帧遥测快照（PlayingState 每帧缓存一份）：玩家准星的预测刹车指针读 angle / angularVelocity / brakeDist_deg。
     const TelemetrySnapshot& snap;
+    HitFlashSystem&         hitFlashes;
 };
 
 // ============================================================
@@ -61,8 +64,7 @@ public:
     void draw(sf::RenderWindow& window, Camera& camera,
               BattleWorld& world,
               const Levels::LevelSession& level,
-              const RenderSystems& fx, bool showUi = true,
-              bool showBulletLines = false);
+              const RenderSystems& fx, bool showUi = true);
 
     Body* hitTest(sf::Vector2i screenPos) { return m_enemyAimBox.hitTest(screenPos); }
     bool toggleReadout(sf::Vector2i screenPos);
@@ -85,8 +87,7 @@ private:
     void drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                          BattleWorld& world,
                          const Levels::LevelSession& level,
-                         const RenderSystems& fx, bool showBulletLines);
-    BulletLineOverlay m_bulletLines;   // Tab 按住时的 1px 线叠加
+                         const RenderSystems& fx);
     void drawOverlay(sf::RenderWindow& window, Camera& camera,
                      BattleWorld& world,
                      const Levels::LevelSession& level,
@@ -94,6 +95,9 @@ private:
     // 右上角方形小地图：我方恒在中心，按相对位置/相对速度标记舰船与导弹。
     // ★ cameraZoom：小地图量程与主视图缩放同步（滚轮缩放是全局的）。
     void drawMinimap(sf::RenderWindow& window, const BattleWorld& world, float cameraZoom);
+    // 小地图左侧的命中观察摄像头（有锁定目标时绘制；独立第二镜头，不影响主视图）。
+    void drawHitCamera(sf::RenderWindow& window, const BattleWorld& world,
+                       const RenderSystems& fx);
     float        minimapRadius() const;                            // 当前显示半边长
     sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前中心（右上角，放大时向左下扩）
     // 右上角 TELEMETRY 卡片（贴在小地图下方）：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
@@ -124,7 +128,6 @@ private:
     enemyMissileAimBox m_enemyMissileAimBox;
     missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形 + 组中心箭头）
     sf::VertexArray m_missileTrails{sf::PrimitiveType::Lines};  // 我方导弹拖尾批次（1px，一次 draw）
-    sf::VertexArray m_projectileTrails{sf::PrimitiveType::Lines};  // 系统识别的玩家/敌方射弹曳光
     playerBox          m_playerBox;
     debrisBox          m_debrisBox;          // 残骸(敌舰死后中立目标)
     levelTargetBox     m_levelTargetBox;     // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)
@@ -159,6 +162,12 @@ private:
     sf::Clock  m_minimapClickClock;       // 单击 / 双击计时
     TextRender m_minimapModeText;         // “自动 / 手动”标签
     TextRender m_minimapTitle;            // 卡片标题（NAV）
+    sf::RenderTexture m_hitCamRT;         // 观察镜头离屏画面，复用
+    BloomRenderer m_hitCamBloom;          // 观察镜头独立曳光批次（不消费主视图的 bloom）
+    TextRender m_hitCamTitle;             // 卡片标题（HIT CAM）
+    TextRender m_hitCamScaleText;         // 观察镜头动态比例尺文字
+    TextRender m_hitCamDistanceText;      // 观察镜头画面中心到玩家的距离
+    std::uint32_t m_hitCamFxFrame = 0;    // 强光花屏/抖动的逐帧随机序列
 
     // ── TELEMETRY 卡片的读数（每行一对 TextRender）──
     struct ReadoutRow {

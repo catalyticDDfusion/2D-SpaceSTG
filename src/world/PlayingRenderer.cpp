@@ -2,6 +2,8 @@
 #include "Camera.h"
 #include "core/ScreenFlash.h"
 #include "FireControl.h"
+#include "HitFlash.h"
+#include "NuclearExplosion.h"
 #include "../core/Body.h"                 // 火控/锁定目标接口（Body）
 #include "../core/Constants.h"            // Const::PI（小地图中心十字旋转）
 #include "../levels/LevelSession.h"
@@ -24,7 +26,6 @@ constexpr float kGroupBoxMaxPx    = 150.f;   // 组框最大边（屏幕像素�
 constexpr float kGroupEvictMargin = 1.25f;   // 剔除阈值 = 并入阈值 × 此值（滞回，抑制闪烁）
 constexpr float kGroupZoomRebuildEps = 0.002f;  // zoom 增长超过此比例 → 判定为“拉远”并重建
 constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单枚已可分辨：不画组框
-constexpr float kProjectileTrailWindow_s = 0.05f;  // 玩家/敌方射弹识别曳光的覆盖时长 (s)
 
 // ── 导弹本体（临时模型）：白色三角，与装甲的三角甲片【同形同尺寸】，全部硬编码。
 //   ★ 本地坐标与装甲一致（见 Missile 构造的 AddHullPlate）：y 轴朝后，
@@ -54,9 +55,8 @@ ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
 void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            BattleWorld& world,
                            const Levels::LevelSession& level,
-                           const RenderSystems& fx, bool showUi,
-                           bool showBulletLines) {
-    drawWorldLayers(window, camera, world, level, fx, showBulletLines);   // 含 aimbox
+                           const RenderSystems& fx, bool showUi) {
+    drawWorldLayers(window, camera, world, level, fx);   // 含 aimbox
     if (showUi) {
         drawOverlay(window, camera, world, level, fx);
     } else {
@@ -182,8 +182,7 @@ void PlayingRenderer::updateMissileGroups(const std::list<Missile>& missiles, fl
 void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                                       BattleWorld& world,
                                       const Levels::LevelSession& level,
-                                      const RenderSystems& fx,
-                                      bool showBulletLines) {
+                                      const RenderSystems& fx) {
     window.setView(camera.worldView());
 
     world.player->draw(window);
@@ -200,6 +199,7 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     if (!world.player->isWreck())
         world.player->m_propulsion.drawExhaust(window);  // 玩家尾焰（引擎内部渲染器）置于船体之上
 
+    NuclearExplosionSystem::getInstance().addAblation(world, fx.impingement);
     fx.impingement.draw(window);
     fx.impingement.clear();
 
@@ -299,34 +299,12 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         }
     }
 
-    // 玩家/敌方射弹的系统识别轨迹：等宽、等 alpha 的直线；起点/斜率取初始化快照，
-    // 线头接实际弹体。尾端只沿冻结轨迹向前推进，弹龄不足一个窗口时停在起始点。
-    m_projectileTrails.clear();
-    const float trailWindow = kProjectileTrailWindow_s;
-    for (const auto& b : world.bullets) {
-        const int owner = b.getOwnerType();
-        if (!b.hasSystemTrail() || (owner != 0 && owner != 1)) continue;
-        const float age = b.systemTrailAge();
-        if (age <= 0.f) continue;
-
-        const float tailAge = std::max(0.f, age - trailWindow);
-        const sf::Vector2f tail = b.systemTrailStart()
-                                + b.systemTrailRelVel() * tailAge;
-        const sf::Vector2f head = b.GetPosition() - playerNow;
-        const sf::Color col = Palette::alpha(
-            (owner == 0) ? Palette::ALLY_MISSILE : Palette::ENEMY_MISSILE, 200);
-        m_projectileTrails.append(sf::Vertex{tail, col});
-        m_projectileTrails.append(sf::Vertex{head, col});
-    }
-
-    if (m_missileTrails.getVertexCount() > 0 ||
-        m_projectileTrails.getVertexCount() > 0) {
+    if (m_missileTrails.getVertexCount() > 0) {
         // ★ 拖尾顶点是玩家相对坐标 ⇒ 视图中心也减去玩家位置，两者相消，画面与绝对坐标一致。
         sf::View relView = worldView;
         relView.setCenter(worldView.getCenter() - playerNow);
         window.setView(relView);
-        if (m_missileTrails.getVertexCount() > 0) window.draw(m_missileTrails);
-        if (m_projectileTrails.getVertexCount() > 0) window.draw(m_projectileTrails);
+        window.draw(m_missileTrails);
         window.setView(worldView);
     }
     m_worldMs[2] = msBetween(tBoxDraw0, std::chrono::steady_clock::now());   // 拖尾 + 屏外标记
@@ -369,8 +347,9 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     fx.bloom.drawBatched(window);
     fx.bloom.clear();
 
-    // Tab 按住：直接子弹的 1px 线叠加（独立于 Bloom；不走 fragments）
-    if (showBulletLines) m_bulletLines.draw(window, world.bullets);
+    // 命中闪光：解析位置随甲片初速度漂移，独立于旧曳光与粒子。
+    fx.hitFlashes.draw(window);
+    NuclearExplosionSystem::getInstance().draw(window);
 
     // ══ 粒子光晕层 — 粒子 VFX 光晕（世界最前端，bloom 之上）══
     fx.particles.draw(window);
@@ -400,6 +379,7 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     auto t1 = tick();
 
     drawMinimap(window, world, camera.zoom());
+    if (!level.frozen()) drawHitCamera(window, world, fx);
     auto t2 = tick();
 
     drawReadout(window, world, fx.snap);
@@ -422,10 +402,11 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
         const sf::Vector2u ws = window.getSize();
         m_flashRect.setSize({static_cast<float>(ws.x), static_cast<float>(ws.y)});
         m_flashRect.setPosition({0.f, 0.f});
-        m_flashRect.setFillColor(
-            Palette::alpha(Palette::WHITE, static_cast<std::uint8_t>(flashA)));
+        const std::uint8_t a = static_cast<std::uint8_t>(flashA);
+        m_flashRect.setFillColor(sf::Color(222, 248, 255, a));   // 核爆过曝：冰白青
         window.draw(m_flashRect);
     }
+    NuclearExplosionSystem::getInstance().drawSensorSnow(window);
 
     const auto t6 = tick();
     m_overlayMs[0] = ms(t0, t1);   // GameUI（面板/横条/终端 HUD/帧率）

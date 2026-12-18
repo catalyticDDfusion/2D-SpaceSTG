@@ -46,6 +46,7 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
              AbsorbEvent* outEvents);
 
 /// 核弹爆炸 (各向同性, 真空核爆)
+/// 热辐射能流 ≥ 10 GJ/m² 的球形区域先整片摧毁甲片，再对剩余甲片执行射线结算。
 /// @param origin          爆心世界坐标
 /// @param yield_J         核弹头总当量 (J), 10 kt TNT ≈ 4.184e13 J
 /// @param warheadMass_kg  弹头质量 (kg), 影响等离子冲量

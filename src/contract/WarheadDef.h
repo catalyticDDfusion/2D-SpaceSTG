@@ -52,10 +52,22 @@ inline const WarheadDef KINETIC_5KG = {
 
 // 核弹头（导弹 N_ASV / 炮弹）：音效 + 白屏 + 面积杀伤
 // ★ mass_kg = 弹头质量，同时充当等离子体质量（ProcessNuke 冲量 I=√(2Eηm)）。
+inline const WarheadDef NUKE_0_5KT = {
+    .name = "0.5kt核", .kind = WarheadDef::Kind::Nuclear,
+    .burstHeight_m = 0.f,
+    .mass_kg = 100.f, .yield_J = 2.092e12f,   // 0.5 kt TNT
+};
+
 inline const WarheadDef NUKE_10KT = {
     .name = "10kt核", .kind = WarheadDef::Kind::Nuclear,
     .burstHeight_m = 0.f,
     .mass_kg = 100.f, .yield_J = 4.184e13f,
+};
+
+inline const WarheadDef NUKE_100KT = {
+    .name = "100kt核", .kind = WarheadDef::Kind::Nuclear,
+    .burstHeight_m = 0.f,
+    .mass_kg = 100.f, .yield_J = 4.184e14f,
 };
 
 // 轻破片弹头（炮弹）：撒 N 枚等宽高圆柱片
@@ -79,7 +91,9 @@ inline const WarheadDef FRAG_HEAVY = {
 };
 
 // 全表（顺序 = 编辑器下拉顺序）
-inline const WarheadDef* const kAll[] = { &NUKE_10KT, &FRAG_TUNGSTEN, &FRAG_HEAVY, &KINETIC_5KG };
+inline const WarheadDef* const kAll[] = {
+    &NUKE_0_5KT, &NUKE_10KT, &NUKE_100KT, &FRAG_TUNGSTEN, &FRAG_HEAVY, &KINETIC_5KG
+};
 
 inline const WarheadDef* byName(const char* name) {
     if (!name || !*name) return nullptr;

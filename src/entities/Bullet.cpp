@@ -38,13 +38,10 @@ void Bullet::ApplyPenetration(float exitLength_m, float plateDensity, float newS
 }
 
 // 首次把预填的世界坐标转成相对坐标；之后只换参考原点（旧段固定在观察者参考系）。
-void Bullet::setTrailOrigin(sf::Vector2f ref, sf::Vector2f refVel) {
+void Bullet::setTrailOrigin(sf::Vector2f ref) {
     if (!m_trailInit) {
         m_prevPos -= ref;
         m_trailInit = true;
-        m_systemTrailStart = position - ref;
-        m_systemTrailRelVel = velocity - refVel;
-        m_systemTrailReady = true;
     }
     m_trailRef = ref;
 }
@@ -62,7 +59,6 @@ void Bullet::updateKinematics(float deltaTime) {
         active = false;
         return;
     }
-    if (m_systemTrailReady) m_systemTrailAge += deltaTime;
     pushPrevPos(position);
     position += velocity * deltaTime;
     mTime -= deltaTime;
@@ -76,15 +72,16 @@ void Bullet::addBloom(BloomRenderer& bloom, const sf::FloatRect& viewRect) const
     base *= std::clamp(mTime / 1.f, 0.f, 1.f);
     if (base <= 0.01f) return;
 
-    // 单段：头(当前位置)最亮，尾(上一 tick 位置)归零。
-    const float headLevel = std::min(base, 1.f);   // 头饱和保护, 保留渐变
+    // 单段：头(当前位置)到尾(上一 tick 位置)等 alpha，仅寿命末尾整体淡出。
+    const float level = std::min(base, 1.f);
     const sf::Vector2f pts[2] = {
         position,
         m_prevPos + m_trailRef,   // 相对偏移 → 世界坐标
     };
+    const std::uint8_t a = static_cast<std::uint8_t>(255.f * level);
     const std::uint8_t alpha[2] = {
-        static_cast<std::uint8_t>(255.f * headLevel),
-        0
+        a,
+        a
     };
 
     // 全部在视口外才剔除。

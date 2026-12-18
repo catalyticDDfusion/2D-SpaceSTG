@@ -3,6 +3,8 @@
 #include "../../armor/ArmorSystem.h"        // ArmorSystem (complete type)
 #include "../../armor/NukeDamage.h"         // NukeDamage::ProcessNuke (射线式面积杀伤)
 #include "core/ScreenFlash.h"     // ScreenFlash (核爆白屏)
+#include "world/NuclearExplosion.h"
+#include "world/HitCamera.h"
 #include "core/audio/music.h"           // SoundEffectPlayer (核弹音效)
 #include <cmath>
 #include <random>
@@ -18,7 +20,8 @@ constexpr float kNukeMinFluence_Jpm2 = 10.f * 1000.f;
 void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
     SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
 
-    ScreenFlash::getInstance().trigger(ctx.position);
+    ScreenFlash::getInstance().trigger(ctx.position, def.yield_J);
+    NuclearExplosionSystem::getInstance().trigger(ctx.position, def.yield_J);
 
     // --- 收集所有装甲 (平等遍历；通量低于阈值则不收) ---
     //   距离基准 = 质心（装甲位姿枢轴是船体原点，两者相差 Body::m_comLocal）。
@@ -35,6 +38,9 @@ void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
             inRange.push_back(armor);
     }
     if (inRange.empty()) return;
+
+    if (ctx.ownerType == 0)
+        for (ArmorSystem* armor : inRange) HitCameraSystem::getInstance().notifyHit(armor);
 
     NukeDamage::ProcessNuke(ctx.position, def.yield_J, def.mass_kg,
                             kNukeEtaKinetic, inRange);

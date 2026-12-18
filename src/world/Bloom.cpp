@@ -86,140 +86,50 @@ void BloomRenderer::draw(sf::RenderTarget& target) {
 void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     if (m_ribbons.empty()) return;
 
-    if (!m_batchInited) {
-        sf::Vector2u sz = target.getSize();
-        float viewAR = target.getView().getSize().x / target.getView().getSize().y;
-        unsigned int hh = sz.y / 2;
-        unsigned int hw = static_cast<unsigned int>(static_cast<float>(hh) * viewAR);
-        (void)m_batchTex.resize({hw, hh});
-        m_batchTex.setSmooth(true);
-        (void)m_blurTex.resize({hw, hh});
-        m_blurTex.setSmooth(true);
+    // 直接几何绘制：中心亮、边缘透明 + 1px 亮芯，不再经半分辨率 RT 和高斯模糊。
+    const float zoomScale = std::pow(computeViewZoom(target), zoomPower);
+    const std::size_t n = m_ribbons.size();
+    m_ribbonVerts.resize(n * 12);
+    m_ribbonCoreVerts.resize(n * 2);
 
-        // 方向性可分离高斯（水平/垂直趟由 direction uniform 切换），R=6。
-        // 归一化保留能量 → 平均亮度不衰减；sigma 在 RT 像素里。
-        static const char* gaussFrag =
-            "uniform sampler2D texture;\n"
-            "uniform vec2  direction;\n"    // (1/宽,0) 或 (0,1/高)
-            "uniform float weights[7];\n"   // [0]=中心, [i]=第 i 对邻点
-            "uniform float gain;\n"
-            "const int R = 6;\n"
-            "void main(){\n"
-            "  vec2 uv = gl_TexCoord[0].st;\n"
-            "  vec4 c = texture2D(texture, uv) * weights[0];\n"
-            "  float total = weights[0];\n"
-            "  for(int i=1;i<=R;i++){\n"
-            "    vec2 o = float(i)*direction;\n"
-            "    c += (texture2D(texture, uv+o) + texture2D(texture, uv-o)) * weights[i];\n"
-            "    total += 2.0*weights[i];\n"
-            "  }\n"
-            "  gl_FragColor = c / total * gain;\n"
-            "}\n";
-        if (!m_batchBlurShader.loadFromMemory(gaussFrag, sf::Shader::Type::Fragment))
-            printf("[WARN] gaussian blur shader load failed\n");
-        m_batchInited = true;
+    std::size_t vi = 0;
+    std::size_t ci = 0;
+    for (const auto& rib : m_ribbons) {
+        const float halfW = std::max(std::sqrt(rib.width) * zoomScale * 10.f,
+                                     0.5f * zoomScale);
+        const sf::Vector2f a = rib.pts[0];
+        sf::Vector2f b = rib.pts[1];
+        float dx = b.x - a.x, dy = b.y - a.y;
+        float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 0.5f) { b = {a.x + 0.5f, a.y}; dx = 0.5f; dy = 0.f; len = 0.5f; }
+        const float nx = -dy / len * halfW;
+        const float ny =  dx / len * halfW;
+
+        sf::Color cA = rib.color; cA.a = rib.alpha[0];
+        sf::Color cB = rib.color; cB.a = rib.alpha[1];
+        sf::Color eA = rib.color; eA.a = 0;
+        sf::Color eB = rib.color; eB.a = 0;
+
+        const sf::Vector2f hL{a.x - nx, a.y - ny};
+        const sf::Vector2f hR{a.x + nx, a.y + ny};
+        const sf::Vector2f tL{b.x - nx, b.y - ny};
+        const sf::Vector2f tR{b.x + nx, b.y + ny};
+        const sf::Vertex hCen{a, cA};
+        const sf::Vertex tCen{b, cB};
+        const sf::Vertex hLeft{hL, eA}, hRight{hR, eA};
+        const sf::Vertex tLeft{tL, eB}, tRight{tR, eB};
+
+        m_ribbonVerts[vi++] = hLeft;  m_ribbonVerts[vi++] = hCen; m_ribbonVerts[vi++] = tCen;
+        m_ribbonVerts[vi++] = hLeft;  m_ribbonVerts[vi++] = tCen; m_ribbonVerts[vi++] = tLeft;
+        m_ribbonVerts[vi++] = hCen;   m_ribbonVerts[vi++] = hRight; m_ribbonVerts[vi++] = tRight;
+        m_ribbonVerts[vi++] = hCen;   m_ribbonVerts[vi++] = tRight; m_ribbonVerts[vi++] = tCen;
+
+        m_ribbonCoreVerts[ci++] = hCen;
+        m_ribbonCoreVerts[ci++] = tCen;
     }
 
-    sf::Vector2u bSize = m_batchTex.getSize();
-    sf::Vector2f vs = target.getView().getSize();
-    sf::Vector2f vc = target.getView().getCenter();
-
-    float viewZoom = computeViewZoom(target);
-    float zoomScale = std::pow(viewZoom, zoomPower);
-
-    sf::View rtView = target.getView();
-    rtView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
-    m_batchTex.setView(rtView);
-    m_batchTex.clear(sf::Color::Transparent);
-
-    if (!m_ribbons.empty()) {
-        // 单段 = 6 顶点；复用成员数组。
-        m_ribbonVerts.resize(m_ribbons.size() * 6);
-        std::size_t vi = 0;
-        for (const auto& rib : m_ribbons) {
-            float halfW = std::max(std::sqrt(rib.width) * zoomScale * 10.f, 0.5f * zoomScale);
-            const sf::Vector2f a = rib.pts[0];
-            sf::Vector2f b = rib.pts[1];
-            float dx = b.x - a.x, dy = b.y - a.y;
-            float len = std::sqrt(dx * dx + dy * dy);
-            if (len < 0.5f) { b = {a.x + 0.5f, a.y}; dx = 0.5f; dy = 0.f; len = 0.5f; }
-            float nx = -dy / len * halfW;
-            float ny =  dx / len * halfW;
-
-            sf::Color cA = rib.color; cA.a = rib.alpha[0];
-            sf::Color cB = rib.color; cB.a = rib.alpha[1];
-
-            m_ribbonVerts[vi+0].position = {a.x - nx, a.y - ny}; m_ribbonVerts[vi+0].color = cA;
-            m_ribbonVerts[vi+1].position = {a.x + nx, a.y + ny}; m_ribbonVerts[vi+1].color = cA;
-            m_ribbonVerts[vi+2].position = {b.x - nx, b.y - ny}; m_ribbonVerts[vi+2].color = cB;
-            m_ribbonVerts[vi+3].position = {a.x + nx, a.y + ny}; m_ribbonVerts[vi+3].color = cA;
-            m_ribbonVerts[vi+4].position = {b.x + nx, b.y + ny}; m_ribbonVerts[vi+4].color = cB;
-            m_ribbonVerts[vi+5].position = {b.x - nx, b.y - ny}; m_ribbonVerts[vi+5].color = cB;
-            vi += 6;
-        }
-
-        sf::RenderStates st;
-        st.blendMode = sf::BlendAdd;
-        m_batchTex.draw(m_ribbonVerts, st);
-    }
-
-    m_batchTex.display();
-
-    // ---- Pass 2: 可分离高斯模糊 (水平 → 垂直)，两趟都留在 RT 分辨率 ----
-    float gaussW[7];
-    {
-        const float twoSigma2 = 2.f * batchGaussSigma * batchGaussSigma;
-        gaussW[0] = 1.f;
-        for (int i = 1; i <= 6; ++i)
-            gaussW[i] = std::exp(-static_cast<float>(i * i) / twoSigma2);
-    }
-
-    sf::View fullView(sf::FloatRect({0.f, 0.f}, {float(bSize.x), float(bSize.y)}));
-
-    m_blurTex.setView(fullView);
-    m_blurTex.clear(sf::Color::Transparent);
-
-    m_batchBlurShader.setUniform("texture", m_batchTex.getTexture());
-    m_batchBlurShader.setUniform("direction", sf::Vector2f(1.f / bSize.x, 0.f));
-    m_batchBlurShader.setUniformArray("weights", gaussW, 7);
-    m_batchBlurShader.setUniform("gain", 1.f);
-
-    sf::Sprite hSprite(m_batchTex.getTexture());
-    hSprite.setPosition({0.f, 0.f});
-    sf::RenderStates hStates;
-    hStates.shader = &m_batchBlurShader;
-    hStates.blendMode = sf::BlendNone;
-    m_blurTex.draw(hSprite, hStates);
-    m_blurTex.display();
-
-    m_batchTex.setView(fullView);
-    m_batchTex.clear(sf::Color::Transparent);
-
-    m_batchBlurShader.setUniform("texture", m_blurTex.getTexture());
-    m_batchBlurShader.setUniform("direction", sf::Vector2f(0.f, 1.f / bSize.y));
-    m_batchBlurShader.setUniformArray("weights", gaussW, 7);
-    m_batchBlurShader.setUniform("gain", batchBlurGain);
-
-    sf::Sprite vSprite(m_blurTex.getTexture());
-    vSprite.setPosition({0.f, 0.f});
-    sf::RenderStates vStates;
-    vStates.shader = &m_batchBlurShader;
-    vStates.blendMode = sf::BlendNone;   // 同上：全屏覆写，不得再乘 α
-    m_batchTex.draw(vSprite, vStates);
-    m_batchTex.display();
-
-    sf::Sprite sprite(m_batchTex.getTexture());
-    sprite.setPosition(vc - vs * 0.5f);
-    sprite.setScale({vs.x / bSize.x, vs.y / bSize.y});
-
-    // ★ 合成直接相加 RT 的 rgb：RT 已是预乘 (rgb = 顶点色·α)。
-    const sf::BlendMode premulAdd(sf::BlendMode::Factor::One,
-                                  sf::BlendMode::Factor::One,
-                                  sf::BlendMode::Equation::Add,
-                                  sf::BlendMode::Factor::One,
-                                  sf::BlendMode::Factor::One,
-                                  sf::BlendMode::Equation::Add);
-    sf::RenderStates blurStates;
-    blurStates.blendMode = premulAdd;
-    target.draw(sprite, blurStates);
+    sf::RenderStates states;
+    states.blendMode = sf::BlendAdd;
+    target.draw(m_ribbonVerts, states);
+    target.draw(m_ribbonCoreVerts, states);
 }

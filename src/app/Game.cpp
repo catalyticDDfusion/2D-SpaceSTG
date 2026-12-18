@@ -12,6 +12,14 @@
 #include "core/audio/music.h"
 #include "Utility.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <imm.h>
+#endif
+
 // [TEST] 图标测试绘制（定义在 main.cpp）
 void drawIconTest(sf::RenderWindow& window);
 
@@ -117,6 +125,22 @@ void Game::initStateMachine() {
 
 
 void Game::run() {
+    bool inputModeInitialized = false;
+    bool firstFramePresented = false;
+    sf::Clock inputModeDelayClock;
+#ifdef _WIN32
+    constexpr float kInputModeStartupDelay_s = 0.5f;   // 等系统首次激活窗口的输入法状态稳定
+    // 只在启动完成后把当前中文输入法置为英文模式；不改键盘布局，之后可继续用 Shift 切换。
+    auto tryUseEnglishInputMode = [this]() {
+        const HWND hwnd = static_cast<HWND>(m_window.getNativeHandle());
+        HIMC context = ImmGetContext(hwnd);
+        if (!context) return false;
+        ImmSetOpenStatus(context, FALSE);
+        ImmSetConversionStatus(context, IME_CMODE_ALPHANUMERIC, IME_CMODE_SYMBOL);
+        ImmReleaseContext(hwnd, context);
+        return true;
+    };
+#endif
     while (m_window.isOpen()) {
         while (const std::optional event = m_window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) {
@@ -129,6 +153,11 @@ void Game::run() {
                 continue;
             m_fsm.handleEvent(*event, m_window);
         }
+#ifdef _WIN32
+        if (!inputModeInitialized && firstFramePresented && m_window.hasFocus()
+            && inputModeDelayClock.getElapsedTime().asSeconds() >= kInputModeStartupDelay_s)
+            inputModeInitialized = tryUseEnglishInputMode();
+#endif
 
         float deltaTime = m_clock.getElapsedTime().asSeconds();
         if (deltaTime > 0.1f) deltaTime = 0.1f;  // 失焦保护
@@ -157,5 +186,11 @@ void Game::run() {
             drawIconTest(m_window);   // [TEST] 图标测试
             m_window.display();
         }
+#ifdef _WIN32
+        if (!firstFramePresented) {
+            firstFramePresented = true;
+            inputModeDelayClock.restart();
+        }
+#endif
     }
 }

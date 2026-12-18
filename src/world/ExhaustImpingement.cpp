@@ -1,9 +1,14 @@
 #include "ExhaustImpingement.h"
 #include "../entity/ShipEntity.h"
 #include "../entity/ShipEnemy.h"
+#include "core/Constants.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
+
+// 尾流二次反比的半衰距离 = plumeLength/2；包围盒延长到 4×plumeLength，
+// 使末端衰减到约 1.5%，避免在几何边界出现硬截断。
+constexpr float kTailExtentScale = 4.f;
 
 // ============================================================
 // calcEnemySigma
@@ -27,6 +32,24 @@ float ExhaustImpingement::calcEnemySigma(const ShipEntity& enemy,
         maxD = std::max(maxD, proj);
     }
     return std::max(maxD, 10.f);
+}
+
+float ExhaustImpingement::shadowConeTan(float sigma, float distance) {
+    if (!(sigma > 0.f)) return 0.f;
+    const float effDist = shadowSourceDistance(sigma, distance);
+    if (!(effDist > 0.f)) return 0.f;
+    // 阴影锥半角 θ = asin(σ / d_eff)，tanθ = σ / sqrt(d_eff² − σ²)。
+    const float ratio = std::clamp(sigma / effDist, 0.f, 1.f);
+    const float theta = std::asin(ratio);
+    return std::tan(theta);
+}
+
+float ExhaustImpingement::shadowSourceDistance(float sigma, float distance) {
+    if (!(sigma > 0.f)) return std::max(distance, 0.f);
+    const float sinCap = std::sin(kMaxTailHalfAngleDeg * Const::PI / 180.f);
+    // 角度超过上限时，把光源视为位于封顶角对应的切点距离处：
+    // 这样锥边仍与舰体圆盘严格相切，而不是只截断斜率。
+    return std::max(distance, sigma / sinCap);
 }
 
 
@@ -84,13 +107,16 @@ void ExhaustImpingement::update(const ShipEntity& player,
             ? toSource / std::sqrt(srcLen2) : backDir;
 
         float sigma = calcEnemySigma(enemy, backDir);
+        const float coneDist = shadowSourceDistance(sigma, dist);
+        const float coneTan = shadowConeTan(sigma, dist);
 
         ImpingementData d;
         d.exhaustDir    = exhaustDir;   // 敌舰→喷口
         d.enemyCenter   = enemyCenter;
         d.sigma_enemy   = sigma;
         d.plumeLength   = plumeLen;
-        d.tanHalfAngle  = tanO;
+        d.tanHalfAngle  = coneTan;
+        d.sourceDistance = coneDist;
         d.opacity       = opacity;
         d.color         = color;
         m_data.push_back(d);
@@ -100,6 +126,36 @@ void ExhaustImpingement::update(const ShipEntity& player,
 
 void ExhaustImpingement::clear() {
     m_data.clear();
+}
+
+ImpingementData ExhaustImpingement::makeRadiationAblation(const ShipEntity& target,
+                                                          sf::Vector2f source,
+                                                          float opacity, float plumeLength,
+                                                          sf::Color color) {
+    ImpingementData d;
+    if (opacity <= 0.f) return d;
+    const sf::Vector2f center = target.getBounds().getCenter();
+    const sf::Vector2f toSource = source - center;
+    const float len2 = toSource.x * toSource.x + toSource.y * toSource.y;
+    if (len2 <= 0.0001f) return d;
+    const sf::Vector2f dir = toSource / std::sqrt(len2);
+
+    d.exhaustDir   = dir;    // 敌舰→光源：shader 照亮面向爆心的前半圆
+    d.enemyCenter  = center;
+    d.sigma_enemy  = calcEnemySigma(target, dir);
+    d.plumeLength  = plumeLength;
+    d.sourceDistance = shadowSourceDistance(d.sigma_enemy, std::sqrt(len2));
+    d.tanHalfAngle = shadowConeTan(d.sigma_enemy, std::sqrt(len2));
+    d.opacity      = opacity;
+    d.color        = color;
+    return d;
+}
+
+void ExhaustImpingement::addRadiationAblation(const ImpingementData& data) {
+    if (data.opacity <= 0.f) return;
+    ImpingementData d = data;
+    d.opacity = std::min(d.opacity, maxOpacity);
+    m_data.push_back(d);
 }
 
 void ExhaustImpingement::draw(sf::RenderTarget& target) {
@@ -118,8 +174,12 @@ void ExhaustImpingement::draw(sf::RenderTarget& target) {
         sf::Vector2f perp(-dir.y, dir.x);
 
         float fwdExt = d.sigma_enemy;    // 朝向喷口（+dir）
-        float bwdExt = d.plumeLength;    // 背离喷口（-dir）
-        float latExt = d.sigma_enemy + d.plumeLength * d.tanHalfAngle;
+        // 尾流从各射线的出射点起算，中央射线在圆盘背缘才出射（轴向已占 σ）；
+        // 包围盒要留出这段距离，否则大锥角时尾缘会在仍有亮度的位置被矩形截断。
+        float bwdExt = d.sigma_enemy + d.plumeLength * kTailExtentScale;   // 背离喷口（-dir）
+        // 切线锥在尾流末端更宽：覆盖 (D + bwd)·tanθ。
+        float latExt = std::max(d.sigma_enemy,
+                                (d.sourceDistance + bwdExt) * d.tanHalfAngle);
 
         float pad = 10.f;
         sf::VertexArray va(sf::PrimitiveType::TriangleStrip, 4);
@@ -136,7 +196,7 @@ void ExhaustImpingement::draw(sf::RenderTarget& target) {
         m_shader.setUniform("exhaustDir",   d.exhaustDir);
         m_shader.setUniform("sigma_enemy",  d.sigma_enemy);
         m_shader.setUniform("plumeLength",  d.plumeLength);
-        m_shader.setUniform("tanHalfAngle", d.tanHalfAngle);
+        m_shader.setUniform("sourceDist",   d.sourceDistance);
         m_shader.setUniform("opacity",      d.opacity);
         m_shader.setUniform("color",
             sf::Glsl::Vec4{d.color.r / 255.f, d.color.g / 255.f,

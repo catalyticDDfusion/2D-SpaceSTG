@@ -8,6 +8,8 @@
 #include "../world/EntityCleanup.h"
 #include "../world/FireControl.h"
 #include "core/ScreenFlash.h"
+#include "../world/NuclearExplosion.h"
+#include "../world/HitCamera.h"
 #include "../fleet/EnemyFleetCommander.h"
 #include "../system/armor/ArmorSystem.h"
 #include "../core/Palette.h"   // 配色真源
@@ -202,6 +204,9 @@ void PlayingState::destroyWorld() {
     m_world.fragments.clear();
     m_world.missiles.clear();
     m_world.bulletId = 0;
+    m_hitFlashes.clear();
+    NuclearExplosionSystem::getInstance().clear();
+    HitCameraSystem::getInstance().clear();
 
     m_enemyFleets.clear();   // 舰队编组随世界重建清空（决策者保留）
 
@@ -214,7 +219,6 @@ void PlayingState::rebuildUiView() {
 
     m_camera.onWindowResized(m_window->getSize());
     m_simpleExhaust.resetRT();
-    m_bloom.resetRT();
 }
 
 
@@ -249,7 +253,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             key->code == sf::Keyboard::Key::RAlt) {
             m_altHeld = false;
         }
-        if (key->code == sf::Keyboard::Key::Tab) m_tabHeld = false;
     }
 
     // Esc → 暂停。★ 循环音先停再切栈：切栈后本状态可能已被 pop，
@@ -284,7 +287,6 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_autoAim = !m_autoAim;
         }
         if (key->scancode == sf::Keyboard::Scancode::CapsLock) m_camera.toggleLookAhead();
-        if (key->code == sf::Keyboard::Key::Tab) m_tabHeld = true;
         if (key->code == sf::Keyboard::Key::F) {
             if (!m_stepMode) m_stepMode = true;
             else             m_stepPending = true;
@@ -389,9 +391,8 @@ void PlayingState::update(float deltaTime) {
 
     {
         const sf::Vector2f trailRef = m_world.player->getPosition();
-        const sf::Vector2f trailVel = m_world.player->getVelocity();
-        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef, trailVel);
-        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef, trailVel);
+        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef);
+        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef);
     }
 
     // ★ 结算定格：世界整体停摆 —— 不采输入、不积分、不推进判定、不刷 HUD。
@@ -400,6 +401,10 @@ void PlayingState::update(float deltaTime) {
         m_endPanel.update(deltaTime);   // 世界停摆，但仍推进面板飞入动画
         return;
     }
+    m_hitFlashes.update(deltaTime);
+    NuclearExplosionSystem::getInstance().setObserverVelocity(m_world.player->getVelocity());
+    NuclearExplosionSystem::getInstance().update(deltaTime);
+    HitCameraSystem::getInstance().update(deltaTime, m_world);
 
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
@@ -562,7 +567,7 @@ void PlayingState::update(float deltaTime) {
     const auto tCmdDone = std::chrono::steady_clock::now();   // 指令/火控段结束
 
     // 物理阶段（弹道 → 碰撞 → 制导 → 核弹 → 尾焰）。段内顺序即契约，见 world/PhysicsStep.h
-    m_physics.step(m_world, m_particles, m_simpleExhaust, m_impingement,
+    m_physics.step(m_world, m_particles, m_hitFlashes, m_simpleExhaust, m_impingement,
                    deltaTime, m_playerInvincible);
 
     const auto tPhysDone = std::chrono::steady_clock::now();  // 物理段结束
@@ -578,12 +583,10 @@ void PlayingState::update(float deltaTime) {
     //   （玩家/敌舰开火、物理阶段的蜕皮/破片）没赶上函数开头那一轮。若不补，
     //   它们的第一段曳光会以 m_trailRef={0,0}（世界原点）记录 ⇒ 渲染时沿玩家
     //   速度方向少掉一个 dt 的位移 v_p·dt（表现为“曳光滞后 1dt”）。
-    //   ★ 这一轮也负责给新射弹拍下系统识别轨迹的玩家参考系快照；已初始化者不更新。
     {
         const sf::Vector2f trailRef = m_world.player->getPosition();
-        const sf::Vector2f trailVel = m_world.player->getVelocity();
-        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef, trailVel);
-        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef, trailVel);
+        for (auto& b : m_world.bullets)   b.setTrailOrigin(trailRef);
+        for (auto& f : m_world.fragments) f.setTrailOrigin(trailRef);
     }
 
     {
@@ -747,9 +750,10 @@ void PlayingState::updateKinematics(float deltaTime) {
 void PlayingState::render(sf::RenderWindow& window) {
     if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
-                     m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap};
+                     m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap,
+                     m_hitFlashes};
     const auto tRenderStart = std::chrono::steady_clock::now();
-    m_renderer.draw(window, m_camera, m_world, m_level, fx, m_showUi, m_tabHeld);
+    m_renderer.draw(window, m_camera, m_world, m_level, fx, m_showUi);
     m_msRenderRaw = msBetween(tRenderStart, std::chrono::steady_clock::now());
 
     if (m_debugNav) {

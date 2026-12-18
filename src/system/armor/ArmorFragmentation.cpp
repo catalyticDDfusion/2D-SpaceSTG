@@ -76,6 +76,7 @@ Output Compute(const Input& in) {
     const float m_res = pen ? std::max(0.f, m * Lp / L) : 0.f;
     const float E_res = 0.5f * m_res * v * v;
     const float E_dep = std::max(0.f, E0 - E_res);
+    out.depositedEnergy_J = E_dep;
     float Eh = Cfg::PHI * E_dep;
     const float Ek = (1.f - Cfg::PHI) * E_dep;
 
@@ -272,6 +273,7 @@ Output Compute(const Input& in) {
         const float vsMix = (plateGas * vsT + projGas * vsP) / m_gas;
         const float v_gas = safeSqrt(vsMix * vsMix + 2.f * std::max(0.f, Egas) / m_gas);
         out.plasmaImpulse_Ns = m_gas * v_gas;
+        out.plasmaEnergy_J = 0.5f * m_gas * v_gas * v_gas;
     }
 
     return out;

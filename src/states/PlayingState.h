@@ -16,6 +16,7 @@
 #include "../world/SimpleExhaustRenderer.h"
 #include "../world/ExhaustImpingement.h"
 #include "../world/effects.h"
+#include "../world/HitFlash.h"
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
 #include "../fleet/FleetForce.h"
@@ -83,6 +84,7 @@ private:
     FleetForce m_enemyFleets;
 
     BloomRenderer         m_bloom;
+    HitFlashSystem        m_hitFlashes;
     ParticleSystem        m_particles;
     SimpleExhaustRenderer m_simpleExhaust;
     ExhaustImpingement    m_impingement;
@@ -111,7 +113,6 @@ private:
     bool m_playerInvincible = false;
 
     bool  m_showUi = true;             // F2：整块 UI 开关（关掉时只留帧率，对比 UI 开销用）
-    bool  m_tabHeld    = false;   // Tab 按住：子弹 1px 线叠加
     bool  m_autoAim    = false;   // Alt：主炮吸附鼠标附近敌人（完整预瞄）
     bool  m_altHeld    = false;   // Alt 的按下沿锁存：忽略系统按键重复，松开才复位
     bool  m_debugNav   = false;
