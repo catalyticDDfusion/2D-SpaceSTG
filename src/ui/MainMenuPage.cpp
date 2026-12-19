@@ -14,8 +14,11 @@
 // 发布开关：主菜单是否提供 Ship / Module Editor 入口
 //   0 = 面向玩家的发布版（不希望玩家自己改舰船 / 模块）
 //   1 = 开发用，拿回入口。编辑器代码一直保留可编译，只控制这一个菜单项。
+//   发布构建通过 CMake 选项 -DSPACESTG_ENABLE_EDITOR=OFF 关闭；普通构建默认开启。
 // ============================================================
+#ifndef ENABLE_SHIP_EDITOR_UI
 #define ENABLE_SHIP_EDITOR_UI 1
+#endif
 
 using namespace MainMenuLayout;
 

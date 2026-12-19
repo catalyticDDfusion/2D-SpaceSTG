@@ -1,6 +1,6 @@
 # Space STG
 
-基于 C++17 与 SFML 3.1.0 的 2D 俯视角太空射击游戏。运动实体以刚体方式模拟：推进在喷管作用点施加带力矩的力，姿态由姿控系统施加力矩，船-船碰撞在接触点施加冲量；质量、质心与转动惯量随燃料消耗和储罐损毁更新。
+基于 C++17 与 SFML 3.1.0 的 2D 俯视角太空射击游戏。
 
 本文描述当前源码。构建入口见 `CMakeLists.txt`，逐帧规则与数据流以 `src/` 内注释和实现为准。
 
@@ -19,6 +19,7 @@ cd build
 - `CMakeLists.txt` 按目录收集 `.cpp`：`stg_core`、`stg_game`、`main` 与 `addon/fusion` 的推进模块。新增或删除源文件后要重新配置。
 - 运行时工作目录是 `build/`。每次构建的 `sync_content` 会把根目录的 `data/ships/`、`data/modules/`、`data/missiles/` 与 `assets/` 同步到 `build/`；请改仓库根的源文件。`build/data/settings.txt` 是玩家运行时状态，不由同步覆盖。
 - `assets/bgm.ogg` 是有独立版权的背景音乐，不纳入仓库；本地保留该文件时仍会同步到 `build/assets/`。缺少它时程序自动跳过背景音乐，其余功能正常运行。
+- `SPACESTG_ENABLE_EDITOR` 控制主菜单是否显示编辑器入口，默认 `ON`；玩家发布版用独立构建目录并关闭：`cmake -S . -B build-release -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DSPACESTG_ENABLE_EDITOR=OFF`，然后 `cmake --build build-release -j 8`。关闭后只隐藏入口，编辑器源码仍保留可编译。
 - `Makefile` 只是 CMake 封装：`make`、`make run`、`make reconfigure`、`make clean`。
 
 ## 操作
@@ -90,7 +91,7 @@ cd build
 - 主菜单 → 选关 → 简报 → 战斗；进入战斗时清空状态栈。
 - 战斗中按 `Esc` 压入暂停浮层；暂停可恢复或返回主菜单。
 - 设置从主菜单压栈，返回时弹出。
-- 当前 `MainMenuPage.cpp` 的 `ENABLE_SHIP_EDITOR_UI` 为 `1`，主菜单显示 `EDITOR`，可进入舰船/模块编辑器。
+- 主菜单是否显示 `EDITOR` 由 CMake 选项 `SPACESTG_ENABLE_EDITOR`（默认 `ON`）控制；开启时可进入舰船/模块编辑器，玩家发布版为 `OFF`。
 - `StateMachine` 将 `replace` / `push` / `pop` / `clear` 排到当前分发之后执行，避免回调中改栈；只向栈顶状态分发更新与运动学推进。
 
 ### 每帧顺序

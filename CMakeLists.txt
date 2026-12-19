@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.12)
 project(SpaceSTG)
 
+option(SPACESTG_ENABLE_EDITOR "在主菜单显示舰船/模块编辑器入口（玩家发布版设为 OFF）" ON)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -23,6 +25,12 @@ list(APPEND GAME_SOURCES "addon/fusion/fusion.cpp" "addon/fusion/nozzle.cpp")
 add_library(stg_core STATIC ${CORE_SOURCES})
 add_library(stg_game STATIC ${GAME_SOURCES})
 add_executable(main WIN32 "src/main.cpp" ${APP_SOURCES})
+
+if(SPACESTG_ENABLE_EDITOR)
+    target_compile_definitions(stg_game PRIVATE ENABLE_SHIP_EDITOR_UI=1)
+else()
+    target_compile_definitions(stg_game PRIVATE ENABLE_SHIP_EDITOR_UI=0)
+endif()
 
 target_include_directories(stg_core PUBLIC
     "${CMAKE_SOURCE_DIR}/src"
