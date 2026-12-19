@@ -82,9 +82,6 @@ constexpr float kRelVelArrowTime = 0.2f;
 
 constexpr float kLeadNearAabbPx = 60.f;
 
-constexpr float kNonThreatScale      = 0.5f;
-constexpr float kNonThreatThickScale = 0.75f;
-
 // ── 舰船瞄准框：贴合装甲投影包围盒的四角细括号 ──
 constexpr float kShipBracketPadPx          = 8.f;     // 角标在包围盒外扩
 constexpr float kShipBracketMinExtentPx    = 56.f;    // 角标框最小外边长（屏幕像素）
@@ -106,15 +103,13 @@ constexpr float kShipEdgeArrowPx           = 12.f;    // 屏外空心小三角
 // ── 命中提前量 ──
 // 预瞄框位置 = 瞄准射线(玩家位置 + aimDir) ∩ 相对速度直线(目标位置 + Vrel)。
 //   Vrel = 目标速度 − 玩家速度；只要落在【直线】上即可，不要求碰到箭头线段。
-struct Lead { sf::Vector2f pos; float angleDeg = 0.f; bool valid = false; };
+struct Lead { sf::Vector2f pos; bool valid = false; };
 
 Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel) {
     Lead L;
     sf::Vector2f aimDir = perpPropUnitVector(
         player.getPosition(), player.getVelocity(), tPos, tVel, player.getBulletSpeed());
     if (aimDir.x == 0.f && aimDir.y == 0.f) return L;
-    L.angleDeg = std::atan2(aimDir.y, aimDir.x) * 180.f / Const::PI;
-
     sf::Vector2f p = player.getPosition();
     sf::Vector2f relVel = tVel - player.getVelocity();
     // 解 p + s·aimDir = tPos + u·relVel，取 cross 消去 u。
@@ -222,7 +217,7 @@ void drawRelVelArrow(sf::RenderTarget& w, sf::Vector2f origin, sf::Vector2f dir,
     w.draw(head, rs);
 }
 
-// 屏外舰船目标：只留一个朝外的细线空心小三角，不再用实心粗矩形。
+// 屏外舰船目标：朝外的细线空心小三角。
 void drawShipEdgeArrow(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
                        sf::Color color, float zoom) {
     if (!(zoom > 0.f)) return;
@@ -237,40 +232,6 @@ void drawShipEdgeArrow(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f d
     tri.setPosition(edgePos);
     tri.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / Const::PI));
     w.draw(tri);
-}
-
-// 屏内态统一编排：主框(空心多边形) + 相对速度箭头 + 命中提前量(宿主同形，略小)
-// ★ 提前量标记只在鼠标靠近目标框（AABB 距离 ≤ kLeadNearAabbPx）时才画。
-void drawHostAndLead(sf::RenderTarget& w, float zoom, const ShipEntity& player,
-                     sf::Vector2f targetPos, sf::Vector2f targetVel,
-                     sf::Color col,
-                     int hostSides, float hostRadius, float hostRot, float hostThick,
-                     int leadSides, float leadRadius, float leadThick,
-                     bool showArrow = true,
-                     sf::Vector2f mouseWorldPos = {},
-                     const sf::RenderStates& rs = {}) {
-    drawHollowPoly(w, targetPos, hostSides, hostRadius, hostRot, col, zoom, hostThick, rs);
-
-    // 相对速度箭头：自目标位置指向 Vrel(=目标−玩家)，长度 k·|Vrel|（固定屏幕像素）
-    sf::Vector2f relVel = targetVel - player.getVelocity();
-    float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
-    if (showArrow && relSpeed > 1e-4f) {
-        drawRelVelArrow(w, targetPos, relVel / relSpeed,
-                        kRelVelArrowTime * relSpeed, col, zoom, rs);
-    }
-
-    // 鼠标到宿主框 AABB 的距离（世界单位，宿主框半长 = hostRadius×zoom）：
-    const float halfW = hostRadius * zoom;
-    const float dx = std::max(std::abs(mouseWorldPos.x - targetPos.x) - halfW, 0.f);
-    const float dy = std::max(std::abs(mouseWorldPos.y - targetPos.y) - halfW, 0.f);
-    const float nearPx = kLeadNearAabbPx * zoom;   // 屏幕像素 → 世界
-    const bool  leadNear = (dx * dx + dy * dy) <= nearPx * nearPx;
-
-    Lead L = computeLead(player, targetPos, targetVel);
-    if (L.valid && leadNear) {
-        drawHollowPoly(w, L.pos, leadSides, leadRadius,
-                       (leadSides == 3) ? L.angleDeg : 0.f, col, zoom, leadThick, rs);
-    }
 }
 
 // 四撇准星（以 center 为中心，四条由 innerGap 起沿 baseAngle+i·90° 方向延伸的短线）。
@@ -406,7 +367,7 @@ void enemyAimBox::drawFor(sf::RenderTarget& target, float zoom, const ShipEntity
 
 
 void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
-                          const ShipEntity& player, sf::Vector2f mouseWorldPos) {
+                              const ShipEntity&, sf::Vector2f) {
     sf::Vector2f edgePos, dir;
     // 屏外标记用色：调用方显式指定（敌我/威胁状态不同）；未指定则按威胁状态取。
     const sf::Color col = m_edgeColorSet ? m_edgeColor
@@ -414,16 +375,6 @@ void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
         drawEdgeMarker(window, edgePos, dir, col, zoom);
-    } else {
-        // 屏内兜底（当前调用方只在屏外调本函数；保留以备将来恢复"框选"）
-        const bool  nonThreat = (m_threatMark == ThreatMark::None);
-        const float hostR = 10.f * (nonThreat ? kNonThreatScale : 1.f);
-        const float hostT =  2.f * (nonThreat ? kNonThreatThickScale : 1.f);
-        drawHostAndLead(window, zoom, player, targetPos, targetVel,
-                        col,
-                        /*host*/3, hostR, -90.f, hostT, // 与玩家准心同厚；顶点朝上
-                        /*lead*/3, 6.f,        1.f,     // 预瞄保持细
-                        /*showArrow*/false, mouseWorldPos);
     }
 }
 
@@ -443,7 +394,7 @@ void missileGroupBox::draw(sf::RenderTarget& window, float zoom,
     rect.setOutlineColor(col);
     rect.setOutlineThickness(2.f * zoom);
     window.draw(rect);
-    // ★ 组内导弹已用轨迹拖尾表达速度，框内不再画相对速度箭头。
+    // ★ 组内导弹的速度已由轨迹拖尾表达，框内不画相对速度箭头。
 }
 
 

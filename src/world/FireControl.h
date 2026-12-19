@@ -35,7 +35,6 @@ public:
     Body* lockedShip() const { return m_lockedShip; }
 
     void setNukeAim(sf::Vector2f worldPoint) { m_nukeAim = worldPoint; }
-    sf::Vector2f nukeAim() const { return m_nukeAim; }
 
     void triggerASM(int count = 0);
     void triggerNuke();

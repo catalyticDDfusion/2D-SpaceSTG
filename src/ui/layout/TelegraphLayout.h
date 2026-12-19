@@ -11,8 +11,6 @@
 namespace TelegraphLayout {
 
 constexpr float PANEL_W      = 220.f;   // 模式列宽（左上栏位右侧）
-constexpr float RIGHT_MARGIN = 60.f;
-constexpr float TOP_Y        = 100.f;
 constexpr float TITLE_H      = 30.f;
 constexpr float ROW_H        = 40.f;
 constexpr float RULE_DY      = 24.f;    // 发丝线相对小标基线

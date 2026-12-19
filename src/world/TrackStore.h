@@ -1,5 +1,6 @@
 #pragma once
 #include "SensorTrack.h"
+#include <SFML/System/Vector2.hpp>
 #include <list>
 #include <unordered_set>
 #include <vector>

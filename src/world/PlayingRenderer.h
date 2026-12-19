@@ -64,11 +64,10 @@ public:
     // 绘制整帧：世界层（相机 view）→ 切 UI 视图 → 覆盖层（窗口像素）。
     // ★ 世界视图的“对准”不在这里做 —— 它在物理阶段开头由 Camera::update 完成；
     //   全 tick 只有一个状态，故绘制只需 setView。
-    // ★ F2 关 UI（showUi=false）：覆盖层整块不画，只留帧率 —— 对比 UI 绘制开销用同一个读数。
     void draw(sf::RenderWindow& window, Camera& camera,
               BattleWorld& world,
               const Levels::LevelSession& level,
-              const RenderSystems& fx, bool showUi = true);
+              const RenderSystems& fx);
 
     Body* hitTest(sf::Vector2i screenPos) { return m_enemyAimBox.hitTest(screenPos); }
     bool toggleReadout(sf::Vector2i screenPos);
@@ -92,15 +91,7 @@ public:
 
     bool minimapClick(const sf::Vector2i& pixel);
 
-    // 诊断：世界层各段（本体 / 分组框 / 拖尾+屏外标记 / 尾焰 / 子弹泛光 / 命中闪光）与覆盖层各段耗时 (ms)
-    static constexpr int kOverlayParts = 6;
-    static constexpr int kWorldParts   = 6;
-    const float* overlayMs() const { return m_overlayMs; }
-    const float* worldMs()   const { return m_worldMs; }
-
 private:
-    float m_overlayMs[kOverlayParts] = {};
-    float m_worldMs[kWorldParts]     = {};
     sf::VertexArray m_missileBodyVerts{sf::PrimitiveType::Triangles};  // 导弹本体批次（复用，避免每帧分配）
     void drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                          BattleWorld& world,
@@ -140,7 +131,7 @@ private:
                           const RenderSystems& fx);
 
     // ── 反舰弹分组（4D: x y vx vy 聚类）──（算法与取舍见 cpp 的 updateMissileGroups）
-    // 只决定渲染层的「组框 / 箭头」取舍，不写世界；★ 成员一律存 id（防悬空）。
+    // 只决定渲染层的组框取舍，不写世界；★ 成员一律存 id（防悬空）。
     struct MissileGroup {
         double sumX = 0, sumY = 0, sumVX = 0, sumVY = 0;   // 成员和（均值 = sum/count）
         int    count = 0;
@@ -153,7 +144,7 @@ private:
 
     enemyAimBox        m_enemyAimBox;
     enemyMissileAimBox m_enemyMissileAimBox;
-    missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形 + 组中心箭头）
+    missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形）
     sf::VertexArray m_missileTrails{sf::PrimitiveType::Lines};  // 我方导弹拖尾批次（1px，一次 draw）
     playerBox          m_playerBox;
     debrisBox          m_debrisBox;          // 残骸(敌舰死后中立目标)
@@ -224,7 +215,7 @@ private:
     bool               m_readoutOpen = true;   // 点击标题行折叠；默认展开
 
     // 损坏模块列表：模块名每行各一个对象（同一个模块每帧内容不变 ⇒ 命中内容缓存）；
-    // "损坏"是常量，共用一个对象即可。★ 旧写法两个对象轮流画所有行，缓存 100% 失效。
+    // "损坏"是常量，共用一个对象即可。
     std::vector<TextRender> m_dmgNames;
     TextRender m_dmgState;   // 状态词（右对齐）
     TextRender m_hullTitle;  // 损伤图卡片标题（HULL）

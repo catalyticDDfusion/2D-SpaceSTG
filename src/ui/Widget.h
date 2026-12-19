@@ -8,13 +8,12 @@
 #include "layout/WidgetLayout.h"   // 组件默认样式（颜色/字号）都定义在这里
 
 // ============================================================
-// 滑条 / 对数条 字体尺寸常量（统一基准 = 线性滑动条）
+// 滑条字体尺寸常量
 // ============================================================
 namespace SliderText {
     constexpr unsigned LABEL_SIZE = 13;   // 标签（小标）
     constexpr unsigned VALUE_SIZE = 18;   // 当前值
     constexpr unsigned LIMIT_SIZE = 12;   // 上下限文本（线性条）
-    constexpr unsigned TICK_SIZE  = 12;   // 对数条刻度标签
     constexpr float    LABEL_TRACK = 1.35f;   // 标签字距（小标语言）
 }
 
@@ -175,14 +174,11 @@ private:
     sf::FloatRect hitRect() const;   // 拖动命中区（条矩形，上下加宽）
 
 public:
-    slider();
     slider(float minV, float maxV, float initNum, float width, float height,
            std::string lab, std::string uLim, std::string lLim,
            bool hasInd, sf::Color barC, sf::Color backingC,
            sf::Color pendingC = sf::Color::Transparent);
     void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
-    void setBarColor(sf::Color c);
-    void render(sf::RenderWindow& window, float var);// 绘制血条（待发值=0，正常模式）
     void render(sf::RenderWindow& window, float var, float pending,
                 float displayVal, const char* unit);// 重载：数值文本显示 displayVal（4位有效数字+前缀+单位）
 
@@ -192,42 +188,6 @@ public:
     void setDraggable(bool on) { m_draggable = on; }
     void setOnChange(std::function<void(float)> cb) { m_onChange = std::move(cb); }
     bool handleEvent(const sf::Event& event, const sf::Vector2f& mouse);  // true = 已消费
-};
-
-// ============================================================
-// LogBar — 对数条（宽跨度数值显示）
-//   归一化：frac = (log10(val) - logMin) / (logMax - logMin)
-// ============================================================
-class LogBar {
-private:
-    int logMin;         // 最小数量级（10 为底，可为负）
-    int logMax;         // 最大数量级
-    float barWidth;     // 血条宽（横向）
-    float barHeight;    // 血条高
-    float currentFrac;  // 0-1
-    sf::Vector2f pos = sf::Vector2f(100.f, 100.f);
-    std::string labelText = "-variable";
-    sf::Color barColor;      // 血条色
-    sf::Color backingColor;  // 衬底色（半透明）
-    bool hasIndicator;       // 是否画指示三角（玩家可控量）
-    TextRender label;        // 标签
-    TextRender m_value;      // 当前值文本
-
-    sf::RectangleShape m_backing;   // 衬底
-    sf::RectangleShape m_fill;      // 血条
-    sf::RectangleShape m_tickLine;  // 刻度线
-    sf::RectangleShape  m_current;      // 当前位置标记（竖线）
-    std::vector<TextRender> m_tickTexts;
-
-    void initCommon();  // 构造时初始化静态几何/文本
-
-public:
-    LogBar();
-    LogBar(int logMin, int logMax, float width, float height,
-           std::string lab, bool hasInd, sf::Color barC, sf::Color backingC);
-    void setPosition(const sf::Vector2f& pos);// 设置位置（血条左上角）
-    void render(sf::RenderWindow& window, float var, const char* unit,
-                outputFormat::Style style = outputFormat::Style::Prefix);// 数值文本带单位（走 outputFormat）
 };
 
 // ============================================================

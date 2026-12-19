@@ -71,17 +71,6 @@ const MissileAmmoType* VlsLauncher::cellAmmo(int i) const {
                ? &m_cfg.load[static_cast<size_t>(li)].ammo : nullptr;
 }
 
-int VlsLauncher::capacityOf(const char* missileId) const {
-    if (!missileId) return 0;
-    int sum = 0;
-    for (int i = 0; i < cellCount(); ++i) {
-        const MissileAmmoType* a = cellAmmo(i);
-        if (a && a->id && std::strcmp(a->id, missileId) == 0)
-            sum += m_cells[static_cast<size_t>(i)].capacity;
-    }
-    return sum;
-}
-
 int VlsLauncher::findCell(const char* missileId) const {
     if (!missileId) return -1;
     for (int i = 0; i < cellCount(); ++i) {

@@ -1,6 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
-#include "core/Control.h"
+#include "../contract/CommandQueue.h"
 #include "../contract/TelemetrySnapshot.h"
 #include "Widget.h"
 
@@ -10,7 +10,7 @@
 // 实心方块 = 实际档（遥测），空心 = 目标档（UI 下过的令）。
 // layoutAt 用内容坐标；handleContentEvent 收内容坐标鼠标，命令进 CommandQueue。
 // ============================================================
-class ReactorTelegraphControl : public UIControl {
+class ReactorTelegraphControl {
 public:
     ReactorTelegraphControl();
 
@@ -21,10 +21,7 @@ public:
     bool handleContentEvent(const sf::Event& event, sf::Vector2f mouse,
                             CommandQueue& cmdQueue);
 
-    bool handleEvent(const sf::Event& event, const sf::RenderWindow& window,
-                     CommandQueue& cmdQueue) override;
-    void render(sf::RenderWindow& window) override;
-    void layoutForWindow(const sf::RenderWindow& window) override;
+    void render(sf::RenderWindow& window);
 
 private:
     bool handleAt(const sf::Event& event, sf::Vector2f mouse, CommandQueue& cmdQueue);

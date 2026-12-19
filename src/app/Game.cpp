@@ -8,9 +8,7 @@
 #include "EditorState.h"
 #include "EditorMenuState.h"
 #include "GameSettings.h"
-#include "TimeScale.h"
 #include "core/audio/music.h"
-#include "Utility.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -19,9 +17,6 @@
 #include <windows.h>
 #include <imm.h>
 #endif
-
-// [TEST] 图标测试绘制（定义在 main.cpp）
-void drawIconTest(sf::RenderWindow& window);
 
 // ============================================================
 // 构造
@@ -163,29 +158,13 @@ void Game::run() {
         if (deltaTime > 0.1f) deltaTime = 0.1f;  // 失焦保护
         m_clock.restart();
 
-        // ---- 时间加速：整数子步快进 ----
-        const int steps = TimeScale::getInstance().steps();
-        if (steps <= 1) {
-            m_fsm.update(deltaTime);
+        m_fsm.update(deltaTime);
+        m_window.clear();
+        m_fsm.render(m_window);
+        m_window.display();
 
-            m_window.clear();
-            m_fsm.render(m_window);
-            drawIconTest(m_window);   // [TEST] 图标测试
-            m_window.display();
-
-            // ---- 运动学推进（本 tick 末尾）----
-            // ★ 顺序即契约：update 算力 + render 画完【本 tick 的状态】之后，才推进位姿。
-            m_fsm.updateKinematics(deltaTime);
-        } else {
-            for (int i = 0; i < steps; ++i) {
-                m_fsm.update(deltaTime);
-                m_fsm.updateKinematics(deltaTime);
-            }
-            m_window.clear();
-            m_fsm.render(m_window);
-            drawIconTest(m_window);   // [TEST] 图标测试
-            m_window.display();
-        }
+        // 本 tick 的位姿在画面完成之后统一推进。
+        m_fsm.updateKinematics(deltaTime);
 #ifdef _WIN32
         if (!firstFramePresented) {
             firstFramePresented = true;

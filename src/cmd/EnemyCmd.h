@@ -14,7 +14,6 @@ public:
     EnemyCmd();
 
     void bindCapabilities(const ShipCapabilities& caps);
-    const ShipCapabilities& caps() const { return m_defaultCaps; }
 
     ShipCommand build(const TelemetrySnapshot& self,
                       const Station& station,
@@ -26,8 +25,7 @@ private:
     void buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
                           const Station& station, sf::Vector2f playerPos,
                           float dt, ShipAiState& aiState);
-    void buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                     sf::Vector2f playerPos, sf::Vector2f playerVel);
+    void buildGunCmd(ShipCommand& cmd, sf::Vector2f playerPos, sf::Vector2f playerVel);
     void buildMissileCmd(ShipCommand& cmd, sf::Vector2f selfPos, sf::Vector2f selfVel,
                          sf::Vector2f playerPos, sf::Vector2f playerVel,
                          float dt, ShipAiState& aiState, bool weaponsFree);

@@ -31,12 +31,6 @@ void MenuList::addItem(const std::string& label, std::function<void()> callback)
     layoutItems();
 }
 
-void MenuList::clear() {
-    m_items.clear();
-    m_selected = 0;
-    m_hlInit = false;
-}
-
 void MenuList::setSelected(int index) {
     if (m_items.empty()) return;
     m_selected = std::clamp(index, 0, static_cast<int>(m_items.size()) - 1);

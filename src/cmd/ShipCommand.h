@@ -10,7 +10,7 @@ struct ShipCommand {
     float thrustRequest = 0.f;          // 推进开关 (0/1)：玩家=W; 敌=canThrust。量(节流)在 throttleTarget
     float throttleTarget = 1.0f;        // 节流目标。量纲按类型: 玩家 0.25..4.0(功率比,Z/X); 敌 0..1(节流, min..max 线性)
     float afterburnerTarget = 0.f;      // 加力目标 k (0..1), 玩家 LShift/LCtrl; 敌未用
-    bool  shiftHeld = false;            // 玩家物理按住 Shift: 过载>10g 时 按住→乘员掉血 / 松手→泄加力。敌未用
+    bool  shiftHeld = false;            // 玩家按住 LShift：高于 98m/s² 时暂停加力自动衰减；松开则衰减。敌未用
 
     float turnRequest = 0.f;            // -1..1, 左/右转请求
     sf::Vector2f aimDirection;          // 船头指向目标 (世界坐标, 非归一化表示"指向这里")
@@ -78,16 +78,4 @@ struct ShipCommand {
         float equilTemp_keV = 20.f;
     } reactor;
 
-    // ── 雷达 ──
-    struct RadarCmd {
-        bool active = false;
-        enum Mode { NONE = -1, OFF = 0, STANDBY, SEARCH, TRACK };
-        Mode mode = NONE;
-    } radar;
-
-    // ── 电子战 ──
-    struct ECMCmd {
-        bool active = false;
-        bool enable = false;
-    } ecm;
 };

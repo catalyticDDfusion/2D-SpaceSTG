@@ -50,7 +50,7 @@ int ApplyRay(ArmorSystem& armor, const Ray& ray,
 /// @param origin          爆心世界坐标
 /// @param yield_J         核弹头总当量 (J), 10 kt TNT ≈ 4.184e13 J
 /// @param warheadMass_kg  弹头质量 (kg), 影响等离子冲量
-/// @param eta_kinetic     动能占比 (0~1), 默认 0.05, 不同弹头手动插值
+/// @param eta_kinetic     动能占比 (0~1)；当前调用固定传 0.05，未按弹头插值
 /// @param targets         范围内所有船的 Armor 指针
 void ProcessNuke(sf::Vector2f origin, float yield_J,
                  float warheadMass_kg, float eta_kinetic,

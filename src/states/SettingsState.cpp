@@ -4,7 +4,6 @@
 #include "GameSettings.h"
 #include "core/audio/music.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -105,9 +104,6 @@ SettingsState::SettingsState()
         refreshMusicUi();
     });
 
-    m_lookRow.id = 0;
-    m_bgmRow.id = 1;
-    m_sfxRow.id = 2;
     for (SliderRow* r : {&m_lookRow, &m_bgmRow, &m_sfxRow}) {
         r->track.setSize({kSliderW, 1.f});
         r->track.setFillColor(UiTheme::paper(58));
@@ -127,10 +123,6 @@ void SettingsState::onEnter() {
     refreshWindowModeUi();
     refreshVolumeUi();
 }
-
-void SettingsState::onExit() {
-}
-
 
 sf::FloatRect SettingsState::trackHit(const sf::RectangleShape& track) const {
     const sf::Vector2f p = track.getPosition();

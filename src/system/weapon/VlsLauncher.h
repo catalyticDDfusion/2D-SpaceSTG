@@ -37,9 +37,6 @@ public:
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
 
     bool isAlive() const { return m_module.alive(); }
-    bool canTake(const char* missileId) const {
-        return isAlive() && canFire() && hasAmmoFor(missileId);
-    }
     // 只判断弹种/余量，不看冷却：首选垂发冷却时应等待，而不是改投备选。
     bool hasAmmoFor(const char* missileId) const {
         return findCell(missileId) >= 0;
@@ -47,9 +44,6 @@ public:
     // 发射面法向（单位向量，世界坐标）。
     sf::Vector2f launchDirectionWorld() const { return worldDir(); }
 
-    int   cellsAcross() const { return m_cfg.cellsAcross; }
-    int   cellsDeep()   const { return m_cfg.cellsDeep; }
-    float cellWidth_m() const { return m_cfg.cellWidth_m; }
     int   cellCount()   const { return static_cast<int>(m_cells.size()); }
     const Cell& cell(int i) const {
         static const Cell empty{};
@@ -60,7 +54,6 @@ public:
 
     int totalRounds() const;
     int totalOf(const char* missileId) const;     // 剩余总弹药数量（按弹种）
-    int capacityOf(const char* missileId) const;  // 满装量（按弹种）
 
     void advance(float dt) { m_timer += dt; }
     bool canFire() const   { return m_timer >= m_cfg.cooldown_s; }

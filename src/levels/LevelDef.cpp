@@ -14,7 +14,7 @@ const std::vector<LevelDef> &allLevels() {
         {
             1,
             "Level 01",
-            "基础移动\n熟悉推进、转向。",
+            "基础移动",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {},
             {
@@ -43,10 +43,10 @@ const std::vector<LevelDef> &allLevels() {
                 {CondType::FireGun, "左键开火", {}, {}},
                 {CondType::LockTarget, "右键锁定目标", {}, {}},
                 {CondType::LaunchMissile, "c发射导弹\nv发射鼠标制导;空格引爆", {}, {}},
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
             {
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
             {},
             {},
@@ -62,10 +62,10 @@ const std::vector<LevelDef> &allLevels() {
 
             },
             {
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
             {
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
             {},
             {{1, FleetRole::Flag}},
@@ -82,10 +82,10 @@ const std::vector<LevelDef> &allLevels() {
                 {"enemy_gunship", sf::Vector2f(20000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
             },
             {
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
             {
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
+                {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
             // ★ 初始化选项：反应堆热启 —— 开局即 FLANK(COMBAT) 档 + 预加压到 20 keV/200 MPa
             {true},

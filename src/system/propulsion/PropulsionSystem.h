@@ -15,9 +15,8 @@ public:
     void setAfterburner(float ab);
     float getAfterburner() const;
 
-    EngineConsumption update(float dt, float totalMass,
-                              FluidSystem& fluid,
-                              bool wPressed, bool shiftHeld);
+    void update(float dt, float totalMass, FluidSystem& fluid,
+                bool wPressed, bool shiftHeld);
 
     float getThrust() const;
     const EngineTelemetry& getTelemetry() const;

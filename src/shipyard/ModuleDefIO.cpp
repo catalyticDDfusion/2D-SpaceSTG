@@ -47,17 +47,6 @@ bool fillIdentity(ShipModule& m, ShipConfigIO::ShipDocument& doc,
     return true;
 }
 
-bool load(ShipModule& m, ShipConfigIO::ShipDocument& keepAlive,
-          const std::string& path, std::string* err) {
-    if (!ShipConfigIO::load(keepAlive, path, err)) return false;
-    if (keepAlive.cfg.modules.size() != 1) {
-        if (err) *err = "definition file must contain exactly one [module] block: " + path;
-        return false;
-    }
-    m = keepAlive.cfg.modules.front();
-    return fillIdentity(m, keepAlive, path, err);
-}
-
 std::string readName(const std::string& path) {
     ShipConfigIO::ShipDocument doc;
     std::string err;

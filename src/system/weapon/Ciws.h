@@ -30,7 +30,6 @@ public:
     bool isAlive() const { return gun.isAlive() && !m_module.destroyed(); }
 
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
-    bool isModuleBound() const { return m_module.bound(); }
     int  boundModuleId() const { return m_module.moduleId; }   // 炮管取模块配色
     sf::Vector2f mountCenter(sf::Vector2f fallback) const {
         return m_module.bound() ? m_module.center() : fallback;

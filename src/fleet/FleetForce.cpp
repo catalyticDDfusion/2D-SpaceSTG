@@ -22,13 +22,8 @@ void FleetForce::setCommander(std::unique_ptr<FleetCommander> commander) {
     m_commander = std::move(commander);
 }
 
-void FleetForce::updateRoles(float /*dt*/) {
-}
-
 void FleetForce::update(const std::vector<FleetMemberInfo>& members,
                         const FleetWorld& world, float dt) {
-    updateRoles(dt);
-
     for (Fleet& f : m_fleets) f.prune(members);
 
     if (!m_commander) {

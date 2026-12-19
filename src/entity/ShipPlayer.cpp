@@ -1,9 +1,6 @@
 #include "ShipPlayer.h"
 #include "core/Constants.h"   // Const::PI
-#include "Bullet.h"
-#include "Missile.h"
 #include "core/audio/music.h"
-#include "../world/effects.h"
 #include "../world/exhaust.h"   // 尾焰伤害/声音统一出口 (thrustSoundActive)
 #include <cmath>
 #include <algorithm>
@@ -42,8 +39,6 @@ ShipPlayer::ShipPlayer(const ShipConfig& cfg, sf::Vector2f pos, sf::Vector2f vel
     // ★ 动量轮默认值 0：玩家船装了 RCS ⇒ 姿控完全由喷口负责（无魔法轮兜底）。
     initMassModel(cfg, /*wheelDefaultNm=*/0.f);
 
-    m_maxCrewHP = cfg.crewHP;
-    m_crewHP    = cfg.crewHP;
 }
 
 
@@ -101,7 +96,7 @@ void ShipPlayer::executeThrust() {
 }
 
 
-TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, float dt) {
+void ShipPlayer::executeRotation(const ShipCommand& cmd, float dt) {
     // turnRequest ∈ [-1, 1] → 目标角速度
     float targetAngVel = cmd.turnRequest * m_maxAngVel;
     float error = targetAngVel - angularVelocity;
@@ -116,7 +111,6 @@ TelemetrySnapshot::Feedback ShipPlayer::executeRotation(const ShipCommand& cmd, 
     // 主发矢量：与姿控共用同一信号 α —— 升速/刹车段非零 ⇒ 喷管偏转，到目标转速 α→0 ⇒ 回中。
     const float rotCmd = (m_maxAngAccel > 1e-6f) ? (alpha / m_maxAngAccel) : 0.f;
     updateNozzleGimbal(rotCmd, dt);
-    return {"ROTATION", "OK"};
 }
 
 
@@ -146,16 +140,11 @@ void ShipPlayer::prepareStep(float dt) {
 
         float totalMass = getTotalMass();
 
-        EngineConsumption consumed = m_propulsion.update(
+        m_propulsion.update(
             dt, totalMass, m_fluid, wPressed, shiftHeld);
 
         // 同步 afterburner (引擎可能因过载保护或限幅衰减 k)
         m_cmdAfterburner = m_propulsion.getAfterburner();
-
-        if (consumed.crew_dmg > 0.f) {
-            m_crewHP -= consumed.crew_dmg;
-            if (m_crewHP < 0.f) m_crewHP = 0.f;
-        }
 
         // 推力：在喷管尾缘施力（力臂 → 力矩）；无 Nozzle 模块 → 回退船中心。
         // ★ 施力点与方向均取自 exhaustAnchor（已含矢量偏转）⇒ 偏轴施力自动产生转向力矩。
@@ -223,10 +212,8 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.afterburner    = m_cmdAfterburner;
     snap.thrust_N       = t.thrustForce;
     snap.exhaustVel_mps = t.exhaustVelocity;
-    snap.massFlow_kgs   = t.massFlowRate;
 
     snap.accel_gees   = t.acceleration / 9.8f;
-    snap.speed_mps    = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
     snap.totalMass_kg = getTotalMass();   // Δv 读数用（结构 + 存活罐）
     snap.position     = position;
     snap.velocity     = velocity;
@@ -244,13 +231,6 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     snap.fusionPowerDHe3_W    = t.fusionPowerDHe3;
     snap.waterFlow_kgs        = t.waterFlow;
     snap.deutFlow_kgs         = t.fusionFuelFlow;
-    snap.overloading          = t.overloading;
-
-    int totalMissiles = 0;
-    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
-    for (const auto& v : m_hardware.vlsLaunchers)  totalMissiles += v.totalRounds();
-    snap.missileCount = totalMissiles;
-    snap.missileLaunchCapable = m_hardware.missileLaunchCapable();
 
     // 导弹逐弹型：遍历各弹架各槽 + 垂发坑位（多槽/多坑混装 → 一弹型一状态）
     // ★ "选中"标记同样走选弹逻辑（selectedAmmo），标签才与实际会打出去的那枚一致。
@@ -364,42 +344,21 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
     markSelected(snap.vlsPools);
     markSelected(snap.horizontalPools);
 
-    // 模块实例表：id 即 armor moduleId；对称对共享 pairId。
-    snap.modules.clear();
-    snap.modules.reserve(static_cast<size_t>(armor.GetModuleCount()));
-    for (int i = 0; i < armor.GetModuleCount(); ++i) {
-        TelemetrySnapshot::ModuleStatus ms;
-        ms.id = i;
-        if (i < static_cast<int>(m_hardware.moduleInstances.size())) {
-            const auto& mi = m_hardware.moduleInstances[static_cast<size_t>(i)];
-            ms.pairId   = mi.pairId;
-            ms.mirrored = mi.mirrored;
-        } else {
-            ms.pairId = i;
-        }
-        if (const ModuleDef* def = armor.GetModuleDef(i))
-            ms.name = def->name.c_str();
-        snap.modules.push_back(ms);
-    }
-
     // 倾斜发射器分组：一组 = 一个对称对（组尾开关的落点）
     snap.railGroups.clear();
     for (int g = 0; g < m_hardware.railGroupCount(); ++g) {
         const auto& rg = m_hardware.railGroups[static_cast<size_t>(g)];
         TelemetrySnapshot::RailGroupStatus gs;
-        gs.id      = g;
-        gs.pairId  = rg.pairId;
         gs.name    = rg.name;
         gs.enabled = rg.enabled;
         snap.railGroups.push_back(gs);
     }
 
-    // 倾斜发射器：逐发射架（HUD 按 groupId 归组、按 modules[].pairId 组对）
+    // 倾斜发射器：逐发射架（HUD 按 groupId 归组）
     snap.railLaunchers.clear();
     for (int i = 0; i < static_cast<int>(m_hardware.railLaunchers.size()); ++i) {
         const auto& r = m_hardware.railLaunchers[static_cast<size_t>(i)];
         TelemetrySnapshot::RailAmmoStatus rs;
-        rs.moduleId    = r.boundModuleId();
         rs.groupId     = (i < static_cast<int>(m_hardware.railGroupOfLauncher.size()))
                              ? m_hardware.railGroupOfLauncher[static_cast<size_t>(i)]
                              : -1;
@@ -443,15 +402,6 @@ TelemetrySnapshot ShipPlayer::snapshot() const {
         }
         snap.ciwsGuns.push_back(std::move(ts));
     }
-
-    const Gun* gun = m_hardware.primaryGun();
-    snap.bulletSpeed_mps = gun ? gun->getBulletSpeed() : 0.f;
-
-    snap.crewHP    = m_crewHP;
-    snap.maxCrewHP = m_maxCrewHP;
-
-    snap.fuelLow   = (snap.propellant_kg / std::max(snap.maxPropellant_kg, 0.001f)) < 0.1f;
-    snap.fusionLow = (snap.fusionFuel_kg / std::max(snap.maxFusionFuel_kg, 0.001f)) < 0.1f;
 
     return snap;
 }

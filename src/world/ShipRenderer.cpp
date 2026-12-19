@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄甲/远距仍可读的 1px 下限
+constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄甲/远距仍可读的 1.5px 下限
 constexpr int   SAMP        = 48;          // 体积填充 y 采样数
 // 颜色全部取自 ShipPalette（统一配色单一真源）。填充不透明（alpha=255）。
 
@@ -166,7 +166,7 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
         const bool nOutward = ((mid.x - centroid.x) * n.x + (mid.y - centroid.y) * n.y) > 0.f;
         const sf::Vector2f nIn = nOutward ? -n : n;   // 指向内部 → 带宽全压向船内
 
-        // 带宽: 厚度×缩放物理真实, 1px 下限; 外缘=甲板线段本身
+        // 带宽: 厚度×缩放物理真实, 1.5px 下限; 外缘=甲板线段本身
         const float totalW = std::max(BAND_MIN_PX, p.originalThickness_m * pxPerMeter) / pxPerMeter;
 
         // 基色 + 高亮 (外壳按层、模块按 moduleId)

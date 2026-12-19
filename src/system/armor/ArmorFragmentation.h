@@ -43,9 +43,7 @@ struct Input {
 
 struct Output {
     bool  penetrated       = false;  // d ≥ t_eff（分支）
-    bool  holeThrough      = false;  // 孔是否打穿甲块
     float holeRadius_m     = 0.f;    // R
-    float holeDepth_m      = 0.f;    // h（沿弹道）
     float holeDepthNormal_m = 0.f;   // h·cos（沿甲片法向，供侵蚀）
     float sleeveOuterRadius_m = 0.f; // R2 = R + h·tanθ_s
 
@@ -65,14 +63,11 @@ struct Output {
     float spallVelocity_mps = 0.f;
     float spallAngle_rad   = 0.f;
 
-    float gasMass_kg       = 0.f;
     float plasmaImpulse_Ns = 0.f;    // 原始 m·v；调用方再乘 0.1/0.5 阻尼
-    float plasmaEnergy_J   = 0.f;    // 气体动能 ½·m·v²（含原始气化速度）
     float heat_J           = 0.f;
     float depositedEnergy_J = 0.f;   // 本次命中损失的总动能 E0 − E_res
 
     float exitLength_m     = 0.f;    // 装甲材料等效长度（沿用 Bullet::ApplyPenetration）
-    float residualLength_m = 0.f;    // 弹体材料长度 L'
     float exitVelocity_mps = 0.f;    // v_res'
     bool  projectileVaporized = false;
 };

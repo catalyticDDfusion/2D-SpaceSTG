@@ -1,14 +1,13 @@
 #include "ArmorSystem.h"
 #include "../../shipyard/ModuleGeometry.h"  // ModuleLocalPolygon（编辑器共用）
 #include "core/Constants.h"   // Const::PI
-#include "ArmorCollision.h"  // LineSegmentIntersect
 #include <cmath>
 #include <algorithm>
 
 // ============================================================
 // 可调参数
 // ============================================================
-static constexpr float kReflectiveTransmit = 0.0f;   // 反射舰 = 100% 辐射免疫（原 1% 透过）
+static constexpr float kReflectiveTransmit = 0.0f;   // 反射舰热辐射 100% 免疫（仍承受冲量）
 
 // 块级温度
 static constexpr float kAmbientTemp      = 293.f;    // 初始/重置温度 (K)
@@ -183,8 +182,6 @@ void ArmorSystem::DestroyModule(int moduleId) {
     if (mod.health == ModuleHealth::DESTROYED) return;
 
     mod.health = ModuleHealth::DESTROYED;
-    if (onModuleDisabled)
-        onModuleDisabled(moduleId);
 }
 
 void ArmorSystem::OnPlateDestroyed(int plateId) {
@@ -714,28 +711,6 @@ void ArmorSystem::UpdateThermal(float dt) {
         if (melted && p.moduleId >= 0 && IsPlateFatalToModule(pi))
             OnPlateDestroyed(pi);
     }
-}
-
-void ArmorSystem::Reset() {
-    for (auto& p : m_plates) {
-        for (auto& b : p.blocks) {
-            b.frontErosion_m = 0.f;
-            b.backErosion_m  = 0.f;
-            b.destroyed      = false;
-            b.temperature    = kAmbientTemp;
-        }
-        p.destroyedBlocks = 0;
-        p.collisionHealth = p.collisionHealthMax;
-        p.maxThickness_m = p.originalThickness_m;
-        p.nukeIncidentAcc_J = 0.f;
-        p.nukeEnergyAcc_J = 0.f;
-        p.nukeImpulseAcc_Ns = 0.f;
-        p.nukeOverpressureAcc_Ns = 0.f;
-        p.nukeNormal = {1.f, 0.f};
-        p.nukeHitPoint = {};
-        p.maxTemperature = kAmbientTemp;
-    }
-    for (auto& m : m_modules) m.health = ModuleHealth::HEALTHY;
 }
 
 void ArmorSystem::ClearGeometry() {

@@ -20,7 +20,7 @@ public:
     };
 
     int  AddLayer(const Material* mat, float thickness);
-    void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射 99% 减免，船级）
+    void SetReflective(bool r) { m_reflective = r; }   // 整船反射开关（热辐射 100% 免疫；冲量/超压仍生效，船级）
     int  GetLayerCount() const { return static_cast<int>(m_layers.size()); }
     // 船体填充使用的外层（cfg.layers 下标）；-1 = 自动选择
     void SetOuterLayer(int layer) { m_outerLayer = layer; }
@@ -141,10 +141,7 @@ public:
 
     sf::Transform getTransform() const;
 
-    void Reset();          // 损伤重置：只清甲块蚀损/摧毁 + 模块健康，保留几何
     void ClearGeometry();  // 清空全部几何（层/甲片/模块），重建前调用
-
-    std::function<void(int moduleId)> onModuleDisabled;
 
     // ---- 回调：核爆冲量传出 ----
     //   每 (tick × 甲片) 调用一次，传【原始】冲量（不 damp/buff）。
@@ -169,7 +166,7 @@ private:
     //   ShipHardware::kBlockW_m / kSegLen_m（全船一致，含编辑器预览）。不再进舰船配置文件。
     float m_blockWidth = 0.1f;
     float m_segmentLen = 10.f;
-    bool  m_reflective = false;  // 整船反射开关（热辐射 99% 减免；残余穿透率见 ArmorSystem.cpp 的 kReflectiveTransmit）
+    bool  m_reflective = false;  // 整船反射开关（热辐射 100% 免疫；冲量/超压仍生效；见 ArmorSystem.cpp 的 kReflectiveTransmit）
     int   m_outerLayer = -1;     // 船体填充外层；-1 = 自动
     HullOutline m_outerOutline;   // 独立填充轮廓（编辑器节点组）
     sf::Vector2f m_pos;

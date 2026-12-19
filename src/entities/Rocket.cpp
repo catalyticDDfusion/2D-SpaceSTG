@@ -1,9 +1,8 @@
 #include "Rocket.h"
 #include <cmath>
-#include <algorithm>
 
 // ============================================================
-// 共享推进例程（唯一物理公式实现，Rocket 与挂载式推进器共用）
+// 共享推进例程（Rocket 与 Missile 共用；ShipEnemy 另有独立实现）
 // ============================================================
 
 ThrustResult ApplyRocketThrust(Body& body, float dt, float throttle,
@@ -41,8 +40,6 @@ ThrustResult ApplyRocketThrust(Body& body, float dt, float throttle,
     body.applyForce(dir * thrustN);
 
     res.thrustForce_N     = thrustN;
-    res.massFlow_kgps     = mdot;
-    res.propellantUsed_kg = used;
     res.active            = true;
     return res;
 }

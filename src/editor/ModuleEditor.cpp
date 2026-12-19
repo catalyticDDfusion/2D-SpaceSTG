@@ -1,6 +1,5 @@
 #include "ModuleEditor.h"
 #include "EditorLayout.h"
-#include "../core/Utility.h"
 #include "../ui/UiTheme.h"
 #include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
@@ -577,7 +576,6 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
     } else {
         if (ModRow* r = findModRow(key.module, key.field, key.extra))
             r->btn.setText(modFieldString(*m_doc, key.module, key.field, key.extra));
-        m_needsPreview = true;
     }
     return true;
 }
@@ -632,7 +630,6 @@ void ModuleEditor::toggleModBool(const ModFieldKey& key) {
     case ModField::StructureEnabled: M->geom.attachment.enabled = !M->geom.attachment.enabled; break;
     default: return;
     }
-    if (key.field == ModField::StructureEnabled) m_needsPreview = true;
     if (ModRow* r = findModRow(key.module, key.field, key.extra))
         r->btn.setText(modFieldString(*m_doc, key.module, key.field, key.extra));
     m_needsPreview = true;

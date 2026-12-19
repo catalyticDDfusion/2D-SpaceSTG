@@ -11,11 +11,6 @@ float BloomRenderer::computeViewZoom(const sf::RenderTarget& target) {
     return 1600.f / w;
 }
 
-void BloomRenderer::add(const BloomSource& src) {
-    if (src.brightness > 0.001f && src.radius > 0.f)
-        m_sources.push_back(src);
-}
-
 void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[2],
                                      const std::uint8_t (&alpha)[2],
                                      sf::Color color, float width) {
@@ -29,64 +24,13 @@ void BloomRenderer::addBatchedRibbon(const sf::Vector2f (&pts)[2],
 }
 
 void BloomRenderer::clear() {
-    m_sources.clear();
     m_ribbons.clear();
-}
-
-void BloomRenderer::draw(sf::RenderTarget& target) {
-    if (m_sources.empty()) return;
-
-    if (!m_inited) {
-        if (!m_shader.loadFromFile("assets/glow.frag", sf::Shader::Type::Fragment))
-            printf("[WARN] glow.frag shader load failed\n");
-        m_inited = true;
-    }
-
-    float viewZoom = computeViewZoom(target);
-    float zoomTerm = std::pow(viewZoom, zoomPower);
-
-    for (const auto& src : m_sources) {
-        float r = src.radius * zoomTerm;
-        if (r <= 0.f) continue;
-
-        float rawBright = src.brightness * glowBrightness;
-
-        float gSigma = r * coreFraction * (1.f + rawBright * excessScale);
-        float clipR  = gSigma * 25.0f;
-        if (clipR < r) clipR = r;
-
-        sf::Vector2f quad[4] = {
-            {src.worldPos.x - clipR, src.worldPos.y - clipR},
-            {src.worldPos.x + clipR, src.worldPos.y - clipR},
-            {src.worldPos.x - clipR, src.worldPos.y + clipR},
-            {src.worldPos.x + clipR, src.worldPos.y + clipR}
-        };
-
-        sf::VertexArray va(sf::PrimitiveType::TriangleStrip, 4);
-        for (int i = 0; i < 4; ++i) {
-            va[i].position  = quad[i];
-            va[i].texCoords = quad[i];
-            va[i].color     = sf::Color::White;
-        }
-
-        m_shader.setUniform("center",     src.worldPos);
-        m_shader.setUniform("clipRadius", clipR);
-        m_shader.setUniform("glowSigma",  gSigma);
-        m_shader.setUniform("edgeColor",
-            sf::Glsl::Vec4{src.tint.r / 255.f, src.tint.g / 255.f,
-                           src.tint.b / 255.f, src.tint.a / 255.f});
-
-        sf::RenderStates states;
-        states.shader    = &m_shader;
-        states.blendMode = sf::BlendAdd;
-        target.draw(va, states);
-    }
 }
 
 void BloomRenderer::drawBatched(sf::RenderTarget& target) {
     if (m_ribbons.empty()) return;
 
-    // 直接几何绘制：中心亮、边缘透明 + 1px 亮芯，不再经半分辨率 RT 和高斯模糊。
+    // 直接几何绘制：中心亮、边缘透明 + 1px 亮芯。
     const float zoomScale = std::pow(computeViewZoom(target), zoomPower);
     const std::size_t n = m_ribbons.size();
     m_ribbonVerts.resize(n * 12);

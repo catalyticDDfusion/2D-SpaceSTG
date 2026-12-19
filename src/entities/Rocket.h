@@ -16,8 +16,6 @@
 // propellant_kg 为 in/out 剩余推进剂；更新后同步 Body::fuelMass。
 struct ThrustResult {
     float thrustForce_N     = 0.f;   // 本帧实际推力 (N)
-    float massFlow_kgps     = 0.f;   // 质量流率 (kg/s)
-    float propellantUsed_kg = 0.f;   // 本帧消耗 (kg)
     bool  active            = false; // 是否成功点火
 };
 

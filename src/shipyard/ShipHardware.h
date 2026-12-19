@@ -37,24 +37,6 @@ struct ShipHardware {
     // 垂直发射器：坑位逐格装填（可混装多弹种）；订单走水平通道的待发架。
     std::vector<VlsLauncher> vlsLaunchers;
 
-    // 装配实例元数据：下标 = armor moduleId；对称对共享 pairId。
-    //   sourceConfigIndex = cfg.modules 下标；mirrored = 是否为镜像实例。
-    struct ModuleInstance {
-        int  sourceConfigIndex = -1;
-        int  pairId            = -1;
-        bool mirrored          = false;
-    };
-    std::vector<ModuleInstance> moduleInstances;
-
-    bool missileLaunchCapable() const {
-        if (launchers.empty() && vlsLaunchers.empty()) return true;
-        for (const MissileLauncher& l : launchers)
-            if (l.isAlive()) return true;
-        for (const VlsLauncher& v : vlsLaunchers)
-            if (v.isAlive() && v.totalRounds() > 0) return true;
-        return false;
-    }
-
     // ── 弹药架（role==Magazine：弹种 + 战斗部）──
     struct MagazineSlot {
         MissileMagazine mag;
@@ -164,7 +146,6 @@ struct ShipHardware {
         int              pairId  = -1;
         const char*      name    = "";   // 模块名（Lifetime = ArmorSystem）
         bool             enabled = true;
-        std::vector<int> launchers;      // railLaunchers 下标
     };
     std::vector<RailGroup> railGroups;
     std::vector<int>       railGroupOfLauncher;   // 与 railLaunchers 同序

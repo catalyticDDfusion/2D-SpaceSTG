@@ -328,7 +328,6 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     out.launchers.clear(); out.magazines.clear();
     out.railLaunchers.clear(); out.railQueue.clear();
     out.vlsLaunchers.clear();
-    out.moduleInstances.clear();
     out.tankSlots.clear();
     out.rcsNozzles.clear(); out.hasRcs = false;
     out.hasEngine = false; out.engineModuleId = -1; out.nozzleModuleId = -1;
@@ -350,16 +349,13 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     // ★ 遍历展开表（储罐组 → N 个独立罐）：下标 i = 装甲模块 id，
     //   必须与 BuildArmorGeometry 同序 —— 两处都走 ExpandModules。
     std::vector<ShipModule> mods;
-    std::vector<int> sourceIdx, mirrorFlags;
-    ExpandModules(cfg.modules, mods, &sourceIdx, &mirrorFlags);
+    std::vector<int> mirrorFlags;
+    ExpandModules(cfg.modules, mods, nullptr, &mirrorFlags);
 
     // 保留展开期的对称信息：源后紧跟镜像 ⇒ 镜像 pairId = 前一个实例。
-    out.moduleInstances.resize(mods.size());
+    std::vector<int> pairIds(mods.size());
     for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
-        out.moduleInstances[i].sourceConfigIndex = sourceIdx[i];
-        out.moduleInstances[i].mirrored          = (mirrorFlags[i] != 0);
-        out.moduleInstances[i].pairId            = out.moduleInstances[i].mirrored
-                                                   ? i - 1 : i;
+        pairIds[static_cast<size_t>(i)] = (mirrorFlags[static_cast<size_t>(i)] != 0) ? i - 1 : i;
     }
 
     for (int i = 0; i < static_cast<int>(mods.size()); ++i) {
@@ -527,8 +523,8 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
     for (int i = 0; i < static_cast<int>(out.railLaunchers.size()); ++i) {
         const int moduleId = out.railLaunchers[static_cast<size_t>(i)].boundModuleId();
         int pairId = moduleId;
-        if (moduleId >= 0 && moduleId < static_cast<int>(out.moduleInstances.size()))
-            pairId = out.moduleInstances[static_cast<size_t>(moduleId)].pairId;
+        if (moduleId >= 0 && moduleId < static_cast<int>(pairIds.size()))
+            pairId = pairIds[static_cast<size_t>(moduleId)];
 
         int group = -1;
         for (int g = 0; g < static_cast<int>(out.railGroups.size()); ++g)
@@ -542,7 +538,6 @@ void ShipHardware::Build(ShipHardware& out, ArmorSystem& armor,
             out.railGroups.push_back(rg);
             group = static_cast<int>(out.railGroups.size()) - 1;
         }
-        out.railGroups[static_cast<size_t>(group)].launchers.push_back(i);
         out.railGroupOfLauncher[static_cast<size_t>(i)] = group;
     }
 }
@@ -558,16 +553,12 @@ ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
     ShipCapabilities caps;
     for (const auto& m : cfg.modules) {
         switch (m.role) {
-        case ModuleRole::Gun:      caps.canFireGun = true; caps.gunSlots++; break;
-        case ModuleRole::Launcher: caps.canLaunchMissile = true; caps.missileSlots++; break;
-        case ModuleRole::VerticalLauncher: caps.canLaunchMissile = true; caps.missileSlots++; break;
-        case ModuleRole::Ciws:     caps.canCIWS = true; break;
+        case ModuleRole::Gun:      caps.canFireGun = true; break;
+        case ModuleRole::Launcher: caps.canLaunchMissile = true; break;
+        case ModuleRole::VerticalLauncher: caps.canLaunchMissile = true; break;
         case ModuleRole::Engine:
             caps.canThrust = (m.engine.type != EngineDef::Type::None);
             caps.canAfterburner = (m.engine.type == EngineDef::Type::Fusion);
-            caps.engineType = (m.engine.type == EngineDef::Type::Fusion) ? EngineType::Fusion
-                            : (m.engine.type == EngineDef::Type::Chemical) ? EngineType::Chemical
-                            : EngineType::None;
             break;
         default: break;
         }
@@ -594,17 +585,6 @@ ShipCapabilities ShipHardware::DeriveInstalled(const ShipConfig& cfg) {
         }
     }
 
-    caps.hasArmor     = !cfg.layers.empty();
-    caps.armorLayers  = static_cast<int>(cfg.layers.size());
-    caps.maxTurnRate_dps = cfg.maxAngularVel_dps;
-    caps.canTrackTarget = cfg.canTrackTarget;
-    caps.radarRange_m   = cfg.radarRange_m;
-    caps.canRadar       = cfg.canTrackTarget && !cfg.forceNoRadar;
-    caps.canECM         = cfg.hasECM && !cfg.forceNoECM;
-    caps.canDecoy       = cfg.hasDecoy;
-    caps.hasCrew        = cfg.hasCrew;
-    caps.canRepair      = cfg.canRepair;
-    caps.maxAccel_gees  = 0.f;   // 由引擎运行时计算
     return caps;
 }
 

@@ -1,18 +1,14 @@
 #include "ShipEnemy.h"
 #include "core/Constants.h"   // Const::PI
-#include "Bullet.h"
-#include "Missile.h"
 #include "../entities/Rocket.h"       // Rocket::Config（舰船参数换算用）
 #include "core/Nagv.h"
-#include "../world/effects.h"
 #include "../world/SimpleExhaustRenderer.h"
 #include <algorithm>   // std::clamp (喷管反解)
 #include <cmath>
-#include <cstdlib>
 
 namespace {
 
-// ── EngineDef → 推进参数（敌舰不从 Rocket 继承，自行存参数并调共享推进例程）──
+// ── EngineDef → 推进参数（敌舰不继承 Rocket，推进由 applyThrustFromFluid 实现）──
 Rocket::Config rocketConfigFromConfig(const ShipConfig& cfg) {
     Rocket::Config c;
     if (const EngineDef* e = ShipHardware::FindEngine(cfg)) {
@@ -193,16 +189,10 @@ TelemetrySnapshot ShipEnemy::snapshot() const {
 
     snap.position = position;
     snap.velocity = velocity;
-    snap.speed_mps = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
 
     snap.angle           = angle;
     snap.angularVelocity = angularVelocity;
     snap.maxAccel_mps2   = (getTotalMass() > 0.f) ? (m_maxThrust_N / getTotalMass()) : 0.f;
-
-    int totalMissiles = 0;
-    for (const auto& slot : m_hardware.magazines) totalMissiles += slot.mag.totalCount();
-    snap.missileCount = totalMissiles;
-    snap.missileLaunchCapable = m_hardware.missileLaunchCapable();
 
     return snap;
 }

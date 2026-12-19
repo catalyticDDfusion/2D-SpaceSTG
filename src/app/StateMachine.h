@@ -2,15 +2,6 @@
 #include "IGameState.h"
 #include <memory>
 #include <vector>
-#include <functional>
-
-// ============================================================
-// TransitionType — 状态切换过渡效果
-// ============================================================
-enum class TransitionType {
-    None,
-    Fade,
-};
 
 // ============================================================
 // StateMachine — 状态栈
@@ -18,8 +9,8 @@ enum class TransitionType {
 // ★ 安全机制：所有状态切换操作都会延迟到当前 dispatch 结束后执行。
 //   这防止了状态在 handleEvent/update/render 回调中修改栈导致的迭代器失效。
 //
-// update 从栈顶向下传递，遇到 isTransparent()==false 时停止。
-// render 从第一个不透明状态开始，向上逐层绘制（底部→顶部）。
+// 事件、更新与运动学推进只发给栈顶；render 从栈顶向下找到第一个不透明状态，
+// 再从该状态向栈顶逐层绘制。
 // ============================================================
 
 class StateMachine {
@@ -31,9 +22,7 @@ public:
     StateMachine& operator=(const StateMachine&) = delete;
 
 
-    void replace(std::unique_ptr<IGameState> state,
-                 TransitionType transition = TransitionType::None,
-                 float duration = 0.3f);
+    void replace(std::unique_ptr<IGameState> state);
 
     void push(std::unique_ptr<IGameState> state);
 
@@ -55,12 +44,9 @@ private:
     struct PendingAction {
         Action action;
         std::unique_ptr<IGameState> state;
-        TransitionType transition = TransitionType::None;
-        float duration = 0.3f;
     };
 
-    void replaceImmediate(std::unique_ptr<IGameState> state,
-                          TransitionType transition, float duration);
+    void replaceImmediate(std::unique_ptr<IGameState> state);
     void pushImmediate(std::unique_ptr<IGameState> state);
     void popImmediate();
 
@@ -68,11 +54,4 @@ private:
 
     std::vector<std::unique_ptr<IGameState>> m_stack;
     std::vector<PendingAction> m_pending;
-
-    // 过渡动画状态
-    bool m_transitioning = false;
-    TransitionType m_transType = TransitionType::None;
-    float m_transTimer = 0.f;
-    float m_transDuration = 0.f;
-    std::unique_ptr<IGameState> m_oldState;
 };

@@ -93,21 +93,11 @@ bool Gun::tryFire(float dt,
 }
 
 // ============================================================
-// 炮塔步进：把炮管世界指向转目标, 受旋转速度 + 射界约束
+// 炮塔步进：把炮管世界指向转向目标，受转速与射界约束
 // ============================================================
-// barrelWorld = shipWorldAngle + mountRotation + localBearing
-// 射界语义: 从 arcStart 顺时针扫到 arcEnd 的区域 = 可用区 (不再 swap/猜方向)。
-//   扫过坐标 sweep(t) = (t − aStart) mod 2π ∈ [0,2π), 顺时针 = 增大方向;
-//   可用弧总跨度 S = sweep(aEnd) ∈ (0,2π)。
-//   可达 ⇔ sweep(目标) ≤ S。任意 start/end、>180°、跨 wrap 均正确。
-// 各向异性(射界随船头转)由每帧重算 facingWorld 显式建模:
-//   目标局部角 tLocal = target − facingWorld, 可达性据此判定。
-// 移动: 在扫过坐标空间单调移向 cDes, 两端都在 [0,S] → 永不越界。
-//   可达 → cDes = sweep(目标); 不可达 → 按顺转距离选最近边界。
-// 门控: 炮口指向与目标误差 ≤ tolRad(入参, 默认±15°, 舰船层按舰传容差) 即允许开火 (沿炮口实际指向)。
-//   "乱晃鼠标不会突然停火": 容差扇形内持续开火, 无需死等 1° 对准。
-// ============================================================
-// 扫过坐标: start→0, 顺时针(+)为增大方向
+// 射界用扫过坐标表示：以 arcStart 为 0、顺时针增大，可用弧总跨度 S = sweep(arcEnd)。
+// 目标在弧内就取 sweep(目标) 为期望值，否则取最近边界；在当前值与期望值之间限速移动，
+// 结果始终落在 [0,S]。炮口指向与目标误差 ≤ tolRad 时判定对准。
 float Gun::arcSweep(float ang) const {
     const float aStart = m_barrel.arcStart_deg * (Const::PI / 180.f);
     float p = std::fmod(ang - aStart, Const::TWO_PI);

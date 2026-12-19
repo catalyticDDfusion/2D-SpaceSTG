@@ -28,7 +28,6 @@ constexpr float HUD_TITLE_H = 32.f;      // 标题栏高
 
 // ── 左上角：合并栏位面板（反应堆 / 运动学）：栏位项【横排顶部】，内容在其下方纵向堆叠 ──
 //   ★ 坐标为内容坐标（= 屏幕坐标 − 窗口拖动位移），与 HudWindow 内容渲染一致。
-constexpr float LOGBAR_H = 6.f;          // 对数条高度（细条语言，与弹药条一致）
 // 栏位项：横排在顶部（无底色，命中区只决定点击范围/文字左对齐）
 constexpr float RKP_TAB_X = 26.f;         // 首个栏位项命中区左缘（文字左缘 = RKP_CONTENT_X）
 constexpr float RKP_TAB_W = 180.f;         // 单个栏位项宽（贴合标签，不拖出右侧空区）
@@ -66,10 +65,7 @@ inline const sf::Color SLIDER_BACKING = Palette::alpha(Palette::WHITE, Palette::
 inline const sf::Color SLIDER_BAR     = Palette::alpha(Palette::WHITE, Palette::A_LABEL);   // 血条
 inline const sf::Color SLIDER_VALUE            = Palette::alpha(Palette::WHITE, Palette::A_EMPH); // 当前值文本
 inline const sf::Color SLIDER_LIMIT            = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // 上下限文本
-inline const sf::Color SLIDER_TICK_LINE        = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // LogBar 刻度线
-inline const sf::Color SLIDER_TICK_TEXT        = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // LogBar 刻度标签
 inline const sf::Color SLIDER_LABEL  = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 滑动条标签（小标）
-inline const sf::Color LOGBAR_LABEL  = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 对数条标签（小标）
 
 
 constexpr float HUD_SNAP_DISTANCE = 40.f;   // 拖动松手时距目标位置多近自动吸附
@@ -235,7 +231,6 @@ constexpr float    DY     =  18.f;    // 第一行顶 = 鼠标 y + DY
 constexpr float    BAR_GAP = 10.f;    // 弹药名与备弹条之间的间距
 constexpr float    BAR_W   = 132.f;   // 三条备弹条等宽
 constexpr float    BAR_H   = 5.f;
-constexpr float    AIM_GAP = 10.f;    // 主炮备弹条与 AIM 状态之间
 inline const sf::Color COLOR(MinimapLayout::crtGreen(Palette::A_EMPH));
 inline const sf::Color BAR_TRACK(MinimapLayout::crtGreen(Palette::A_TRACE));
 

@@ -78,14 +78,6 @@ void drawCornerMarksIn(sf::RenderWindow& window, const sf::Vector2f& size, float
     drawVLine(window, w - inset, h - inset - length, h - inset, color, thickness);
 }
 
-void drawCornerMarks(sf::RenderWindow& window, float inset, float length,
-                     sf::Color color, float thickness) {
-    drawCornerMarksIn(window,
-                      sf::Vector2f(static_cast<float>(window.getSize().x),
-                                   static_cast<float>(window.getSize().y)),
-                      inset, length, color, thickness);
-}
-
 void drawPanel(sf::RenderWindow& window, const sf::FloatRect& rect,
                sf::Color fill, sf::Color border, float borderThickness) {
     if (rect.size.x <= 0.f || rect.size.y <= 0.f) return;
@@ -104,75 +96,6 @@ void drawPanel(sf::RenderWindow& window, const sf::FloatRect& rect,
               rect.position.y + rect.size.y, border, borderThickness);
     drawVLine(window, rect.position.x + rect.size.x - inset, rect.position.y,
               rect.position.y + rect.size.y, border, borderThickness);
-}
-
-void drawRing(sf::RenderWindow& window, sf::Vector2f center, float radius,
-              sf::Color color, float thickness) {
-    if (radius <= 0.f) return;
-    sf::CircleShape ring(radius);
-    ring.setOrigin({radius, radius});
-    ring.setPosition(center);
-    ring.setFillColor(sf::Color::Transparent);
-    ring.setOutlineThickness(thickness);
-    ring.setOutlineColor(color);
-    window.draw(ring);
-}
-
-void drawRadialGlow(sf::RenderWindow& window, sf::Vector2f center, float radius,
-                    sf::Color color, std::uint8_t aCenter) {
-    if (radius <= 0.f || aCenter == 0) return;
-
-    constexpr int RINGS = 20;
-    constexpr int SEGS  = 72;
-    sf::VertexArray va(sf::PrimitiveType::Triangles);
-    va.resize(static_cast<std::size_t>(RINGS * SEGS * 6));
-
-    const float step = 6.2831853f / static_cast<float>(SEGS);
-    std::size_t v = 0;
-    for (int r = 0; r < RINGS; ++r) {
-        const float t0 = static_cast<float>(r) / RINGS;
-        const float t1 = static_cast<float>(r + 1) / RINGS;
-        const float r0 = radius * t0;
-        const float r1 = radius * t1;
-        const auto a0 = static_cast<std::uint8_t>(aCenter * (1.f - t0) * (1.f - t0));
-        const auto a1 = static_cast<std::uint8_t>(aCenter * (1.f - t1) * (1.f - t1));
-        const sf::Color c0(color.r, color.g, color.b, a0);
-        const sf::Color c1(color.r, color.g, color.b, a1);
-
-        for (int s = 0; s < SEGS; ++s) {
-            const float ang0 = step * static_cast<float>(s);
-            const float ang1 = step * static_cast<float>(s + 1);
-            const sf::Vector2f d0(std::cos(ang0), std::sin(ang0));
-            const sf::Vector2f d1(std::cos(ang1), std::sin(ang1));
-
-            const sf::Vector2f p00 = center + d0 * r0;
-            const sf::Vector2f p01 = center + d1 * r0;
-            const sf::Vector2f p10 = center + d0 * r1;
-            const sf::Vector2f p11 = center + d1 * r1;
-
-            va[v++] = sf::Vertex{p00, c0};
-            va[v++] = sf::Vertex{p10, c1};
-            va[v++] = sf::Vertex{p11, c1};
-
-            va[v++] = sf::Vertex{p00, c0};
-            va[v++] = sf::Vertex{p11, c1};
-            va[v++] = sf::Vertex{p01, c0};
-        }
-    }
-    window.draw(va);
-}
-
-void drawCrosshair(sf::RenderWindow& window, sf::Vector2f at, float arm,
-                   float gap, sf::Color color, float thickness) {
-    drawHLine(window, at.x - gap - arm, at.x - gap, at.y, color, thickness);
-    drawHLine(window, at.x + gap, at.x + gap + arm, at.y, color, thickness);
-    drawVLine(window, at.x, at.y - gap - arm, at.y - gap, color, thickness);
-    drawVLine(window, at.x, at.y + gap, at.y + gap + arm, color, thickness);
-
-    sf::RectangleShape dot({thickness, thickness});
-    dot.setPosition({at.x - thickness * 0.5f, at.y - thickness * 0.5f});
-    dot.setFillColor(color);
-    window.draw(dot);
 }
 
 } // namespace UiTheme

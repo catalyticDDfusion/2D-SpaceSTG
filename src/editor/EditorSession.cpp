@@ -1,6 +1,5 @@
 #include "EditorSession.h"
 #include "EditorTheme.h"
-#include "../core/Utility.h"
 #include "../ui/UiTheme.h"
 #include "../editor/ModFields.h"
 #include "../shipyard/ModuleDefIO.h"

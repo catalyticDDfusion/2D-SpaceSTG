@@ -87,13 +87,6 @@ bool ReactorTelegraphControl::handleContentEvent(const sf::Event& event, sf::Vec
     return handleAt(event, mouse, cmdQueue);
 }
 
-bool ReactorTelegraphControl::handleEvent(const sf::Event& event,
-                                          const sf::RenderWindow& window,
-                                          CommandQueue& cmdQueue) {
-    const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
-    return handleAt(event, mouse, cmdQueue);
-}
-
 void ReactorTelegraphControl::layoutAt(sf::Vector2f origin) {
     m_origin = origin;
 
@@ -101,11 +94,6 @@ void ReactorTelegraphControl::layoutAt(sf::Vector2f origin) {
         {m_origin.x + PANEL_W - m_title.getLocalBounds().size.x, m_origin.y + 8.f});
     m_rule.setSize({PANEL_W, 1.f});
     m_rule.setPosition({m_origin.x, m_origin.y + RULE_DY});
-}
-
-void ReactorTelegraphControl::layoutForWindow(const sf::RenderWindow& window) {
-    const float w = static_cast<float>(window.getSize().x);
-    layoutAt(sf::Vector2f(w - RIGHT_MARGIN - PANEL_W, TOP_Y));
 }
 
 void ReactorTelegraphControl::drawRow(sf::RenderWindow& window, int slot) {

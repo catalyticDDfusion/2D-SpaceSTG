@@ -2,7 +2,6 @@
 #include <iostream>
 #include <cmath>
 #include <iomanip>
-#include <algorithm>
 
 // ============================================================
 // 构造
@@ -12,12 +11,10 @@ FusionNozzle::FusionNozzle(double exit_diameter_m, double nozzle_efficiency)
     , exit_area_(0.0)
     , nozzle_efficiency_(nozzle_efficiency)
     , m_dot_plasma_(0), P_plasma_in_(0)
-    , T_plasma_keV_(0), T_plasma_K_(0)
     , nD_(0), nT_(0), nHe3_(0), nHe4_(0), np_(0), nn_(0)
-    , expansion_ratio_(50.0), m_dot_water_(0)
+    , m_dot_water_(0)
     , w_D_(0), w_T_(0), w_He3_(0), w_He4_(0), w_p_(0), w_n_(0)
-    , P_water_heat_(0), P_water_vaporize_(0)
-    , P_water_dissociate_(0), P_water_total_(0)
+    , P_water_dissociate_(0)
     , m_dot_total_(0), m_avg_(0), T_mix_(0)
     , P_avail_(0), v_cont_(0), v_frozen_(0), Kn_cont_(0), v_exhaust_(0)
     , F_thrust_(0), I_sp_(0), T_exit_K_(0)
@@ -42,15 +39,12 @@ void FusionNozzle::setExitDiameter(double exit_diameter_m) {
 void FusionNozzle::setReactorState(const Reacter& r) {
     m_dot_plasma_   = r.mass_flow_esc;
     P_plasma_in_    = r.P_esc;
-    T_plasma_keV_   = r.T_keV;
-    T_plasma_K_     = r.T_keV * keV_to_J / k_B;
     nD_   = r.nD;
     nT_   = r.nT;
     nHe3_ = r.nHe3;
     nHe4_ = r.nHe4;
     np_   = r.np;
     nn_   = r.nn;
-    expansion_ratio_ = r.expansion_ratio;
     m_dot_water_     = r.water_injection;
     computed_ = false;
 }
@@ -94,17 +88,11 @@ void FusionNozzle::computeEscapeFractions() {
 
 void FusionNozzle::computeWaterProcessing() {
     if (m_dot_water_ <= 0) {
-        P_water_heat_        = 0;
-        P_water_vaporize_    = 0;
         P_water_dissociate_  = 0;
-        P_water_total_       = 0;
         return;
     }
-    P_water_heat_       = 0;
-    P_water_vaporize_   = 0;
     // 100% 解离 (E_diss ≈ 5.15e7 J/kg, 相对排气动能 1.25e9 差 25 倍, 必然发生)
     P_water_dissociate_ = m_dot_water_ * E_diss_H2O;
-    P_water_total_      = P_water_dissociate_;  // 电离部分在 computeMixture 中累加
 }
 
 void FusionNozzle::computeMixture() {
@@ -125,8 +113,6 @@ void FusionNozzle::computeMixture() {
 
     P_avail_ = nozzle_efficiency_ * (P_net - P_ion_loss);
     if (P_avail_ < 1e-3) P_avail_ = 0;
-
-    P_water_total_ = P_water_dissociate_ + P_ion_loss;
 
     double m_dot_D   = w_D_   * m_dot_plasma_;
     double m_dot_T   = w_T_   * m_dot_plasma_;
@@ -228,7 +214,6 @@ double FusionNozzle::getSpecificImpulse()     const { return I_sp_; }
 double FusionNozzle::getThrust()              const { return F_thrust_; }
 double FusionNozzle::getExitTemperature()     const { return T_exit_K_; }
 double FusionNozzle::getExitDensity()         const { return rho_exit_; }
-double FusionNozzle::getExitNumberDensity()   const { return n_exit_; }
 double FusionNozzle::getMachNumber()          const { return mach_; }
 double FusionNozzle::getMeanFreePath()        const { return lambda_mfp_; }
 double FusionNozzle::getKnudsenNumber()       const { return Kn_exit_; }
@@ -244,35 +229,12 @@ double FusionNozzle::getMassFlowTotal()       const { return m_dot_total_; }
 double FusionNozzle::getMassFractionD()       const { return mf_D_; }
 double FusionNozzle::getMassFractionH()       const { return mf_H_; }
 double FusionNozzle::getMassFractionO()       const { return mf_O_; }
-double FusionNozzle::getPowerPlasmaIn()           const { return P_plasma_in_; }
-double FusionNozzle::getPowerWaterHeating()       const { return P_water_heat_; }
-double FusionNozzle::getPowerWaterVaporization()  const { return P_water_vaporize_; }
-double FusionNozzle::getPowerWaterDissociation()  const { return P_water_dissociate_; }
 double FusionNozzle::getPowerKinetic()            const { return 0.5 * m_dot_total_ * v_exhaust_ * v_exhaust_; }
 double FusionNozzle::getPowerResidualThermal()    const { return P_avail_ - getPowerKinetic(); }
 double FusionNozzle::getMixtureTemperature()      const { return T_mix_; }
 
-double FusionNozzle::getExitTemperature_eV() const {
-    return T_exit_K_ * k_B / keV_to_J;
-}
-
 double FusionNozzle::getExitRadius() const {
     return exit_diameter_ * 0.5;
-}
-
-double FusionNozzle::getNumberDensity_D() const {
-    if (n_exit_ <= 0 || m_avg_ <= 0) return 0;
-    return n_exit_ * (mf_D_ * m_avg_ / mD_kg);
-}
-
-double FusionNozzle::getNumberDensity_H() const {
-    if (n_exit_ <= 0 || m_avg_ <= 0) return 0;
-    return n_exit_ * (mf_H_ * m_avg_ / m_H_kg);
-}
-
-double FusionNozzle::getNumberDensity_O() const {
-    if (n_exit_ <= 0 || m_avg_ <= 0) return 0;
-    return n_exit_ * (mf_O_ * m_avg_ / m_O_kg);
 }
 
 void FusionNozzle::logState() const {

@@ -133,21 +133,8 @@ void MusicPlayer::resume() {
         music_.play();
 }
 
-void MusicPlayer::stop() {
-    music_.stop();
-    currentFile_.clear();
-}
-
 void MusicPlayer::setVolume(float volume) {
     music_.setVolume(volume);
-}
-
-void MusicPlayer::setLoop(bool loop) {
-    music_.setLooping(loop);
-}
-
-bool MusicPlayer::isPlaying() const {
-    return music_.getStatus() == sf::SoundSource::Status::Playing;
 }
 
 bool MusicPlayer::isPaused() const {
@@ -156,10 +143,6 @@ bool MusicPlayer::isPaused() const {
 
 bool MusicPlayer::isStopped() const {
     return music_.getStatus() == sf::SoundSource::Status::Stopped;
-}
-
-std::string MusicPlayer::getCurrentMusicName() const {
-    return currentFile_;
 }
 
 void MusicPlayer::setEnabled(bool on) {

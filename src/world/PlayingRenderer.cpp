@@ -8,9 +8,8 @@
 #include "../core/Constants.h"            // Const::PI（小地图中心十字旋转）
 #include "../levels/LevelSession.h"
 #include "../core/Palette.h"              // 配色真源
-#include <cmath>                          // std::hypot / std::atan2（小地图量程与方位）
-#include <chrono>                         // 覆盖层分段计时（诊断用）
-#include <algorithm>                      // std::min / std::max（损伤示意图包围盒）
+#include <cmath>                          // std::sin / std::cos / std::lround
+#include <algorithm>                      // std::min / std::max / std::clamp
 #include <limits>                         // std::numeric_limits（读数"无解"用 inf）
 #include <unordered_set>                  // 导弹分组：loose/已入组 id 去重
 #include <unordered_map>                  // 导弹分组：id → alive 下标
@@ -27,18 +26,12 @@ constexpr float kGroupEvictMargin = 1.25f;   // 剔除阈值 = 并入阈值 × �
 constexpr float kGroupZoomRebuildEps = 0.002f;  // zoom 增长超过此比例 → 判定为“拉远”并重建
 constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单枚已可分辨：不画组框
 
-// ── 导弹本体（临时模型）：白色三角，与装甲的三角甲片【同形同尺寸】，全部硬编码。
+// ── 导弹本体：白色三角，与装甲的三角甲片【同形同尺寸】，全部硬编码。
 //   ★ 本地坐标与装甲一致（见 Missile 构造的 AddHullPlate）：y 轴朝后，
 //     弹尖 = (0, -HalfLen)、弹底两角 = (±HalfW, +HalfLen)；交模型变换时旋转角 = angle + 90°。
-//   ★ 不读弹种参数（各型弹长/弹宽不同，这里统一成默认型）；将来换美术资源时整段替换。
+//   ★ 不读弹种参数（各型弹长/弹宽不同，这里统一成默认型）。
 constexpr float kMissileTriHalfLen = 1.0f;   // 弹尖到弹底中点 (m)：默认弹长 2 m 的一半
 constexpr float kMissileTriHalfW   = 0.1f;   // 弹底半宽 (m)：默认弹宽 0.2 m 的一半
-
-// 分段计时：steady_clock 时间差 → 毫秒（世界层各段）
-float msBetween(std::chrono::steady_clock::time_point a,
-                std::chrono::steady_clock::time_point b) {
-    return std::chrono::duration<float, std::milli>(b - a).count();
-}
 
 ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
     const SensorTrack* tr = fc.trackFor(m.getId());
@@ -55,16 +48,9 @@ ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
 void PlayingRenderer::draw(sf::RenderWindow& window, Camera& camera,
                            BattleWorld& world,
                            const Levels::LevelSession& level,
-                           const RenderSystems& fx, bool showUi) {
+                           const RenderSystems& fx) {
     drawWorldLayers(window, camera, world, level, fx);   // 含 aimbox
-    if (showUi) {
-        drawOverlay(window, camera, world, level, fx);
-    } else {
-        // ★ F2 关掉整块 UI：只留帧率（对比 UI 绘制开销需要同一套读数）
-        camera.syncUiView(window.getSize());
-        window.setView(camera.uiView());
-        fx.ui.renderFps(window);
-    }
+    drawOverlay(window, camera, world, level, fx);
 }
 
 // ============================================================
@@ -203,16 +189,13 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     fx.impingement.draw(window);
     fx.impingement.clear();
 
-    const auto tExh0 = std::chrono::steady_clock::now();
     fx.exhaust.drawBatch(window);
     fx.exhaust.clear();
-    m_worldMs[3] = msBetween(tExh0, std::chrono::steady_clock::now());   // 尾焰批次
 
     // ══ 导弹本体：白色三角（与装甲三角甲片同形同尺寸、同一套变换）══
     // ★ 全部导弹合进【一个】顶点数组、一帧一次 draw：枚数再多也只是顶点数线性增长，
     //   没有每枚的 VertexArray / 临时 vector / 装甲带重建（那是掉帧的根源）。
     {
-        const auto tBody0 = std::chrono::steady_clock::now();
         const std::size_t n = world.missiles.size();
         if (n > 0) {
             sf::VertexArray& tris = m_missileBodyVerts;
@@ -235,7 +218,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             }
             window.draw(tris);
         }
-        m_worldMs[0] = msBetween(tBody0, std::chrono::steady_clock::now());   // 导弹本体
     }
 
     // ══ 瞄准层 — 瞄准框/锁定标记/己方位置/准星（世界最上层）══
@@ -253,7 +235,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     const FireControl& fc = world.player->fireControl();
 
     const float zoomNow = camera.zoom();
-    const auto  tBox0   = std::chrono::steady_clock::now();
     updateMissileGroups(world.missiles, zoomNow);
     const bool groupBoxes = (zoomNow >= kGroupBoxHideZoom);
     for (const auto& g : m_missileGroups) {
@@ -271,14 +252,10 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         m_missileGroupBox.draw(window, zoomNow, *world.player, fx.mouseWorld);
     }
 
-    // 屏幕内不再画框（改拖尾），两趟"不叠色"离屏 RT 随之废弃。
     const sf::View worldView = camera.worldView();
-    m_worldMs[1] = msBetween(tBox0, std::chrono::steady_clock::now());   // 分组框
-    const auto tBoxDraw0 = std::chrono::steady_clock::now();
 
     // 导弹标记：屏幕内 = 1px 轨迹拖尾（整批一次 draw）；屏幕外 = 边缘方向标记。
-    //   颜色：我方固定蓝；敌方按威胁状态（与原来的框同一套配色）。
-    //   敌方框的"屏内"形式已废弃 —— 拖尾本身已表达位置/方向/速度。
+    //   颜色：我方固定蓝；敌方按威胁状态。
     m_missileTrails.clear();
     const sf::Vector2f playerNow = world.player->getPosition();
     for (const auto& m : world.missiles) {
@@ -305,7 +282,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
         window.draw(m_missileTrails);
         window.setView(worldView);
     }
-    m_worldMs[2] = msBetween(tBoxDraw0, std::chrono::steady_clock::now());   // 拖尾 + 屏外标记
     m_playerBox.update(world.player->getPosition(), world.player->getVelocity());
     // 预测刹车：终点角 = 指向 + ω符号 × brakeDist；扇形张开 = min(|ω| × 1s, brakeDist)。
     //   （算法本体：ShipPlayer::brakeDistDeg —— ω²/(2α)，α 取 1 s 滑窗实测最大值）
@@ -338,19 +314,15 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     const sf::View bloomView = camera.worldView();
     const sf::FloatRect viewRect(bloomView.getCenter() - bloomView.getSize() * 0.5f,
                                  bloomView.getSize());
-    const auto tBloom0 = std::chrono::steady_clock::now();
     for (const auto& bullet : world.bullets)
         bullet.addBloom(fx.bloom, viewRect);
     for (const auto& frag : world.fragments)
         frag.addBloom(fx.bloom, viewRect);
     fx.bloom.drawBatched(window);
     fx.bloom.clear();
-    m_worldMs[4] = msBetween(tBloom0, std::chrono::steady_clock::now());   // 子弹/破片泛光批次
 
-    // 命中闪光：解析位置随甲片初速度漂移，独立于旧曳光与粒子。
-    const auto tFlash0 = std::chrono::steady_clock::now();
+    // 命中闪光：位置随甲片初速度漂移。
     fx.hitFlashes.draw(window);
-    m_worldMs[5] = msBetween(tFlash0, std::chrono::steady_clock::now());   // 命中闪光
     NuclearExplosionSystem::getInstance().draw(window);
 
     // ══ 粒子光晕层 — 粒子 VFX 光晕（世界最前端，bloom 之上）══
@@ -367,19 +339,11 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     camera.syncUiView(window.getSize());
     window.setView(camera.uiView());
 
-    // ── 分段计时（诊断用）：UI / 地图 / 读数 / 关卡字 / 损伤图 / 准星+其余 ──
-    auto tick = [] { return std::chrono::steady_clock::now(); };
-    auto ms   = [](auto a, auto b) {
-        return std::chrono::duration<float, std::milli>(b - a).count();
-    };
-    auto t0 = tick();
-
     // 准心快捷读数：垫在所有 HUD 卡片之下（鼠标压到卡片上时被卡片盖住，不抢内容）
     if (!fx.remoteScopeActive || level.frozen())
         m_crosshairReadout.draw(window, fx.snap);
 
     fx.ui.render(window);
-    auto t1 = tick();
 
     if (fx.remoteScopeActive && !level.frozen()) {
         drawRemoteScope(window, camera, world, fx);
@@ -387,17 +351,13 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
         drawMinimap(window, world, camera.zoom());
         if (!level.frozen()) drawHitCamera(window, world, fx);
     }
-    auto t2 = tick();
 
     drawReadout(window, world, fx.snap);
-    auto t3 = tick();
 
     drawLevelOverlay(window, level, fx);
-    auto t4 = tick();
 
     // 右下角损伤示意图：与主视图同渲染器、不同意图（全套换色、不压暗）。
     drawDamagePreview(window, world);
-    auto t5 = tick();
 
     // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
     // ★ 必须在 UI/结算面板之后画，指针是交互主体、不能被面板盖住。
@@ -424,12 +384,4 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
         window.draw(m_flashRect);
     }
     NuclearExplosionSystem::getInstance().drawSensorSnow(window);
-
-    const auto t6 = tick();
-    m_overlayMs[0] = ms(t0, t1);   // GameUI（面板/横条/终端 HUD/帧率）
-    m_overlayMs[1] = ms(t1, t2);   // 小地图
-    m_overlayMs[2] = ms(t2, t3);   // 遥测读数
-    m_overlayMs[3] = ms(t3, t4);   // 关卡目标字
-    m_overlayMs[4] = ms(t4, t5);   // 损伤示意图
-    m_overlayMs[5] = ms(t5, t6);   // 准星 + 白屏
 }

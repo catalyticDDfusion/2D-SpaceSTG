@@ -125,7 +125,6 @@ Output Compute(const Input& in) {
                 Egas += E_res_after;
                 out.projectileVaporized = true;
             } else {
-                out.residualLength_m = std::max(0.f, Lp);
                 out.exitVelocity_mps = v_res;
                 out.exitLength_m = (rhoT > 0.f)
                     ? std::max(0.f, Lp) * rhoP / rhoT : 0.f;
@@ -145,9 +144,7 @@ Output Compute(const Input& in) {
             Egas += std::max(0.f, Eh - E_used);
         }
         out.holeRadius_m = R;
-        out.holeDepth_m = h;
         out.holeDepthNormal_m = h * cosA;
-        out.holeThrough = true;
         out.sleeveOuterRadius_m = R + h * tanS;
 
         const float m_cone = coneMass(rhoT, h, R, tanS);
@@ -213,9 +210,7 @@ Output Compute(const Input& in) {
         }
 
         out.holeRadius_m = R;
-        out.holeDepth_m = h;
         out.holeDepthNormal_m = h * cosA;
-        out.holeThrough = through;
         out.sleeveOuterRadius_m = R + h * tanS;
 
         float E_cone = Ek;
@@ -259,21 +254,18 @@ Output Compute(const Input& in) {
         out.coneAngle_rad = Cfg::THETA_CONE;
 
         out.exitLength_m = 0.f;
-        out.residualLength_m = 0.f;
         out.exitVelocity_mps = 0.f;
         out.projectileVaporized = false;
     }
 
     // ========================================================
-    // 4. 气体冲量（原始 m·v；SolidImpact 再乘 0.1/0.5）
+    // 气体冲量（原始 m·v；SolidImpact 再乘 0.1/0.5）
     // ========================================================
     const float m_gas = plateGas + projGas;
-    out.gasMass_kg = m_gas;
     if (m_gas > 1e-9f) {
         const float vsMix = (plateGas * vsT + projGas * vsP) / m_gas;
         const float v_gas = safeSqrt(vsMix * vsMix + 2.f * std::max(0.f, Egas) / m_gas);
         out.plasmaImpulse_Ns = m_gas * v_gas;
-        out.plasmaEnergy_J = 0.5f * m_gas * v_gas * v_gas;
     }
 
     return out;

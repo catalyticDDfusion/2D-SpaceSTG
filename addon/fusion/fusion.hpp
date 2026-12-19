@@ -1,8 +1,6 @@
 #ifndef FUSION_HPP
 #define FUSION_HPP
 
-#include <vector>
-
 // ============================================================
 // 聚变反应类型
 // ============================================================
@@ -22,7 +20,6 @@ enum class ReactorMode {
     DEPRESS  = 3   // 降压 (a=0, b大开, 泄压至待机)
 };
 
-double getSigmav_log10(ReactionType type, double temp_keV);
 double getSigmav(ReactionType type, double temp_keV);
 
 inline constexpr double k_B      = 1.380649e-23;      // J/K
@@ -62,11 +59,9 @@ public:
     double f_esc;        // 逃逸控制因子
     double target_T;     // 目标温度 (keV)
     double target_P;     // 目标压强 (Pa)
-    double Kp_T, Ki_T;   // 温度环 PI 参数
-    double Kp_P, Ki_P;   // 压强环 PI 参数
+    double Kp_T, Ki_T;   // STEADY 切入时初始化温度积分项所用的系数（非实际 PI 增益）
     double err_T_int;    // 温度误差积分
     double err_P_int;    // 压强误差积分
-    int    stepCount;
     ReactorMode mode;   // 当前运行模式
 
     double goal_T;       // 玩家/系统设定的最终温度目标 (keV)
@@ -94,8 +89,6 @@ public:
 
     void reacterTarget(double T_target, double P_target);
 
-    void reacterControl(double x);
-
     void reacterCtrlTrigger(int mood);
 
     void reacterSetNozzle(double exp_ratio, double water_kg_s);
@@ -104,20 +97,13 @@ public:
 
     void reacterShutdown();
 
-    double reacterGetGoalT() const;
-    double reacterGetGoalP() const;
-
     void reacterForward(double dt);
 
     void reacterLog() const;
 
-    double reacterGetTemp()         const;
     double reacterGetPressure()     const;
     double reacterGetPfus()         const;
-    double reacterGetMassFlowInj()  const;
-    double reacterGetMassFlowEsc()  const;
     double reacterGetEfficiency()   const;
-    double reacterGetTotalDensity() const;
 
     bool reacterIsAtTarget(double dead_zone = 0.001) const;
 

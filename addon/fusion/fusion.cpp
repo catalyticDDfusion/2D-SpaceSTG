@@ -45,11 +45,6 @@ double getSigmav(ReactionType type, double temp_keV) {
     return 0.0;
 }
 
-double getSigmav_log10(ReactionType type, double temp_keV) {
-    double sv = getSigmav(type, temp_keV);
-    return (sv > 0) ? std::log10(sv * 1e6) : -99.0;  // 转回 cm^3/s 的 log10
-}
-
 // ============================================================
 // 逃逸孔口物理: 壅塞流到真空
 //   ṁ = C · A · P · √(γ·m̄ / (k_B·T))
@@ -69,9 +64,8 @@ Reacter::Reacter(double volume)
     , nD(0), nT(0), nHe3(0), nHe4(0), np(0), nn(0), ne(0)
     , a(0), b(1.0), A_vent(0), a0(0), f_inj(1.0), f_esc(1.0)
     , target_T(15.0), target_P(100e6)
-    , Kp_T(1.5), Ki_T(3.0), Kp_P(1.5), Ki_P(3.0)
+    , Kp_T(1.5), Ki_T(3.0)
     , err_T_int(0), err_P_int(0)
-    , stepCount(0)
     , mode(ReactorMode::SHUTDOWN)
     , goal_T(20.0), goal_P(100e6)
     , tau_T_filter(1.0), tau_P_filter(1.5)
@@ -105,16 +99,11 @@ void Reacter::reacterInit(double T_init, double P_init, double a_init) {
     nn    = 0;
     ne    = nD;
 
-    stepCount = 0;
 }
 
 void Reacter::reacterTarget(double T_target, double P_target) {
     target_T = T_target;
     target_P = P_target;
-}
-
-void Reacter::reacterControl(double x) {
-    (void)x;
 }
 
 void Reacter::reacterCtrlTrigger(int mood) {
@@ -180,9 +169,6 @@ void Reacter::reacterSetGoal(double T_goal, double P_goal) {
 void Reacter::reacterShutdown() {
     reacterCtrlTrigger(0);
 }
-
-double Reacter::reacterGetGoalT() const { return goal_T; }
-double Reacter::reacterGetGoalP() const { return goal_P; }
 
 void Reacter::reacterForward(double dt) {
 
@@ -411,21 +397,14 @@ void Reacter::reacterLog() const {
     std::cout << "========================================\n";
 }
 
-double Reacter::reacterGetTemp()         const { return T_keV; }
 double Reacter::reacterGetPressure()     const { return P; }
 double Reacter::reacterGetPfus()         const { return P_fus; }
-double Reacter::reacterGetMassFlowInj()  const { return mass_flow_inj; }
-double Reacter::reacterGetMassFlowEsc()  const { return mass_flow_esc; }
 
 double Reacter::reacterGetEfficiency() const {
     constexpr double DD_max_J_per_kg = 43.2 * MeV_to_J / (6.0 * mD_kg);
     double max_power = mass_flow_inj * DD_max_J_per_kg;
     if (max_power <= 0) return 0;
     return P_fus / max_power;
-}
-
-double Reacter::reacterGetTotalDensity() const {
-    return nD + nT + nHe3 + nHe4 + np + nn + ne;
 }
 
 bool Reacter::reacterIsAtTarget(double dead_zone) const {

@@ -3,7 +3,6 @@
 #include "WarheadDef.h"             // WarheadDef / Warheads（弹头按名字引用）
 #include "core/Constants.h"        // Const::PI
 #include <SFML/Graphics/Color.hpp>
-#include <vector>
 
 // ============================================================
 // AmmoType — 弹种定义 (纯数据, header-only)

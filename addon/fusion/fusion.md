@@ -1,26 +1,14 @@
-# CLAUDE.md — Fusion Reactor Simulator (聚变堆模拟)
+# Fusion Reactor Simulator（聚变堆模拟）
 
 ## Project Overview
 
 A C++17 0D (zero-dimensional) fusion plasma reactor simulator with nozzle propulsion analysis. Models a D-fueled magnetic confinement fusion reactor with time-resolved particle balance, energy balance, dual-loop PI control, setpoint filtering, and multi-mode operation (startup/steady/depress). Uses Bosch-Hale (1992) reactivity parameterizations. Includes a separate nozzle model for fusion propulsion exhaust analysis (continuum-to-free-molecular bridging).
 
-**Target domain:** Game engines, interactive simulations, real-time visualizations that need physically-grounded fusion reactor behavior without full MHD/gyrokinetic fidelity.
+## 构建与运行
 
-## Build & Run
+本目录不单独配置构建：根目录 `CMakeLists.txt` 将 `fusion.cpp`、`nozzle.cpp` 编入 `stg_game`，由 `FusionEngine` 接入游戏。仓库根为 CMake ≥ 3.12、C++17；独立 CLI 驱动 `main.cpp` 当前不参与构建。
 
-```bash
-# Build
-mkdir -p build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-cmake --build .
-
-# Run (interactive CLI)
-./fusion
-```
-
-**Requirements:** CMake ≥ 3.10, C++17 compiler (MSVC / GCC / Clang).
-
-The executable is a single binary — no external dependencies beyond the standard library and OS (Windows: console UTF-8 via `windows.h`).
+`main.cpp` 和核心模型只依赖 C++ 标准库，不链接 SFML。
 
 ## Architecture
 
@@ -40,8 +28,7 @@ nozzle.cpp       — Nozzle implementation: energy cascade, continuum/frozen lim
 | `fusion.cpp` | Physics engine, particle balance, energy balance, PI controller | Changing reaction rates, escape model, control laws |
 | `nozzle.hpp` | Nozzle class declaration, water ionization constants | Adding nozzle diagnostics or new propellant species |
 | `nozzle.cpp` | Nozzle energy cascade, continuum/frozen velocity, thrust/ISP | Changing nozzle physics or bridging function |
-| `main.cpp` | CLI modes, I/O formatting, output file generation | Adding new simulation modes or output formats |
-| `CMakeLists.txt` | Build configuration, C++17 standard | Adding source files or build options |
+| `main.cpp` | 独立 CLI 算例：4 种模式、格式化、文件输出（当前未编入根构建） | Adding new simulation modes or output formats |
 
 ## Physics Model
 
@@ -62,7 +49,7 @@ nozzle.cpp       — Nozzle implementation: energy cascade, continuum/frozen lim
 4. **Pressure update** — ideal gas law with all species: `P = Σn · k_B · T`
 5. **Setpoint filter** — smooth `goal` → `target` with time constants τ_T, τ_P (all non-SHUTDOWN modes)
 6. **PI control** (STEADY mode only) — dual-loop: T→f_inj, P→f_esc, with first-order smoothing (τ=1ms / 2ms)
-7. **Auto mode switch** — STARTUP → STEADY when `T_keV ≥ target_T × 0.90`
+7. **自动模式切换** — `STARTUP → STEADY`：`T_keV ≥ goal_T × 0.90`；`DEPRESS → SHUTDOWN`：`P < 1e4 Pa`
 
 ### Control system (STEADY mode)
 
@@ -93,9 +80,9 @@ nozzle.cpp       — Nozzle implementation: energy cascade, continuum/frozen lim
 | SHUTDOWN (0) | `ReactorMode::SHUTDOWN` | 0 | 0 | No injection, no escape — dead reactor |
 | STARTUP (1) | `ReactorMode::STARTUP` | 0 | 0 | Closed box, self-heating ramp via fusion only |
 | STEADY (2) | `ReactorMode::STEADY` | a0·f_inj | f_esc | PI control active — modulates injection & escape to hold T/P targets |
-| DEPRESS (3) | `ReactorMode::DEPRESS` | 0 | k·a0 | Emergency depressurization — injection off, escape wide open. Uses cached `a_esc_ref` to drive particle loss |
+| DEPRESS (3) | `ReactorMode::DEPRESS` | 0 | 50 | 紧急泄压：进入时缓存 `a_esc_ref`，注入关闭、逃逸大开；内压降至 1e4 Pa 后自动转 SHUTDOWN |
 
-**Auto-transition:** STARTUP → STEADY triggers automatically in `reacterForward()` when `T_keV ≥ target_T × 0.90`. No manual trigger needed.
+**自动切换：** `STARTUP → STEADY` 于 `T_keV ≥ goal_T × 0.90` 触发；`DEPRESS → SHUTDOWN` 于 `P < 1e4 Pa` 触发。
 
 ## Public API Quick Reference
 
@@ -113,21 +100,14 @@ r.reacterSetNozzle(expansion_ratio, water_kg_s);
 
 // Mode shortcuts
 r.reacterShutdown();                         // Trigger SHUTDOWN
-// 模式切换直接用 reacterSetGoal + reacterCtrlTrigger, 不再封装为 EnterCombat/EnterStandby
 
 // Simulation
 r.reacterForward(dt_seconds);                // Advance one timestep
 
 // Queries
-r.reacterGetTemp();                          // T (keV)
 r.reacterGetPressure();                      // P (Pa)
 r.reacterGetPfus();                          // Fusion power (W)
 r.reacterGetEfficiency();                    // P_fus / (mass_flow_inj × DD_max_J_per_kg)
-r.reacterGetMassFlowInj();                   // Injection mass flow (kg/s)
-r.reacterGetMassFlowEsc();                   // Escape mass flow (kg/s)
-r.reacterGetTotalDensity();                  // Σn (m⁻³)
-r.reacterGetGoalT();                         // Goal T (keV)
-r.reacterGetGoalP();                         // Goal P (Pa)
 r.reacterIsAtTarget(dead_zone);              // T & P within dead_zone fraction of targets
 
 // Diagnostics (public members)
@@ -135,6 +115,7 @@ r.nD, r.nT, r.nHe3, r.nHe4, r.np, r.nn, r.ne;  // Species densities (m⁻³)
 r.P_DD1, r.P_DD2, r.P_DT, r.P_DHe3;            // Per-reaction power (W)
 r.a, r.b, r.a0;                                  // Injection rate, escape ratio, base injection
 r.mode;                                          // Current ReactorMode enum
+r.T_keV, r.mass_flow_inj, r.mass_flow_esc;       // Public state: temperature / mass flows
 r.goal_T, r.goal_P;                              // Player-set goals
 r.target_T, r.target_P;                          // Filtered setpoints (PI tracks these)
 r.mass_flow_inj, r.mass_flow_esc;                // Mass flow rates (kg/s)
@@ -147,8 +128,8 @@ The `FusionNozzle` class takes a reactor snapshot (escape mass flow + thermal po
 
 ### Energy cascade
 1. **Water complete ionization** — H₂O → 2H⁺ + O⁸⁺ + 10e⁻ (~1.1×10¹⁰ J/kg). Liquid heating & vaporization neglected (<0.02%).
-2. **Available power** — `P_avail = η × (P_plasma − P_water_total)`
-3. **Mixture stagnation temperature** — from enthalpy balance of plasma + water, with full particle count (13 particles/H₂O + plasma electrons from quasineutrality)
+2. **可用功率** — `P_net = P_plasma_in − P_water_dissociate`，`P_avail = η × (P_net − P_ion_loss)`；`P_ion_loss` 为水完全电离所需功率与 `ETA_ION × P_net` 上限的合成。
+3. **混合滞止温度** — 由等离子体与水的焓平衡得到；每个 H₂O 的粒子数为 `3 + 10α`（`α` 为等效电离度），另加等离子体电子。
 
 ### Velocity model (Knudsen bridging)
 - **Continuum limit** `v_cont` — all stagnation enthalpy → kinetic energy (is entropic expansion)
@@ -196,7 +177,7 @@ Phase 2: 待机 → 战斗 (combat)
   - Wait for combat steady state, then nozzle analysis
 ```
 
-Output files are tab-separated, header lines prefixed with `#`.
+输出文件为空白分隔，表头行以 `#` 开头。
 
 ## Integration Guide (for other projects)
 

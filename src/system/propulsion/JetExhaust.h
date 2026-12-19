@@ -55,13 +55,10 @@ public:
 
 
     sf::Color bremCore{200, 220, 255, 255};
-    sf::Color bremTip {150, 180, 250,   0};
 
     sf::Color hCore{255, 80, 140, 255};
-    sf::Color hTip {255, 40,  80,   0};
 
     sf::Color oCore{ 80, 180, 255, 255};
-    sf::Color oTip { 60, 140, 220,   0};
 
     float purpleDarkThresh = 0.05f;  // Σα < 此值触发
     float purpleAlphaMax   = 0.04f;  // 非常暗的底色

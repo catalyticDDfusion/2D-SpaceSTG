@@ -21,7 +21,6 @@ inline constexpr double E_process_H2O = 1.115e10;  // H₂O 完全电离总能�
 inline constexpr double E_diss_H2O    = 5.15e7;    // H₂O → 2H + O 纯解离 (J/kg)
 inline constexpr double E_ion_strip   = 1.11e10;   // 解离原子 → 完全电离 (J/kg)
 inline constexpr double ETA_ION       = 0.3;       // 电离功率分配系数
-inline constexpr double m_e_kg        = 9.1093837e-31;  // 电子质量 (kg)
 
 inline constexpr double g0              = 9.80665;   // 标准重力加速度 (m/s²)
 inline constexpr double sigma_collision = 1.0e-18;   // 碰撞截面 (m²)
@@ -53,7 +52,6 @@ public:
     double getThrust()              const;  // N
     double getExitTemperature()     const;  // K
     double getExitDensity()         const;  // kg/m³
-    double getExitNumberDensity()   const;  // m⁻³
     double getMachNumber()          const;
     double getMeanFreePath()        const;  // m
     double getKnudsenNumber()       const;  // Kn at exit
@@ -70,19 +68,7 @@ public:
     double getMassFractionH()       const;
     double getMassFractionO()       const;
 
-    double getExitTemperature_eV()  const;
-
     double getExitRadius()          const;  // m
-
-    // 出口各组分粒子数密度 (m⁻³)
-    double getNumberDensity_D()     const;
-    double getNumberDensity_H()     const;
-    double getNumberDensity_O()     const;
-
-    double getPowerPlasmaIn()           const;
-    double getPowerWaterHeating()       const;
-    double getPowerWaterVaporization()  const;
-    double getPowerWaterDissociation()  const;
     double getPowerKinetic()            const;
     double getPowerResidualThermal()    const;
 
@@ -103,19 +89,13 @@ private:
 
     double m_dot_plasma_;
     double P_plasma_in_;
-    double T_plasma_keV_;
-    double T_plasma_K_;
     double nD_, nT_, nHe3_, nHe4_, np_, nn_;
     // 反应堆喷管参数
-    double expansion_ratio_;
     double m_dot_water_;
 
     double w_D_, w_T_, w_He3_, w_He4_, w_p_, w_n_;
 
-    double P_water_heat_;
-    double P_water_vaporize_;
     double P_water_dissociate_;
-    double P_water_total_;
 
     double m_dot_total_;
     double m_avg_;

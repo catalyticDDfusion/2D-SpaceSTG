@@ -49,20 +49,8 @@ void drawVLine(sf::RenderWindow& window, float x, float y0, float y1,
 
 void drawCornerMarksIn(sf::RenderWindow& window, const sf::Vector2f& size, float inset,
                        float length, sf::Color color, float thickness = 1.f);
-void drawCornerMarks(sf::RenderWindow& window, float inset, float length,
-                     sf::Color color, float thickness = 1.f);
 
 void drawPanel(sf::RenderWindow& window, const sf::FloatRect& rect,
                sf::Color fill, sf::Color border, float borderThickness = 1.f);
 
-void drawRing(sf::RenderWindow& window, sf::Vector2f center, float radius,
-              sf::Color color, float thickness = 1.f);
-
-void drawRadialGlow(sf::RenderWindow& window, sf::Vector2f center, float radius,
-                    sf::Color color, std::uint8_t aCenter);
-
-void drawCrosshair(sf::RenderWindow& window, sf::Vector2f at, float arm,
-                   float gap, sf::Color color, float thickness = 1.5f);
-
 } // namespace UiTheme
-

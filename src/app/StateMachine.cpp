@@ -1,5 +1,4 @@
 #include "StateMachine.h"
-#include <cassert>
 
 StateMachine::~StateMachine() {
     m_pending.clear();
@@ -13,19 +12,14 @@ StateMachine::~StateMachine() {
 // 公开接口 — 全部延迟执行
 // ============================================================
 
-void StateMachine::replace(std::unique_ptr<IGameState> state,
-                           TransitionType transition, float duration) {
-    state->setStateMachine(this);
+void StateMachine::replace(std::unique_ptr<IGameState> state) {
     PendingAction a;
-    a.action     = Action::Replace;
-    a.state      = std::move(state);
-    a.transition = transition;
-    a.duration   = duration;
+    a.action = Action::Replace;
+    a.state  = std::move(state);
     m_pending.push_back(std::move(a));
 }
 
 void StateMachine::push(std::unique_ptr<IGameState> state) {
-    state->setStateMachine(this);
     PendingAction a;
     a.action = Action::Push;
     a.state  = std::move(state);
@@ -45,30 +39,13 @@ void StateMachine::clear() {
 }
 
 
-void StateMachine::replaceImmediate(std::unique_ptr<IGameState> state,
-                                    TransitionType transition, float duration) {
-    if (transition == TransitionType::None || m_stack.empty()) {
-        if (!m_stack.empty()) {
-            m_stack.back()->onExit();
-            m_stack.pop_back();
-        }
-        m_stack.push_back(std::move(state));
-        m_stack.back()->onEnter();
-    } else {
-        m_transitioning = true;
-        m_transType = transition;
-        m_transDuration = duration;
-        m_transTimer = 0.f;
-
-        if (!m_stack.empty()) {
-            m_stack.back()->onExit();
-            m_oldState = std::move(m_stack.back());
-            m_stack.pop_back();
-        }
-
-        m_stack.push_back(std::move(state));
-        m_stack.back()->onEnter();
+void StateMachine::replaceImmediate(std::unique_ptr<IGameState> state) {
+    if (!m_stack.empty()) {
+        m_stack.back()->onExit();
+        m_stack.pop_back();
     }
+    m_stack.push_back(std::move(state));
+    m_stack.back()->onEnter();
 }
 
 void StateMachine::pushImmediate(std::unique_ptr<IGameState> state) {
@@ -98,7 +75,7 @@ void StateMachine::flushPending() {
     for (auto& a : pending) {
         switch (a.action) {
         case Action::Replace:
-            replaceImmediate(std::move(a.state), a.transition, a.duration);
+            replaceImmediate(std::move(a.state));
             break;
         case Action::Push:
             pushImmediate(std::move(a.state));
@@ -127,14 +104,6 @@ void StateMachine::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
 void StateMachine::update(float deltaTime) {
     flushPending();
-    if (m_transitioning) {
-        m_transTimer += deltaTime;
-        if (m_transTimer >= m_transDuration) {
-            m_transitioning = false;
-            m_oldState.reset();
-        }
-    }
-
     if (m_stack.empty()) return;
 
     m_stack.back()->update(deltaTime);
@@ -148,10 +117,6 @@ void StateMachine::render(sf::RenderWindow& window) {
     int startIdx = static_cast<int>(m_stack.size()) - 1;
     while (startIdx > 0 && m_stack[startIdx]->isTransparent())
         --startIdx;
-
-    if (m_transitioning && m_oldState && m_transType == TransitionType::Fade) {
-        m_oldState->render(window);
-    }
 
     for (size_t i = static_cast<size_t>(startIdx); i < m_stack.size(); ++i) {
         m_stack[i]->render(window);

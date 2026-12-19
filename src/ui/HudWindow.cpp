@@ -51,11 +51,6 @@ sf::FloatRect HudWindow::lockRect() const {
 }
 
 
-void HudWindow::setCollapsed(bool collapsed) {
-    m_collapsed = collapsed;
-    m_foldT = collapsed ? 1.f : 0.f;   // 直接到位（初始化用，不播过渡动画）
-}
-
 void HudWindow::update(float dt) {
     const float target = m_collapsed ? 1.f : 0.f;
     const float step = (HUD_FOLD_SECONDS > 0.f) ? dt / HUD_FOLD_SECONDS : 1.f;

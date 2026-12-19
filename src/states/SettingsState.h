@@ -16,7 +16,6 @@ public:
     void update(float deltaTime) override;
     void render(sf::RenderWindow& window) override;
     void onEnter() override;
-    void onExit() override;
 
     bool isTransparent() const override { return true; }
 
@@ -30,7 +29,6 @@ private:
         sf::RectangleShape fill;
         sf::RectangleShape knob;
         TextRender         value;
-        int                id = 0;   // 0 = 视野强度，1 = 音乐，2 = 音效
     };
 
     void refreshLookUi();
@@ -41,7 +39,6 @@ private:
     void applyVolumeFromMouse(int which, float mouseX);
     void applySliderFromMouse(int which, float mouseX);
     sf::FloatRect trackHit(const sf::RectangleShape& track) const;
-    float rowValue(int which) const;   // 0..1
 
     TextRender m_title;
     TextRender m_kicker;

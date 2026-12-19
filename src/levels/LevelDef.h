@@ -48,9 +48,6 @@ enum class CondType {
     OutOfArea,        // 离开 point 为中心、size 为长宽的矩形
 };
 
-// 结束判定的结果。仅 endConds 读，steps 忽略。
-enum class EndResult : int { Win = 0, Lose = 1 };
-
 // ── 一个条件 = 类型 + 显示文字 + 参数 ──
 // 参数为【扁平字段】：各类型只读自己认识的那几个，其余保持默认值。
 struct Condition {
@@ -58,7 +55,6 @@ struct Condition {
     const char*  text   = "";             // 显示文字（硬编码阶段指向字面量，静态存储期）
     sf::Vector2f point;                   // 区域中心（世界坐标）；仅 MoveTo / OutOfArea 读
     sf::Vector2f size;                    // 区域长宽（全宽/全高，非半宽）；仅 MoveTo / OutOfArea 读
-    EndResult    result = EndResult::Win; // 仅 endConds 读；steps 忽略
 };
 
 // ── 关卡初始化选项（开局状态覆写）──

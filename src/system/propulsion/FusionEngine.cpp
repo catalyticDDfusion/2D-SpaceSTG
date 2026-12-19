@@ -186,17 +186,10 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     float rawThrust = static_cast<float>(nozzle->getThrust());
     float rawAccel  = (totalMass > 0.1f) ? rawThrust / totalMass : 0.f;
 
-    c.crew_dmg = 0.f;
-    telemetry.overloading = false;
-    if (rawAccel > 98.f) {
-        if (shiftHeld) {
-            telemetry.overloading = true;
-            c.crew_dmg = (rawAccel - 98.f) * dt;
-        } else {
-            // ★ 按秒衰减而非逐帧：帧率无关（60fps 下每帧约 0.98）
-            afterburner *= std::pow(0.98f, dt * 60.f);
-            if (afterburner < 1e-4f) afterburner = 0.f;
-        }
+    if (rawAccel > 98.f && !shiftHeld) {
+        // 按秒衰减，保持帧率无关。
+        afterburner *= std::pow(0.98f, dt * 60.f);
+        if (afterburner < 1e-4f) afterburner = 0.f;
     }
 
     cachedThrust = rawThrust;
@@ -210,11 +203,9 @@ EngineConsumption FusionEngine::update(float dt, float totalMass,
     telemetry.fusionPowerDT   = static_cast<float>(reactor->P_DT);
     telemetry.fusionPowerDHe3 = static_cast<float>(reactor->P_DHe3);
     telemetry.fusionFuelFlow  = static_cast<float>(reactor->mass_flow_inj);
-    telemetry.goalPressure    = static_cast<float>(goalP);
     telemetry.currentTemp     = static_cast<float>(reactor->T_keV);
     telemetry.currentPressure = static_cast<float>(reactor->P);
     telemetry.waterFlow       = waterFlow;
-    telemetry.startupDone     = (mode == EngineMode::STANDBY || mode == EngineMode::COMBAT);
 
     fillExhaustState(m_exhaustState);
 
@@ -296,11 +287,6 @@ const char* FusionEngine::getModeName() const {
     }
 }
 
-
-void FusionEngine::resetFuel() {
-    deutRemain = deutCapacity;
-    h2oRemain  = h2oCapacity;
-}
 
 void FusionEngine::fillExhaustState(ExhaustState& s) const {
     if (mode == EngineMode::SHUTDOWN) {

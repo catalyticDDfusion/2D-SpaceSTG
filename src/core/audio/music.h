@@ -56,16 +56,11 @@ public:
     void play(const std::string& filename, bool loop = true);
     void pause();
     void resume();
-    void stop();
     void setVolume(float volume);
-    void setLoop(bool loop);
-    bool isPlaying() const;
     bool isPaused() const;
     bool isStopped() const;
-    std::string getCurrentMusicName() const;
 
     void setEnabled(bool on);
-    bool isEnabled() const { return m_enabled; }
 
 private:
     MusicPlayer() = default;

@@ -75,7 +75,6 @@ protected:
     TextRender          m_labelHi, m_labelLo;   // 框右外侧：上/下限两个数字
 
     // 图例：名字是常量 → 每条曲线各存一个对象（命中内容缓存）；数值每帧在变 → 共用一个。
-    // ★ 旧写法是一个【每帧新建】的对象轮流画名字和数值，两者互相覆盖 ⇒ 名字也被每帧重排。
     std::vector<TextRender> m_legendNames;   // 与 m_series 同序
     TextRender              m_legendValue;
 };

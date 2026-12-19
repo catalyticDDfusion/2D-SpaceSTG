@@ -82,7 +82,6 @@ void LevelEndPanel::layoutForWindow(const sf::RenderWindow& window) {
         for (int r = 0; r < 4; ++r) {
             const float rowY = cy + ROW0_DY + static_cast<float>(r) * ROW_H;
             m_rowLabel[s][r].setLeftCentered({m_colX[s], rowY});
-            (void)rowY;   // 数值位置在渲染时按实测字宽右对齐
         }
     }
 

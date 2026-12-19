@@ -11,14 +11,14 @@
 // InputSnapshot — 一帧的原始输入快照 (纯数据)
 // ============================================================
 struct InputSnapshot {
-    bool w = false, a = false, s = false, d = false;
+    bool w = false;
     bool q = false, e = false;
     bool lShift = false, lCtrl = false;
     bool z = false, x = false;
     bool c = false;
     bool v = false;
     bool space = false;              // 引爆核弹
-    bool mouseLeft = false, mouseRight = false;
+    bool mouseLeft = false;
     sf::Vector2i mousePixel;
     float dt = 0.f;
 
@@ -36,17 +36,12 @@ public:
     PlayerCmd() = default;
 
     void bindCapabilities(const ShipCapabilities& caps) { m_defaultCaps = caps; }
-    const ShipCapabilities& caps() const { return m_defaultCaps; }
 
     void setControl(const ControlDef& c) { m_control = c; }
 
     ShipCommand build(const InputSnapshot& input,
                        const std::vector<UICommand>& uiCommands);
 
-    float getThrottleTarget()    const { return m_throttleTarget; }
-
-    void setThrottleTarget(float t)    { m_throttleTarget = t; }
-    void setAfterburnerTarget(float ab) { m_afterburnerTarget = ab; }
     void syncAfterburner(float actual)  { m_afterburnerTarget = actual; }
 
 private:
@@ -54,7 +49,7 @@ private:
     void buildRotationCmd(ShipCommand& cmd, const InputSnapshot& in);
     void buildGunCmd(ShipCommand& cmd, const InputSnapshot& in);
     void buildMissileCmd(ShipCommand& cmd, const InputSnapshot& in);
-    void buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in);
+    void buildNukeLaunchCmd(ShipCommand& cmd, const InputSnapshot& in);
     void buildNukeDetonateCmd(ShipCommand& cmd, const InputSnapshot& in);
     void consumeUICommands(ShipCommand& cmd, const std::vector<UICommand>& cmds);
 

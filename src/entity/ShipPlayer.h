@@ -3,18 +3,13 @@
 #include "../system/propulsion/PropulsionSystem.h"
 #include <SFML/Graphics.hpp>
 #include <vector>
-#include <list>
-
-class Bullet;
-class Missile;
-class ShipEnemy;
 
 // ============================================================
 // ShipPlayer — 玩家飞船 (执行层)
 // ============================================================
 // 职责: 接收 ShipCommand → 验证 → 执行 → 产出 TelemetrySnapshot。
 // 共享状态/渲染/运动学推进/查询在 ShipEntity；本类只留【玩家差异核】：
-//   推进+反应堆(PropulsionSystem)、控制态、乘员血量/乘员舱死亡、ASM/核弹、
+//   推进+反应堆(PropulsionSystem)、控制态、乘员舱死亡、ASM/核弹、
 //   加力音、反应堆几何喂 exhaust。控制核不模板化（见 ShipEntity 注释）。
 // 不读键盘/鼠标，不读 UI。所有输入通过 ShipCommand 进入。
 // ============================================================
@@ -43,7 +38,7 @@ public:
 
     bool consumeDetonateNuke();         // 返回并清除请求
 
-    // ── 姿态：刹车角距（小地图圆缘"预测停止位置"的数据源）──
+    // ── 姿态：刹车角距（玩家准星预测停止扇区的数据源）──
     /// 以当前角速度全力反转，还会【多转】多少度才停住（恒 ≥ 0，单位 deg）。
     /// ★ 窗内没有有效样本（稳态自转：Δω≡0，测不到 α）或结果非有限 → 返回哨兵 -1（不可用）；
     ///   只有"角速度≈0"才返回 0。渲染侧把 <0 与 >两周一律当【过大】处理。
@@ -51,16 +46,13 @@ public:
 
 private:
     void executeThrust();                          // 仅副作用：把已设好的油门/加力目标喂给引擎
-    TelemetrySnapshot::Feedback executeRotation(const ShipCommand& cmd, float dt);
+    void executeRotation(const ShipCommand& cmd, float dt);
     TelemetrySnapshot::Feedback executeReactor(const ShipCommand::ReactorCmd& rc);
 
     float m_cmdThrottle    = 1.0f;
     float m_cmdAfterburner = 0.f;   // 引擎回写衰减值，PlayingState 经 cmdAfterburner() 读
     bool  m_thrustActive = false;
     bool  m_shiftHeld    = false;
-
-    float m_crewHP    = 100.f;
-    float m_maxCrewHP = 100.f;
 
     bool m_detonateNukeRequest = false;
 

@@ -1,6 +1,5 @@
 #include "app/Game.h"
 #include "core/GameSettings.h"
-#include "core/Icon.h"      // [TEST] 图标测试绘制
 #include "core/Palette.h"   // 配色引导（非 GCC 回退用）
 #include "core/RedNoise.h"   // 引擎推力音：程序生成红噪声（不走 assets/thrust.ogg）
 #include "core/audio/music.h"
@@ -54,38 +53,24 @@ void printHelp(const char *exeName) {
       "  Z / X           油门增减\n"
       "  LShift / LCtrl  加力燃烧室增减\n"
       "  鼠标移动        炮塔指向鼠标（不改变船头朝向）\n"
-      "  鼠标左键        按住开火；单击可锁定光标下的敌舰\n"
-      "  鼠标滚轮        缩放视野\n"
+      "  鼠标左键        按住开火\n"
+      "  鼠标右键        锁定 / 解锁光标下的敌舰\n"
+      "  鼠标滚轮        缩放视野；按住 Tab 时切换主炮弹药槽\n"
+      "  按住 Tab        遥感瞄准；右键锁定画面中心最近敌舰\n"
       "\n"
       "武器:\n"
-      "  C               对舰导弹批次（锁定最近敌人）\n"
-      "  V               发射核拦截弹\n"
+      "  C               发射对舰导弹\n"
+      "  V               发射鼠标制导核弹\n"
       "  空格            引爆己方驾束核弹（当前位置空爆）\n"
       "\n"
       "系统:\n"
       "  反应堆模式      在左上 REACTOR 栏位内点击档位切换\n"
       "  Esc             暂停\n"
-      "  鼠标右键        调试：在光标处生成一枚敌方核导弹\n",
+      "  F3              开关顶部性能统计条\n",
       exeName, exeName);
 }
 
 } // namespace
-
-// ============================================================
-// [TEST] 图标测试：把锁 / 兜底符号画在窗口中心偏右下，供肉眼验收。
-// ============================================================
-void drawIconTest(sf::RenderWindow& window) {
-  const sf::Vector2f winSize(static_cast<float>(window.getSize().x),
-                             static_cast<float>(window.getSize().y));
-  const sf::View saved = window.getView();
-  window.setView(sf::View(sf::FloatRect({0.f, 0.f}, winSize)));   // 回到屏幕像素坐标
-
-  const sf::Color color = Palette::alpha(Palette::WHITE, Palette::A_EMPH);
-  const float x = winSize.x * 0.5f + 200.f;   // 中心偏右
-  const float y = winSize.y * 0.5f + 120.f;   // 中心偏下
-
-  window.setView(saved);
-}
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
@@ -118,7 +103,6 @@ int main(int argc, char **argv) {
   sfx.loadSound("shoot", "assets/shoot.ogg");
   sfx.loadSound("hit", "assets/hit.ogg");
   sfx.loadSound("launch", "assets/launch.ogg");
-  sfx.loadSound("ciws", "assets/ciws.ogg");
   sfx.loadSound("nuke", "assets/nuke.ogg");
   // ★ 引擎推力音使用程序生成的红噪声（1/f²），不加载 assets/thrust.ogg。
   sfx.registerBuffer("thrust", RedNoise::makeBuffer());

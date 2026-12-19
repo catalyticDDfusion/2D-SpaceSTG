@@ -48,9 +48,7 @@ public:
     void fitToDocument(const sf::FloatRect& area);
     void resetCamera();
 
-    bool  gridOn() const { return m_grid; }
     float gridStep() const;
-    bool  busy() const { return m_drag != Drag::None || m_chainActive; }
 
 private:
     enum class Drag { None, Endpoint, Module, Pan };

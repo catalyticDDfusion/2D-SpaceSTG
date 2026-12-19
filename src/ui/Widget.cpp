@@ -9,7 +9,6 @@
 using SliderText::LABEL_SIZE;
 using SliderText::VALUE_SIZE;
 using SliderText::LIMIT_SIZE;
-using SliderText::TICK_SIZE;
 
 namespace {
 // 数值文本：有 unit 走 outputFormat（SI 前缀阶梯）；无 unit 用 %g（无量纲量，如节流阀 %）
@@ -330,18 +329,6 @@ void Dropdown::renderMenu(sf::RenderWindow& window) {
     }
 }
 
-slider::slider()
-    : minValue(0.f), maxValue(100.f), barWidth(200.f), barHeight(14.f),
-      currentPercent(0.f), hasIndicator(false),
-      labelText("-variable"), uppLimTxt("100%"), lowLimTxt("0%"),
-      barColor(WidgetLayout::BAR_DEFAULT), backingColor(WidgetLayout::BAR_BACKING_DEFAULT),
-      pendingColor(sf::Color::Transparent) {
-    label.setText(labelText.c_str());
-    uppLim.setText(uppLimTxt.c_str());
-    lowLim.setText(lowLimTxt.c_str());
-    initCommon();
-}
-
 slider::slider(float minV, float maxV, float initNum, float width, float height,
                std::string lab, std::string uLim, std::string lLim,
                bool hasInd, sf::Color barC, sf::Color backingC, sf::Color pendingC)
@@ -362,8 +349,6 @@ using namespace SliderGeom;
 void slider::setPosition(const sf::Vector2f& newPos) {
     pos = newPos;
 }
-
-void slider::setBarColor(sf::Color c) { barColor = c; }
 
 sf::FloatRect slider::hitRect() const {
     return sf::FloatRect({pos.x, pos.y - 12.f}, {barWidth, barHeight + 24.f});
@@ -478,139 +463,6 @@ void slider::render(sf::RenderWindow& window, float var, float pending,
         uppLim.draw(window);
     }
 }
-
-void slider::render(sf::RenderWindow& window, float var) {
-    render(window, var, 0.f, var, nullptr);   // 待发值=0 → 正常血条模式；无单位 → %g 显示
-}
-
-
-static std::string logBarTickLabel(int p) {
-    return outputFormat::numFormat(std::pow(10.0, p), "", outputFormat::Style::Prefix);
-}
-
-LogBar::LogBar()
-    : logMin(0), logMax(3), barWidth(200.f), barHeight(14.f),
-      currentFrac(0.f), labelText("-variable"),
-      barColor(WidgetLayout::BAR_DEFAULT), backingColor(WidgetLayout::BAR_BACKING_DEFAULT),
-      hasIndicator(false) {
-    label.setText(labelText.c_str());
-    initCommon();
-}
-
-LogBar::LogBar(int logMin, int logMax, float width, float height,
-               std::string lab, bool hasInd, sf::Color barC, sf::Color backingC)
-    : logMin(logMin), logMax(logMax), barWidth(width), barHeight(height),
-      currentFrac(0.f), labelText(lab),
-      barColor(barC), backingColor(backingC), hasIndicator(hasInd) {
-    label.setText(labelText.c_str());
-    initCommon();
-    for (int p = logMin; p <= logMax; ++p) {
-        TextRender t;
-        t.setText(logBarTickLabel(p));
-        t.setCharacterSize(TICK_SIZE);
-        t.setColor(HUDLayout::SLIDER_TICK_TEXT);
-        m_tickTexts.push_back(std::move(t));
-    }
-}
-
-void LogBar::setPosition(const sf::Vector2f& newPos) {
-    pos = newPos;
-}
-
-void LogBar::initCommon() {
-    m_backing.setFillColor(backingColor);
-
-    m_value.setCharacterSize(VALUE_SIZE);
-    m_value.setColor(HUDLayout::SLIDER_VALUE);
-
-    label.setCharacterSize(LABEL_SIZE);
-    label.setLetterSpacing(SliderText::LABEL_TRACK);
-    label.setColor(HUDLayout::LOGBAR_LABEL);
-
-    m_tickLine.setSize(sf::Vector2f(1.f, 4.f));
-    m_tickLine.setFillColor(HUDLayout::SLIDER_TICK_LINE);
-}
-
-void LogBar::render(sf::RenderWindow& window, float var, const char* unit,
-                    outputFormat::Style style) {
-    if (logMax > logMin) {
-        float v = var;
-        if (v <= 0.f) v = 1e-6f;   // 防 log10 未定义（负值/零钳底）
-        currentFrac = (std::log10(v) - (float)logMin) / (float)(logMax - logMin);
-    } else {
-        currentFrac = 0.f;
-    }
-    if (currentFrac < 0.f) currentFrac = 0.f;
-    else if (currentFrac > 1.f) currentFrac = 1.f;
-
-    const float xEnd = pos.x + barWidth;
-    const float fillW = currentFrac * barWidth;
-
-    // 底轨 + 填充（细条）
-    m_backing.setSize({barWidth, barHeight});
-    m_backing.setFillColor(backingColor);
-    m_backing.setPosition(pos);
-    window.draw(m_backing);
-    if (fillW > 0.5f) {
-        m_fill.setSize({fillW, barHeight});
-        m_fill.setFillColor(barColor);
-        m_fill.setPosition(pos);
-        window.draw(m_fill);
-    }
-
-    // 当前位置：竖线
-    {
-        const float th = hasIndicator ? 4.f : 2.f;
-        const float h  = barHeight + (hasIndicator ? 12.f : 6.f);
-        m_current.setSize({th, h});
-        m_current.setFillColor(HUDLayout::SLIDER_VALUE);
-        m_current.setPosition({pos.x + fillW - th * 0.5f,
-                               pos.y - (h - barHeight) * 0.5f});
-        window.draw(m_current);
-    }
-
-    // 标题行：标签左 / 数值右
-    label.setLeftCentered({pos.x, pos.y - HEADER_DY});
-    label.draw(window);
-    {
-        std::string valStr;
-        if (unit == nullptr) {
-            char buf[16];
-            if (std::fabs(var) < 1e-6f)
-                snprintf(buf, sizeof(buf), "0");
-            else
-                snprintf(buf, sizeof(buf), "%g", var);
-            valStr = buf;
-        } else {
-            valStr = outputFormat::numFormat(var, unit, style, 4);
-        }
-        m_value.setText(valStr);
-        const float w = m_value.getLocalBounds().size.x;
-        m_value.setLeftCentered({xEnd - w, pos.y - HEADER_DY});
-        m_value.draw(window);
-    }
-
-    // 刻度：细刻度线 + 首尾小标（首左对齐 / 尾右对齐 / 中间居中）
-    const float range = (float)(logMax - logMin);
-    const int   n     = static_cast<int>(m_tickTexts.size());
-    for (int i = 0; i < n; ++i) {
-        const float fx = ((float)(logMin + i) - (float)logMin) / range;
-        const float tx = pos.x + fx * barWidth;
-        m_tickLine.setPosition({tx - 0.5f, pos.y + barHeight + 2.f});
-        window.draw(m_tickLine);
-        const float ly = pos.y + barHeight + 12.f;
-        if (i == 0) {
-            m_tickTexts[i].setLeftCentered({pos.x, ly});
-        } else if (i == n - 1) {
-            const float w = m_tickTexts[i].getLocalBounds().size.x;
-            m_tickTexts[i].setLeftCentered({xEnd - w, ly});
-        } else {
-            m_tickTexts[i].setCentered({tx, ly});
-        }
-        m_tickTexts[i].draw(window);
-    }
-}
-
 
 TextInput::TextInput()
     : m_text(getSharedFont(), "", WidgetLayout::INPUT_TEXT_SIZE)

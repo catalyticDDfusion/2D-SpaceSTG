@@ -17,7 +17,7 @@
 // ★ 段内顺序仍是契约，不可重排：弹道-甲片物理（含导弹近炸/碰炸）→ 船-船冲量
 //   → 导弹制导/推力/计时 → 核弹手动引爆 → 尾焰。
 //
-// ★ world 与三个系统都由调用方按帧借入，本类不持有世界。
+// ★ world 与四个系统都由调用方按帧借入，本类不持有世界。
 //   唯一的自有成员是尾焰遮挡表 —— 它由本段生产、由玩家尾焰渲染器消费，
 //   所有权归生产者。
 //
@@ -32,8 +32,7 @@ public:
               HitFlashSystem& hitFlashes,
               SimpleExhaustRenderer& exhaust,
               ExhaustImpingement& impingement,
-              float dt,
-              bool playerInvincible);
+              float dt);
 
     // 本帧尾焰遮挡表（每帧重建）。
     // ★ 交给玩家推进系统的是【本向量的地址】(JetExhaust 只存指针)，故它必须活到

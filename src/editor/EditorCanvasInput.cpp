@@ -469,7 +469,7 @@ void EditorCanvas::updateModuleDrag(const sf::Vector2f& w) {
                            M.role == ModuleRole::Rcs);             // 姿控喷口
     m_moduleSnapped = false;
 
-    // 吸附方式决定本体相对锚点的朝向（未来的吸附方式在此加分支）：
+    // 吸附方式决定本体相对锚点的朝向：
     //   EdgeFlush：本体朝外（局部 −y）；FaceEmbedded：本体穿入船体（局部 +y）。
     const float bodySign = (M.geom.snap == ModuleSnap::FaceEmbedded) ? 1.f : -1.f;
 

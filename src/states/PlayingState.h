@@ -116,27 +116,10 @@ private:
     // 左键被 UI 占用（消费按下→置真，抬起→清假；跨帧保持到松手）
     bool m_uiMouseCaptured = false;
 
-    bool m_playerInvincible = false;
-
-    bool  m_showUi = true;             // F2：整块 UI 开关（关掉时只留帧率，对比 UI 开销用）
-    bool  m_autoAim    = false;   // Alt：主炮吸附鼠标附近敌人（完整预瞄）
-    bool  m_altHeld    = false;   // Alt 的按下沿锁存：忽略系统按键重复，松开才复位
-    bool  m_debugNav   = false;
-    float m_debugNavTimer = 0.f;
-
-
-    bool m_stepMode    = false;   // 已进入单步模式（世界停摆）
-    bool m_stepPending = false;   // 本帧收到一次步进请求
-    bool m_stepApply   = false;   // 本帧放行（update 算 → updateKinematics 读）
-
-    bool         m_spawnSwarm    = false;   // 本帧请求虚空生成一批测试导弹
-    sf::Vector2f m_spawnSwarmPos;           // 生成点（鼠标世界坐标，按下当帧换算）
     float        m_statsTimer    = 0.f;     // 调试统计行的刷新计时
     float        m_msCmd = 0.f, m_msPhys = 0.f, m_msClean = 0.f, m_msRender = 0.f;  // 分段耗时 EMA (ms)
     float        m_msKin = 0.f;             // 帧末运动学（updateKinematics）耗时 EMA (ms)
     float        m_msRenderRaw = 0.f;       // render() 写、update() 折进 EMA（跨函数传值）
-    float        m_uiMs[6] = {};            // 覆盖层分段耗时 EMA (ms)：UI/地图/读数/关卡字/损伤图/准星
-    float        m_worldMs[6] = {};         // 世界层分段 EMA (ms)：本体/分组框/拖尾/尾焰/子弹泛光/命中闪光
     float        m_solidMs[7] = {};         // PHYS 内 solidImpact 分段 EMA (ms)：导弹/子弹/破片/破片碰撞/破片生成/Compute/ApplyImpact
     float        m_msKinRaw = 0.f;          // updateKinematics() 写、update() 折进 EMA
     int          m_peakBullets = 0;         // 刷新周期内的峰值子弹数（物理阶段后、回收前）
@@ -148,7 +131,6 @@ private:
     void initWorld();
     bool spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
     void spawnEnemies(const Levels::LevelDef& level);  // 按关卡表逐条生成（空表 = 空场）
-    void spawnTestMissileSwarm(sf::Vector2f center);   // 中键：虚空生成一批导弹（性能测试）
     void leaveRemoteScope();
     void cycleMainGunSlot(int direction);              // 滚轮切换主炮塔弹药槽（遥感模式）
     void destroyWorld();

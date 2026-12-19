@@ -200,7 +200,6 @@ FireControl::Orders FireControl::evaluate(
     Orders orders;
 
     m_trackStore.refresh(allMissiles, m_ownerType, hostPos, hostVel, combat.phi, dt);
-    m_trackStore.removeDead();
     const auto& threats = m_trackStore.threatsByTTI();
 
     // 斜发永久报废：作废其待发订单，让批次归零后由水平补位。
@@ -264,8 +263,6 @@ void FireControl::assignInterceptors(const std::vector<SensorTrack*>& threats,
 
     for (auto* t : threats) {
         if (!t->ptr || t->ptr->isDead()) continue;
-        t->horizontalAssigned = false;
-        t->railAssigned       = false;
 
         const unsigned long long targetId = t->ptr->getId();
         Engagement& eng = m_engagements[targetId];
@@ -297,9 +294,6 @@ void FireControl::assignInterceptors(const std::vector<SensorTrack*>& threats,
                 // < kRailMinTime_s：交给近防炮
             }
         }
-
-        t->horizontalAssigned = eng.horizontalBatchId >= 0;
-        t->railAssigned       = eng.inclinedBatchId   >= 0;
     }
 
     for (auto it = m_engagements.begin(); it != m_engagements.end(); ) {

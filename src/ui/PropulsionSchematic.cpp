@@ -23,7 +23,7 @@ constexpr unsigned kNoteSize = 12;
 constexpr float kLabelTrack = 1.35f;
 
 constexpr float kAxisX = 245.f;
-constexpr float kDeutR = 48.f, kWaterR = 72.f;       // 球罐半径（原值 ×2）
+constexpr float kDeutR = 48.f, kWaterR = 72.f;       // 球罐半径
 constexpr float kGap = 17.4f;    // 各段统一间隔：反应堆八边形边长的一半（硬编码）
 // 反应堆：八边形（与舰船 Oct 模块同一切角方向）；喷嘴：等腰梯形
 constexpr float kReactorCy = 274.f, kReactorHalf = 42.f;
@@ -32,16 +32,16 @@ constexpr float kOctFlatHalf = kReactorHalf * 0.41421356f;   // 切角后水平�
 constexpr float kWaterCy = kReactorCy - kReactorHalf - kGap - kWaterR;
 constexpr float kDeutCy  = kWaterCy - kWaterR - kGap - kDeutR;
 constexpr float kNozzleTop = kReactorCy + kReactorHalf + kGap;
-constexpr float kNozzleTopHalf = kOctFlatHalf;           // 上底保持原尺寸
+constexpr float kNozzleTopHalf = kOctFlatHalf;
 constexpr float kNozzleBaseBottomHalf = 33.6f;
 constexpr float kNozzleBaseDepth = 48.f;
 constexpr float kNozzleSlope =
-    (kNozzleBaseBottomHalf - kNozzleTopHalf) / kNozzleBaseDepth;   // 侧边斜率保持原值
-constexpr float kNozzleBottomHalf = 1.6f * kNozzleBaseBottomHalf;  // 底部 = 原先 ×1.6
+    (kNozzleBaseBottomHalf - kNozzleTopHalf) / kNozzleBaseDepth;   // 侧边斜率
+constexpr float kNozzleBottomHalf = 1.6f * kNozzleBaseBottomHalf;  // 底部半宽
 constexpr float kNozzleDepth = (kNozzleBottomHalf - kNozzleTopHalf) / kNozzleSlope;
 constexpr float kDeutLineX = 160.f, kWaterLineX = 335.f;
 constexpr float kWaterTakeY = kWaterCy;   // 从球心高度引出
-constexpr float kWaterInjectY = kNozzleTop + (2.f / 3.f) * kNozzleDepth;   // 仍取 2/3 深度处
+constexpr float kWaterInjectY = kNozzleTop + (2.f / 3.f) * kNozzleDepth;   // 注水点：2/3 深度处
 constexpr unsigned kNozzleValueSize = kValueSize;    // 与反应堆功率同字号
 // 喷管内三行文字整体上移各自半个字符高度
 constexpr float kNozzleLabelY = kNozzleTop + 42.f - kLabelSize * 0.5f;
@@ -279,7 +279,7 @@ void PropulsionSchematic::render(sf::RenderWindow& w, sf::Vector2f o) {
         drawFilled(w, reactor, liquid);
     }
 
-    // 喷口：等腰梯形，上底/斜率不变、底边加长到原先 1.6 倍
+    // 喷口：等腰梯形
     {
         const float y0 = kNozzleTop, y1 = kNozzleTop + kNozzleDepth;
         const Poly nozzle = shifted(

@@ -3,14 +3,6 @@
 #include <vector>
 #include <cstdint>
 
-struct BloomSource {
-    sf::Vector2f worldPos;
-    float brightness = 0.f;
-    float radius     = 50.f;
-    sf::Color tint   = {180, 130, 255, 255};
-};
-
-
 // 单段曳光：pts[0]=头，pts[1]=尾。
 struct BatchedRibbon {
     sf::Vector2f pts[2];
@@ -21,13 +13,7 @@ struct BatchedRibbon {
 
 class BloomRenderer {
 public:
-    float coreFraction   = 0.12f;  // 光晕占比
-    float glowBrightness = 1.0f;   // 亮度倍率
-    float excessScale    = 1.5f;   // 功率→范围
     float zoomPower      = -0.35f;   // 曳光只作命中光效，弱化对视野缩放的补偿
-
-    void add(const BloomSource& src);
-    void draw(sf::RenderTarget& target);
 
     void addBatchedRibbon(const sf::Vector2f (&pts)[2],
                           const std::uint8_t (&alpha)[2],
@@ -39,12 +25,8 @@ public:
     static float computeViewZoom(const sf::RenderTarget& target);
 
 private:
-    std::vector<BloomSource> m_sources;
     std::vector<BatchedRibbon> m_ribbons;
     // 跨帧复用（resize 缩容不释放容量）：软边丝带 + 高亮芯线。
     sf::VertexArray m_ribbonVerts{sf::PrimitiveType::Triangles};
     sf::VertexArray m_ribbonCoreVerts{sf::PrimitiveType::Lines};
-
-    mutable sf::Shader m_shader;
-    mutable bool       m_inited = false;
 };

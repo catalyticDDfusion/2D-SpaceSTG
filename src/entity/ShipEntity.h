@@ -17,7 +17,6 @@
 class Bullet;
 class Missile;
 class SimpleExhaustRenderer;
-class ParticleSystem;
 
 // ============================================================
 // ShipEntity — 舰船公共基类 (执行层)

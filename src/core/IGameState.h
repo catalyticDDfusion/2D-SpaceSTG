@@ -1,8 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
 
-class StateMachine;
-
 // ============================================================
 // IGameState — 游戏状态基类（策略模式）
 // ============================================================
@@ -14,8 +12,6 @@ class StateMachine;
 class IGameState {
 public:
     virtual ~IGameState() = default;
-
-    void setStateMachine(StateMachine* fsm) { m_fsm = fsm; }
 
     virtual void onEnter()  {}
     virtual void onExit()   {}
@@ -31,8 +27,4 @@ public:
     virtual void updateKinematics(float deltaTime) {}
 
     virtual bool isTransparent() const { return false; }
-
-protected:
-    StateMachine* m_fsm = nullptr;
 };
-

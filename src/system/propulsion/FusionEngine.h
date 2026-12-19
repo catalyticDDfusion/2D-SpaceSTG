@@ -20,12 +20,9 @@ struct EngineTelemetry {
     float fusionPowerDT   = 0.f;
     float fusionPowerDHe3 = 0.f;
     float fusionFuelFlow  = 0.f;
-    float goalPressure    = 0.f;
     float currentTemp     = 0.f;
     float currentPressure = 0.f;
     float waterFlow       = 0.f;   // 当前注水率 (kg/s)
-    bool  startupDone     = false; // STARTUP→STANDBY 自动完成?
-    bool  overloading     = false;
 };
 
 // ============================================================
@@ -45,7 +42,6 @@ enum class EngineMode {
 struct EngineConsumption {
     float deut_kg  = 0.f;
     float h2o_kg   = 0.f;
-    float crew_dmg = 0.f;
 };
 
 // ============================================================
@@ -85,12 +81,9 @@ public:
 
     void fillExhaustState(ExhaustState& s) const;
 
-    void  resetFuel();
-
     static constexpr double EQUIL_TEMP_MIN_KEV = 10.0;  // 下限
     static constexpr double EQUIL_TEMP_MAX_KEV = 80.0;  // 上限
     void   setEquilTemp(double keV);                    // 内部 clamp 到上面范围
-    double equilTemp() const { return m_equilTemp; }
 
     void setExhaustPosition(sf::Vector2f nozzlePos, sf::Vector2f direction);
     void setExhaustOccluders(const std::vector<ExhaustOccluder>* occluders) { m_exhaust.setOccluders(occluders); }

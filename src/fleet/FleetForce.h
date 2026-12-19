@@ -16,9 +16,6 @@ public:
 
     Fleet* findFleet(int id);
 
-    std::vector<Fleet>&       fleets()       { return m_fleets; }
-    const std::vector<Fleet>& fleets() const { return m_fleets; }
-
     void setCommander(std::unique_ptr<FleetCommander> commander);
 
     void update(const std::vector<FleetMemberInfo>& members,
@@ -27,8 +24,6 @@ public:
     const Station* stationOf(int enemyIndex) const;
 
 private:
-    void updateRoles(float dt);
-
     std::vector<Fleet>              m_fleets;
     std::unique_ptr<FleetCommander> m_commander;      // 可空：无决策者 → 不解算阵位
 

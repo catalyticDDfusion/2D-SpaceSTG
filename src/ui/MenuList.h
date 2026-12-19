@@ -14,7 +14,6 @@
 class MenuList {
 public:
     void addItem(const std::string& label, std::function<void()> callback);
-    void clear();
 
     int  selected() const { return m_selected; }
     void setSelected(int index);

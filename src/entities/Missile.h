@@ -102,5 +102,5 @@ private:
     sf::Vector2f m_trail[kTrailPoints]{};
     int   m_trailCount = 0;      // 已采样点数（≤ kTrailPoints）
     int   m_trailNext  = 0;      // 环形写入位置
-    float m_trailTimer = 0.f;    // 距下次采样的剩余时间
+    float m_trailTimer = 0.f;    // 距上次采样的累计时间 (s)
 };

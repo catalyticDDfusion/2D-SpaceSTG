@@ -25,7 +25,6 @@ public:
     const AmmoType& getAmmoType(int slot) const;
     int  getAmmoCount(int slot)    const;
     int  getAmmoCapacity(int slot) const;
-    void reload(int slot, int n);
 
     bool tryFire(float dt,
                  sf::Vector2f hostPos, sf::Vector2f hostVel,
@@ -35,16 +34,10 @@ public:
 
     float getBulletSpeed()  const;
     const AmmoType* getAmmoTypePtr() const;
-    int   getAmmoCount()    const;
-    int   getAmmoCapacity() const;
-    float getTimer()        const { return timer; }
-    float getCooldown()     const { return cooldown; }
 
     bool isAlive() const { return m_alive && !m_module.destroyed(); }
-    void setAlive(bool a) { m_alive = a; }
 
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
-    bool isModuleBound() const { return m_module.bound(); }
 
     sf::Vector2f mountPoint(sf::Vector2f fallback) const {
         return m_module.bound() ? m_module.center() : fallback;
@@ -147,22 +140,4 @@ inline int Gun::getAmmoCount(int slot) const {
 inline int Gun::getAmmoCapacity(int slot) const {
     if (slot < 0 || slot >= static_cast<int>(m_slots.size())) return 0;
     return m_slots[slot].capacity;
-}
-
-inline void Gun::reload(int slot, int n) {
-    if (slot < 0 || slot >= static_cast<int>(m_slots.size())) return;
-    m_slots[slot].current += n;
-    if (m_slots[slot].current > m_slots[slot].capacity)
-        m_slots[slot].current = m_slots[slot].capacity;
-}
-
-inline int Gun::getAmmoCount() const {
-    if (m_currentSlot < 0 || m_currentSlot >= static_cast<int>(m_slots.size())) return 0;
-    if (!m_slots[m_currentSlot].isAlive) return 0;
-    return m_slots[m_currentSlot].current;
-}
-
-inline int Gun::getAmmoCapacity() const {
-    if (m_currentSlot < 0 || m_currentSlot >= static_cast<int>(m_slots.size())) return 0;
-    return m_slots[m_currentSlot].capacity;
 }

@@ -38,7 +38,6 @@ public:
 
     // 编辑模式（切换后必须由会话调用 rebuild 重建行控件）
     void setMode(ModEditMode m) { m_editMode = m; }
-    ModEditMode mode() const { return m_editMode; }
 
     void clear();                                   // 清空全部行控件 + 模块状态（Open 重新选船时）
     void rebuild(ShipConfigIO::ShipDocument& doc, sf::Vector2f winSize);  // cfg → 列表 + 选中模块字段

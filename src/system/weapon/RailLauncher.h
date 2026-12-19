@@ -43,8 +43,6 @@ public:
     int  capacity()    const { return m_capacity; }
     int  reloadsLeft() const { return m_reloads; }
     int  reloadsMax()  const { return (m_cfg.reloads > 0) ? m_cfg.reloads : 0; }
-    int  tubesAcross() const { return m_cfg.tubesAcross; }   // UI 网格列数
-    int  rows()        const { return m_cfg.rows; }          // UI 网格行数
     int  boundModuleId() const { return m_module.moduleId; }
 
     // 换弹进度 0..1（仅 UI 滑动条用；不参与发射逻辑）

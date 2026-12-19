@@ -4,11 +4,9 @@
 #include "../core/Palette.h"   // 配色真源
 #include "../core/Constants.h" // Const::E_D_FUSION_Jpkg（聚变放能率）
 #include "../system/propulsion/FusionEngine.h"  // EQUIL_TEMP_MIN/MAX_KEV（平衡温度范围）
-#include "Utility.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <limits>
 
 using namespace HUDLayout;
@@ -318,7 +316,7 @@ GameUI::GameUI()
     m_fpsText.setLetterSpacing(1.3f);
     m_fpsText.setColor(UiTheme::paper(92));
 
-    // 帧率下方的统计行：同样右上锚定（宽度随内容变，见 anchorStats）
+    // 顶部统计行：与帧率同一行，左对齐到屏幕左边距（见 anchorStats）
     m_statsText.setText("");
     m_statsText.setCharacterSize(14);
     m_statsText.setLetterSpacing(1.3f);
@@ -348,7 +346,7 @@ void GameUI::render(sf::RenderWindow& window) {
     renderFps(window);
 }
 
-// 画帧率与顶部调试条：F2 关掉整块 UI 后仍要能看帧率；调试条由 F3 开关。
+// 画帧率与顶部调试条：调试条由 F3 开关。
 // ★ 调用方负责把视图设成屏幕像素坐标（与 render 同一套）。
 void GameUI::renderFps(sf::RenderWindow& window) {
     m_fpsText.draw(window);

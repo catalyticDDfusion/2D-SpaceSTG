@@ -1,5 +1,4 @@
 #include "PlayerCmd.h"
-#include <algorithm>
 
 // ============================================================
 // InputSnapshot::capture
@@ -12,9 +11,6 @@ InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     // ★ 失焦 → 其余全 false（开火 / 推进 / 导弹都是轮询的，事件层拦不到这里）
     if (!window.hasFocus()) return in;
     in.w         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W);
-    in.a         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A);
-    in.s         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S);
-    in.d         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D);
     in.q         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Q);
     in.e         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::E);
     in.lShift    = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift);
@@ -25,7 +21,6 @@ InputSnapshot InputSnapshot::capture(float dt, const sf::RenderWindow& window) {
     in.v         = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::V);
     in.space     = sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space);
     in.mouseLeft  = sf::Mouse::isButtonPressed(sf::Mouse::Button::Left);
-    in.mouseRight = sf::Mouse::isButtonPressed(sf::Mouse::Button::Right);
     return in;
 }
 
@@ -38,7 +33,7 @@ ShipCommand PlayerCmd::build(const InputSnapshot& in,
     buildRotationCmd(cmd, in);
     buildGunCmd(cmd, in);
     buildMissileCmd(cmd, in);
-    buildInterceptorCmd(cmd, in);
+    buildNukeLaunchCmd(cmd, in);
     buildNukeDetonateCmd(cmd, in);
     consumeUICommands(cmd, uiCommands);
 
@@ -110,7 +105,7 @@ void PlayerCmd::buildMissileCmd(ShipCommand& cmd, const InputSnapshot& in) {
     m_cWasDown = in.c;
 }
 
-void PlayerCmd::buildInterceptorCmd(ShipCommand& cmd, const InputSnapshot& in) {
+void PlayerCmd::buildNukeLaunchCmd(ShipCommand& cmd, const InputSnapshot& in) {
     if (!m_defaultCaps.canLaunchMissile) return;
 
     if (in.v && !m_vWasDown) {

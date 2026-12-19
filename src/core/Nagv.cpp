@@ -103,7 +103,7 @@ sf::Vector2f predictiveInterceptPoint(sf::Vector2f fromP, sf::Vector2f fromV,
 }
 
 
-// 角度归一化到 (-180, 180]
+// 角度归一化到 [-180, 180]
 float wrapPiDeg(float deg) {
     while (deg >  180.f) deg -= 360.f;
     while (deg < -180.f) deg += 360.f;

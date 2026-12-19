@@ -116,7 +116,7 @@ public:
 
   void update(float deltaTime, const TelemetrySnapshot &snap);
   void render(sf::RenderWindow &window);
-  void renderFps(sf::RenderWindow &window);          // 帧率 + 可开关的调试统计条（F2 关 UI 时也用）
+  void renderFps(sf::RenderWindow &window);          // 帧率 + 可开关的调试统计条（F3）
   bool handleEvent(const sf::Event &event, const sf::RenderWindow &window);
 
   void layoutForWindow(const sf::RenderWindow &window);

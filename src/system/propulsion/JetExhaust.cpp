@@ -1,8 +1,6 @@
 #include "JetExhaust.h"
-#include "core/Constants.h"   // Const::PI
 #include <cmath>
 #include <algorithm>
-#include <cstdint>
 
 // ============================================================
 // 物理常数
@@ -35,7 +33,7 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     float T_mix = std::max(m_state.T_mix_K, 1.f);
 
     // ==========================================================
-    // Step 1: 相对摩尔流量 (质量数归一化, 防溢出)
+    // 相对摩尔流量 (质量数归一化, 防溢出)
     // ==========================================================
     float Flow_D   = m_D / 2.0f;              // D 原子量=2
     float Flow_W_H = (m_W / 18.0f) * 2.0f;    // H₂O→2H

@@ -12,9 +12,6 @@ struct ShipAiState {
     float currentThrottle = 0.05f;   // 当前节流（速率限幅用）
     float asmBatchTimer   = 0.f;     // ASM 投送冷却计时
     bool  maneuvering     = false;   // 机动中（迟滞）：防"对准/对敌"在死区边界反复横跳
-
-    sf::Vector2f dbgAimDir{1.f, 0.f};     // 对敌瞄准方向（指向目标）
-    sf::Vector2f dbgThrustDir{1.f, 0.f};  // 目标速度/推力方向（期望加速度方向）
 };
 
 // ── 阵位：本舰期望到达的运动状态（世界系）──
@@ -60,5 +57,5 @@ sf::Vector2f guidanceAccel(sf::Vector2f p, sf::Vector2f v, const Station& g,
 // 姿态仲裁：|aDes| 小于死区 → 船头对敌(aimDir)；否则船头朝期望加速度方向。
 // 返回船头目标【单位】方向（调用方加 position 得 aimDirection）。
 sf::Vector2f arbitrateNoseDir(sf::Vector2f aimDir, sf::Vector2f aDes, const NavTuning& tune);
-// 角度归一化到 (-180, 180]
+// 角度归一化到 [-180, 180]
 float wrapPiDeg(float deg);

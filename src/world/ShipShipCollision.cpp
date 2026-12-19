@@ -24,10 +24,7 @@ bool SegmentIntersect(sf::Vector2f a1, sf::Vector2f a2,
 
 }  // namespace
 
-void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
-                               bool playerInvincible) {
-    (void)dt;
-
+void resolveShipShipCollisions(const std::vector<Body*>& bodies) {
     // ── ContactManifold：Pass 1 只读构建的接触数据 ──
     struct Manifold {
         Body* a = nullptr;
@@ -109,21 +106,16 @@ void resolveShipShipCollisions(const std::vector<Body*>& bodies, float dt,
         mf.a->applyImpulseAt( J, mf.contact);
         mf.b->applyImpulseAt(-J, mf.contact);
 
-        // 塌板（CrumplePlate 内部已接模块摧毁判定）
-        // ★ 无敌：玩家侧只吃上面的冲量，装甲韧性/塌板全免；对侧照常。
+        // 塌板（CrumplePlate 内部已接模块摧毁判定）。
         ArmorSystem* aa = mf.a->getArmorSystem();
         ArmorSystem* ab = mf.b->getArmorSystem();
-        if (!(playerInvincible && mf.a->getCollisionType() == 0)) {
-            for (int pi : mf.plateA) {
-                auto& pp = aa->GetPlates()[static_cast<size_t>(pi)];
-                if (--pp.collisionHealth <= 0) aa->CrumplePlate(pi);
-            }
+        for (int pi : mf.plateA) {
+            auto& pp = aa->GetPlates()[static_cast<size_t>(pi)];
+            if (--pp.collisionHealth <= 0) aa->CrumplePlate(pi);
         }
-        if (!(playerInvincible && mf.b->getCollisionType() == 0)) {
-            for (int pj : mf.plateB) {
-                auto& ep = ab->GetPlates()[static_cast<size_t>(pj)];
-                if (--ep.collisionHealth <= 0) ab->CrumplePlate(pj);
-            }
+        for (int pj : mf.plateB) {
+            auto& ep = ab->GetPlates()[static_cast<size_t>(pj)];
+            if (--ep.collisionHealth <= 0) ab->CrumplePlate(pj);
         }
     }
 

@@ -45,17 +45,13 @@ inline HitResult LineSegmentIntersect(
 struct HitInfo {
     ArmorSystem* armor           = nullptr;
     int          plateIndex      = -1;
-    int          moduleId        = -1;
-    bool         moduleDestroyed = false;
-    sf::Vector2f localPoint, worldPoint;
-    float        hitTime             = 0.f;
+    sf::Vector2f worldPoint;
 
     const Material*  projMaterial     = nullptr;
     float            projLength_m    = 0.f;
     float            projRadius_m    = 0.f;
     float            impactSpeed_mps = 0.f;
     const Material*  plateMaterial   = nullptr;
-    float            plateThickness_m = 0.f;
     int              ownerType       = -1;
     sf::Vector2f     incomingDir;           // 弹丸飞行方向 (世界坐标单位向量；两路径都取【绝对】速度方向)
     sf::Vector2f     relativeDir;           // 相对速度方向（侵彻路径专用；孔轴/前后向用它）
@@ -158,9 +154,7 @@ void CollisionSystem::ProcessFrameFiltered(
             HitInfo info;
             info.armor         = rh.armor;
             info.plateIndex    = rh.idx;
-            info.localPoint    = rh.lp;
             info.worldPoint    = rh.armor->LocalToWorld(rh.lp);
-            info.hitTime       = rh.t;
             info.ownerType     = bullet.getOwnerType();
             info.projMaterial  = bullet.GetMaterial();
             info.projLength_m  = bullet.GetLength();
@@ -261,16 +255,11 @@ void CollisionSystem::ProcessFrameFiltered(
             HitInfo info;
             info.armor            = rh.armor;
             info.plateIndex       = rh.idx;
-            info.moduleId         = plate.moduleId;
-            info.moduleDestroyed  = false;
-            info.localPoint       = rh.lp;
             info.worldPoint       = rh.armor->LocalToWorld(rh.lp);
-            info.hitTime          = rh.t;
             info.projMaterial     = bullet.GetMaterial();
             info.projLength_m     = bullet.GetLength();
             info.projRadius_m     = bullet.GetRadius();
             info.plateMaterial    = plate.material;
-            info.plateThickness_m = plate.originalThickness_m;
             info.ownerType        = bullet.getOwnerType();
             info.impactSpeed_mps  = rs;
             info.incomingDir      = incomingDir;
@@ -279,7 +268,6 @@ void CollisionSystem::ProcessFrameFiltered(
 
             if (plate.moduleId >= 0 && rh.armor->IsPlateFatalToModule(rh.idx)) {
                 rh.armor->DestroyModule(plate.moduleId);
-                info.moduleDestroyed = true;
             }
             out.push_back(info);
 

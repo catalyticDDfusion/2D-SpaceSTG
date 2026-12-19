@@ -17,9 +17,6 @@ namespace ModuleDefIO {
 
     std::vector<std::string> scan(const char* dir);
 
-    bool load(ShipModule& m, ShipConfigIO::ShipDocument& keepAlive,
-              const std::string& path, std::string* err = nullptr);
-
     // 校验/补齐定义身份：id 必填（缺失即失败，不再回落文件名）；name 缺省 → id。
     // EditorSession::loadFromList 直接走 ShipConfigIO::load，因此也必须调这个。
     bool fillIdentity(ShipModule& m, ShipConfigIO::ShipDocument& doc,

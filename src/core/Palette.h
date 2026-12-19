@@ -35,8 +35,6 @@ inline const sf::Color ENEMY_MISSILE = RED;   // 敌方导弹（基色）
 inline const sf::Color WRECK(196, 199, 205);  // 残骸 / 中立：比纸白低一档的冷灰
 inline const sf::Color LEVEL_TARGET = BLUE;   // 关卡目标空域
 inline const sf::Color GROUP_BOX = RED;       // 导弹分组框（敌方反舰弹）
-inline const sf::Color LOCK_MARKER = RED;     // 锁定目标标记（静态倒三角▼）
-
 inline const sf::Color THREAT_TRACKED = RED;          // 仅在威胁名单
 inline const sf::Color THREAT_CIWS_CANDIDATE = RED;   // 近防炮候选
 inline const sf::Color THREAT_INTERCEPTED = RED;      // 已派拦截弹
@@ -44,27 +42,15 @@ inline const sf::Color THREAT_CIWS_TARGET = RED;      // 近防炮当前目标
 
 inline const sf::Color OK = BLUE;
 inline const sf::Color DANGER = RED;        // 警示（损坏模块播报 / 弹种"关闭"按钮）
-inline const sf::Color MODE_AUTO = BLUE;    // 弹种模式按钮"自动"
-
 inline const sf::Color WHITE = BLUE;
-inline const sf::Color TITLE_GRAY = BLUE;
-inline const sf::Color LIGHT_BLUE_GRAY = BLUE;
-inline const sf::Color ITEM_BLUE_GRAY = BLUE;
-inline const sf::Color MUTED_BLUE_GRAY = BLUE;
-inline const sf::Color DIM_BLUE_GRAY = BLUE;
-inline const sf::Color BORDER_BLUE_GRAY = BLUE;
-inline const sf::Color GRAY(74, 77, 83);
 
 inline const sf::Color DARK_BASE(8, 9, 11);      // 菜单/面板近黑底
 inline const sf::Color INPUT_FILL(14, 15, 18);   // 输入框填充
-inline const sf::Color BTN_IDLE(24, 26, 30);     // 按钮常态底
-inline const sf::Color BTN_HOVER = BLUE;         // 按钮悬停：纸白反白
 inline const sf::Color BTN_PRESSED(198, 201, 207);// 按钮按下：稍暗的纸白
 
 inline const sf::Color DIM(0, 0, 0);   // 菜单背景压暗（alpha 由使用点定）
 
-inline const sf::Color INSTRUMENT = GREEN;
-inline const sf::Color CRT_GREEN  = INSTRUMENT;   // 小地图仪表盘
+inline const sf::Color CRT_GREEN(237, 239, 242);  // 小地图仪表盘
 
 inline const sf::Color CHART_DD(237, 239, 242);
 inline const sf::Color CHART_DT(170, 174, 180);

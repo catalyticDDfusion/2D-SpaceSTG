@@ -32,20 +32,6 @@ public:
     void spendAt(int slot, int n) {
         if (canSpendAt(slot, n)) m_slots[slot].count -= n;
     }
-    void reloadAt(int slot, int n) {
-        if (slot >= 0 && slot < static_cast<int>(m_slots.size())) {
-            auto& s = m_slots[slot];
-            s.count += n;
-            if (s.count > s.capacity) s.count = s.capacity;
-        }
-    }
-
-    int slotByMissileId(const char* id) const {
-        if (!id) return -1;
-        for (int i = 0; i < static_cast<int>(m_slots.size()); ++i)
-            if (m_slots[i].ammo.id && std::strcmp(m_slots[i].ammo.id, id) == 0) return i;
-        return -1;
-    }
 
     int getSlotCount() const { return static_cast<int>(m_slots.size()); }
     const MissileAmmoType* getSlotAmmo(int slot) const {
@@ -61,7 +47,6 @@ public:
         int t = 0; for (const auto& s : m_slots) t += s.count; return t;
     }
     bool isAlive() const { return m_alive && !m_module.destroyed(); }
-    void setAlive(bool a) { m_alive = a; }
 
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
 

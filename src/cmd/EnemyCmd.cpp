@@ -26,7 +26,7 @@ ShipCommand EnemyCmd::build(const TelemetrySnapshot& self,
     ShipCommand cmd;
 
     buildMovementCmd(cmd, self, station, playerPos, dt, aiState);
-    buildGunCmd(cmd, self, playerPos, playerVel);
+    buildGunCmd(cmd, playerPos, playerVel);
     buildMissileCmd(cmd, self.position, self.velocity, playerPos, playerVel,
                     dt, aiState, station.weaponsFree);
 
@@ -70,13 +70,6 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 
     cmd.aimDirection = self.position + noseDir;   // 船头目标（世界点）
 
-    {
-        float al = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
-        aiState.dbgAimDir = (al > 1e-6f) ? sf::Vector2f(aimDir / al) : sf::Vector2f(1.f, 0.f);
-        float tl = std::sqrt(aForAtt.x * aForAtt.x + aForAtt.y * aForAtt.y);
-        aiState.dbgThrustDir = (tl > 1e-6f) ? sf::Vector2f(aForAtt / tl) : aiState.dbgAimDir;
-    }
-
     float rawThrottle = 0.f;
     float aLen = std::sqrt(aDes.x * aDes.x + aDes.y * aDes.y);
     if (self.maxAccel_mps2 > 1e-6f && aLen >= m_tuning.aDead) {
@@ -97,11 +90,9 @@ void EnemyCmd::buildMovementCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
 }
 
 
-void EnemyCmd::buildGunCmd(ShipCommand& cmd, const TelemetrySnapshot& self,
-                           sf::Vector2f playerPos, sf::Vector2f playerVel) {
+void EnemyCmd::buildGunCmd(ShipCommand& cmd, sf::Vector2f playerPos, sf::Vector2f playerVel) {
     if (!m_defaultCaps.canFireGun) return;
 
-    (void)self;
     cmd.gun.fireControl = true;
     cmd.gun.mode        = 1;
     cmd.gun.aimPos      = playerPos;

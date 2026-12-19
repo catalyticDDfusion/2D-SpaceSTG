@@ -26,7 +26,6 @@ enum class FleetIntent : std::uint8_t {
 
 // ── 舰队命令（决策者 → 舰队，单向纯数据）──
 struct FleetOrder {
-    FleetIntent  intent = FleetIntent::Orbit;
     sf::Vector2f anchor{0.f, 0.f};              // 舰队期望锚点（世界系）
     sf::Vector2f anchorVel{0.f, 0.f};           // 锚点期望速度（前导量）
     sf::Vector2f anchorAccel{0.f, 0.f};         // 锚点期望加速度（前导量；环绕=向心）

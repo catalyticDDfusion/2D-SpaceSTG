@@ -23,16 +23,11 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         float relSpeed2 = relVel.x * relVel.x + relVel.y * relVel.y;
         float relSpeed  = std::sqrt(relSpeed2);
 
-        t.position     = t.ptr->getPosition();
-        t.velocity     = t.ptr->getVelocity();
-        t.distance     = dist;
-
         if (dist < 0.001f || relSpeed < 0.001f) {
             t.sinTheta      = 0.f;
             t.closingSpeed  = 0.f;
             t.aClosing      = 0.f;
             t.timeToClosest = 1e9f;
-            t.closestDist   = 0.f;
             continue;
         }
 
@@ -45,18 +40,14 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         float dot     = relPos.x * relVel.x + relPos.y * relVel.y;
         float t_closest = -dot / relSpeed2;
         t.timeToClosest = (t_closest >= 0.f) ? t_closest : 1e9f;
-
-        sf::Vector2f closestPoint = relPos + relVel * t.timeToClosest;
-        t.closestDist = std::sqrt(closestPoint.x * closestPoint.x +
-                                   closestPoint.y * closestPoint.y);
     }
 
     m_tracks.remove_if([](const SensorTrack& t) {
         return t.closingSpeed < 0.f;
     });
 
-    // ★ 新增判定：先按"已在册的弹指针"建集合，再逐弹 O(1) 查。
-    //   原来每枚弹都扫一遍 m_tracks（M×T 次链表跳），是全舰火控里最贵的一项。
+    // ★ 新增判定：先按"已在册的弹指针"在本帧建集合，再逐弹 O(1) 查，
+    //   避免逐弹扫 m_tracks 的 M×T 次链表跳。
     //   集合只在本函数内有效：插入/删除都发生在本次 refresh 的 add 循环之前。
     m_tracked.clear();
     m_tracked.reserve(m_tracks.size() * 2);
@@ -87,19 +78,11 @@ void TrackStore::refresh(const std::list<Missile>& allMissiles,
         float t_closest = -dot / relSpeed2;
         if (t_closest < 0.f) continue;
 
-        sf::Vector2f closestPoint = relPos + relVel * t_closest;
-        float closestDist = std::sqrt(closestPoint.x * closestPoint.x +
-                                       closestPoint.y * closestPoint.y);
-
         SensorTrack t;
         t.ptr           = const_cast<Missile*>(&m);
-        t.position      = m.getPosition();
-        t.velocity      = m.getVelocity();
-        t.distance      = dist;
         t.sinTheta      = sinTheta;
         t.closingSpeed  = -(relPos.x * relVel.x + relPos.y * relVel.y) / dist;
         t.timeToClosest = t_closest;
-        t.closestDist   = closestDist;
         m_tracks.push_back(t);
     }
 }

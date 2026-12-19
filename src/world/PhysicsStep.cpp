@@ -15,8 +15,7 @@ void PhysicsStep::step(BattleWorld& world,
                        HitFlashSystem& hitFlashes,
                        SimpleExhaustRenderer& exhaust,
                        ExhaustImpingement& impingement,
-                       float dt,
-                       bool playerInvincible) {
+                       float dt) {
     // ── 弹道-甲片物理（扫掠窗口 = 本 tick 末将要执行的那一步位移；
     //    起点是弹丸当前位姿，与本帧渲染一致）──
     // 只做编排：收集舰船装甲喂给物理核 SolidImpact；导弹近炸自决在核内触发。
@@ -27,7 +26,7 @@ void PhysicsStep::step(BattleWorld& world,
         if (!e.isDead())
             enemyShips.push_back(&e.armor);
     std::vector<ArmorSystem*> playerShips;
-    if (!playerInvincible && !world.player->isDead())
+    if (!world.player->isDead())
         playerShips.push_back(&world.player->armor);
     // ★ 残骸装甲（中立目标，owner −1）：双方弹丸/破片/核弹皆可命中 —— 单独一路，
     //    不混入存活侧列表（否则核爆 allTargets 会重复计数）。
@@ -54,7 +53,7 @@ void PhysicsStep::step(BattleWorld& world,
         for (auto& e : world.enemies)
             if (e.getArmorSystem())
                 liveShips.push_back(&e);
-        resolveShipShipCollisions(liveShips, dt, playerInvincible);
+        resolveShipShipCollisions(liveShips);
     }
 
     for (auto& missile : world.missiles) {

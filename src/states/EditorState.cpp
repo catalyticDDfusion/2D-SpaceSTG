@@ -18,12 +18,6 @@ void EditorState::render(sf::RenderWindow& window) {
     m_session.render(window);
 }
 
-void EditorState::onEnter() {
-}
-
-void EditorState::onExit() {
-}
-
 void EditorState::layoutForWindow(const sf::RenderWindow& window) {
     m_session.layoutForWindow(window);
 }

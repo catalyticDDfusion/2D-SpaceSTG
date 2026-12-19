@@ -4,9 +4,9 @@
 
 namespace {
 
-// 对每艘【存活】舰的火控各调一次（玩家 + 活敌舰；残骸不开火也不再跟踪）。
+// 对玩家和活敌舰的火控各清一次航迹：玩家即使已阵亡也清残留航迹，敌残骸不参与。
 template <class Fn>
-void forEachLiveFireControl(BattleWorld& world, Fn&& fn) {
+void forEachTrackCleanup(BattleWorld& world, Fn&& fn) {
     if (world.player) fn(world.player->fireControl());
     for (auto& enemy : world.enemies) {
         if (!enemy.isDead()) fn(enemy.fireControl());
@@ -50,7 +50,7 @@ void entityCleanup::run(BattleWorld& world) {
     }
 
     // ★ 以下两步都在 erase 导弹【之前】
-    forEachLiveFireControl(world, [](FireControl& fc) { fc.cleanupDeadTracks(); });
+    forEachTrackCleanup(world, [](FireControl& fc) { fc.cleanupDeadTracks(); });
     if (world.player)
         world.player->fireControl().updateBatches(world.missiles,
                                                   world.player->hardware());

@@ -1,10 +1,8 @@
 #include "ArmorEditor.h"
 #include "EditorLayout.h"
 #include "ModFields.h"
-#include "../core/Utility.h"
 #include "../ui/UiTheme.h"
 #include "../shipyard/ValueParse.h"
-#include "../world/ShipRenderer.h"
 #include <algorithm>
 
 // ============================================================

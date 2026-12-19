@@ -21,10 +21,8 @@ struct TelemetrySnapshot {
     float afterburner    = 0.f;     // 0..1 水喷射比例
     float thrust_N       = 0.f;
     float exhaustVel_mps = 0.f;     // Ve
-    float massFlow_kgs   = 0.f;     // 总质量流率
 
     float accel_gees = 0.f;
-    float speed_mps  = 0.f;
     float totalMass_kg = 0.f;      // 船总质量 = 结构 + 全部存活罐（Δv 计算用）
     sf::Vector2f position;
     sf::Vector2f velocity;
@@ -45,13 +43,6 @@ struct TelemetrySnapshot {
     float fusionPowerDHe3_W     = 0.f;
     float waterFlow_kgs         = 0.f;   // 水 / 加力工质流率
     float deutFlow_kgs          = 0.f;   // 氘流率
-    bool  overloading           = false;
-
-    int missileCount = 0;                 // 全弹架导弹总数
-    float bulletSpeed_mps = 0.f;
-    // 导弹发射能力：发射管【任一存活】即可发（多管互为备份）⇒ 全毁才为 false。
-    //   UI 据此把"反舰弹 / 拦截弹"栏位的备弹条标红。无发射管 → true（与"没装导弹"区分）。
-    bool  missileLaunchCapable = true;
 
     // ── 炮塔弹药（多炮塔兼容：每门主炮/近防炮一门，含每槽弹量 + 炮塔存活）──
     struct SlotStatus {
@@ -99,19 +90,8 @@ struct TelemetrySnapshot {
     std::vector<MissilePoolStatus> vlsPools;         // 垂发
     std::vector<MissilePoolStatus> horizontalPools;  // 水平
 
-    // ── 模块实例（通用表；武器只引用 moduleId）──
-    struct ModuleStatus {
-        int         id       = -1;   // armor moduleId
-        int         pairId   = -1;   // 对称对共享；非对称 = 自己
-        bool        mirrored = false;
-        const char* name     = "";   // 指向 ModuleDef::name，生命周期同 ArmorSystem
-    };
-    std::vector<ModuleStatus> modules;
-
     // ── 倾斜发射器分组（HUD 的组尾开关：一组 = 一个左右对称对 pairId）──
     struct RailGroupStatus {
-        int         id      = -1;    // 组下标（SetRailGroupEnabled 的载荷）
-        int         pairId  = -1;
         const char* name    = "";    // 组标签（模块名）
         bool        enabled = true;  // OFF = 本组不再接火控订单
     };
@@ -119,7 +99,6 @@ struct TelemetrySnapshot {
 
     // ── 倾斜发射器（只给 HUD 弹药展示用；当前只消费第一组）──
     struct RailAmmoStatus {
-        int  moduleId    = -1;  // 查 modules[moduleId]
         int  groupId     = -1;  // 查 railGroups[groupId]
         int  rounds      = 0;   // 当前格数
         int  capacity    = 0;   // 总格数
@@ -133,9 +112,6 @@ struct TelemetrySnapshot {
 
     EngageMode weaponMode[kWeaponGroupCount] = {
         EngageMode::Auto, EngageMode::Auto, EngageMode::Auto, EngageMode::Auto };
-
-    float crewHP    = 100.f;
-    float maxCrewHP = 100.f;
 
     // ── 命令执行反馈 ──
     struct Feedback {
@@ -151,14 +127,4 @@ struct TelemetrySnapshot {
     //   LevelDirector 按轨道决定（教学步骤锁存 / 结束判定每帧重算），与 lastFeedbacks 同理。
     bool hasLockTarget = false;
 
-    // 玩家主炮自瞄开关（纯输入/UI 状态，由 PlayingState 填；准心快捷读数显示 ON/OFF）。
-    bool autoAim = false;
-
-    bool fuelLow    = false;
-    bool fusionLow  = false;
-
-    const char* radarMode = "OFF";
-    float thermalTemp_C   = 35.f;
-    bool  thermalWarning  = false;
-    bool  ecmActive       = false;
 };

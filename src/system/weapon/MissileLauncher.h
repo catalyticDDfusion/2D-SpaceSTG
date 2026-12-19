@@ -14,7 +14,6 @@ public:
     float getTimer()     const { return m_timer; }
     float getCooldown()  const { return m_cooldown; }
     bool  isAlive()      const { return m_alive && !m_module.destroyed(); }
-    void  setAlive(bool a)     { m_alive = a; }
 
     void advance(float dt)      { m_timer += dt; }
     void spendCooldown()        { m_timer -= m_cooldown; }

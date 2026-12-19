@@ -18,13 +18,12 @@ float PropulsionSystem::getAfterburner() const {
 }
 
 
-EngineConsumption PropulsionSystem::update(float dt, float totalMass,
-                                            FluidSystem& fluid,
-                                            bool wPressed, bool shiftHeld) {
+void PropulsionSystem::update(float dt, float totalMass, FluidSystem& fluid,
+                              bool wPressed, bool shiftHeld) {
     if (m_module.destroyed()) {
         m_reactorDead = true;
         m_telemetry = EngineTelemetry{};
-        return EngineConsumption{};
+        return;
     }
     m_reactorDead = false;
 
@@ -39,7 +38,6 @@ EngineConsumption PropulsionSystem::update(float dt, float totalMass,
 
     m_telemetry = engine.getTelemetry();
 
-    return consumed;
 }
 
 

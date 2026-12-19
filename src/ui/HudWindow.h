@@ -15,9 +15,7 @@ public:
     Panel& panel() { return m_panel; }
     void setBase(const sf::FloatRect& base) { m_base = base; }   // 内容基区（未拖动）
     void setTitle(const std::string& title) { m_title = title; } // 标题栏文字
-    void setCollapsed(bool collapsed);
     bool isCollapsed() const { return m_collapsed; }   // 目标态：折叠时不占内容高度
-    void setLocked(bool locked) { m_locked = locked; }
 
     /// 内容区事件转发：展开态下把鼠标事件换算到【内容坐标】（= 屏幕 − 拖动位移）交给它；
     /// 返回 true = 已消费（跳过折叠/锁/拖拽）。供窗口内的交互控件使用。

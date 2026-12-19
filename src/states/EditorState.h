@@ -16,8 +16,6 @@ public:
     void handleEvent(const sf::Event& event, sf::RenderWindow& window) override;
     void update(float deltaTime) override;
     void render(sf::RenderWindow& window) override;
-    void onEnter() override;
-    void onExit() override;
 
     void setKind(EditorKind kind) { m_session.setKind(kind); }
 
