@@ -10,11 +10,11 @@
 !.gitignore
 !CMakeLists.txt
 !README.md
-!build.sh
-!build.bat
 !Makefile
-!ARCHITECTURE.md
 !LICENSE
+!AGENTS.md
+!idea.md
+!传感器.md
 
 # --- 第三步：白名单：源代码目录 ---
 !src/
@@ -28,6 +28,7 @@
 #   data/   — 舰船/模块/导弹配置 txt（ShipConfigIO / ModuleDefIO / MissileRegistry 读取）
 #   assets/ — 字体/音效 + 4 个 GLSL shader
 #   ★ 二者由 CMake 在构建时同步进 build/（= 运行时工作目录）。
+#     同步只是把仓库根的源文件复制到运行目录，不是从代码生成资源；干净克隆仍需这些源文件。
 #     **不要在 build/ 下编辑内容** —— 那里的副本会被下一次构建覆盖。
 !data/
 !data/**/*
@@ -35,11 +36,11 @@
 !assets/**/*
 
 
-# --- 第七步：白名单：独立试验程序（终端 ASCII 渲染等）---
-!test/
-!test/**/*
+# --- 仅本地保留的素材（不随仓库分发）---
+# bgm 有独立版权；MusicPlayer 打开失败时静默跳过，缺少该文件不影响运行。
+assets/bgm.ogg
 
-# --- 第六步：构建产物目录 ---
+# --- 构建产物目录 ---
 #   build/ 整体不进仓库 —— 里面除 settings.txt 外都是产物：
 #     main.exe / libmain.dll.a / CMakeCache.txt / Makefile / CMakeFiles/ / buildBackups/
 #     data/ 与 assets/ — 由 CMake 从仓库根同步而来，勿在此编辑

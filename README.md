@@ -18,6 +18,7 @@ cd build
 - Windows 构建为 GUI 子系统；`-h` / `--help` 会尝试附着父控制台并打印帮助。
 - `CMakeLists.txt` 按目录收集 `.cpp`：`stg_core`、`stg_game`、`main` 与 `addon/fusion` 的推进模块。新增或删除源文件后要重新配置。
 - 运行时工作目录是 `build/`。每次构建的 `sync_content` 会把根目录的 `data/ships/`、`data/modules/`、`data/missiles/` 与 `assets/` 同步到 `build/`；请改仓库根的源文件。`build/data/settings.txt` 是玩家运行时状态，不由同步覆盖。
+- `assets/bgm.ogg` 是有独立版权的背景音乐，不纳入仓库；本地保留该文件时仍会同步到 `build/assets/`。缺少它时程序自动跳过背景音乐，其余功能正常运行。
 - `Makefile` 只是 CMake 封装：`make`、`make run`、`make reconfigure`、`make clean`。
 
 ## 操作
