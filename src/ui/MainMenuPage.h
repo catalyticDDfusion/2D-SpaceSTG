@@ -47,7 +47,6 @@ private:
     TextRender m_menuLabel;  // MAIN MENU
     TextRender m_hint;       // ↑↓ / ENTER
     TextRender m_shipName;   // 预览舰名
-    TextRender m_shipMeta;   // 预览副标
     TextRender m_empty;      // 无舰船数据时的占位
 
     ShipConfigIO::ShipDocument m_previewDoc;   // 承载 cfg 的 const char* 字符串池
@@ -58,7 +57,6 @@ private:
     std::string m_previewName;
     sf::Vector2f m_previewLocalCenter{0.f, 0.f};  // 舰船几何包围盒中心（局部）
     float m_previewPxPerM = 8.f;                  // 按包围盒自适应：整艘船塞进转台
-    float m_previewAngle = 0.f;                   // 自转角度（度）
     bool  m_previewReady = false;
 
     sf::Vector2f m_retCenter{0.f, 0.f};

@@ -54,11 +54,6 @@ MainMenuPage::MainMenuPage()
     m_shipName.setLetterSpacing(1.1f);
     m_shipName.setColor(UiTheme::paper(224));
 
-    m_shipMeta.setCharacterSize(10);
-    m_shipMeta.setLetterSpacing(1.9f);
-    m_shipMeta.setColor(UiTheme::paper(96));
-    m_shipMeta.setText("RANDOM HULL  /  LIVE PREVIEW");
-
     m_empty.setText("NO HULL DATA");
     m_empty.setCharacterSize(14);
     m_empty.setLetterSpacing(1.6f);
@@ -111,8 +106,7 @@ void MainMenuPage::loadRandomPreviewShip() {
         m_previewArmor.ClearGeometry();
         ShipHardware::Build(*m_previewHardware, m_previewArmor, m_previewDoc.cfg, /*ownerType=*/0);
         m_previewArmor.SetPosition({0.f, 0.f});
-        m_previewArmor.SetRotation(0.f);
-        m_previewAngle = 0.f;
+        m_previewArmor.SetRotation(SHIP_HEADING_DEG + 90.f);
         m_previewReady = true;
 
         const auto& plates = m_previewArmor.GetPlates();
@@ -126,8 +120,8 @@ void MainMenuPage::loadRandomPreviewShip() {
         if (hi.x > lo.x && hi.y > lo.y) {
             m_previewLocalCenter = (lo + hi) * 0.5f;
             const float diag = std::hypot(hi.x - lo.x, hi.y - lo.y);
-            const float target = RETICLE_R * 2.f * 0.78f;   // 舰船最长边 ≈ 转台直径的 78%
-            m_previewPxPerM = std::clamp(target / std::max(diag, 1.f), 1.5f, 14.f);
+            m_previewPxPerM = std::clamp(PREVIEW_DIAGONAL_PX / std::max(diag, 1.f),
+                                         PREVIEW_MIN_PX_PER_M, PREVIEW_MAX_PX_PER_M);
         } else {
             m_previewLocalCenter = {0.f, 0.f};
             m_previewPxPerM = 8.f;
@@ -164,9 +158,7 @@ void MainMenuPage::layoutForWindow(const sf::RenderWindow& window) {
     // 右侧转台
     m_retCenter = {w * SHIP_CX_FRAC, h * SHIP_CY_FRAC};
     m_shipName.setCentered({m_retCenter.x, m_retCenter.y + SHIP_LABEL_DY});
-    m_shipMeta.setCentered({m_retCenter.x, m_retCenter.y + SHIP_META_DY});
     m_empty.setCentered(m_retCenter);
-
     if (!m_previewName.empty()) m_shipName.setText(m_previewName);
 }
 
@@ -177,35 +169,10 @@ void MainMenuPage::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
 void MainMenuPage::update(float deltaTime) {
     m_menu.update(deltaTime);
-
-    if (m_previewReady) {
-        m_previewAngle += SHIP_SPIN_DPS * deltaTime;
-        if (m_previewAngle >= 360.f) m_previewAngle -= 360.f;
-    }
 }
 
 void MainMenuPage::drawPreview(sf::RenderWindow& window) {
     const sf::Vector2f c = m_retCenter;
-
-    UiTheme::drawRadialGlow(window, c, GLOW_R, Palette::WHITE, 18);
-    UiTheme::drawRing(window, c, RETICLE_R, UiTheme::paper(54), 1.f);
-    UiTheme::drawRing(window, c, RETICLE_R2, UiTheme::paper(26), 1.f);
-
-    for (int i = 0; i < 12; ++i) {
-        const float a = (static_cast<float>(i) * 30.f - 90.f) * 3.14159265f / 180.f;
-        const sf::Vector2f d(std::cos(a), std::sin(a));
-        sf::RectangleShape tick({TICK_LEN, 1.f});
-        tick.setOrigin({0.f, 0.5f});
-        tick.setPosition(c + d * RETICLE_R);
-        tick.setRotation(sf::radians(a));
-        tick.setFillColor(UiTheme::paper(i % 3 == 0 ? 96 : 38));
-        window.draw(tick);
-    }
-
-    UiTheme::drawHLine(window, c.x - RETICLE_R2 - 26.f, c.x + RETICLE_R2 + 26.f, c.y,
-                       UiTheme::paper(22), 1.f);
-    UiTheme::drawVLine(window, c.x, c.y - RETICLE_R2 - 26.f, c.y + RETICLE_R2 + 26.f,
-                       UiTheme::paper(16), 1.f);
 
     if (!m_previewReady) {
         m_empty.draw(window);
@@ -221,7 +188,7 @@ void MainMenuPage::drawPreview(sf::RenderWindow& window) {
 
     m_previewArmor.SetPosition({0.f, 0.f});
     // ★ +90 与 ShipEntity::syncVisuals() 同约定（几何船头朝装甲局部 −y）。
-    m_previewArmor.SetRotation(m_previewAngle + 90.f);
+    m_previewArmor.SetRotation(SHIP_HEADING_DEG + 90.f);
 
     // 让“装甲几何包围盒中心”精确落在转台中心：船再长也不会跑出圈。
     const sf::Vector2f worldCenter = m_previewArmor.LocalToWorld(m_previewLocalCenter);
@@ -234,7 +201,7 @@ void MainMenuPage::drawPreview(sf::RenderWindow& window) {
 
     std::vector<BarrelRenderInfo> barrels;
     if (m_previewHardware)
-        m_previewHardware->collectBarrels(barrels, m_previewArmor.GetPosition(), m_previewAngle);
+        m_previewHardware->collectBarrels(barrels, m_previewArmor.GetPosition(), SHIP_HEADING_DEG);
 
     const sf::View saved = window.getView();
     window.setView(pv);
@@ -242,7 +209,6 @@ void MainMenuPage::drawPreview(sf::RenderWindow& window) {
     window.setView(saved);
 
     m_shipName.draw(window);
-    m_shipMeta.draw(window);
 }
 
 void MainMenuPage::render(sf::RenderWindow& window) {

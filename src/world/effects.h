@@ -27,4 +27,7 @@ private:
     mutable sf::VertexArray m_quadBuf{sf::PrimitiveType::Triangles};
 };
 
+// 共享加法光晕贴图（粒子与命中闪光共用）：64²，中心亮、边缘透明。
+const sf::Texture& sharedGlowTexture();
+
 // ParticleSystem 由 Game/PlayingState 持有，通过依赖注入访问。

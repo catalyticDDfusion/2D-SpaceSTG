@@ -20,7 +20,7 @@ structureOffset = 0.2
 structureMaterial = Titanium
 structureThickness = 0.1
 [module.gun]
-cooldown = 0.75
+cooldown = 0.1
 rotSpeed = 90
 barrelLength = 10
 barrelRadius = 0.5
@@ -29,7 +29,7 @@ name = "AP"
 material = Steel
 radius = 0.03
 length = 0.03
-speed = 5500
+speed = 4000
 spreadParallel = 0
 spreadPerp = 0
 color = 255,0,0

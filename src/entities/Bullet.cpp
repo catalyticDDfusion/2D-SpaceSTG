@@ -48,7 +48,6 @@ void Bullet::setTrailOrigin(sf::Vector2f ref) {
 
 void Bullet::Kill(sf::Vector2f deathWorldPos) {
     m_dying = true;
-    pushPrevPos(position);
     position = deathWorldPos;
 }
 

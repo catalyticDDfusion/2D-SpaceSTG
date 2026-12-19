@@ -1,6 +1,7 @@
 #include "PausePage.h"
 #include "UiTheme.h"
 #include "UiMath.h"           // ui::easeOutCubic
+#include "layout/DefaultLayout.h"
 #include <algorithm>
 
 namespace {
@@ -115,7 +116,7 @@ void PausePage::update(float deltaTime) {
 
 void PausePage::drawPanel(sf::RenderWindow& window) {
     const sf::FloatRect& r = m_panelRect;
-    UiTheme::drawPanel(window, r, sf::Color(9, 10, 13, 238), UiTheme::paper(48), 1.f);
+    UiTheme::drawPanel(window, r, HUDLayout::PANEL_FILL, UiTheme::paper(48), 1.f);
     UiTheme::drawVLine(window, r.position.x + 1.f, r.position.y, r.position.y + r.size.y,
                        UiTheme::paper(200), 2.f);
 

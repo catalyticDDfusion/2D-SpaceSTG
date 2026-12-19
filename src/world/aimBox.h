@@ -62,8 +62,15 @@ class enemyAimBox : public AimBox {
 public:
     void draw(sf::RenderTarget& target, float zoom,
               const ShipEntity& ship, sf::Vector2f = {}) override;
+    // 按显式目标绘制同一套角标（只读世界可直接调用，不经过 m_owner）。
+    void drawFor(sf::RenderTarget& target, float zoom, const ShipEntity& player,
+                 const Body& shipTarget, sf::Vector2f mouseWorldPos = {},
+                 bool forceInView = false) const;
 
-    void drawLockMarker(sf::RenderTarget& target, float zoom) const;
+private:
+    void drawTarget(sf::RenderTarget& target, float zoom, const ShipEntity& player,
+                    sf::Vector2f targetPos, sf::Vector2f targetVel, const Body* targetBody,
+                    sf::Vector2f mouseWorldPos, bool forceInView) const;
 };
 
 class enemyMissileAimBox : public AimBox {
@@ -153,4 +160,5 @@ private:
 class MouseCrosshair {
 public:
     void drawAt(sf::RenderWindow& window, float scale = 1.f);
+    void drawAtPixel(sf::RenderWindow& window, sf::Vector2f p, float scale = 1.f);
 };

@@ -1,10 +1,14 @@
 #include "RailLauncher.h"
 #include "../../entities/Missile.h"
+#include "core/Constants.h"
 #include "core/audio/music.h"
 #include <cmath>
 #include <algorithm>
 
 namespace {
+
+// 倾斜发射架开火对准上限：无论舰船主炮容差多大，发射架误差 ≤ ±5° 才允许出弹。
+constexpr float kRailMaxFireAlignDeg = 5.f;
 
 const Missile* findMissileById(const std::list<Missile>& missiles, unsigned long long id) {
     if (id == 0) return nullptr;
@@ -96,7 +100,8 @@ RailLauncher::Result RailLauncher::update(float dt, sf::Vector2f hostPos,
         return Result::Returned;
     }
 
-    m_aim.trackTurret(dt, shipWorldAngleRad, targetAng, tolRad);
+    const float fireTolRad = std::min(tolRad, kRailMaxFireAlignDeg * Const::PI / 180.f);
+    m_aim.trackTurret(dt, shipWorldAngleRad, targetAng, fireTolRad);
     if (m_reloading || m_timer < m_cfg.cooldown_s || !m_aim.isAligned())
         return Result::Idle;
 

@@ -15,6 +15,21 @@ class HitFlashSystem;
 // ============================================================
 namespace solidImpact {
 
+// solidImpact::run 内部的分段耗时（供 F3 定位瓶颈，不参与物理）。
+struct FrameProfile {
+    float missileMs  = 0.f;   // 导弹近炸/碰炸 + 弹丸定时引信（子弹碰撞前）
+    float bulletMs   = 0.f;   // 子弹碰撞 + 命中闪光 + 弹头碰炸 + 首轮破片生成
+    float fragmentMs = 0.f;   // 破片级联碰撞 + 子破片生成
+    float fragCollisionMs = 0.f;  // 破片碰撞扫描 + ArmorFrag::Compute + ApplyImpact
+    float fragSpawnMs     = 0.f;  // 命中闪光 + 子破片生成
+    float fragCalcMs      = 0.f;  // 其中 ArmorFrag::Compute
+    float fragApplyMs     = 0.f;  // 其中 ArmorSystem::ApplyImpact
+    int   fragRounds      = 0;    // 本帧同帧级联轮数
+    int   fragHits        = 0;    // 本帧破片命中记录数
+    int   fragSpawned     = 0;    // 本帧级联新生成的子破片数
+};
+const FrameProfile& lastFrameProfile();
+
 // 世界视图：每帧由 PlayingState 填引用/容器后调 run —— 只作搬运，不写物理。
 // 引用成员绑定 PlayingState 持有的实体容器；ship 装甲列表为值拷贝（舰船遍历在 state）。
 struct World {

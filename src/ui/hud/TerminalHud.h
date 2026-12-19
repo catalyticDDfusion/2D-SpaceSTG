@@ -24,6 +24,9 @@ inline constexpr float BAR_H = 6.f;
 inline constexpr float MODE_BTN_W = 44.f;
 inline constexpr float MODE_BTN_H = 22.f;
 inline constexpr float MODE_GROUP_GAP = 12.f;   // 模式切换与启停切换两个按钮之间的间距
+inline constexpr float MODE_GROUP_W = 2.f * MODE_BTN_W + MODE_GROUP_GAP;
+inline constexpr float COMPACT_CONTENT_W = CONTENT_W - MODE_GROUP_W;  // 收起右侧按钮后的内容宽
+inline constexpr float COMPACT_PANEL_W = PANEL_W - MODE_GROUP_W;      // 收起右侧按钮后的卡片宽
 inline constexpr float COL_RACK_NUM_R = 68.f;   // 剩余架数（右对齐）
 inline constexpr float COL_RACK_X = 80.f;       // 架数方块第一块左缘
 inline constexpr float COL_COUNT_R = 236.f;     // 弹药数（右对齐）
@@ -73,6 +76,7 @@ public:
     void update(float dt, const TelemetrySnapshot &snap); // 快照 → 版面（含 hitbox）
     void setAnchor(sf::Vector2f bottomLeft);              // 屏幕坐标：卡片左下角
     float panelHeight() const { return m_height; }        // 供 HUD 编排判断是否与左上卡片相撞
+    void updateHover(const sf::RenderWindow& window);      // 按当前卡片矩形刷新悬停/压缩态
     void render(sf::RenderWindow &window);
 
     // true = 事件已被面板消费（点击命中）。按下与抬起都会消费命中，命令只在抬起沿发出
@@ -166,4 +170,6 @@ private:
 
     sf::Vector2f m_anchor{0.f, 0.f};
     float        m_height = 0.f;
+    bool         m_hovered = false;       // 鼠标在卡片内才展开完整控制与全部弹药行
+    TelemetrySnapshot m_lastSnap;          // 悬停切换时立即按当前快照重排
 };

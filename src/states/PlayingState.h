@@ -49,6 +49,10 @@ public:
 
     void setLevelId(int id) { m_levelId = id; }
 
+    // 遥感瞄准的“等效鼠标像素”（相对主窗口，可越出窗口范围）；仅 remoteScopeActive() 时有指向意义。
+    const sf::Vector2f& remoteScopeAimPixel() const { return m_remoteScopeVirtualPx; }
+    bool remoteScopeActive() const { return m_remoteScopeActive; }
+
     // ── 导航回调（由 Game 接线，见 Game::buildMainMenu）──
     // 本状态不认识 StateMachine / Game / PausedState，只说"我想暂停 / 我想回主菜单"。
     // 空则说明没接，对应按键不响应。
@@ -106,6 +110,8 @@ private:
     float m_fps = 0.f;
 
     sf::Vector2f m_mouseWorld;    // 本帧鼠标世界坐标（每帧算一次，不反复问 OS）
+    bool m_remoteScopeActive = false;   // 按住 Tab：小地图卡片临时改为遥感镜头
+    sf::Vector2f m_remoteScopeVirtualPx; // 遥感瞄准的等效鼠标像素（不随系统回中而改变）
 
     // 左键被 UI 占用（消费按下→置真，抬起→清假；跨帧保持到松手）
     bool m_uiMouseCaptured = false;
@@ -130,13 +136,21 @@ private:
     float        m_msKin = 0.f;             // 帧末运动学（updateKinematics）耗时 EMA (ms)
     float        m_msRenderRaw = 0.f;       // render() 写、update() 折进 EMA（跨函数传值）
     float        m_uiMs[6] = {};            // 覆盖层分段耗时 EMA (ms)：UI/地图/读数/关卡字/损伤图/准星
-    float        m_worldMs[4] = {};         // 世界层分段 EMA (ms)：本体/分组框/拖尾+屏外标记/尾焰
+    float        m_worldMs[6] = {};         // 世界层分段 EMA (ms)：本体/分组框/拖尾/尾焰/子弹泛光/命中闪光
+    float        m_solidMs[7] = {};         // PHYS 内 solidImpact 分段 EMA (ms)：导弹/子弹/破片/破片碰撞/破片生成/Compute/ApplyImpact
     float        m_msKinRaw = 0.f;          // updateKinematics() 写、update() 折进 EMA
+    int          m_peakBullets = 0;         // 刷新周期内的峰值子弹数（物理阶段后、回收前）
+    int          m_peakFragments = 0;       // 刷新周期内的峰值破片数
+    int          m_peakFragRounds = 0;      // 刷新周期内单帧最多破片级联轮数
+    int          m_peakFragHits = 0;        // 刷新周期内单帧最多破片命中数
+    int          m_peakFragSpawned = 0;     // 刷新周期内单帧最多生成子破片数
 
     void initWorld();
     bool spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
     void spawnEnemies(const Levels::LevelDef& level);  // 按关卡表逐条生成（空表 = 空场）
     void spawnTestMissileSwarm(sf::Vector2f center);   // 中键：虚空生成一批导弹（性能测试）
+    void leaveRemoteScope();
+    void cycleMainGunSlot(int direction);              // 滚轮切换主炮塔弹药槽（遥感模式）
     void destroyWorld();
     void rebuildUiView();  // 相机视图对齐窗口 + 重建模糊 RT
 

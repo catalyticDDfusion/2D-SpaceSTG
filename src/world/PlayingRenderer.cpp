@@ -34,7 +34,7 @@ constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单�
 constexpr float kMissileTriHalfLen = 1.0f;   // 弹尖到弹底中点 (m)：默认弹长 2 m 的一半
 constexpr float kMissileTriHalfW   = 0.1f;   // 弹底半宽 (m)：默认弹宽 0.2 m 的一半
 
-// 分段计时：steady_clock 时间差 → 毫秒（世界层的三段：本体 / 瞄准框 / 尾焰）
+// 分段计时：steady_clock 时间差 → 毫秒（世界层各段）
 float msBetween(std::chrono::steady_clock::time_point a,
                 std::chrono::steady_clock::time_point b) {
     return std::chrono::duration<float, std::milli>(b - a).count();
@@ -248,8 +248,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             continue;
         }
         m_enemyAimBox.update(enemy.getPosition(), enemy.getVelocity(), &enemy);
-        if (world.player->fireControl().lockedShip() == &enemy)
-            m_enemyAimBox.drawLockMarker(window, camera.zoom());
         m_enemyAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
     }
     const FireControl& fc = world.player->fireControl();
@@ -294,9 +292,9 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
 
         if (m_enemyMissileAimBox.isOffScreen(worldView, camera.zoom())) {
             m_enemyMissileAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
-        } else {
-            missileTrailMark::appendTrail(m, m_missileTrails, col, playerNow);
         }
+        // 主视图与 Tab 遥感共用同一批拖尾顶点；主视图只裁出屏内部分。
+        missileTrailMark::appendTrail(m, m_missileTrails, col, playerNow);
     }
 
     if (m_missileTrails.getVertexCount() > 0) {
@@ -340,15 +338,19 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     const sf::View bloomView = camera.worldView();
     const sf::FloatRect viewRect(bloomView.getCenter() - bloomView.getSize() * 0.5f,
                                  bloomView.getSize());
+    const auto tBloom0 = std::chrono::steady_clock::now();
     for (const auto& bullet : world.bullets)
         bullet.addBloom(fx.bloom, viewRect);
     for (const auto& frag : world.fragments)
         frag.addBloom(fx.bloom, viewRect);
     fx.bloom.drawBatched(window);
     fx.bloom.clear();
+    m_worldMs[4] = msBetween(tBloom0, std::chrono::steady_clock::now());   // 子弹/破片泛光批次
 
     // 命中闪光：解析位置随甲片初速度漂移，独立于旧曳光与粒子。
+    const auto tFlash0 = std::chrono::steady_clock::now();
     fx.hitFlashes.draw(window);
+    m_worldMs[5] = msBetween(tFlash0, std::chrono::steady_clock::now());   // 命中闪光
     NuclearExplosionSystem::getInstance().draw(window);
 
     // ══ 粒子光晕层 — 粒子 VFX 光晕（世界最前端，bloom 之上）══
@@ -373,13 +375,18 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     auto t0 = tick();
 
     // 准心快捷读数：垫在所有 HUD 卡片之下（鼠标压到卡片上时被卡片盖住，不抢内容）
-    m_crosshairReadout.draw(window, fx.snap);
+    if (!fx.remoteScopeActive || level.frozen())
+        m_crosshairReadout.draw(window, fx.snap);
 
     fx.ui.render(window);
     auto t1 = tick();
 
-    drawMinimap(window, world, camera.zoom());
-    if (!level.frozen()) drawHitCamera(window, world, fx);
+    if (fx.remoteScopeActive && !level.frozen()) {
+        drawRemoteScope(window, camera, world, fx);
+    } else {
+        drawMinimap(window, world, camera.zoom());
+        if (!level.frozen()) drawHitCamera(window, world, fx);
+    }
     auto t2 = tick();
 
     drawReadout(window, world, fx.snap);
@@ -395,7 +402,17 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
     // ★ 必须在 UI/结算面板之后画，指针是交互主体、不能被面板盖住。
     window.setView(camera.uiView());
-    m_mouseCrosshair.drawAt(window, 1.5f);
+    // 遥感模式：主视图准星画在等效瞄准像素上，与右上角传感画面中心是同一个世界瞄准点。
+    if (fx.remoteScopeActive && !level.frozen()) {
+        // 同一瞄准点的主视图投影：和传感画面中心共用一套虚拟鼠标像素。
+        m_mouseCrosshair.drawAtPixel(
+            window,
+            {static_cast<float>(std::lround(fx.remoteScopeAimPixel.x)),
+             static_cast<float>(std::lround(fx.remoteScopeAimPixel.y))},
+            1.5f);
+    } else {
+        m_mouseCrosshair.drawAt(window, 1.5f);
+    }
 
     // ── 核爆白屏：比准星还高一层（连指针一起盖住）──
     if (const float flashA = ScreenFlash::getInstance().alpha(); flashA > 0.5f) {

@@ -1,5 +1,6 @@
 #include "LevelEndPanel.h"
 #include "UiTheme.h"
+#include "layout/DefaultLayout.h"
 #include "layout/LevelEndLayout.h"
 #include <algorithm>
 #include <cmath>
@@ -135,7 +136,7 @@ void LevelEndPanel::update(float dt) {
 
 void LevelEndPanel::drawCard(sf::RenderWindow& window) {
     const sf::FloatRect& r = m_cardRect;
-    UiTheme::drawPanel(window, r, sf::Color(9, 10, 13, 244), UiTheme::paper(52), 1.f);
+    UiTheme::drawPanel(window, r, HUDLayout::PANEL_FILL, UiTheme::paper(52), 1.f);
     UiTheme::drawVLine(window, r.position.x + 1.f, r.position.y, r.position.y + r.size.y,
                        m_win ? UiTheme::paper(210) : UiTheme::danger(210), 2.f);
 

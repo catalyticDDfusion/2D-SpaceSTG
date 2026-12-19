@@ -1,6 +1,7 @@
 #include "BriefingPage.h"
 #include "UiTheme.h"
 #include "layout/BriefingLayout.h"
+#include "layout/DefaultLayout.h"
 #include "../levels/LevelDef.h"
 #include <algorithm>
 #include <cstdio>
@@ -144,7 +145,8 @@ void BriefingPage::render(sf::RenderWindow& window) {
     window.draw(m_backgroundDim);
 
     const sf::FloatRect& r = m_cardRect;
-    UiTheme::drawPanel(window, r, sf::Color(9, 10, 13, 250), UiTheme::paper(48), 1.f);
+    UiTheme::drawPanel(window, r, Palette::alpha(HUDLayout::PANEL_FILL, 255),
+                       UiTheme::paper(48), 1.f);
     UiTheme::drawVLine(window, r.position.x + 1.f, r.position.y, r.position.y + r.size.y,
                        UiTheme::paper(196), 2.f);
 

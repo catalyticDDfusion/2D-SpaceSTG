@@ -16,6 +16,7 @@
 #include "../ui/UiTheme.h"     // 结算面板的逻辑画布坐标
 #include "../shipyard/ShipConfigIO.h"
 #include "../shipyard/MissileRegistry.h"
+#include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ShipHardware.h"
 #include "../levels/LevelDef.h"
 #include <cmath>
@@ -65,7 +66,7 @@ float msBetween(std::chrono::steady_clock::time_point a,
 
 // ── F 单步（调试）的固定步长 ──
 // ★ update 与 updateKinematics 必须同值，否则位姿推进步长与物理步长不一致。
-constexpr float kStepDt_s = 1.f / 96000.f;
+constexpr float kStepDt_s = 1.f / 960.f;
 
 }  // namespace
 
@@ -86,12 +87,43 @@ void PlayingState::onEnter() {
 }
 
 void PlayingState::onExit() {
+    leaveRemoteScope();
     destroyWorld();
+}
+
+void PlayingState::leaveRemoteScope() {
+    if (!m_remoteScopeActive) return;
+    m_remoteScopeActive = false;
+    if (m_window && m_window->hasFocus()) {
+        const int maxX = std::max(0, static_cast<int>(m_window->getSize().x) - 1);
+        const int maxY = std::max(0, static_cast<int>(m_window->getSize().y) - 1);
+        sf::Mouse::setPosition(
+            {std::clamp(static_cast<int>(std::lround(m_remoteScopeVirtualPx.x)), 0, maxX),
+             std::clamp(static_cast<int>(std::lround(m_remoteScopeVirtualPx.y)), 0, maxY)},
+            *m_window);
+    }
+}
+
+void PlayingState::cycleMainGunSlot(int direction) {
+    if (!m_world.player || m_world.player->isDead()) return;
+    ShipHardware& hardware = m_world.player->hardware();
+    const Gun* primary = hardware.primaryGun();
+    if (!primary) return;
+    const int count = primary->getSlotCount();
+    if (count <= 1) return;
+
+    int next = (primary->currentSlot() + direction) % count;
+    if (next < 0) next += count;
+    for (Gun& gun : hardware.guns) {
+        if (next < gun.getSlotCount()) gun.selectSlot(next);
+    }
 }
 
 
 void PlayingState::initWorld() {
     destroyWorld();
+    MissileRegistry::reload();
+    ModuleRegistry::reload();
 
     FireControl::resetGlobalBatches();
 
@@ -107,6 +139,11 @@ void PlayingState::initWorld() {
 
     // 诊断开关复位：F2 的隐藏状态不跨局继承（否则新一局看着像 UI 坏了）
     m_showUi = true;
+    m_peakBullets = 0;
+    m_peakFragments = 0;
+    m_peakFragRounds = 0;
+    m_peakFragHits = 0;
+    m_peakFragSpawned = 0;
 
     spawnPlayer(*level);
     if (!m_world.player) {
@@ -247,6 +284,32 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         return;
     }
 
+    if (m_remoteScopeActive) {
+        const auto* right = event.getIf<sf::Event::MouseButtonPressed>();
+        if (right && right->button == sf::Mouse::Button::Right) {
+            if (m_world.player && !m_world.player->isDead()) {
+                const sf::View& mainView = m_camera.worldView();
+                const sf::Vector2f center = m_mouseWorld;   // 与上一帧遥感画面的中心一致
+                const sf::Vector2f half =
+                    PlayingRenderer::remoteScopeWorldSize(mainView.getSize(), m_camera.zoom()) * 0.5f;
+                Body* nearest = nullptr;
+                float bestD2 = std::numeric_limits<float>::max();
+                for (ShipEnemy& enemy : m_world.enemies) {
+                    if (enemy.isWreck() || enemy.isDead()) continue;
+                    const sf::Vector2f d = enemy.getPosition() - center;
+                    if (std::abs(d.x) > half.x || std::abs(d.y) > half.y) continue;
+                    const float d2 = d.x * d.x + d.y * d.y;
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        nearest = &enemy;
+                    }
+                }
+                if (nearest) m_world.player->fireControl().lockShip(nearest);
+            }
+            return;   // Tab 遥感期间右键只做“锁定画面中心最近敌舰”
+        }
+    }
+
     // Alt 自瞄：只在按下沿切换，忽略按住产生的重复 KeyPressed；松开后才允许下一次切换。
     if (const auto* key = event.getIf<sf::Event::KeyReleased>()) {
         if (key->code == sf::Keyboard::Key::LAlt ||
@@ -298,6 +361,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             m_stepPending = false;
         }
         if (key->code == sf::Keyboard::Key::Escape && m_onPause) {
+            leaveRemoteScope();
             MusicPlayer::getInstance().pause();
             if (m_world.player && m_world.player->m_thrustHandle >= 0) {
                 SoundEffectPlayer::getInstance().stopLooped(m_world.player->m_thrustHandle);
@@ -309,8 +373,14 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
     }
 
     if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
-        if (mw->wheel == sf::Mouse::Wheel::Vertical)
-            m_camera.zoomBy((mw->delta > 0) ? 0.9f : 1.1f);   // 限幅在 Camera 内
+        if (mw->wheel == sf::Mouse::Wheel::Vertical && mw->delta != 0.f) {
+            if (m_remoteScopeActive) {
+                // 滚轮上 = 上一槽、滚轮下 = 下一槽（与列表滚动方向一致），循环。
+                cycleMainGunSlot((mw->delta > 0.f) ? -1 : 1);
+            } else {
+                m_camera.zoomBy((mw->delta > 0.f) ? 0.9f : 1.1f);   // 限幅在 Camera 内
+            }
+        }
     }
 
     if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
@@ -362,7 +432,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             }
             if (mb->button == sf::Mouse::Button::Left) {
                 const sf::Vector2i px(mb->position.x, mb->position.y);
-                if (m_renderer.minimapClick(px)) {
+                if (!m_remoteScopeActive && m_renderer.minimapClick(px)) {
                     m_uiMouseCaptured = true;
                 } else if (m_renderer.toggleReadout(px)) {
                     m_uiMouseCaptured = true;
@@ -376,6 +446,9 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 void PlayingState::update(float deltaTime) {
     if (!m_world.player) return;
     if (!m_window) return;
+    const bool wantRemoteScope = !m_level.frozen() && m_window->hasFocus()
+        && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Tab);
+    if (m_remoteScopeActive && !wantRemoteScope) leaveRemoteScope();
 
     const float frameDt = deltaTime;
 
@@ -402,10 +475,36 @@ void PlayingState::update(float deltaTime) {
         return;
     }
     m_hitFlashes.update(deltaTime);
-    NuclearExplosionSystem::getInstance().setObserverVelocity(m_world.player->getVelocity());
+    NuclearExplosionSystem::getInstance().setObserver(m_world.player->getPosition(),
+                                                      m_world.player->getVelocity());
     NuclearExplosionSystem::getInstance().update(deltaTime);
     HitCameraSystem::getInstance().update(deltaTime, m_world);
 
+    const int maxVirtualX = std::max(0, static_cast<int>(m_window->getSize().x) - 1);
+    const int maxVirtualY = std::max(0, static_cast<int>(m_window->getSize().y) - 1);
+    bool enteringRemoteScope = false;
+    if (wantRemoteScope && !m_remoteScopeActive) {
+        const sf::Vector2i mousePx = sf::Mouse::getPosition(*m_window);
+        m_remoteScopeVirtualPx = {
+            std::clamp(static_cast<float>(mousePx.x), 0.f, static_cast<float>(maxVirtualX)),
+            std::clamp(static_cast<float>(mousePx.y), 0.f, static_cast<float>(maxVirtualY))};
+        m_remoteScopeActive = true;
+        enteringRemoteScope = true;
+    }
+    const sf::Vector2i remoteCenterPx(m_window->getSize().x / 2,
+                                      m_window->getSize().y / 2);
+    if (m_remoteScopeActive && !enteringRemoteScope) {
+        // 相对位移累积到独立虚拟像素；它限幅在主窗口内，不跟着物理鼠标回中。
+        const sf::Vector2i nowPx = sf::Mouse::getPosition(*m_window);
+        const sf::Vector2f deltaPx(static_cast<float>(nowPx.x - remoteCenterPx.x),
+                                   static_cast<float>(nowPx.y - remoteCenterPx.y));
+        m_remoteScopeVirtualPx += deltaPx * PlayingRenderer::remoteScopeMouseGain(m_camera.zoom());
+        m_remoteScopeVirtualPx.x = std::clamp(m_remoteScopeVirtualPx.x, 0.f,
+                                               static_cast<float>(maxVirtualX));
+        m_remoteScopeVirtualPx.y = std::clamp(m_remoteScopeVirtualPx.y, 0.f,
+                                               static_cast<float>(maxVirtualY));
+    }
+    if (m_remoteScopeActive) sf::Mouse::setPosition(remoteCenterPx, *m_window);
 
     // 1. 采集输入（鼠标像素用于相机 look-ahead 与瞄准）
     InputSnapshot input = InputSnapshot::capture(deltaTime, *m_window);
@@ -413,15 +512,30 @@ void PlayingState::update(float deltaTime) {
 
     // 相机跟随。★ look-ahead 阻尼偏移每 tick 只在这里推进一次（本 tick 唯一一次）；
     //   此后只是 setView 使用它 —— 位姿推进在 render 之后，故不再需要“绘制前再对准”。
+    // ★ 遥感期间把等效虚拟鼠标像素（限幅到主窗内）喂给主镜头 look-ahead，
+    //   镜头因此跟着实际遥感瞄准方向偏移；物理鼠标本身始终在回中原点。
+    sf::Vector2i cameraMousePx = input.mousePixel;
+    if (m_remoteScopeActive) {
+        cameraMousePx.x = std::clamp(static_cast<int>(std::lround(m_remoteScopeVirtualPx.x)),
+                                     0, maxVirtualX);
+        cameraMousePx.y = std::clamp(static_cast<int>(std::lround(m_remoteScopeVirtualPx.y)),
+                                     0, maxVirtualY);
+    }
     m_camera.update(m_world.player->getPosition(), deltaTime,
-                    m_window->getSize(), input.mousePixel);
+                    m_window->getSize(), cameraMousePx);
     m_window->setView(m_camera.worldView());
 
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
 
     // 鼠标世界坐标：本 tick 只换算一次，供 setNukeAim / gun.aimPos / 预瞄框 / 准星共用
     //   —— 相机与本帧渲染读的是同一状态，不需要（也不允许）第二次换算。
-    m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_camera.worldView());
+    if (m_remoteScopeActive) {
+        const sf::Vector2i aimPx(static_cast<int>(std::lround(m_remoteScopeVirtualPx.x)),
+                                 static_cast<int>(std::lround(m_remoteScopeVirtualPx.y)));
+        m_mouseWorld = m_window->mapPixelToCoords(aimPx, m_camera.worldView());
+    } else {
+        m_mouseWorld = m_window->mapPixelToCoords(input.mousePixel, m_camera.worldView());
+    }
 
     // 2. PlayerCmd 生成 ShipCommand
     ShipCommand playerCmd = m_playerCmd.build(input, uiCmds);
@@ -431,7 +545,7 @@ void PlayingState::update(float deltaTime) {
     // 主炮辅助瞄准：每帧在光标屏幕半径内重新选目标；没目标只回退鼠标直射，
     // autoAIM 开关保持（不因丢目标自动关闭）。
     Body* autoTarget = nullptr;
-    if (m_autoAim) {
+    if (m_autoAim && !m_remoteScopeActive) {
         const float r2 = kAutoAimRadiusPx * kAutoAimRadiusPx;
         auto screenD2 = [&](const Body& b) {
             const sf::Vector2i sp = m_window->mapCoordsToPixel(
@@ -464,7 +578,7 @@ void PlayingState::update(float deltaTime) {
     // 主炮瞄准: 玩家 = 火控开 + 直指鼠标 / 自瞄时 mode1(完整预瞄)。
     // gun.fire(扣扳机) 已由 PlayerCmd.buildGunCmd 从 mouseLeft 填入。
     playerCmd.gun.fireControl = true;
-    if (m_autoAim && autoTarget) {
+    if (m_autoAim && !m_remoteScopeActive && autoTarget) {
         playerCmd.gun.mode      = 1;
         playerCmd.gun.aimPos    = autoTarget->getPosition();
         playerCmd.gun.targetVel = autoTarget->getVelocity();
@@ -571,6 +685,14 @@ void PlayingState::update(float deltaTime) {
                    deltaTime, m_playerInvincible);
 
     const auto tPhysDone = std::chrono::steady_clock::now();  // 物理段结束
+    m_peakBullets   = std::max(m_peakBullets,   static_cast<int>(m_world.bullets.size()));
+    m_peakFragments = std::max(m_peakFragments, static_cast<int>(m_world.fragments.size()));
+    {
+        const solidImpact::FrameProfile& fp = solidImpact::lastFrameProfile();
+        m_peakFragRounds  = std::max(m_peakFragRounds,  fp.fragRounds);
+        m_peakFragHits    = std::max(m_peakFragHits,    fp.fragHits);
+        m_peakFragSpawned = std::max(m_peakFragSpawned, fp.fragSpawned);
+    }
 
     // 物理阶段末回收（渲染前）。★ 位置是契约：物理之后、关卡判定与遥测之前 ——
     //   判定读到的存活数必须是本帧最终值；放在 render 之前，死物就不会多画一帧。
@@ -601,17 +723,12 @@ void PlayingState::update(float deltaTime) {
         m_ui.setFPS(m_fps);
     }
 
-    // 调试统计行：导弹数 + 分段耗时，4 Hz 刷新 —— 逐帧改文本会每帧重排字形。
+    // 调试统计行：子弹/破片数 + 分段耗时（刷新周期内取峰值）—— 逐帧改文本会每帧重排字形。
     m_statsTimer += frameDt;
     if (m_statsTimer >= kStatsInterval_s) {
         m_statsTimer = 0.f;
-        int total = 0, ours = 0, foes = 0, interceptors = 0;
-        for (const Missile& m : m_world.missiles) {
-            if (m.isDead()) continue;
-            ++total;
-            if (m.ownerType == 0) ++ours; else ++foes;
-            if (m.isInterceptor()) ++interceptors;
-        }
+        const int bullets   = static_cast<int>(m_world.bullets.size());
+        const int fragments = static_cast<int>(m_world.fragments.size());
         // 分段耗时（EMA 平滑）：CMD = 指令/火控，PHYS = 物理，CLEAN = 回收，
         //                      KIN = 帧末运动学推进，REND = 渲染
         m_msCmd    += (msBetween(tFrameStart, tCmdDone)  - m_msCmd)    * kStatsEmaAlpha;
@@ -620,32 +737,50 @@ void PlayingState::update(float deltaTime) {
         m_msKin    += (m_msKinRaw                        - m_msKin)    * kStatsEmaAlpha;
         m_msRender += (m_msRenderRaw                     - m_msRender) * kStatsEmaAlpha;
 
+        // PHYS 内部：solidImpact 三段；RST = 物理阶段内其余部分
+        const solidImpact::FrameProfile& prof = solidImpact::lastFrameProfile();
+        m_solidMs[0] += (prof.missileMs  - m_solidMs[0]) * kStatsEmaAlpha;
+        m_solidMs[1] += (prof.bulletMs   - m_solidMs[1]) * kStatsEmaAlpha;
+        m_solidMs[2] += (prof.fragmentMs - m_solidMs[2]) * kStatsEmaAlpha;
+        m_solidMs[3] += (prof.fragCollisionMs - m_solidMs[3]) * kStatsEmaAlpha;
+        m_solidMs[4] += (prof.fragSpawnMs     - m_solidMs[4]) * kStatsEmaAlpha;
+        m_solidMs[5] += (prof.fragCalcMs      - m_solidMs[5]) * kStatsEmaAlpha;
+        m_solidMs[6] += (prof.fragApplyMs     - m_solidMs[6]) * kStatsEmaAlpha;
+        const float fragScanMs = std::max(0.f, m_solidMs[3] - m_solidMs[5] - m_solidMs[6]);
+        const float physRest = std::max(0.f, m_msPhys
+            - (m_solidMs[0] + m_solidMs[1] + m_solidMs[2]));
+
         // 覆盖层分段（UI / 地图 / 读数 / 关卡字 / 损伤图 / 准星）
         const float* uiMs = m_renderer.overlayMs();
         for (int i = 0; i < PlayingRenderer::kOverlayParts; ++i)
             m_uiMs[i] += (uiMs[i] - m_uiMs[i]) * kStatsEmaAlpha;
 
-        // 世界层分段（导弹本体 / 瞄准框 / 尾焰）
+        // 世界层分段（子弹泛光 / 命中闪光）
         const float* wMs = m_renderer.worldMs();
         for (int i = 0; i < PlayingRenderer::kWorldParts; ++i)
             m_worldMs[i] += (wMs[i] - m_worldMs[i]) * kStatsEmaAlpha;
 
         char buf[512];
         snprintf(buf, sizeof(buf),
-                 "MISSILES %d  OURS %d  ENEMY %d  INTERCEPT %d | "
+                 "BULLETS %d  FRAGS %d  PEAK %d/%d | "
                  "CMD %.2f  PHYS %.2f  CLEAN %.2f  KIN %.2f  REND %.2f ms | "
-                 "UI %.2f  MAP %.2f  RDO %.2f  LVL %.2f  DMG %.2f  XHI %.2f | "
-                 "BODY %.2f  GRP %.2f  TRAIL %.2f  EXH %.2f",
-                 total, ours, foes, interceptors,
+                 "PHYS [MIS %.2f  BUL %.2f  FRG %.2f  RST %.2f] | "
+                 "FRG [SCAN %.2f CALC %.2f APPLY %.2f GEN %.2f] RND %d HIT %d SPWN %d",
+                 bullets, fragments, m_peakBullets, m_peakFragments,
                  static_cast<double>(m_msCmd), static_cast<double>(m_msPhys),
                  static_cast<double>(m_msClean), static_cast<double>(m_msKin),
                  static_cast<double>(m_msRender),
-                 static_cast<double>(m_uiMs[0]), static_cast<double>(m_uiMs[1]),
-                 static_cast<double>(m_uiMs[2]), static_cast<double>(m_uiMs[3]),
-                 static_cast<double>(m_uiMs[4]), static_cast<double>(m_uiMs[5]),
-                 static_cast<double>(m_worldMs[0]), static_cast<double>(m_worldMs[1]),
-                 static_cast<double>(m_worldMs[2]), static_cast<double>(m_worldMs[3]));
+                 static_cast<double>(m_solidMs[0]), static_cast<double>(m_solidMs[1]),
+                 static_cast<double>(m_solidMs[2]), static_cast<double>(physRest),
+                 static_cast<double>(fragScanMs), static_cast<double>(m_solidMs[5]),
+                 static_cast<double>(m_solidMs[6]), static_cast<double>(m_solidMs[4]),
+                 m_peakFragRounds, m_peakFragHits, m_peakFragSpawned);
         m_ui.setStats(buf);
+        m_peakBullets   = bullets;
+        m_peakFragments = fragments;
+        m_peakFragRounds = 0;
+        m_peakFragHits = 0;
+        m_peakFragSpawned = 0;
     }
 
     TelemetrySnapshot snap = m_world.player->snapshot();
@@ -751,7 +886,7 @@ void PlayingState::render(sf::RenderWindow& window) {
     if (!m_world.player) return;   // 世界未装配（关卡表未命中）—— 不能把空指针递给渲染器
     RenderSystems fx{m_bloom, m_particles, m_simpleExhaust, m_impingement,
                      m_ui, m_endPanel, m_levelStepText, m_mouseWorld, m_snap,
-                     m_hitFlashes};
+                     m_hitFlashes, m_remoteScopeActive, m_remoteScopeVirtualPx};
     const auto tRenderStart = std::chrono::steady_clock::now();
     m_renderer.draw(window, m_camera, m_world, m_level, fx, m_showUi);
     m_msRenderRaw = msBetween(tRenderStart, std::chrono::steady_clock::now());

@@ -5,6 +5,7 @@
 #include "../system/weapon/warhead/Warhead.h"   // detonateWarhead / DetonationContext
 #include <cmath>
 #include <algorithm>
+#include <cstdlib>
 
 #include "core/Nagv.h"
 
@@ -17,6 +18,9 @@ float wrapDeg180(float d) {
 }
 
 constexpr float kSideDeadband_mps = 0.1f;   // 侧推换向死区：|v_perp| 小于此值不点火
+
+// 发射装订时的导引比随机幅度：实际值在基础 navGain 的 [80%, 120%] 内均匀取值。
+constexpr float kNavGainSpread = 0.20f;
 
 // ── 尾焰（临时模型）：挂在弹底、短边 = 弹短边的一半 ──
 // ★ 与渲染用三角模型同一口径（硬编码：弹长 2 m、弹底宽 0.2 m）：
@@ -62,7 +66,8 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     angle = (v2 > 1e-9f) ? std::atan2(velocity.y, velocity.x) * 180.f / Const::PI : 0.f;
     angularVelocity = 0.f;
 
-    m_navGain = 0.95f * ammo.navGain + 0.05f * (static_cast<float>(rand()) / static_cast<float>(RAND_MAX));
+    const float u = static_cast<float>(rand()) / static_cast<float>(RAND_MAX);
+    m_navGain = ammo.navGain * (1.f + kNavGainSpread * (2.f * u - 1.f));
 
     float hl = ammo.bodyLength * 0.5f;
     float hw = ammo.bodyWidth  * 0.5f;

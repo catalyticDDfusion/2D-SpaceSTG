@@ -5,7 +5,6 @@
 #include "core/ScreenFlash.h"     // ScreenFlash (核爆白屏)
 #include "world/NuclearExplosion.h"
 #include "world/HitCamera.h"
-#include "core/audio/music.h"           // SoundEffectPlayer (核弹音效)
 #include <cmath>
 #include <random>
 #include <algorithm>
@@ -18,8 +17,6 @@ constexpr float kNukeEtaKinetic    = 0.05f;
 constexpr float kNukeMinFluence_Jpm2 = 10.f * 1000.f;
 
 void detonateNuclear(const WarheadDef& def, const DetonationContext& ctx) {
-    SoundEffectPlayer::getInstance().play("nuke", 600.f, 1.f);
-
     ScreenFlash::getInstance().trigger(ctx.position, def.yield_J);
     NuclearExplosionSystem::getInstance().trigger(ctx.position, def.yield_J);
 

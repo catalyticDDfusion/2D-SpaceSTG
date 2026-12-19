@@ -92,33 +92,6 @@ const std::vector<LevelDef> &allLevels() {
             {{1, FleetRole::Flag}, {2, FleetRole::Screen}},
         },
 
-        // ── Level 5: 正规敌方编队（旗舰 + 支援，两舰队）──
-        // 职能→模式：Flag=同航(Parallel)、Support=飞掠(Flythrough)。
-        {
-            5,
-            "Level 05",
-            "我们发现了一支敌方编队\n消灭所有敌舰。",
-            {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
-            {
-                {"enemy_gunship", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_gunship", sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(21000.f, 700.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
-                {"enemy_remake", sf::Vector2f(21000.f, 100.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
-            },
-            {
-                {CondType::FireGun, "左键开火", {}, {}},
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
-            },
-            {
-                {CondType::Annihilate, "消灭所有敌舰", {}, {}, EndResult::Win},
-            },
-            {},
-            {
-                {1, FleetRole::Flag},
-                {2, FleetRole::Support},
-            },
-        },
-
     };
     return kLevels;
 }

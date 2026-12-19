@@ -3,6 +3,7 @@
 #include "ExhaustImpingement.h"
 #include "../contract/WarheadDef.h"
 #include "../core/Constants.h"
+#include "../core/audio/music.h"     // 延迟到达的核爆声
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,6 +13,7 @@
 namespace {
 
 // ── 核爆闪光可调参数（纯视觉）──────────────────────────────────────
+constexpr float kFlashBrightnessGain = 5.f;           // 核爆各发光层的统一亮度倍率
 constexpr float kLifetime_s = 0.50f;                 // 总寿命 (s)
 constexpr float kWhiteFlashDuration_s = 0.13f;       // 巨大白核急剧收缩的时长 (s)
 constexpr float kBloomExpandDuration_s = 0.085f;     // 泛光极速占满最大值的时间 (s)
@@ -64,6 +66,10 @@ constexpr float kRingGapFraction = 0.15f;
 // CCD 辐射雪花：每枚活跃早期爆炸每帧贡献若干 1~2px 亮点。
 constexpr int   kSnowPerExplosion = 26;
 constexpr int   kSnowMaxCount = 96;
+constexpr float kSnowRefDistance_m = 1000.f;   // 10kt 在 1km 处达到满强度
+constexpr float kSnowMinDistance_m = 1.f;      // 距离截断，避免除零
+constexpr float kSoundMaxVolume = 600.f;       // 原核爆音量峰值
+constexpr float kShockWaveSpeed_mps = 300000.f;// 冲击波“声速”：300 km/s
 
 // 电弧色带：纯白 → 电弧青白 → 冰蓝 → 冷靛紫。
 const sf::Color kPureWhite{255, 255, 255};
@@ -120,7 +126,8 @@ sf::Color withAlpha(const sf::Color& color, std::uint8_t alpha) {
 }
 
 std::uint8_t scaledAlpha(float peak, float fade) {
-    return static_cast<std::uint8_t>(std::clamp(peak * fade, 0.f, 255.f));
+    return static_cast<std::uint8_t>(
+        std::clamp(peak * fade * kFlashBrightnessGain, 0.f, 255.f));
 }
 
 float exposureRemain(float u, float holdFraction) {
@@ -213,10 +220,36 @@ NuclearExplosionSystem& NuclearExplosionSystem::getInstance() {
 void NuclearExplosionSystem::trigger(sf::Vector2f worldPos, float yield_J) {
     if (!(yield_J > 0.f)) return;
     const float scale = std::sqrt(yield_J / kRefYield_J);
-    m_explosions.push_back({worldPos, m_observerVelocity, 0.f, scale, m_nextSeed++});
+    const sf::Vector2f toObserver = m_observerPosition - worldPos;
+    const float distance = std::sqrt(toObserver.x * toObserver.x
+                                   + toObserver.y * toObserver.y);
+    // 只让爆心距离与当量控制反馈；用sqrt(当量比)近似视觉/听觉强度，不作严格物理量。
+    const float response = std::clamp(
+        scale * kSnowRefDistance_m / std::max(distance, kSnowMinDistance_m), 0.f, 1.f);
+    m_explosions.push_back({worldPos, m_observerVelocity, 0.f, scale, m_nextSeed++, response});
+
+    const float delay = distance / kShockWaveSpeed_mps;
+    const float volume = kSoundMaxVolume * response;
+    if (delay <= 0.f) {
+        SoundEffectPlayer::getInstance().play("nuke", volume, 1.f);
+    } else {
+        m_pendingSounds.push_back({delay, volume, 1.f});
+    }
 }
 
 void NuclearExplosionSystem::update(float dt) {
+    for (std::size_t i = 0; i < m_pendingSounds.size();) {
+        PendingNukeSound& pending = m_pendingSounds[i];
+        pending.remaining_s -= dt;
+        if (pending.remaining_s <= 0.f) {
+            const PendingNukeSound due = pending;
+            pending = m_pendingSounds.back();
+            m_pendingSounds.pop_back();
+            SoundEffectPlayer::getInstance().play("nuke", due.volume, due.pitch);
+        } else {
+            ++i;
+        }
+    }
     ++m_frameCounter;
     for (std::size_t i = 0; i < m_explosions.size();) {
         Explosion& e = m_explosions[i];
@@ -458,7 +491,10 @@ void NuclearExplosionSystem::drawSensorSnow(sf::RenderTarget& target) const {
     for (const Explosion& e : m_explosions) {
         if (e.age >= kSnowDuration_s) continue;
         const float left = 1.f - e.age / kSnowDuration_s;
-        for (int i = 0; i < kSnowPerExplosion && total < kSnowMaxCount; ++i, ++total) {
+        const int count = std::min(kSnowPerExplosion,
+            static_cast<int>(std::lround(kSnowPerExplosion * e.sensorNoise)));
+        const float fade = (0.35f + 0.65f * left) * e.sensorNoise;
+        for (int i = 0; i < count && total < kSnowMaxCount; ++i, ++total) {
             const std::uint32_t lane = static_cast<std::uint32_t>(i * 5);
             const std::uint32_t salt = hash32(e.seed * 0x85ebca6bU
                                             + m_frameCounter * 0x9e3779b9U);
@@ -470,7 +506,6 @@ void NuclearExplosionSystem::drawSensorSnow(sf::RenderTarget& target) const {
             const float x = rx * w;
             const float y = ry * h;
             const sf::Color base = (cyan < 0.28f) ? kArcCyan : sf::Color(235, 250, 255);
-            const float fade = 0.35f + 0.65f * left;
             const std::uint8_t a = static_cast<std::uint8_t>(
                 std::clamp((120.f + 135.f * ra) * fade, 0.f, 255.f));
             const sf::Color col = withAlpha(base, a);
@@ -499,6 +534,7 @@ void NuclearExplosionSystem::drawSensorSnow(sf::RenderTarget& target) const {
 
 void NuclearExplosionSystem::clear() {
     m_explosions.clear();
+    m_pendingSounds.clear();
     m_vertices.clear();
     m_snowPoints.clear();
     m_snowQuads.clear();

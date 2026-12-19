@@ -19,6 +19,7 @@ public:
     static int ensureLoaded();
 
     static const std::vector<std::string>& ids();
+    static void reload();
 
 private:
     static MissileRegistry& instance();
@@ -29,5 +30,6 @@ private:
     std::unordered_map<std::string, MissileAmmoType> m_byId;
     std::deque<std::string> m_strings;      // 承载 name/id 的 const char*
     std::vector<std::string> m_idOrder;
+    std::vector<std::vector<std::string>> m_retiredOrders;  // 旧顺序表保活：候选列表存有 c_str()
     bool m_loaded = false;
 };

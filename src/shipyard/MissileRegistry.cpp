@@ -127,6 +127,14 @@ int MissileRegistry::ensureLoaded() {
             files.push_back(e.path());
     std::sort(files.begin(), files.end());
 
+    struct Pending {
+        MissileAmmoType ammo;
+        std::string id;
+        std::string name;
+        std::filesystem::path source;
+    };
+    std::vector<Pending> pending;
+
     for (const auto& file : files) {
         std::ifstream f(file);
         if (!f) continue;
@@ -149,11 +157,12 @@ int MissileRegistry::ensureLoaded() {
                 cur = MissileAmmoType{};
                 return;
             }
-            cur.id   = inst.intern(tmpId);
-            cur.name = tmpName.empty() ? nullptr : inst.intern(tmpName);
-            std::string key = tmpId;
-            inst.m_byId.emplace(key, cur);
-            inst.m_idOrder.push_back(key);
+            Pending p;
+            p.ammo   = std::move(cur);
+            p.id     = std::move(tmpId);
+            p.name   = std::move(tmpName);
+            p.source = file;
+            pending.push_back(std::move(p));
             inMissile = false;
             cur = MissileAmmoType{};
         };
@@ -200,10 +209,53 @@ int MissileRegistry::ensureLoaded() {
         commit();
     }
 
+    // 声明 id 占最高优先级；重复 id 的文件以文件名主干生成稳定的唯一键。
+    // 所有声明 id 预先登记，派生键不会抢走任何文件声明的身份。
+    std::unordered_map<std::string, int> declaredIds;
+    for (const Pending& p : pending) declaredIds.emplace(p.id, 1);
+    std::unordered_map<std::string, int> usedIds;
+    for (Pending& p : pending) {
+        std::string key = p.id;
+        if (!usedIds.emplace(key, 1).second) {
+            // 优先拿显示名当派生键（避免依赖文件系统编码），冲突再退回文件名主干。
+            std::string base = p.name.empty() ? std::string() : p.name;
+            if (base == key) base.clear();
+            if (base.empty()) base = p.source.stem().string();
+            if (base.empty() || base == key) base = key + "_copy";
+            key = base;
+            if (declaredIds.count(key) || usedIds.count(key)) {
+                for (int n = 2; ; ++n) {
+                    key = base + "_" + std::to_string(n);
+                    if (!declaredIds.count(key) && !usedIds.count(key)) break;
+                }
+            }
+            usedIds.emplace(key, 1);
+            std::fprintf(stderr,
+                "[MissileRegistry] duplicate id '%s' in %s; using '%s'\n",
+                p.id.c_str(), p.source.string().c_str(), key.c_str());
+        }
+        p.ammo.id   = inst.intern(key);
+        p.ammo.name = p.name.empty() ? nullptr : inst.intern(p.name);
+        std::string mapKey = key;
+        inst.m_byId.emplace(std::move(mapKey), std::move(p.ammo));
+        inst.m_idOrder.push_back(std::move(key));
+    }
+
     return static_cast<int>(inst.m_byId.size());
 }
 
 const std::vector<std::string>& MissileRegistry::ids() {
     ensureLoaded();
     return instance().m_idOrder;
+}
+
+void MissileRegistry::reload() {
+    auto& inst = instance();
+    // 旧顺序表的 c_str() 被模块候选清单引用；移入 retired 保活，字符串池只增不删。
+    if (!inst.m_idOrder.empty())
+        inst.m_retiredOrders.push_back(std::move(inst.m_idOrder));
+    inst.m_idOrder.clear();
+    inst.m_byId.clear();
+    inst.m_loaded = false;
+    inst.ensureLoaded();
 }

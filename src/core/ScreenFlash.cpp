@@ -11,6 +11,7 @@ constexpr float kFlashSeconds = 0.4f;    // 总时长（秒）
 constexpr float kHoldFraction = 0.30f;    // 峰值保持占比（模拟过曝留存）
 constexpr float kRefDist_m    = 1000.f;  // 参考距离：1 km
 constexpr float kRefAlpha1km  = 128.f;   // 1 km 处的峰值 alpha（0..255）
+constexpr float kFlashBrightnessGain = 5.f;   // 核爆白屏的统一亮度倍率
 constexpr float kMinDist_m    = 1.f;     // 距离下限：防除零；此距离下必然夹到 255
 const float kRefYield_J = Warheads::NUKE_10KT.yield_J;   // 参考当量：10kt
 } // namespace
@@ -32,7 +33,8 @@ void ScreenFlash::trigger(sf::Vector2f nukePos, float yield_J) {
     const float yieldRatio = (yield_J > 0.f && std::isfinite(yield_J))
         ? yield_J / kRefYield_J : 0.f;
 
-    const float peak = std::clamp(kRefAlpha1km * kRefDist_m / std::max(d, kMinDist_m)
+    const float peak = std::clamp(kRefAlpha1km * kFlashBrightnessGain
+                                   * kRefDist_m / std::max(d, kMinDist_m)
                                    * std::sqrt(yieldRatio),
                                   0.f, 255.f);
 

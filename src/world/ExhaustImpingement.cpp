@@ -168,6 +168,10 @@ void ExhaustImpingement::draw(sf::RenderTarget& target) {
         m_shaderReady = true;
     }
 
+    sf::VertexArray va(sf::PrimitiveType::TriangleStrip, 4);
+    sf::RenderStates st;
+    st.shader    = &m_shader;
+    st.blendMode = sf::BlendAdd;
     for (const auto& d : m_data) {
         // exhaustDir = 敌舰→喷口。shader 里 z>0 = 朝向喷口（前半圆）， z<0 = 尾锥
         sf::Vector2f dir  = d.exhaustDir;
@@ -182,7 +186,6 @@ void ExhaustImpingement::draw(sf::RenderTarget& target) {
                                 (d.sourceDistance + bwdExt) * d.tanHalfAngle);
 
         float pad = 10.f;
-        sf::VertexArray va(sf::PrimitiveType::TriangleStrip, 4);
         sf::Vector2f c00 = d.enemyCenter + dir * (fwdExt + pad) - perp * (latExt + pad);
         sf::Vector2f c10 = d.enemyCenter - dir * (bwdExt + pad) - perp * (latExt + pad);
         sf::Vector2f c01 = d.enemyCenter + dir * (fwdExt + pad) + perp * (latExt + pad);
@@ -202,9 +205,6 @@ void ExhaustImpingement::draw(sf::RenderTarget& target) {
             sf::Glsl::Vec4{d.color.r / 255.f, d.color.g / 255.f,
                            d.color.b / 255.f, d.color.a / 255.f});
 
-        sf::RenderStates st;
-        st.shader    = &m_shader;
-        st.blendMode = sf::BlendAdd;
         target.draw(va, st);
     }
 }

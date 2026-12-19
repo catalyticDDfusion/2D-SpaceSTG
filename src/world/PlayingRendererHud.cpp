@@ -511,6 +511,87 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
     const auto& plates = armor.GetPlates();
     if (plates.empty()) return;
 
+    // ── 受损触发与计时：甲片侵蚀/减薄/毁块或模块健康退化增加才重新触发 ──
+    const bool hadPlateBaseline =
+        m_damageBaselineReady && m_plateDamagePrev.size() == plates.size();
+    if (!hadPlateBaseline) m_plateDamagePrev.assign(plates.size(), 0.f);
+    if (m_plateFlashStart.size() != plates.size())
+        m_plateFlashStart.assign(plates.size(), -1.0e9f);
+    const float now = m_damageTimelineClock.getElapsedTime().asSeconds();
+    bool freshDamage = false;
+    for (std::size_t i = 0; i < plates.size(); ++i) {
+        const ArmorPlate& p = plates[i];
+        float score = 0.f;
+        for (const BlockInfo& block : p.blocks) {
+            score += block.frontErosion_m + block.backErosion_m
+                   + (block.destroyed ? p.originalThickness_m : 0.f);
+        }
+        score += std::max(0.f, p.originalThickness_m - p.maxThickness_m)
+               * static_cast<float>(p.blocks.size());
+        if (score > m_plateDamagePrev[i]) {
+            freshDamage = true;
+            m_plateFlashStart[i] = now;   // 只让本次新增损伤的甲片开始闪烁
+        }
+        m_plateDamagePrev[i] = score;
+    }
+    int moduleDamage = 0;
+    for (int i = 0; i < armor.GetModuleCount(); ++i) {
+        const ModuleDef* def = armor.GetModuleDef(i);
+        if (!def) continue;
+        if (def->health == ModuleHealth::DAMAGED) ++moduleDamage;
+        else if (def->health == ModuleHealth::DESTROYED) moduleDamage += 2;
+    }
+    if (moduleDamage > m_moduleDamagePrev) freshDamage = true;
+    m_moduleDamagePrev = moduleDamage;
+    m_damageBaselineReady = true;
+
+    if (freshDamage) {
+        m_damagePreviewActive = true;
+        m_damagePreviewClock.restart();
+    }
+
+    const sf::Vector2u ws = window.getSize();
+    if (ws.x == 0u || ws.y == 0u) return;
+
+    // ── 损伤图卡片（右下角）：平时只留 HULL 标题框，受损 4 秒或悬浮时展开 ──
+    const float winW  = static_cast<float>(ws.x);
+    const float winH  = static_cast<float>(ws.y);
+    const float cardW = PANEL + CARD_PAD * 2.f;
+    const float cardH = CARD_HEADER + CARD_PAD * 2.f + PANEL;
+    const float cardX = winW - RIGHT_MARGIN - cardW;
+    if (cardX < 0.f) return;
+
+    // 先按上一帧的展开状态取命中矩形：鼠标停在展开卡内时，倒计时结束也不会收起。
+    const bool wasExpanded = m_damagePreviewActive || m_damagePreviewHovered;
+    const float currentH = wasExpanded ? cardH : COLLAPSED_H;
+    const float currentY = winH - BOTTOM_MARGIN - currentH;
+    const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+    m_damagePreviewHovered =
+        sf::FloatRect({cardX, currentY}, {cardW, currentH}).contains(mouse);
+
+    if (m_damagePreviewActive &&
+        m_damagePreviewClock.getElapsedTime().asSeconds() >= SHOW_SECONDS) {
+        m_damagePreviewActive = false;
+    }
+    const bool expanded = m_damagePreviewActive || m_damagePreviewHovered;
+    const float shownH = expanded ? cardH : COLLAPSED_H;
+    const float cardY = winH - BOTTOM_MARGIN - shownH;
+    if (cardY < 0.f) return;
+
+    UiTheme::drawPanel(window, sf::FloatRect({cardX, cardY}, {cardW, shownH}),
+                       HUDLayout::PANEL_FILL, HUDLayout::PANEL_LINE, 1.f);
+    m_hullTitle.setText("HULL");
+    m_hullTitle.setCharacterSize(TITLE_FONT);
+    m_hullTitle.setLetterSpacing(HUDLayout::PANEL_TITLE_TRACK);
+    m_hullTitle.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
+    m_hullTitle.setLeftCentered({cardX + CARD_PAD,
+        cardY + (expanded ? CARD_HEADER * 0.5f : shownH * 0.5f)});
+    m_hullTitle.draw(window);
+    if (!expanded) return;
+
+    UiTheme::drawHLine(window, cardX + CARD_PAD, cardX + cardW - CARD_PAD,
+                       cardY + CARD_HEADER - 1.f, HUDLayout::PANEL_RULE, 1.f);
+
     sf::Vector2f lo(1e30f, 1e30f), hi(-1e30f, -1e30f);
     auto grow = [&](const sf::Vector2f& v) {
         lo.x = std::min(lo.x, v.x); lo.y = std::min(lo.y, v.y);
@@ -520,29 +601,6 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
 
     const float diag = std::hypot(hi.x - lo.x, hi.y - lo.y);
     if (!(diag > 0.f)) return;
-
-    const sf::Vector2u ws = window.getSize();
-    if (ws.x == 0u || ws.y == 0u) return;
-
-    // ── 损伤图卡片（右下角，标题行 HULL）──
-    const float winW  = static_cast<float>(ws.x);
-    const float winH  = static_cast<float>(ws.y);
-    const float cardW = PANEL + CARD_PAD * 2.f;
-    const float cardH = CARD_HEADER + CARD_PAD * 2.f + PANEL;
-    const float cardX = winW - RIGHT_MARGIN - cardW;
-    const float cardY = winH - BOTTOM_MARGIN - cardH;
-    if (cardX < 0.f || cardY < 0.f) return;
-
-    UiTheme::drawPanel(window, sf::FloatRect({cardX, cardY}, {cardW, cardH}),
-                       HUDLayout::PANEL_FILL, HUDLayout::PANEL_LINE, 1.f);
-    m_hullTitle.setText("HULL");
-    m_hullTitle.setCharacterSize(TITLE_FONT);
-    m_hullTitle.setLetterSpacing(HUDLayout::PANEL_TITLE_TRACK);
-    m_hullTitle.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
-    m_hullTitle.setLeftCentered({cardX + CARD_PAD, cardY + CARD_HEADER * 0.5f});
-    m_hullTitle.draw(window);
-    UiTheme::drawHLine(window, cardX + CARD_PAD, cardX + cardW - CARD_PAD,
-                       cardY + CARD_HEADER - 1.f, HUDLayout::PANEL_RULE, 1.f);
 
     const float left = cardX + CARD_PAD;
     const float top  = cardY + CARD_HEADER + CARD_PAD;
@@ -609,7 +667,17 @@ void PlayingRenderer::drawDamagePreview(sf::RenderWindow& window,
     pv.setViewport(sf::FloatRect({left / winW, top / winH},
                                  {PANEL / winW, PANEL / winH}));
     window.setView(pv);
-    world.player->draw(window, ShipRenderStyle::DamageSchematic);
+    std::vector<sf::Color> plateFlash(plates.size(), sf::Color::Transparent);
+    for (std::size_t i = 0; i < plates.size(); ++i) {
+        const float elapsed = now - m_plateFlashStart[i];
+        if (elapsed < 0.f || elapsed >= FLASH_SECONDS) continue;
+        const int phase = static_cast<int>(elapsed / FLASH_HALF_PERIOD_SECONDS);
+        plateFlash[i] = (phase % 2 == 0) ? Palette::DANGER : Palette::WHITE;
+    }
+    std::vector<BarrelRenderInfo> barrels;
+    world.player->collectBarrels(barrels);
+    ShipRenderer::draw(window, armor, {}, {}, barrels, world.player->isWreck(),
+                       ShipRenderStyle::DamageSchematic, &plateFlash);
 }
 
 

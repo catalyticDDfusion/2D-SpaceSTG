@@ -48,6 +48,7 @@ void ArmorSystem::AddHullPlate(int layerId, sf::Vector2f a, sf::Vector2f b) {
     InitPlate(p, layer.defaultMaterial, layer.defaultThickness);
     m_plates.push_back(p);
     m_aabbDirty = true;
+    m_plateIndexDirty = true;
 }
 
 void ArmorSystem::BuildPlates(int layerId, const std::vector<HullPlateDef>& plates,
@@ -99,6 +100,7 @@ void ArmorSystem::AddModulePlate(int moduleId, sf::Vector2f a, sf::Vector2f b,
     InitPlate(p, mat, thickness);
     m_plates.push_back(p);
     m_aabbDirty = true;
+    m_plateIndexDirty = true;
 }
 
 void ArmorSystem::AddModulePlates(int moduleId, const std::vector<sf::Vector2f>& verts,
@@ -162,6 +164,17 @@ void ArmorSystem::SetModulePlatePoints(int moduleId,
         ++k;
     }
     m_aabbDirty = true;
+    m_plateIndexDirty = true;
+}
+
+void ArmorSystem::collectPlateCandidates(sf::Vector2f localStart,
+                                         sf::Vector2f localEnd,
+                                         std::vector<int>& out) {
+    if (m_plateIndexDirty) {
+        m_plateIndex.build(m_plates);
+        m_plateIndexDirty = false;
+    }
+    m_plateIndex.collectCandidates(localStart, localEnd, out);
 }
 
 void ArmorSystem::DestroyModule(int moduleId) {
@@ -731,4 +744,6 @@ void ArmorSystem::ClearGeometry() {
     m_layers.clear();
     m_reflective = false;
     m_aabbDirty  = true;
+    m_plateIndexDirty = true;
+    m_plateIndex.clear();
 }

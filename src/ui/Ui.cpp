@@ -343,6 +343,7 @@ void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
     m_gauge.draw(window);
     // 左上卡片展开后若会盖到左下武器卡片，则武器卡片让位；不重叠时两块都在
+    m_termHud.updateHover(window);   // 先按悬停更新实际高度，再判断是否让位
     if (!armamentHidden()) m_termHud.render(window);
     renderFps(window);
 }

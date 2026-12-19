@@ -25,13 +25,11 @@ constexpr float MENU_LABEL_DY = -46.f;  // “MAIN MENU” 小标相对首行中
 
 constexpr float SHIP_CX_FRAC  = 0.745f;  // 转台中心 x
 constexpr float SHIP_CY_FRAC  = 0.50f;   // 转台中心 y
-constexpr float SHIP_SPIN_DPS = 7.0f;    // 自转（度/秒）
-constexpr float RETICLE_R     = 246.f;   // 内圈半径
-constexpr float RETICLE_R2    = 278.f;   // 外圈半径（更淡）
-constexpr float TICK_LEN      = 9.f;
-constexpr float GLOW_R        = 330.f;   // 舰船背光半径
-constexpr float SHIP_LABEL_DY = 306.f;   // 舰名相对转台中心的下移
-constexpr float SHIP_META_DY  = 332.f;   // 副标（RANDOM HULL…）再下移
+constexpr float SHIP_HEADING_DEG = -45.f; // 固定朝向：右上角 45°
+constexpr float PREVIEW_DIAGONAL_PX = 580.f; // 预览舰船对角线的目标屏幕尺寸
+constexpr float PREVIEW_MIN_PX_PER_M = 1.5f;
+constexpr float PREVIEW_MAX_PX_PER_M = 22.f;
+constexpr float SHIP_LABEL_DY = 306.f;   // 舰名相对预览中心的下移
 
 constexpr float HINT_DY       = 46.f;    // 底部操作提示距窗口下缘
 

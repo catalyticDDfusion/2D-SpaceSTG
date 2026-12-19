@@ -93,11 +93,6 @@ int VlsLauncher::findCell(const char* missileId) const {
     return -1;
 }
 
-bool VlsLauncher::canTake(const char* missileId) const {
-    if (!isAlive() || !canFire()) return false;
-    return totalOf(missileId) > 0 && findCell(missileId) >= 0;
-}
-
 sf::Vector2f VlsLauncher::localPoint(float lx, float ly) const {
     const float c = std::cos(m_rotRad), s = std::sin(m_rotRad);
     return sf::Vector2f{m_localRoot.x + lx * c - ly * s,

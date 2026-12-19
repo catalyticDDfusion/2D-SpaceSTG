@@ -2,6 +2,7 @@
 #define ARMOR_SYSTEM_H
 
 #include "../../contract/ArmorPlate.h"  // ArmorPlate, ModuleDef, ModuleSpec, HullPlateDef
+#include "ArmorSpatialIndex.h"          // 甲片均匀网格（本地坐标）
 #include <SFML/Graphics.hpp>
 #include <cmath>
 #include <vector>
@@ -134,6 +135,9 @@ public:
 
     std::vector<ArmorPlate>&       GetPlates()       { return m_plates; }
     const std::vector<ArmorPlate>& GetPlates() const { return m_plates; }
+    // 与本地扫掠线段 [localStart, localEnd] 可能相交的甲片下标（升序保守超集）。
+    void collectPlateCandidates(sf::Vector2f localStart, sf::Vector2f localEnd,
+                                std::vector<int>& out);
 
     sf::Transform getTransform() const;
 
@@ -181,6 +185,9 @@ private:
     mutable sf::Transform m_xf;
     mutable sf::Transform m_xfInv;
     mutable bool          m_xfDirty = true;
+
+    ArmorSpatialIndex m_plateIndex;
+    bool              m_plateIndexDirty = true;
 };
 
 #endif  // ARMOR_SYSTEM_H

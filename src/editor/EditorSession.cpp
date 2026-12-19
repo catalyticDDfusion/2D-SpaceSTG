@@ -5,6 +5,7 @@
 #include "../editor/ModFields.h"
 #include "../shipyard/ModuleDefIO.h"
 #include "../shipyard/ModuleRegistry.h"
+#include "../shipyard/MissileRegistry.h"
 #include "../shipyard/ShipHardware.h"
 #include "../shipyard/ValueParse.h"
 #include "../world/ShipRenderer.h"
@@ -701,6 +702,8 @@ void EditorSession::rebuildActiveEditor() {
 }
 
 void EditorSession::setKind(EditorKind k) {
+    MissileRegistry::reload();
+    ModuleRegistry::reload();
     clearUndo();
     m_kind = k;
     m_titleText.setText(k == EditorKind::Module ? "MODULE EDITOR" : "SHIP EDITOR");

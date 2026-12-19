@@ -8,6 +8,7 @@
 #include <array>
 #include <algorithm>
 #include <random>
+#include <chrono>
 
 namespace {
 
@@ -20,6 +21,13 @@ constexpr float FRAG_SPAWN_OFFSET_M = 0.01f; // 出生点沿速度外移 1cm, �
 // 破片中立全伤 owner：异于 玩家0/敌1/残骸−1，故对任何装甲目标 owner 都不相等
 // → 在"owner≠目标 才命中"规则下天然全伤（含残骸）；且 −2≠−2 破片互不打（本不互打）。
 constexpr int FRAG_NEUTRAL_OWNER = -2;
+
+solidImpact::FrameProfile g_lastProfile;
+
+float msBetween(std::chrono::steady_clock::time_point a,
+                std::chrono::steady_clock::time_point b) {
+    return std::chrono::duration<float, std::milli>(b - a).count();
+}
 
 void emitHitFlashes(const std::vector<HitInfo>& hits, HitFlashSystem& hitFlashes) {
     for (const HitInfo& hi : hits) {
@@ -185,6 +193,8 @@ void spawnFragmentsFrom(const std::vector<HitInfo>& hits,
 
 namespace solidImpact {
 
+const FrameProfile& lastFrameProfile() { return g_lastProfile; }
+
 ArmorTargets ArmorTargets::build(World& w) {
     ArmorTargets t;
     t.enemy  = w.enemyShipArmors;
@@ -209,6 +219,7 @@ ArmorTargets ArmorTargets::build(World& w) {
 }
 
 void run(World& w, float dt, HitFlashSystem& hitFlashes) {
+    const auto tStart = std::chrono::steady_clock::now();
     auto& m_bullets   = w.bullets;
     auto& m_fragments = w.fragments;
     auto& m_missiles  = w.missiles;
@@ -309,6 +320,7 @@ void run(World& w, float dt, HitFlashSystem& hitFlashes) {
         dir = (len2 > 0.0001f) ? dir / std::sqrt(len2) : sf::Vector2f(1.f, 0.f);
         detonateShell(*def, fb.pos, vel, dir, owner, rad, mass, allTargets, &sink);
     }
+    const auto tAfterMissile = std::chrono::steady_clock::now();
 
     CollisionSystem cs;
     auto playerBulletFilter = [](const Bullet& b) { return b.getOwnerType() == 0; };
@@ -342,9 +354,13 @@ void run(World& w, float dt, HitFlashSystem& hitFlashes) {
     }
 
     spawnFragmentsFrom(allHits, m_fragments, w.rng, w.bulletId);
+    const auto tAfterBullets = std::chrono::steady_clock::now();
 
     // ── 破片 vs 装甲（同帧多轮级联，owner −2 中立全伤）──
     // 只测本轮新增：前几轮存活破片本帧位姿不变、甲片只更破 ⇒ 重测必零命中（RNG 顺序不变）。
+    float fragCollisionMs = 0.f, fragSpawnMs = 0.f;
+    CollisionProfile fragTiming;
+    int fragRoundCount = 0, fragHitCount = 0, fragSpawnCount = 0;
     if (!m_fragments.empty()) {
         CollisionSystem fragCs;
         auto fragFilter = [](const Bullet&) { return true; };
@@ -354,15 +370,34 @@ void run(World& w, float dt, HitFlashSystem& hitFlashes) {
             const std::size_t scanTo = m_fragments.size();
 
             fragHits.clear();
-            fragCs.ProcessFrameFiltered(m_fragments, enemyArmors,  fragFilter, dt, fragHits, scanFrom);
-            fragCs.ProcessFrameFiltered(m_fragments, playerArmors, fragFilter, dt, fragHits, scanFrom);
-            fragCs.ProcessFrameFiltered(m_fragments, wreckArmors,  fragFilter, dt, fragHits, scanFrom);
+            const auto tCol0 = std::chrono::steady_clock::now();
+            fragCs.ProcessFrameFiltered(m_fragments, enemyArmors,  fragFilter, dt, fragHits, scanFrom, &fragTiming);
+            fragCs.ProcessFrameFiltered(m_fragments, playerArmors, fragFilter, dt, fragHits, scanFrom, &fragTiming);
+            fragCs.ProcessFrameFiltered(m_fragments, wreckArmors,  fragFilter, dt, fragHits, scanFrom, &fragTiming);
+            fragCollisionMs += msBetween(tCol0, std::chrono::steady_clock::now());
 
             scanFrom = scanTo;
+            fragHitCount += static_cast<int>(fragHits.size());
+            const auto tGen0 = std::chrono::steady_clock::now();
             emitHitFlashes(fragHits, hitFlashes);
             spawnFragmentsFrom(fragHits, m_fragments, w.rng, w.bulletId);
+            fragSpawnMs += msBetween(tGen0, std::chrono::steady_clock::now());
+            fragSpawnCount += static_cast<int>(m_fragments.size() - scanTo);
+            ++fragRoundCount;
         }
     }
+    const auto tEnd = std::chrono::steady_clock::now();
+    FrameProfile& p = g_lastProfile;
+    p.missileMs  = msBetween(tStart, tAfterMissile);
+    p.bulletMs   = msBetween(tAfterMissile, tAfterBullets);
+    p.fragmentMs = msBetween(tAfterBullets, tEnd);
+    p.fragCollisionMs = fragCollisionMs;
+    p.fragSpawnMs     = fragSpawnMs;
+    p.fragCalcMs      = fragTiming.calcMs;
+    p.fragApplyMs     = fragTiming.applyMs;
+    p.fragRounds      = fragRoundCount;
+    p.fragHits        = fragHitCount;
+    p.fragSpawned     = fragSpawnCount;
 }
 
 }  // namespace solidImpact

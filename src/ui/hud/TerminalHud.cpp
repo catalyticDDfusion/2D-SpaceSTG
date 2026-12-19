@@ -26,8 +26,8 @@ sf::Color rowTierC(bool selectable, bool selected, bool changing) {
     return Palette::alpha(Palette::WHITE, Palette::A_LABEL);
 }
 
-// 按钮二态：选中 = 白底黑字；未选中 = 黑底（卡片底）白字；均无描边
-sf::Color buttonFillC() { return Palette::alpha(Palette::WHITE, 236); }
+// 按钮二态：选中 = 暗一档的白底黑字；未选中 = 黑底（卡片底）白字；均无描边
+sf::Color buttonFillC() { return Palette::alpha(Palette::BTN_PRESSED, 236); }
 sf::Color buttonInkC()  { return Palette::alpha(Palette::DARK_BASE, 240); }
 
 // 关闭模块的内容：alpha 整体降一档（emph → label → trace → surface）
@@ -133,7 +133,7 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
 
     // 右端两个切换按钮：左 = MAN/AUTO，右 = ON/OFF；斜发只占右侧的启停按钮
     auto toggleButtonRect = [&](int col, float yc) {
-        const float ctrlW = 2.f * S::MODE_BTN_W + S::MODE_GROUP_GAP;
+        const float ctrlW = S::MODE_GROUP_W;
         const float bx0   = x0 + S::CONTENT_W - ctrlW;
         return sf::FloatRect(
             {bx0 + static_cast<float>(col) * (S::MODE_BTN_W + S::MODE_GROUP_GAP),
@@ -144,6 +144,7 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
     // 切换按钮显示当前值：ON = 白底黑字；OFF = 黑底白字（模块内容由所属区域降档）
     auto addToggleButton = [&](int col, float yc, const char* text, bool on,
                                Hit::Kind kind, int a, int b = 0) {
+        if (!m_hovered) return;
         const sf::FloatRect r = toggleButtonRect(col, yc);
         if (on) m_boxes.push_back({r, buttonFillC()});
         addText(text, r.position.x + r.size.x * 0.5f, yc,
@@ -175,9 +176,15 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
         m_rules.push_back(m_y);
         m_y += S::SECTION_GAP;
     };
+    bool hasSection = false;
+    auto beginSection = [&]() {
+        // 收起态没有顶部反舰/拦截模式行，第一段直接接标题栏，不再多叠一条分隔线。
+        if (m_hovered || hasSection) sectionBreak();
+        hasSection = true;
+    };
 
     // ── ① 全局交战模式 ──
-    {
+    if (m_hovered) {
         const struct { WeaponGroup g; const char* name; } globals[] = {
             {WeaponGroup::Interceptor, "INTERCEPT"},
             {WeaponGroup::AntiShip,    "ANTI-SHIP"},
@@ -186,12 +193,18 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
     }
 
     // ── ② 斜发：组名（组尾 ON/OFF 切换按钮）+ 每个发射架一行 ──
-    if (!snap.railGroups.empty()) {
-        sectionBreak();
+    bool anyRailEnabled = false;
+    for (const auto& rg : snap.railGroups)
+        if (rg.enabled) { anyRailEnabled = true; break; }
+    if (!snap.railGroups.empty() && (m_hovered || anyRailEnabled)) {
+        beginSection();
         sectionLabel("RAIL", false, WeaponGroup::Interceptor);
+        bool firstRailGroup = true;
         for (int g = 0; g < static_cast<int>(snap.railGroups.size()); ++g) {
             const auto& rg = snap.railGroups[static_cast<std::size_t>(g)];
-            if (g > 0) m_y += 6.f;
+            if (!m_hovered && !rg.enabled) continue;
+            if (!firstRailGroup) m_y += 6.f;
+            firstRailGroup = false;
 
             const auto tone = [&](sf::Color c) { return rg.enabled ? c : dimmedC(c); };
             const float gy = m_y + S::ROW_H * 0.5f;
@@ -265,7 +278,7 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
                 }
 
                 // 状态词：只有 RELOAD / EMPTY
-                if (r.alive) {
+                if (m_hovered && r.alive) {
                     if (r.reloading)
                         addText("RELOAD", x0 + S::COL_STATUS_X, yc, tone(valueC()),
                                 S::BTN_FONT, TextItem::Align::Left, S::TEXT_TRACKING);
@@ -285,13 +298,24 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
         if (pools.empty()) return;
         const bool asmOn = m_groupOn[weaponGroupIndex(WeaponGroup::AntiShip)];
         const bool intOn = m_groupOn[weaponGroupIndex(WeaponGroup::Interceptor)];
-        sectionBreak();
+        const auto rowSelected = [&](const TelemetrySnapshot::MissilePoolStatus& p) {
+            return (p.asmSelected && asmOn) || (p.interceptorSelected && intOn);
+        };
+        if (!m_hovered) {
+            bool anyVisible = false;
+            for (const auto& p : pools)
+                if (rowSelected(p)) { anyVisible = true; break; }
+            if (!anyVisible) return;
+        }
+        beginSection();
         sectionLabel(title, false, WeaponGroup::Interceptor);
-        addText("LMB ASM   RMB INT", x0 + S::COL_COUNT_R, m_y - S::SECTION_H * 0.5f,
-                labelC(), S::SECTION_FONT, TextItem::Align::Right, S::TEXT_TRACKING);
+        if (m_hovered)
+            addText("LMB ASM   RMB INT", x0 + S::COL_COUNT_R, m_y - S::SECTION_H * 0.5f,
+                    labelC(), S::SECTION_FONT, TextItem::Align::Right, S::TEXT_TRACKING);
 
         for (int i = 0; i < static_cast<int>(pools.size()); ++i) {
             const auto& p = pools[static_cast<std::size_t>(i)];
+            if (!m_hovered && !rowSelected(p)) continue;
             const bool hot = (i < static_cast<int>(flashes.size())) &&
                              flashes[static_cast<std::size_t>(i)].active();
             const bool active = (p.asmCandidate && asmOn) || (p.interceptorCandidate && intOn);
@@ -330,13 +354,15 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
                         roleOn ? col : dimmedC(col), S::ROLE_FONT,
                         TextItem::Align::Center, S::ROLE_TRACK);
             };
-            addRoleChip("ASM", x0 + S::COL_ROLE_ASM_X, p.asmCandidate, p.asmSelected, asmOn);
-            addRoleChip("INT", x0 + S::COL_ROLE_INT_X, p.interceptorCandidate,
-                        p.interceptorSelected, intOn);
+            if (m_hovered) {
+                addRoleChip("ASM", x0 + S::COL_ROLE_ASM_X, p.asmCandidate, p.asmSelected, asmOn);
+                addRoleChip("INT", x0 + S::COL_ROLE_INT_X, p.interceptorCandidate,
+                            p.interceptorSelected, intOn);
 
-            addHit(Hit::Kind::AmmoRow, p.asmCandidate ? 1 : 0,
-                   p.interceptorCandidate ? 1 : 0,
-                   sf::FloatRect({x0, m_y}, {S::CONTENT_W, S::ROW_H}), p.id);
+                addHit(Hit::Kind::AmmoRow, p.asmCandidate ? 1 : 0,
+                       p.interceptorCandidate ? 1 : 0,
+                       sf::FloatRect({x0, m_y}, {S::CONTENT_W, S::ROW_H}), p.id);
+            }
             m_y += S::ROW_H;
         }
     };
@@ -345,46 +371,54 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
 
     // ── ④ 主炮：多门时只显示第一门（切槽命令作用于全部主炮）──
     if (!snap.mainGuns.empty()) {
-        sectionBreak();
-        sectionLabel("MAIN GUN", true, WeaponGroup::Gun);
-        const auto tone = [&](sf::Color c) {
-            return m_groupOn[weaponGroupIndex(WeaponGroup::Gun)] ? c : dimmedC(c);
-        };
-
         const auto& t  = snap.mainGuns.front();
-        const bool  on = t.alive;
-        for (int i = 0; i < static_cast<int>(t.slots.size()); ++i) {
-            const auto& s   = t.slots[static_cast<std::size_t>(i)];
-            const bool  sel = (i == t.currentSlot);
-            const bool  hot = (i < static_cast<int>(m_gunFlash.size())) &&
-                              m_gunFlash[static_cast<std::size_t>(i)].active();
-            const float yc = m_y + S::ROW_H * 0.5f;
-            const sf::Color rowCol = tone(on ? rowTierC(true, sel, hot) : lostC());
+        const bool gunOn = m_groupOn[weaponGroupIndex(WeaponGroup::Gun)];
+        const bool hasSelected = t.currentSlot >= 0 &&
+                                 t.currentSlot < static_cast<int>(t.slots.size());
+        if (m_hovered || (gunOn && hasSelected)) {
+            beginSection();
+            sectionLabel("MAIN GUN", true, WeaponGroup::Gun);
+            const auto tone = [&](sf::Color c) {
+                return gunOn ? c : dimmedC(c);
+            };
 
-            addText(s.name && *s.name ? s.name : "--", x0, yc, rowCol, S::ROW_FONT,
-                    TextItem::Align::Left, 1.f);
+            const bool  on = t.alive;
+            for (int i = 0; i < static_cast<int>(t.slots.size()); ++i) {
+                if (!m_hovered && i != t.currentSlot) continue;
+                const auto& s   = t.slots[static_cast<std::size_t>(i)];
+                const bool  sel = (i == t.currentSlot);
+                const bool  hot = (i < static_cast<int>(m_gunFlash.size())) &&
+                                  m_gunFlash[static_cast<std::size_t>(i)].active();
+                const float yc = m_y + S::ROW_H * 0.5f;
+                const sf::Color rowCol = tone(on ? rowTierC(true, sel, hot) : lostC());
 
-            const int rounds = static_cast<int>(s.ammo);
-            const int cap    = static_cast<int>(s.capacity);
-            addText(ammoText(rounds, cap, 9999), x0 + S::COL_COUNT_R, yc,
-                    rowCol, S::ROW_FONT,
-                    TextItem::Align::Right, 1.f);
+                addText(s.name && *s.name ? s.name : "--", x0, yc, rowCol, S::ROW_FONT,
+                        TextItem::Align::Left, 1.f);
 
-            const float remain = (cap > 0)
-                               ? std::clamp(static_cast<float>(rounds) /
-                                            static_cast<float>(cap), 0.f, 1.f)
-                               : 0.f;
-            addBar(x0 + S::COL_BAR_X, yc, remain, 0.f, 0.f,
-                   rowCol, tone(muteC()), tone(lostC()));
+                const int rounds = static_cast<int>(s.ammo);
+                const int cap    = static_cast<int>(s.capacity);
+                addText(ammoText(rounds, cap, 9999), x0 + S::COL_COUNT_R, yc,
+                        rowCol, S::ROW_FONT,
+                        TextItem::Align::Right, 1.f);
 
-            addHit(Hit::Kind::GunRow, i, 0, sf::FloatRect({x0, m_y}, {S::CONTENT_W, S::ROW_H}));
-            m_y += S::ROW_H;
+                const float remain = (cap > 0)
+                                   ? std::clamp(static_cast<float>(rounds) /
+                                                static_cast<float>(cap), 0.f, 1.f)
+                                   : 0.f;
+                addBar(x0 + S::COL_BAR_X, yc, remain, 0.f, 0.f,
+                       rowCol, tone(muteC()), tone(lostC()));
+
+                if (m_hovered)
+                    addHit(Hit::Kind::GunRow, i, 0,
+                           sf::FloatRect({x0, m_y}, {S::CONTENT_W, S::ROW_H}));
+                m_y += S::ROW_H;
+            }
         }
     }
 
     // ── ⑤ 近防炮：逐门一行，模式为全组一个 ──
-    if (!snap.ciwsGuns.empty()) {
-        sectionBreak();
+    if (!snap.ciwsGuns.empty() && (m_hovered || m_groupOn[weaponGroupIndex(WeaponGroup::Ciws)])) {
+        beginSection();
         sectionLabel("CIWS", true, WeaponGroup::Ciws);
         const auto tone = [&](sf::Color c) {
             return m_groupOn[weaponGroupIndex(WeaponGroup::Ciws)] ? c : dimmedC(c);
@@ -450,16 +484,36 @@ void TerminalHud::update(float dt, const TelemetrySnapshot& snap) {
                        return t.slots.empty() ? 0 : static_cast<int>(t.slots.front().ammo);
                    });
 
+    m_lastSnap = snap;
     build(snap);
 }
 
+void TerminalHud::updateHover(const sf::RenderWindow& window) {
+    if (m_height <= 0.f) return;
+    const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+    const sf::Vector2f currentOff = screenOffset();
+    const float panelW = m_hovered ? TerminalHudStyle::PANEL_W
+                                   : TerminalHudStyle::COMPACT_PANEL_W;
+    const bool hovered = sf::FloatRect({currentOff.x, currentOff.y},
+                                       {panelW, m_height}).contains(mouse);
+    if (hovered != m_hovered) {
+        m_hovered = hovered;
+        build(m_lastSnap);
+    }
+}
+
 void TerminalHud::render(sf::RenderWindow& window) {
+    updateHover(window);
     const sf::Vector2f off = screenOffset();
     if (m_height <= 0.f) return;
+    const float panelW = m_hovered ? TerminalHudStyle::PANEL_W
+                                   : TerminalHudStyle::COMPACT_PANEL_W;
+    const float contentW = m_hovered ? TerminalHudStyle::CONTENT_W
+                                     : TerminalHudStyle::COMPACT_CONTENT_W;
 
     // ── 卡片底 + 描边（与菜单页同一套）──
     UiTheme::drawPanel(window, sf::FloatRect({off.x, off.y},
-                                             {TerminalHudStyle::PANEL_W, m_height}),
+                                             {panelW, m_height}),
                        HUDLayout::PANEL_FILL, HUDLayout::PANEL_LINE, 1.f);
 
     // ── 实心矩形一帧一次 draw：底轨 / 条段 / 方块 / 分隔线 / 控件底 ──
@@ -494,7 +548,7 @@ void TerminalHud::render(sf::RenderWindow& window) {
         else          addRect(s.rect, s.color);
     }
     for (float ry : m_rules)
-        addRect({{HUDLayout::PANEL_PAD, ry}, {TerminalHudStyle::CONTENT_W, 1.f}},
+        addRect({{HUDLayout::PANEL_PAD, ry}, {contentW, 1.f}},
                 HUDLayout::PANEL_RULE);
     for (const auto& bx : m_boxes) addRect(bx.rect, bx.fill);
     if (m_quads.getVertexCount() > 0) window.draw(m_quads);
@@ -537,6 +591,7 @@ bool TerminalHud::handleEvent(const sf::Event& event, const sf::RenderWindow& wi
     if (button != sf::Mouse::Button::Left && button != sf::Mouse::Button::Right) return false;
     const bool rightButton = (button == sf::Mouse::Button::Right);
 
+    updateHover(window);
     const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
     const sf::Vector2f off   = screenOffset();
 

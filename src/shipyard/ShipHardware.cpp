@@ -782,8 +782,76 @@ const Gun* ShipHardware::primaryGun() const {
 void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f hostVel,
                                    std::list<Missile>& missiles,
                                    std::deque<LaunchCommand>& rack) {
+    for (auto& tube : launchers) tube.advance(dt);
+    for (auto& vls : vlsLaunchers) vls.advance(dt);
+
+    // 垂发按命令选择：比较发射面朝向与目标当前方位（目标位置 - 本舰位置）。
+    // 只比较仍有该弹种当前余量的存活发射器；最高分发射器若在冷却则等它。
+    for (auto it = rack.begin(); it != rack.end(); ) {
+        const LaunchCommand& cmd = *it;
+        if (!cmd.missileId
+            || modeOf(groupOfMission(cmd.mission)) == EngageMode::Off
+            || !targetAlive(cmd, missiles)) {
+            ++it;
+            continue;
+        }
+
+        Body* liveTarget = (cmd.targetId != 0)
+                               ? findLiveMissile(missiles, cmd.targetId) : cmd.target;
+        sf::Vector2f targetPos{0.f, 0.f};
+        bool hasTargetPos = false;
+        if (liveTarget) {
+            targetPos = liveTarget->getPosition();
+            hasTargetPos = true;
+        } else if (cmd.aimSource) {
+            targetPos = *cmd.aimSource;
+            hasTargetPos = true;
+        } else if (cmd.aimPoint.x != 0.f || cmd.aimPoint.y != 0.f) {
+            targetPos = cmd.aimPoint;
+            hasTargetPos = true;
+        }
+        sf::Vector2f targetDir{0.f, 0.f};
+        if (hasTargetPos) {
+            const sf::Vector2f toTarget = targetPos - hostPos;
+            const float dist2 = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
+            if (dist2 > 1e-12f) targetDir = toTarget / std::sqrt(dist2);
+        }
+
+        int best = -1;
+        float bestDot = -2.f;   // 单位向量点积下限为 -1
+        for (int i = 0; i < static_cast<int>(vlsLaunchers.size()); ++i) {
+            const VlsLauncher& v = vlsLaunchers[static_cast<size_t>(i)];
+            if (!v.isAlive() || !v.hasAmmoFor(cmd.missileId)) continue;
+            float dot = 0.f;
+            if (hasTargetPos) {
+                const sf::Vector2f d = v.launchDirectionWorld();
+                dot = d.x * targetDir.x + d.y * targetDir.y;
+            }
+            if (best < 0 || dot > bestDot) {
+                best = i;
+                bestDot = dot;
+            }
+        }
+        if (best < 0) { ++it; continue; }   // 没有可用垂发 → 留给水平管后备
+
+        VlsLauncher& chosen = vlsLaunchers[static_cast<size_t>(best)];
+        if (!chosen.canFire()) { ++it; continue; }   // 正在冷却：等首选，不换备选
+        if (chosen.fire(cmd, liveTarget, hostVel, missiles))
+            it = rack.erase(it);
+        else
+            ++it;
+    }
+    for (auto& vls : vlsLaunchers) vls.clampTimerIdle();
+
+    // 有存活且仍有该弹种的垂发时，水平管不提前抢走命令（即使垂发正在冷却）。
+    auto reservedForVls = [&](const char* missileId) {
+        if (!missileId) return false;
+        for (const auto& v : vlsLaunchers)
+            if (v.isAlive() && v.hasAmmoFor(missileId)) return true;
+        return false;
+    };
+
     for (auto& tube : launchers) {
-        tube.advance(dt);
         if (!tube.isAlive()) continue;
 
         while (tube.getTimer() >= tube.getCooldown()) {
@@ -795,6 +863,7 @@ void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f 
                 if (!cmd.missileId || !tube.accepts(cmd.mission, cmd.missileId)) continue;
                 if (modeOf(groupOfMission(cmd.mission)) == EngageMode::Off) continue;
                 if (!targetAlive(cmd, missiles)) continue;
+                if (reservedForVls(cmd.missileId)) continue;
 
                 MissileMagazine* mag = nullptr;
                 int need = 1;
@@ -825,36 +894,6 @@ void ShipHardware::updateLaunchers(float dt, sf::Vector2f hostPos, sf::Vector2f 
 
             if (!served) {
                 tube.clampTimerIdle();   // 无可发射条目 → 空闲封顶防静默连发
-                break;
-            }
-        }
-    }
-
-    // ── 垂发：同一待发架 ──
-    // 顺序按用户规则：先看剩余总弹药数量 → 接单 → 遍历坑位取第一个符合的 → 发射并双扣。
-    for (auto& vls : vlsLaunchers) {
-        vls.advance(dt);
-        if (!vls.isAlive()) continue;
-
-        while (vls.canFire()) {
-            bool served = false;
-            for (auto it = rack.begin(); it != rack.end(); ++it) {
-                const LaunchCommand& cmd = *it;
-                if (!cmd.missileId) continue;
-                if (modeOf(groupOfMission(cmd.mission)) == EngageMode::Off) continue;
-                if (!targetAlive(cmd, missiles)) continue;
-                if (!vls.canTake(cmd.missileId)) continue;
-
-                Body* liveTarget = (cmd.targetId != 0)
-                                       ? findLiveMissile(missiles, cmd.targetId) : cmd.target;
-                if (vls.fire(cmd, liveTarget, hostVel, missiles)) {
-                    rack.erase(it);
-                    served = true;
-                }
-                break;
-            }
-            if (!served) {
-                vls.clampTimerIdle();
                 break;
             }
         }

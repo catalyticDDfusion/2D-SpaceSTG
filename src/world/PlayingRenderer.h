@@ -18,7 +18,9 @@
 #include <SFML/Graphics/RenderTexture.hpp>
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
+#include <SFML/System/Clock.hpp>
 #include <SFML/System/Vector2.hpp>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -46,6 +48,8 @@ struct RenderSystems {
     // 本帧遥测快照（PlayingState 每帧缓存一份）：玩家准星的预测刹车指针读 angle / angularVelocity / brakeDist_deg。
     const TelemetrySnapshot& snap;
     HitFlashSystem&         hitFlashes;
+    bool                    remoteScopeActive = false;
+    sf::Vector2f            remoteScopeAimPixel{};   // 遥感瞄准的等效主窗像素
 };
 
 // ============================================================
@@ -69,14 +73,28 @@ public:
     Body* hitTest(sf::Vector2i screenPos) { return m_enemyAimBox.hitTest(screenPos); }
     bool toggleReadout(sf::Vector2i screenPos);
 
+    static constexpr float kRemoteScopeBaseMagnification = 15.f;   // zoom=1 时的遥感倍率
+    // 非线性倍率：主视野拉远 4× → 遥感世界视野只拉远 2×，倍率按 √zoom 增长。
+    static float remoteScopeMagnification(float cameraZoom) {
+        return kRemoteScopeBaseMagnification * std::sqrt(cameraZoom);
+    }
+    static float remoteScopeMouseGain(float cameraZoom) {          // 遥感相对鼠标灵敏度
+        return 4.f / remoteScopeMagnification(cameraZoom);
+    }
+    // 遥感画面是填满小地图方框的正方形：边长按主视图宽度 ÷ 倍率取，不再按窗口宽高比拉长。
+    static sf::Vector2f remoteScopeWorldSize(const sf::Vector2f& mainViewSize, float cameraZoom) {
+        const float side = mainViewSize.x / remoteScopeMagnification(cameraZoom);
+        return {side, side};
+    }
+
     bool capturesMinimap(const sf::Vector2i& pixel) const;
     int minimapHitTest(const sf::Vector2i& pixel) const;
 
     bool minimapClick(const sf::Vector2i& pixel);
 
-    // 诊断：世界层各段（本体 / 分组框+RT / 逐枚框 / 尾焰）与覆盖层各段的逐帧耗时 (ms)
+    // 诊断：世界层各段（本体 / 分组框 / 拖尾+屏外标记 / 尾焰 / 子弹泛光 / 命中闪光）与覆盖层各段耗时 (ms)
     static constexpr int kOverlayParts = 6;
-    static constexpr int kWorldParts   = 4;
+    static constexpr int kWorldParts   = 6;
     const float* overlayMs() const { return m_overlayMs; }
     const float* worldMs()   const { return m_worldMs; }
 
@@ -98,6 +116,15 @@ private:
     // 小地图左侧的命中观察摄像头（有锁定目标时绘制；独立第二镜头，不影响主视图）。
     void drawHitCamera(sf::RenderWindow& window, const BattleWorld& world,
                        const RenderSystems& fx);
+    // 按住 Tab 时，用右上角小地图的方形卡片显示跟随鼠标的遥感画面。
+    void drawRemoteScope(sf::RenderWindow& window, const Camera& camera,
+                         const BattleWorld& world, const RenderSystems& fx);
+    // 观察窗固定 OSD（取景括号、中心十字、距离与比例尺）：命中镜头和遥感共用。
+    void drawViewfinderOsd(sf::RenderWindow& window, const sf::FloatRect& feed,
+                           float viewExtent, const sf::Vector2f& measuredCenter,
+                           const BattleWorld& world);
+    void drawViewfinderScene(sf::RenderTarget& target, const BattleWorld& world,
+                             const RenderSystems& fx, const sf::FloatRect& visible);
     float        minimapRadius() const;                            // 当前显示半边长
     sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前中心（右上角，放大时向左下扩）
     // 右上角 TELEMETRY 卡片（贴在小地图下方）：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
@@ -134,6 +161,16 @@ private:
     MouseCrosshair     m_mouseCrosshair;
     sf::RectangleShape m_flashRect;          // 核爆白屏：全屏白幕
 
+    // 右下角损伤预览：装甲/模块较上一帧出现新损失才重新计时。
+    sf::Clock          m_damagePreviewClock;
+    sf::Clock          m_damageTimelineClock;  // 全程不重置：记录每块甲片最近一次受损时刻
+    bool               m_damagePreviewActive = false;
+    bool               m_damagePreviewHovered = false;
+    bool               m_damageBaselineReady = false;
+    std::vector<float> m_plateDamagePrev;     // 按装甲板下标的累计损伤采样
+    std::vector<float> m_plateFlashStart;      // 按装甲板下标的闪烁起始时刻（秒）
+    int                m_moduleDamagePrev = 0; // 模块健康退化累计
+
     sf::RectangleShape m_minimapSquare;    // 方形底（只填底色；外框由网格线画）
     sf::RectangleShape m_minimapGridLine;  // 网格线（同一条复用：横/竖重设尺寸）
     sf::RectangleShape m_minimapCross;     // 中心十字（同一条复用：水平原样、垂直转 90°）
@@ -163,6 +200,7 @@ private:
     TextRender m_minimapModeText;         // “自动 / 手动”标签
     TextRender m_minimapTitle;            // 卡片标题（NAV）
     sf::RenderTexture m_hitCamRT;         // 观察镜头离屏画面，复用
+    sf::RenderTexture m_remoteScopeRT;    // 遥感瞄准镜离屏画面（方形）
     BloomRenderer m_hitCamBloom;          // 观察镜头独立曳光批次（不消费主视图的 bloom）
     TextRender m_hitCamTitle;             // 卡片标题（HIT CAM）
     TextRender m_hitCamScaleText;         // 观察镜头动态比例尺文字

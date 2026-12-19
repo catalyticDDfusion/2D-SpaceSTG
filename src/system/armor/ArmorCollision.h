@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <algorithm>
+#include <chrono>
 #include "ArmorSystem.h"
 #include "ArmorFragmentation.h"
 #include "../../contract/WarheadDef.h"   // WarheadDef（带弹头的弹丸：命中即引爆）
@@ -67,6 +68,12 @@ struct HitInfo {
     ArmorFrag::Output fragOutput{};
 };
 
+// 碰撞内部分段计时（仅诊断；nullptr = 不计时）。
+struct CollisionProfile {
+    float calcMs  = 0.f;   // ArmorFrag::Compute
+    float applyMs = 0.f;   // ArmorSystem::ApplyImpact
+};
+
 // ============================================================
 // CollisionSystem — AABB粗筛 → Cramer精确求交 → 穿透逐层判定
 // ============================================================
@@ -79,13 +86,15 @@ public:
                               const std::vector<ArmorSystem*>& armors,
                               Pred&& filter, float dt,
                               std::vector<HitInfo>& out,
-                              std::size_t begin = 0);
+                              std::size_t begin = 0,
+                              CollisionProfile* timing = nullptr);
 };
 
 template<typename BulletT, typename Pred>
 void CollisionSystem::ProcessFrameFiltered(
     std::vector<BulletT>& bullets, const std::vector<ArmorSystem*>& armors,
-    Pred&& filter, float dt, std::vector<HitInfo>& out, std::size_t begin)
+    Pred&& filter, float dt, std::vector<HitInfo>& out, std::size_t begin,
+    CollisionProfile* timing)
 {
     if (armors.empty() || begin >= bullets.size()) return;
 
@@ -99,6 +108,7 @@ void CollisionSystem::ProcessFrameFiltered(
                               ab.position.x + ab.size.x, ab.position.y + ab.size.y,
                               armor});
     }
+    std::vector<int> plateCandidates;
 
     for (std::size_t bi = begin; bi < bullets.size(); ++bi) {
         auto& bullet = bullets[bi];
@@ -128,7 +138,8 @@ void CollisionSystem::ProcessFrameFiltered(
             sf::Vector2f lv  = lp2 - lp;
 
             const auto& plates = armor->GetPlates();
-            for (int i = 0; i < static_cast<int>(plates.size()); ++i) {
+            armor->collectPlateCandidates(lp, lp2, plateCandidates);
+            for (int i : plateCandidates) {
                 if (plates[i].IsDestroyed()) continue;
                 HitResult hr = LineSegmentIntersect(lp, lv,
                     plates[i].localA, plates[i].localB);
@@ -212,7 +223,12 @@ void CollisionSystem::ProcessFrameFiltered(
             fi.cosAngle          = cosA;
             fi.material          = plate.material;
 
+            const auto tCalc0 = timing ? std::chrono::steady_clock::now()
+                                       : std::chrono::steady_clock::time_point{};
             auto fragResult = ArmorFrag::Compute(fi);
+            if (timing)
+                timing->calcMs += std::chrono::duration<float, std::milli>(
+                    std::chrono::steady_clock::now() - tCalc0).count();
 
             // 完好模块吸收内向后效（后向锥/冲塞/崩落）；外壳与导弹装甲不生效。
             // 判定在施加本次伤害之前 ⇒ 打爆它的那发也照样吸收。
@@ -232,10 +248,15 @@ void CollisionSystem::ProcessFrameFiltered(
                                      ? inDir / std::sqrt(inLen2)
                                      : sf::Vector2f(1.f, 0.f);
 
+            const auto tApply0 = timing ? std::chrono::steady_clock::now()
+                                        : std::chrono::steady_clock::time_point{};
             rh.armor->ApplyImpact(rh.idx, rh.lp, relDir,
                 fragResult.holeRadius_m, fragResult.holeDepthNormal_m,
                 fragResult.sleeveOuterRadius_m,
                 fragResult.spallRadius_m, fragResult.spallDepth_m);
+            if (timing)
+                timing->applyMs += std::chrono::duration<float, std::milli>(
+                    std::chrono::steady_clock::now() - tApply0).count();
 
             HitInfo info;
             info.armor            = rh.armor;

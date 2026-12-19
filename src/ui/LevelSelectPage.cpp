@@ -1,6 +1,7 @@
 #include "LevelSelectPage.h"
 #include "UiTheme.h"
 #include "layout/LevelSelectLayout.h"
+#include "layout/DefaultLayout.h"
 #include "../levels/LevelDef.h"
 #include <algorithm>
 #include <cstdio>
@@ -197,7 +198,7 @@ void LevelSelectPage::update(float deltaTime) {
 
 void LevelSelectPage::drawCard(sf::RenderWindow& window) {
     const sf::FloatRect r = m_cardRect;
-    UiTheme::drawPanel(window, r, sf::Color(9, 10, 13, 176), UiTheme::paper(44), 1.f);
+    UiTheme::drawPanel(window, r, HUDLayout::PANEL_FILL, UiTheme::paper(44), 1.f);
     UiTheme::drawVLine(window, r.position.x + 1.f, r.position.y, r.position.y + r.size.y,
                        UiTheme::paper(190), 2.f);
     drawCardCorners(window, r, 22.f, UiTheme::paper(72));

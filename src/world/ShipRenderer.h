@@ -30,12 +30,14 @@ namespace ShipRenderer {
     //   "该模块已被击毁"（填充撤销烧毁红/压暗，甲带撤销 IsModuleDestroyed 的烧灼红）。
     //   ★ 两条"真实损伤"通道不受影响：甲块剩余厚度(rem)驱动的受击红橙渐变、
     //     以及外壳甲片(moduleId<0)的全部配色 —— 残骸照样按实际破损程度泛红。
+    // plateFlash: 仅 DamageSchematic 使用；下标同甲片下标，alpha>0 的项覆盖该甲片甲带颜色。
     void draw(sf::RenderTarget& target, const ArmorSystem& armor,
               const std::vector<int>& highlightLayers = {},
               const std::vector<int>& highlightModules = {},
               const std::vector<BarrelRenderInfo>& barrels = {},
               bool wreck = false,
-              ShipRenderStyle style = ShipRenderStyle::Realistic);
+              ShipRenderStyle style = ShipRenderStyle::Realistic,
+              const std::vector<sf::Color>* plateFlash = nullptr);
 
     sf::Color highlightColor();
 }

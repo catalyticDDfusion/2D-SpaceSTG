@@ -1,5 +1,6 @@
 #include "SettingsState.h"
 #include "UiTheme.h"
+#include "ui/layout/DefaultLayout.h"
 #include "GameSettings.h"
 #include "core/audio/music.h"
 #include <algorithm>
@@ -259,7 +260,7 @@ void SettingsState::render(sf::RenderWindow& window) {
 
     window.draw(m_overlay);
     const sf::FloatRect& r = m_panelRect;
-    UiTheme::drawPanel(window, r, sf::Color(9, 10, 13, 240), UiTheme::paper(50), 1.f);
+    UiTheme::drawPanel(window, r, HUDLayout::PANEL_FILL, UiTheme::paper(50), 1.f);
     UiTheme::drawVLine(window, r.position.x + 1.f, r.position.y, r.position.y + r.size.y,
                        UiTheme::paper(204), 2.f);
 

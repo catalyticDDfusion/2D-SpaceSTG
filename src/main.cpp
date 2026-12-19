@@ -131,7 +131,7 @@ int main(int argc, char **argv) {
   sf::VideoMode mode = sf::VideoMode::getDesktopMode();
   if (mode.size.x == 0 || mode.size.y == 0)
     mode = sf::VideoMode({1600, 1200});   // 取不到桌面尺寸 → 退回固定窗口
-  sf::RenderWindow window(mode, "Space STG - Rocket Physics",
+  sf::RenderWindow window(mode, "spaceSTG",
                           bordered ? sf::Style::Default : sf::Style::None);
 #ifdef _WIN32
   // 边框模式：最大化到工作区。

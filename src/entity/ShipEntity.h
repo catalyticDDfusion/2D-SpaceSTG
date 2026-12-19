@@ -46,6 +46,8 @@ public:
 
     void draw(sf::RenderWindow& window,
               ShipRenderStyle style = ShipRenderStyle::Realistic);
+    // 收集当前炮塔/近防/发射架构型（世界坐标），主视图与各镜头小窗共用。
+    void collectBarrels(std::vector<BarrelRenderInfo>& out) const;
 
     sf::FloatRect getBounds() const override { return armor.GetAABB(); }
     ArmorSystem*  getArmorSystem() override { return &armor; }

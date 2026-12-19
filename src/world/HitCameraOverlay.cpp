@@ -1,4 +1,5 @@
 #include "PlayingRenderer.h"
+#include "Camera.h"
 #include "HitCamera.h"
 #include "HitFlash.h"
 #include "NuclearExplosion.h"
@@ -9,6 +10,7 @@
 #include "ui/outputFormat.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 namespace {
@@ -76,33 +78,34 @@ void appendRect(sf::VertexArray& va, float x, float y, float w, float h, sf::Col
 // 只画在观察镜头的 RT 上：暗行丢失、彩色雪花、横向撕裂线，像被强光打崩的传感器。
 void drawHitCameraGlitch(sf::RenderTarget& target, float strength, std::uint32_t rngState) {
     if (strength <= 0.01f) return;
-    using namespace HitCameraLayout;
     const float s = std::clamp(strength, 0.f, 1.f);
+    const float width  = static_cast<float>(target.getSize().x);
+    const float height = static_cast<float>(target.getSize().y);
 
-    sf::View pixelView(sf::FloatRect({0.f, 0.f}, {FEED_W, FEED_H}));
-    pixelView.setCenter({FEED_W * 0.5f, FEED_H * 0.5f});
+    sf::View pixelView(sf::FloatRect({0.f, 0.f}, {width, height}));
+    pixelView.setCenter({width * 0.5f, height * 0.5f});
     pixelView.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
     target.setView(pixelView);
 
     sf::VertexArray drops(sf::PrimitiveType::Triangles);
     const int dropCount = 2 + static_cast<int>(6.f * s);
     for (int i = 0; i < dropCount; ++i) {
-        const float y = random01(rngState) * FEED_H;
+        const float y = random01(rngState) * height;
         const float h = 1.f + random01(rngState) * random01(rngState) * (3.f + 10.f * s);
-        const float x = random01(rngState) * FEED_W * 0.55f;
+        const float x = random01(rngState) * width * 0.55f;
         const std::uint8_t a = static_cast<std::uint8_t>(
             (55.f + 115.f * s) * (0.4f + 0.6f * random01(rngState)));
-        appendRect(drops, x, y, FEED_W - x, h, sf::Color(2, 5, 10, a));
+        appendRect(drops, x, y, width - x, h, sf::Color(2, 5, 10, a));
     }
     target.draw(drops);
 
     sf::VertexArray noise(sf::PrimitiveType::Triangles);
     const int dashCount = 18 + static_cast<int>(115.f * s);
     for (int i = 0; i < dashCount; ++i) {
-        const float x = random01(rngState) * FEED_W;
-        const float y = random01(rngState) * FEED_H;
+        const float x = random01(rngState) * width;
+        const float y = random01(rngState) * height;
         const float w = std::min(1.f + random01(rngState) * random01(rngState)
-                                      * (12.f + 30.f * s), FEED_W - x);
+                                      * (12.f + 30.f * s), width - x);
         const float h = 1.f + (random01(rngState) < 0.25f ? 1.f : 0.f);
         const float pick = random01(rngState);
         sf::Color color = (pick < 0.68f) ? sf::Color(235, 250, 255)
@@ -114,13 +117,13 @@ void drawHitCameraGlitch(sf::RenderTarget& target, float strength, std::uint32_t
     }
     const int streakCount = 2 + static_cast<int>(5.f * s);
     for (int i = 0; i < streakCount; ++i) {
-        const float y = random01(rngState) * FEED_H;
-        const float x = random01(rngState) * FEED_W * 0.3f;
+        const float y = random01(rngState) * height;
+        const float x = random01(rngState) * width * 0.3f;
         const float h = 1.f + (random01(rngState) < 0.25f ? 1.f : 0.f);
         sf::Color color = (random01(rngState) < 0.6f) ? sf::Color(220, 248, 255)
                                                      : sf::Color(135, 225, 255);
         color.a = static_cast<std::uint8_t>((35.f + 115.f * s) * random01(rngState));
-        appendRect(noise, x, y, FEED_W - x, h, color);
+        appendRect(noise, x, y, width - x, h, color);
     }
     sf::RenderStates additive;
     additive.blendMode = sf::BlendAdd;
@@ -189,28 +192,10 @@ void PlayingRenderer::drawHitCamera(sf::RenderWindow& window, const BattleWorld&
                                 {viewExtent, viewExtent}};
 
     m_hitCamRT.setView(view);
-    m_hitCamRT.clear(HUDLayout::PANEL_FILL);
+    // 镜头画面必须是不透光黑底：真实摄像头不会透出身后的世界。
+    m_hitCamRT.clear(sf::Color(0, 0, 0, 255));
 
-    // 观察镜头只画场景，不复制 HUD/瞄准框；所有绘制都是只读的，不消费主视图的批次。
-    if (overlaps(world.player->getBounds(), visible))
-        ShipRenderer::draw(m_hitCamRT, world.player->armor, {}, {}, {},
-                           world.player->isWreck());
-    for (const ShipEnemy& enemy : world.enemies) {
-        const sf::FloatRect b = enemy.getBounds();
-        if (!overlaps(b, visible)) continue;
-        ShipRenderer::draw(m_hitCamRT, enemy.armor, {}, {}, {}, enemy.isWreck());
-    }
-
-    // 弹丸/破片与主视图共用同一套曳光构造（含上一 tick 尾点、寿命淡出与弹丸颜色）。
-    for (const Bullet& bullet : world.bullets)
-        bullet.addBloom(m_hitCamBloom, visible);
-    for (const Bullet& fragment : world.fragments)
-        fragment.addBloom(m_hitCamBloom, visible);
-    m_hitCamBloom.drawBatched(m_hitCamRT);
-    m_hitCamBloom.clear();
-
-    fx.hitFlashes.draw(m_hitCamRT);
-    NuclearExplosionSystem::getInstance().draw(m_hitCamRT);
+    drawViewfinderScene(m_hitCamRT, world, fx, visible);
     drawHitCameraGlitch(m_hitCamRT, glitch, rngState);
     m_hitCamRT.display();
 
@@ -233,14 +218,25 @@ void PlayingRenderer::drawHitCamera(sf::RenderWindow& window, const BattleWorld&
                       feed.size.y / static_cast<float>(feedPixels.y)});
     window.draw(picture);
 
+    drawViewfinderOsd(window, feed, viewExtent, center, world);
+}
+
+void PlayingRenderer::drawViewfinderOsd(sf::RenderWindow& window, const sf::FloatRect& feed,
+                                        float viewExtent, const sf::Vector2f& measuredCenter,
+                                        const BattleWorld& world) {
+    if (!world.player || !(viewExtent > 0.f) || feed.size.x <= 0.f || feed.size.y <= 0.f)
+        return;
+
     // 固定 OSD：画在花屏/抖动之后，读数保持稳定，不随画面一起撕裂。
+    using namespace HitCameraLayout;
+    const float feedH = feed.size.y;
     const sf::Vector2f feedOrigin = feed.position;
     const float scaleBarMeters = niceScaleMeters(
-        SCALE_BAR_TARGET_PX * viewExtent / FEED_H);
-    const float scaleBarPx = scaleBarMeters * FEED_H / viewExtent;
+        SCALE_BAR_TARGET_PX * viewExtent / feedH);
+    const float scaleBarPx = scaleBarMeters * feedH / viewExtent;
     const float osdInsetX = OSD_MARGIN + 13.f;   // 让开左下/左上角取景括号
     const float barX = feedOrigin.x + osdInsetX;
-    const float barY = feedOrigin.y + FEED_H - OSD_MARGIN;
+    const float barY = feedOrigin.y + feedH - OSD_MARGIN;
 
     // 追踪画面标记：四角取景括号 + 中心细十字，不参与花屏/抖动。
     sf::VertexArray trackerLines(sf::PrimitiveType::Lines);
@@ -251,8 +247,8 @@ void PlayingRenderer::drawHitCamera(sf::RenderWindow& window, const BattleWorld&
     const sf::Color bracketColor = Palette::alpha(Palette::WHITE, Palette::A_TRACE);
     const float left = feedOrigin.x + 6.f;
     const float top = feedOrigin.y + 6.f;
-    const float right = feedOrigin.x + FEED_W - 6.f;
-    const float bottom = feedOrigin.y + FEED_H - 6.f;
+    const float right = feedOrigin.x + feed.size.x - 6.f;
+    const float bottom = feedOrigin.y + feedH - 6.f;
     const float run = 10.f;
     addTrackerLine(left, top, left + run, top, bracketColor);
     addTrackerLine(left, top, left, top + run, bracketColor);
@@ -262,8 +258,8 @@ void PlayingRenderer::drawHitCamera(sf::RenderWindow& window, const BattleWorld&
     addTrackerLine(left, bottom, left, bottom - run, bracketColor);
     addTrackerLine(right, bottom, right - run, bottom, bracketColor);
     addTrackerLine(right, bottom, right, bottom - run, bracketColor);
-    const float cx = feedOrigin.x + FEED_W * 0.5f;
-    const float cy = feedOrigin.y + FEED_H * 0.5f;
+    const float cx = feedOrigin.x + feed.size.x * 0.5f;
+    const float cy = feedOrigin.y + feedH * 0.5f;
     const float gap = 4.f, arm = 7.f;
     const sf::Color crossColor = Palette::alpha(Palette::WHITE, Palette::A_LABEL);
     addTrackerLine(cx - gap - arm, cy, cx - gap, cy, crossColor);
@@ -273,8 +269,8 @@ void PlayingRenderer::drawHitCamera(sf::RenderWindow& window, const BattleWorld&
     window.draw(trackerLines);
 
     m_hitCamDistanceText.setText("DIST  " + outputFormat::numFormat(
-        std::hypot(center.x - world.player->getPosition().x,
-                   center.y - world.player->getPosition().y),
+        std::hypot(measuredCenter.x - world.player->getPosition().x,
+                   measuredCenter.y - world.player->getPosition().y),
         "m", outputFormat::Style::Prefix, 4));
     m_hitCamDistanceText.setCharacterSize(OSD_FONT);
     m_hitCamDistanceText.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
@@ -316,4 +312,145 @@ void PlayingRenderer::drawHitCamera(sf::RenderWindow& window, const BattleWorld&
     window.draw(scaleLines);
     m_hitCamDistanceText.draw(window);
     m_hitCamScaleText.draw(window);
+}
+
+void PlayingRenderer::drawViewfinderScene(sf::RenderTarget& target, const BattleWorld& world,
+                                          const RenderSystems& fx,
+                                          const sf::FloatRect& visible) {
+    std::vector<BarrelRenderInfo> barrels;
+    if (overlaps(world.player->getBounds(), visible)) {
+        world.player->collectBarrels(barrels);
+        ShipRenderer::draw(target, world.player->armor, {}, {}, barrels,
+                           world.player->isWreck());
+    }
+    for (const ShipEnemy& enemy : world.enemies) {
+        if (!overlaps(enemy.getBounds(), visible)) continue;
+        barrels.clear();
+        enemy.collectBarrels(barrels);
+        ShipRenderer::draw(target, enemy.armor, {}, {}, barrels, enemy.isWreck());
+    }
+
+    // 核爆辐射烧蚀：主视图绘制后已清空本帧批次，小窗必须按这份取景重新取数再画。
+    NuclearExplosionSystem::getInstance().addAblation(world, fx.impingement);
+    fx.impingement.draw(target);
+    fx.impingement.clear();
+
+    m_hitCamBloom.clear();
+    for (const Bullet& bullet : world.bullets)
+        bullet.addBloom(m_hitCamBloom, visible);
+    for (const Bullet& fragment : world.fragments)
+        fragment.addBloom(m_hitCamBloom, visible);
+    m_hitCamBloom.drawBatched(target);
+    m_hitCamBloom.clear();
+
+    fx.hitFlashes.draw(target);
+    NuclearExplosionSystem::getInstance().draw(target);
+}
+
+void PlayingRenderer::drawRemoteScope(sf::RenderWindow& window, const Camera& camera,
+                                      const BattleWorld& world, const RenderSystems& fx) {
+    using namespace MinimapLayout;
+    const sf::Vector2f winSize(static_cast<float>(window.getSize().x),
+                               static_cast<float>(window.getSize().y));
+    if (winSize.x <= 0.f || winSize.y <= 0.f || !world.player) return;
+
+    const float curR = minimapRadius();
+    const sf::Vector2f c = minimapCenter(winSize);
+    const sf::FloatRect card(
+        {winSize.x - RIGHT_MARGIN - (curR * 2.f + CARD_PAD * 2.f), CARD_TOP},
+        {curR * 2.f + CARD_PAD * 2.f, CARD_HEADER + CARD_PAD * 2.f + curR * 2.f});
+
+    const unsigned sidePx = static_cast<unsigned>(
+        std::max(1.f, std::round(curR * 2.f)));
+    const sf::Vector2u pixels(sidePx, sidePx);
+    if (m_remoteScopeRT.getSize() != pixels && !m_remoteScopeRT.resize(pixels)) return;
+    m_remoteScopeRT.setSmooth(true);
+
+    const sf::Vector2f mainSize = camera.worldView().getSize();
+    const float magnif = remoteScopeMagnification(camera.zoom());
+    const sf::Vector2f remoteSize = remoteScopeWorldSize(mainSize, camera.zoom());
+    if (!(remoteSize.x > 0.f) || !(remoteSize.y > 0.f)) return;
+    const sf::Vector2f center = fx.mouseWorld;
+    const sf::FloatRect baseVisible(
+        {center.x - remoteSize.x * 0.5f, center.y - remoteSize.y * 0.5f}, remoteSize);
+    const float overload = NuclearExplosionSystem::getInstance().sensorOverload(baseVisible);
+    const float glitch = std::clamp(overload * kHitCamOverloadGain, 0.f, 1.f);
+    std::uint32_t rngState = 0;
+    sf::Vector2f viewCenter = center;
+    if (glitch > 0.01f) {
+        ++m_hitCamFxFrame;
+        rngState = m_hitCamFxFrame * 0x9e3779b9u ^ 0xa341316cu;
+        const float worldPerPx = remoteSize.x / static_cast<float>(sidePx);
+        viewCenter += sf::Vector2f{
+            (random01(rngState) * 2.f - 1.f) * kHitCamShakeMaxPx * glitch * worldPerPx,
+            (random01(rngState) * 2.f - 1.f) * kHitCamShakeMaxPx * glitch * worldPerPx};
+    }
+    const sf::FloatRect visible(
+        {viewCenter.x - remoteSize.x * 0.5f, viewCenter.y - remoteSize.y * 0.5f}, remoteSize);
+    sf::View view(visible);
+    view.setViewport(sf::FloatRect({0.f, 0.f}, {1.f, 1.f}));
+
+    m_remoteScopeRT.setView(view);
+    m_remoteScopeRT.clear(sf::Color(0, 0, 0, 255));
+    drawViewfinderScene(m_remoteScopeRT, world, fx, visible);
+    // 框内导弹与拖尾：复用主视图本帧已构建的顶点批次，由离屏纹理裁出取景范围。
+    if (m_missileBodyVerts.getVertexCount() > 0)
+        m_remoteScopeRT.draw(m_missileBodyVerts);
+    if (m_missileTrails.getVertexCount() > 0) {
+        sf::View relView = view;
+        relView.setCenter(view.getCenter() - world.player->getPosition());
+        m_remoteScopeRT.setView(relView);
+        m_remoteScopeRT.draw(m_missileTrails);
+        m_remoteScopeRT.setView(view);
+    }
+    // 遥感画面内复用同一套敌舰角标；舰体包围盒进入取景框就画，不画屏外箭头。
+    // 角标/提前量的像素常量按未放大的地图基准尺寸换算：小地图双击放大后
+    // RT 像素数也变为 2 倍，标记得按同一倍率放大，否则提前量触发范围相对画面缩水。
+    const float scopeZoom = remoteSize.x / (MinimapLayout::R * 2.f);
+    for (const ShipEnemy& enemy : world.enemies) {
+        if (enemy.isWreck() || !overlaps(enemy.getBounds(), visible)) continue;
+        m_enemyAimBox.drawFor(m_remoteScopeRT, scopeZoom, *world.player, enemy,
+                              fx.mouseWorld, /*forceInView*/ true);
+    }
+    drawHitCameraGlitch(m_remoteScopeRT, glitch, rngState);
+    m_remoteScopeRT.display();
+
+    UiTheme::drawPanel(window, card, HUDLayout::PANEL_FILL, HUDLayout::PANEL_LINE, 1.f);
+    m_minimapTitle.setText("SENSOR");
+    m_minimapTitle.setCharacterSize(HUDLayout::PANEL_TITLE_FONT);
+    m_minimapTitle.setLetterSpacing(HUDLayout::PANEL_TITLE_TRACK);
+    m_minimapTitle.setColor(Palette::alpha(Palette::WHITE, Palette::A_LABEL));
+    m_minimapTitle.setLeftCentered({card.position.x + CARD_PAD,
+                                    card.position.y + CARD_HEADER * 0.5f});
+    m_minimapTitle.draw(window);
+    UiTheme::drawHLine(window, card.position.x + CARD_PAD,
+                       card.position.x + card.size.x - CARD_PAD,
+                       card.position.y + CARD_HEADER - 1.f,
+                       HUDLayout::PANEL_RULE, 1.f);
+
+    char zoomText[16];
+    std::snprintf(zoomText, sizeof(zoomText), "%.1fx", static_cast<double>(magnif));
+    m_minimapModeText.setText(zoomText);
+    m_minimapModeText.setCharacterSize(SCALE_TEXT_SIZE);
+    m_minimapModeText.setColor(RING_TEXT);
+    const float modeW = m_minimapModeText.getLocalBounds().size.x;
+    m_minimapModeText.setLeftCentered(
+        {card.position.x + card.size.x - CARD_PAD - modeW,
+         card.position.y + CARD_HEADER * 0.5f});
+    m_minimapModeText.draw(window);
+
+    sf::Sprite picture(m_remoteScopeRT.getTexture());
+    const sf::FloatRect feed({c.x - curR, c.y - curR}, {curR * 2.f, curR * 2.f});
+    picture.setPosition(feed.position);
+    picture.setScale({curR * 2.f / static_cast<float>(sidePx),
+                      curR * 2.f / static_cast<float>(sidePx)});
+    window.draw(picture);
+
+    drawViewfinderOsd(window, feed, remoteSize.x, center, world);
+
+    // 遥感时玩家注意力就在这块画面里：把武器读数固定在左上角 DIST 下方，不再跟随回中的物理鼠标。
+    m_crosshairReadout.drawAt(window, fx.snap,
+                             {feed.position.x + HitCameraLayout::OSD_MARGIN + 13.f,
+                              feed.position.y + HitCameraLayout::OSD_MARGIN
+                                  + HUDLayout::PANEL_HEADER_H});
 }

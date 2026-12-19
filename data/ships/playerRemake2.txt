@@ -257,11 +257,14 @@ cy = 8.038
 rotation = 270
 mirror = true
 [mount.slot]
-missile = "KE_IV"
+missile = "FRG_ASV"
 count = 32
 [mount.slot]
-missile = "N_ASV"
-count = 32
+missile = "NASVp"
+count = 128
+[mount.slot]
+missile = "KEIV侧推"
+count = 256
 [combat]
 phi = 0.2
 ciwsMaxTime = 4

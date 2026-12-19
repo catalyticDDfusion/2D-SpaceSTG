@@ -85,6 +85,24 @@ constexpr float kLeadNearAabbPx = 60.f;
 constexpr float kNonThreatScale      = 0.5f;
 constexpr float kNonThreatThickScale = 0.75f;
 
+// ── 舰船瞄准框：贴合装甲投影包围盒的四角细括号 ──
+constexpr float kShipBracketPadPx          = 8.f;     // 角标在包围盒外扩
+constexpr float kShipBracketMinExtentPx    = 56.f;    // 角标框最小外边长（屏幕像素）
+constexpr float kShipBracketMinGapPx       = 8.f;     // 同边相邻角标之间至少保留的空隙
+constexpr float kShipBracketArmPx          = 14.f;    // 常态臂长
+constexpr float kShipBracketArmHoverPx     = 17.f;    // 悬停臂长
+constexpr float kShipBracketArmLockedPx    = 20.f;    // 锁定臂长
+constexpr float kShipBracketThicknessPx    = 2.f;     // 常态线宽
+constexpr float kShipBracketFocusThickPx   = 2.5f;    // 悬停/锁定线宽
+constexpr std::uint8_t kShipBracketAlphaIdle   = 100;
+constexpr std::uint8_t kShipBracketAlphaHover  = 160;
+constexpr std::uint8_t kShipBracketAlphaLocked = 230;
+constexpr float kShipCenterDotPx           = 2.5f;    // 悬停/锁定中心点半径
+constexpr float kLeadRingRadiusPx          = 5.f;     // 提前量空心小圆环
+constexpr float kLeadRingThicknessPx       = 2.f;
+constexpr float kLeadAlphaScale            = 0.65f;   // 预瞄点比目标框淡
+constexpr float kShipEdgeArrowPx           = 12.f;    // 屏外空心小三角
+
 // ── 命中提前量 ──
 // 预瞄框位置 = 瞄准射线(玩家位置 + aimDir) ∩ 相对速度直线(目标位置 + Vrel)。
 //   Vrel = 目标速度 − 玩家速度；只要落在【直线】上即可，不要求碰到箭头线段。
@@ -204,6 +222,23 @@ void drawRelVelArrow(sf::RenderTarget& w, sf::Vector2f origin, sf::Vector2f dir,
     w.draw(head, rs);
 }
 
+// 屏外舰船目标：只留一个朝外的细线空心小三角，不再用实心粗矩形。
+void drawShipEdgeArrow(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
+                       sf::Color color, float zoom) {
+    if (!(zoom > 0.f)) return;
+    const float size = kShipEdgeArrowPx * zoom;
+    sf::ConvexShape tri(3);
+    tri.setPoint(0, sf::Vector2f( size * 0.55f, 0.f));
+    tri.setPoint(1, sf::Vector2f(-size * 0.45f, -size * 0.42f));
+    tri.setPoint(2, sf::Vector2f(-size * 0.45f,  size * 0.42f));
+    tri.setFillColor(sf::Color::Transparent);
+    tri.setOutlineColor(color);
+    tri.setOutlineThickness(kShipBracketThicknessPx * zoom);
+    tri.setPosition(edgePos);
+    tri.setRotation(sf::degrees(std::atan2(dir.y, dir.x) * 180.f / Const::PI));
+    w.draw(tri);
+}
+
 // 屏内态统一编排：主框(空心多边形) + 相对速度箭头 + 命中提前量(宿主同形，略小)
 // ★ 提前量标记只在鼠标靠近目标框（AABB 距离 ≤ kLeadNearAabbPx）时才画。
 void drawHostAndLead(sf::RenderTarget& w, float zoom, const ShipEntity& player,
@@ -276,20 +311,97 @@ bool AimBox::isOffScreen(const sf::View& view, float zoom) const {
 }
 
 
+void enemyAimBox::drawTarget(sf::RenderTarget& window, float zoom, const ShipEntity& player,
+                             sf::Vector2f targetPos, sf::Vector2f targetVel,
+                             const Body* targetBody, sf::Vector2f mouseWorldPos,
+                             bool forceInView) const {
+    const bool locked = (player.fireControl().lockedShip() == targetBody);
+
+    // 框住实际装甲投影包围盒，而不是所有舰船共用一个固定点框。
+    sf::FloatRect hull = targetBody ? targetBody->getBounds()
+        : sf::FloatRect({targetPos.x - 18.f * zoom, targetPos.y - 18.f * zoom},
+                        {36.f * zoom, 36.f * zoom});
+    if (!(hull.size.x > 0.f) || !(hull.size.y > 0.f))
+        hull = sf::FloatRect({targetPos.x - 18.f * zoom, targetPos.y - 18.f * zoom},
+                             {36.f * zoom, 36.f * zoom});
+    const float pad = kShipBracketPadPx * zoom;
+    const sf::Vector2f hullCenter(hull.position.x + hull.size.x * 0.5f,
+                                  hull.position.y + hull.size.y * 0.5f);
+    const float markW = std::max(hull.size.x + 2.f * pad, kShipBracketMinExtentPx * zoom);
+    const float markH = std::max(hull.size.y + 2.f * pad, kShipBracketMinExtentPx * zoom);
+    const sf::FloatRect markRect(
+        {hullCenter.x - markW * 0.5f, hullCenter.y - markH * 0.5f}, {markW, markH});
+    const bool hovered = markRect.contains(mouseWorldPos);
+
+    const std::uint8_t alpha = locked ? kShipBracketAlphaLocked
+                              : hovered ? kShipBracketAlphaHover
+                                        : kShipBracketAlphaIdle;
+    const sf::Color col = Palette::alpha(Palette::ENEMY_RED, alpha);
+    sf::Vector2f edgePos, dir;
+    if (!forceInView && getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
+        drawShipEdgeArrow(window, edgePos, dir, col, zoom);
+        return;
+    }
+
+    const float armPx = locked ? kShipBracketArmLockedPx
+                      : hovered ? kShipBracketArmHoverPx
+                                : kShipBracketArmPx;
+    const float thicknessPx = (locked || hovered) ? kShipBracketFocusThickPx
+                                                  : kShipBracketThicknessPx;
+    const sf::Vector2f& center = hullCenter;
+    const float halfW = markRect.size.x * 0.5f;
+    const float halfH = markRect.size.y * 0.5f;
+    const float thickness = thicknessPx * zoom;
+    // 臂长永远给同边留出间隙，避免四个 L 接成完整矩形。
+    const float maxArm = std::min(halfW, halfH) - kShipBracketMinGapPx * 0.5f * zoom;
+    const float arm = std::max(0.f, std::min(armPx * zoom, maxArm));
+    drawRegionCorners(window, center, halfW, halfH, arm, thickness, col);
+
+    // 相对速度箭头只在当前关注目标上出现，平时让舰体保持干净。
+    if (locked || hovered) {
+        const sf::Vector2f relVel = targetVel - player.getVelocity();
+        const float relSpeed = std::sqrt(relVel.x * relVel.x + relVel.y * relVel.y);
+        if (relSpeed > 1e-4f)
+            drawRelVelArrow(window, center, relVel / relSpeed,
+                            kRelVelArrowTime * relSpeed, col, zoom);
+        const float dotR = kShipCenterDotPx * zoom;
+        sf::CircleShape dot(dotR);
+        dot.setOrigin({dotR, dotR});
+        dot.setPosition(center);
+        dot.setFillColor(col);
+        window.draw(dot);
+    }
+
+    // 提前量改成独立的空心小圆环：仅在解算有效且鼠标靠近目标时出现。
+    const float leadRange = kLeadNearAabbPx * zoom;
+    const float dx = std::max({markRect.position.x - mouseWorldPos.x, 0.f,
+                               mouseWorldPos.x - (markRect.position.x + markRect.size.x)});
+    const float dy = std::max({markRect.position.y - mouseWorldPos.y, 0.f,
+                               mouseWorldPos.y - (markRect.position.y + markRect.size.y)});
+    const Lead lead = computeLead(player, targetPos, targetVel);
+    if (lead.valid && dx * dx + dy * dy <= leadRange * leadRange) {
+        const float ringR = kLeadRingRadiusPx * zoom;
+        sf::CircleShape ring(ringR);
+        ring.setOrigin({ringR, ringR});
+        ring.setPosition(lead.pos);
+        ring.setFillColor(sf::Color::Transparent);
+        ring.setOutlineThickness(kLeadRingThicknessPx * zoom);
+        ring.setOutlineColor(Palette::alpha(Palette::ENEMY_RED,
+            static_cast<std::uint8_t>(static_cast<float>(alpha) * kLeadAlphaScale)));
+        window.draw(ring);
+    }
+}
+
 void enemyAimBox::draw(sf::RenderTarget& window, float zoom,
                         const ShipEntity& player, sf::Vector2f mouseWorldPos) {
-    sf::Vector2f edgePos, dir;
-    const sf::Color col = fade(Palette::ENEMY_RED, transparency);
+    drawTarget(window, zoom, player, targetPos, targetVel, m_owner, mouseWorldPos, false);
+}
 
-    if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
-        drawEdgeMarker(window, edgePos, dir, col, zoom);
-    } else {
-        drawHostAndLead(window, zoom, player, targetPos, targetVel,
-                        col,
-                        /*host*/4, 18.f, 0.f, 5.f,   // 与玩家准心同厚
-                        /*lead*/4, 9.f,  2.f,        // 预瞄保持细
-                        /*showArrow*/true, mouseWorldPos);
-    }
+void enemyAimBox::drawFor(sf::RenderTarget& target, float zoom, const ShipEntity& player,
+                          const Body& shipTarget, sf::Vector2f mouseWorldPos,
+                          bool forceInView) const {
+    drawTarget(target, zoom, player, shipTarget.getPosition(), shipTarget.getVelocity(),
+               &shipTarget, mouseWorldPos, forceInView);
 }
 
 
@@ -500,36 +612,6 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
 }
 
 
-void enemyAimBox::drawLockMarker(sf::RenderTarget& window, float zoom) const {
-    float size      = 16.f * zoom;
-    float thickness = 3.5f * zoom;
-    float yBase     = targetPos.y - 38.f * zoom;
-    float alpha     = 0.5f;
-    sf::Color color = Palette::alpha(Palette::LOCK_MARKER, static_cast<uint8_t>(255 * alpha));
-
-    {
-        float angle = -60.f;
-        float len   = size;
-        sf::RectangleShape line(sf::Vector2f(len, thickness));
-        line.setOrigin(sf::Vector2f(0, thickness / 2.f));
-        line.setPosition(sf::Vector2f(targetPos.x, yBase));
-        line.setRotation(sf::degrees(angle));
-        line.setFillColor(color);
-        window.draw(line);
-    }
-    {
-        float angle = 60.f;
-        float len   = size;
-        sf::RectangleShape line(sf::Vector2f(len, thickness));
-        line.setOrigin(sf::Vector2f(len, thickness / 2.f));
-        line.setPosition(sf::Vector2f(targetPos.x, yBase));
-        line.setRotation(sf::degrees(angle));
-        line.setFillColor(color);
-        window.draw(line);
-    }
-}
-
-
 void levelTargetBox::setRegion(sf::Vector2f center, sf::Vector2f size) {
     targetPos  = center;
     m_halfSize = size * 0.5f;
@@ -564,6 +646,10 @@ void levelTargetBox::draw(sf::RenderTarget& window, float zoom,
 
 void MouseCrosshair::drawAt(sf::RenderWindow& window, float scale) {
     const sf::Vector2f p = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+    drawAtPixel(window, p, scale);
+}
+
+void MouseCrosshair::drawAtPixel(sf::RenderWindow& window, sf::Vector2f p, float scale) {
     const float thickness = 1.2f * scale;
     const float arm       = 9.f * scale;
     const float gap       = 5.f * scale;

@@ -199,9 +199,13 @@ ShipEntity::fireWeapons(const ShipCommand& cmd, float dt,
 
 void ShipEntity::draw(sf::RenderWindow& window, ShipRenderStyle style) {
     std::vector<BarrelRenderInfo> barrels;
-    m_hardware.collectBarrels(barrels, hullOrigin(), angle);
+    collectBarrels(barrels);
 
     ShipRenderer::draw(window, armor, {}, {}, barrels, isWreck(), style);
+}
+
+void ShipEntity::collectBarrels(std::vector<BarrelRenderInfo>& out) const {
+    m_hardware.collectBarrels(out, hullOrigin(), angle);
 }
 
 

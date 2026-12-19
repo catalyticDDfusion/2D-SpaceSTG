@@ -17,6 +17,27 @@ constexpr float BAND_MIN_PX = 1.5f;        // 甲带最小总带宽 (px) — 薄
 constexpr int   SAMP        = 48;          // 体积填充 y 采样数
 // 颜色全部取自 ShipPalette（统一配色单一真源）。填充不透明（alpha=255）。
 
+// 主视图与小窗同一帧会多次调用本渲染器；临时几何和查找表随线程复用，避免逐舰堆分配。
+struct ShipRenderScratch {
+    sf::VertexArray volume{sf::PrimitiveType::Triangles};
+    sf::VertexArray barrels{sf::PrimitiveType::Triangles};
+    sf::VertexArray moduleFills{sf::PrimitiveType::Triangles};
+    sf::VertexArray bands{sf::PrimitiveType::Triangles};
+    std::vector<char> layerHighlight;
+    std::vector<char> moduleHighlight;
+    std::vector<sf::Vector2f> layerCentroid;
+    std::vector<sf::Vector2f> moduleCentroid;
+    std::vector<int> layerSamples;
+    std::vector<int> moduleSamples;
+    std::vector<char> fillHighlight;
+    std::vector<sf::Vector2f> modulePolygon;
+};
+
+ShipRenderScratch& shipRenderScratch() {
+    thread_local ShipRenderScratch scratch;
+    return scratch;
+}
+
 uint8_t toU8(float v) {
     return static_cast<uint8_t>(std::clamp(v, 0.f, 255.f));
 }
@@ -89,24 +110,34 @@ static sf::Vector2f norm2(const sf::Vector2f& v) {
 void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMeter,
                   const std::vector<int>& highlightLayers,
                   const std::vector<int>& highlightModules,
-                  bool wreck, ShipRenderStyle style) {
+                  bool wreck, ShipRenderStyle style,
+                  const std::vector<sf::Color>* plateFlash) {
     const auto& plates = armor.GetPlates();
     const bool schematic = (style == ShipRenderStyle::DamageSchematic);
 
     // 高亮查找表
+    ShipRenderScratch& scratch = shipRenderScratch();
     const int layerCount = armor.GetLayerCount();
-    std::vector<char> hl(layerCount, 0);
+    std::vector<char>& hl = scratch.layerHighlight;
+    hl.assign(layerCount, 0);
     for (int L : highlightLayers)
         if (L >= 0 && L < layerCount) hl[L] = 1;
     const int moduleCount = armor.GetModuleCount();
-    std::vector<char> hm(moduleCount, 0);
+    std::vector<char>& hm = scratch.moduleHighlight;
+    hm.assign(moduleCount, 0);
     for (int M : highlightModules)
         if (M >= 0 && M < moduleCount) hm[M] = 1;
 
     // 层质心 / 模块质心: 一次遍历求和, 板内 O(1) 判外侧。
     // (侧板 +n 朝内、封口板 +n 朝外, 统一用质心侧向定外; 凸轮廓正确)
-    std::vector<sf::Vector2f> layerC(layerCount), modC(moduleCount);
-    std::vector<int> layerN(layerCount, 0), modN(moduleCount, 0);
+    std::vector<sf::Vector2f>& layerC = scratch.layerCentroid;
+    std::vector<sf::Vector2f>& modC = scratch.moduleCentroid;
+    layerC.assign(layerCount, sf::Vector2f{0.f, 0.f});
+    modC.assign(moduleCount, sf::Vector2f{0.f, 0.f});
+    std::vector<int>& layerN = scratch.layerSamples;
+    std::vector<int>& modN = scratch.moduleSamples;
+    layerN.assign(layerCount, 0);
+    modN.assign(moduleCount, 0);
     for (const auto& p : plates) {
         if (p.moduleId >= 0 && p.moduleId < moduleCount) {
             modC[p.moduleId] += p.localA + p.localB;
@@ -149,7 +180,12 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
         // ★ 残骸：不再因"模块被标记为毁"而变红 —— 与模块填充同一口径（见 buildModuleFills）。
         const bool burn = p.IsDestroyed()
                        || (!wreck && p.moduleId >= 0 && armor.IsModuleDestroyed(p.moduleId));
-
+        const bool flashed = schematic && plateFlash
+                          && static_cast<std::size_t>(i) < plateFlash->size()
+                          && (*plateFlash)[static_cast<std::size_t>(i)].a > 0;
+        const sf::Color flashColor = flashed
+            ? (*plateFlash)[static_cast<std::size_t>(i)] : sf::Color::Transparent;
+        if (flashed) colBase = flashColor;
         if (p.blocks.empty() || p.blockWidth_m <= 0.f) {
             emitQuad(va, p.localA, p.localA + nIn * totalW,
                         p.localB + nIn * totalW, p.localB, colBase);
@@ -170,7 +206,9 @@ void buildRibbons(sf::VertexArray& va, const ArmorSystem& armor, float pxPerMete
             const sf::Vector2f a = p.localA + (p.localB - p.localA) * (s0 / p.length);
             const sf::Vector2f b = p.localA + (p.localB - p.localA) * (s1 / p.length);
             emitQuad(va, a, a + nIn * totalW, b + nIn * totalW, b,
-                     schematic ? shadeDamageSchematic(rem) : shadeDamage(colBase, rem, burn));
+                     flashed ? flashColor
+                             : (schematic ? shadeDamageSchematic(rem)
+                                          : shadeDamage(colBase, rem, burn)));
             runStart = -1; runRem = 0.f;
         };
         for (int k = 0; k < nb; ++k) {
@@ -234,9 +272,12 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
                       ShipRenderStyle style) {
     const bool schematic = (style == ShipRenderStyle::DamageSchematic);
     const int moduleCount = armor.GetModuleCount();
-    std::vector<char> hm(moduleCount, 0);
+    ShipRenderScratch& scratch = shipRenderScratch();
+    std::vector<char>& hm = scratch.fillHighlight;
+    hm.assign(moduleCount, 0);
     for (int M : highlightModules)
         if (M >= 0 && M < moduleCount) hm[M] = 1;
+    std::vector<sf::Vector2f>& poly = scratch.modulePolygon;
     for (int m = 0; m < moduleCount; ++m) {
         const auto* def = armor.GetModuleDef(m);
         // 统一底色 —— 与甲带区分开：示意图用"存活绿"，否则深灰
@@ -265,7 +306,6 @@ void buildModuleFills(sf::VertexArray& va, const ArmorSystem& armor,
         sf::Color cc(toU8(col.r * k), toU8(col.g * k), toU8(col.b * k), 255);
 
         // 本体与附带结构是同一 moduleId 的两个闭合环，分别填充。
-        std::vector<sf::Vector2f> poly;
         for (int pass = 0; pass < 2; ++pass) {
             if (!rebuildModulePolygon(armor, m, poly, pass == 1)) continue;
             sf::Vector2f c(0.f, 0.f);
@@ -441,22 +481,28 @@ void draw(sf::RenderTarget& target, const ArmorSystem& armor,
           const std::vector<int>& highlightLayers,
           const std::vector<int>& highlightModules,
           const std::vector<BarrelRenderInfo>& barrels,
-          bool wreck, ShipRenderStyle style) {
+          bool wreck, ShipRenderStyle style, const std::vector<sf::Color>* plateFlash) {
     // 世界→像素比例(不依赖 getTransform,避免 viewport 语义坑)
     const auto& view = target.getView();
     float pxPerMeter = (static_cast<float>(target.getSize().x) * view.getViewport().size.x)
                        / view.getSize().x;
     if (!(pxPerMeter > 0.f) || pxPerMeter > 1e6f) pxPerMeter = 1.f;
 
-    sf::VertexArray vol(sf::PrimitiveType::Triangles);        // 体积填充 (最底)
-    sf::VertexArray barrelVA(sf::PrimitiveType::Triangles);   // 炮管/发射架 (体积之上, 模块之下)
-    sf::VertexArray modFills(sf::PrimitiveType::Triangles);   // 模块填充 (盖住炮管根部)
-    sf::VertexArray bands(sf::PrimitiveType::Triangles);      // 甲带 (轮廓最上)
+    ShipRenderScratch& scratch = shipRenderScratch();
+    sf::VertexArray& vol = scratch.volume;          // 体积填充 (最底)
+    sf::VertexArray& barrelVA = scratch.barrels;    // 炮管/发射架 (体积之上, 模块之下)
+    sf::VertexArray& modFills = scratch.moduleFills;// 模块填充 (盖住炮管根部)
+    sf::VertexArray& bands = scratch.bands;         // 甲带 (轮廓最上)
+    vol.clear();
+    barrelVA.clear();
+    modFills.clear();
+    bands.clear();
 
     buildVolumeFill(vol, armor);            // 背景配色照旧（不受 style 影响）
     buildBarrels(barrelVA, armor, barrels, pxPerMeter, style);
     buildModuleFills(modFills, armor, highlightModules, wreck, style);
-    buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules, wreck, style);
+    buildRibbons(bands, armor, pxPerMeter, highlightLayers, highlightModules, wreck, style,
+                 plateFlash);
 
     // ★ 本地 → 世界交给 model-view 矩阵：每颗只建一次 Transform。
     const sf::Transform xf = armor.getTransform();

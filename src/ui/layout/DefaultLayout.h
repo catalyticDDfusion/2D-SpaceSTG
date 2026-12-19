@@ -19,7 +19,7 @@ constexpr float PANEL_HEADER_H = 28.f;  // 卡片标题行高
 constexpr float PANEL_GAP = 12.f;       // 卡片之间的间距
 constexpr unsigned PANEL_TITLE_FONT = 15;
 constexpr float PANEL_TITLE_TRACK = 1.35f;
-inline const sf::Color PANEL_FILL(9, 10, 13, 255);
+inline const sf::Color PANEL_FILL(9, 10, 13, 96);   // HUD 与菜单面板共用底色
 inline const sf::Color PANEL_LINE = Palette::alpha(Palette::WHITE, 52);
 inline const sf::Color PANEL_RULE = Palette::alpha(Palette::WHITE, 28);
 
@@ -232,7 +232,12 @@ constexpr unsigned FONT   = 15;
 constexpr float    LINE_H = 18.f;
 constexpr float    DX     = -320.f;   // 鼠标左下：左缘 = 鼠标 x + DX
 constexpr float    DY     =  18.f;    // 第一行顶 = 鼠标 y + DY
+constexpr float    BAR_GAP = 10.f;    // 弹药名与备弹条之间的间距
+constexpr float    BAR_W   = 132.f;   // 三条备弹条等宽
+constexpr float    BAR_H   = 5.f;
+constexpr float    AIM_GAP = 10.f;    // 主炮备弹条与 AIM 状态之间
 inline const sf::Color COLOR(MinimapLayout::crtGreen(Palette::A_EMPH));
+inline const sf::Color BAR_TRACK(MinimapLayout::crtGreen(Palette::A_TRACE));
 
 } // namespace CrosshairReadoutLayout
 
@@ -241,18 +246,25 @@ inline const sf::Color COLOR(MinimapLayout::crtGreen(Palette::A_EMPH));
 // ============================================================
 namespace DamagePreviewLayout {
 
-constexpr float PANEL         = 420.f;   // 损伤图边长（正方形）
+constexpr float SCALE         = 0.75f;   // 整块损伤预览的尺寸倍率
+constexpr float SHOW_SECONDS  = 4.f;     // 玩家受损后卡片显示时长
+constexpr float FLASH_SECONDS = 2.f;     // 新受损甲片的红白闪烁时长
+constexpr float FLASH_HALF_PERIOD_SECONDS = 0.125f;   // 红/白切换半周期
+
+constexpr float PANEL         = 420.f * SCALE;   // 损伤图边长（正方形）
 constexpr float RIGHT_MARGIN  = HUDLayout::SCREEN_MARGIN;
 constexpr float BOTTOM_MARGIN = HUDLayout::SCREEN_MARGIN;
-constexpr float CARD_PAD      = HUDLayout::PANEL_PAD;
-constexpr float CARD_HEADER   = HUDLayout::PANEL_HEADER_H;
+constexpr float CARD_PAD      = HUDLayout::PANEL_PAD * SCALE;
+constexpr float CARD_HEADER   = HUDLayout::PANEL_HEADER_H * SCALE;
+constexpr float COLLAPSED_H   = CARD_HEADER + CARD_PAD * 2.f;   // 平时仅标题框的高度
 constexpr float LOCAL_FIT     = 1.05f;   // 视图跨度 = 本地包围盒对角线 × 本裕量
 
-constexpr float    LIST_W   = 300.f;  // 列表内容宽（卡片 = LIST_W + 2×CARD_PAD）
-constexpr float    LIST_GAP = HUDLayout::PANEL_GAP;   // 列表卡片右缘 ↔ 损伤图卡片左缘
+constexpr float    LIST_W   = 300.f * SCALE;  // 列表内容宽（卡片 = LIST_W + 2×CARD_PAD）
+constexpr float    LIST_GAP = HUDLayout::PANEL_GAP * SCALE;   // 列表卡片右缘 ↔ 损伤图卡片左缘
 constexpr float    LIST_CARD_W = LIST_W + 2.f * CARD_PAD;
-constexpr float    ROW_H    = 28.f;   // 行高
-constexpr unsigned FONT     = 18;
-constexpr unsigned TITLE_FONT = HUDLayout::PANEL_TITLE_FONT;
+constexpr float    ROW_H    = 28.f * SCALE;   // 行高
+constexpr unsigned FONT     = static_cast<unsigned>(18.f * SCALE + 0.5f);
+constexpr unsigned TITLE_FONT =
+    static_cast<unsigned>(static_cast<float>(HUDLayout::PANEL_TITLE_FONT) * SCALE + 0.5f);
 
 } // namespace DamagePreviewLayout

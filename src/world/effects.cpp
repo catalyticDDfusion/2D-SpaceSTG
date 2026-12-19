@@ -81,7 +81,9 @@ float smoothStep(float e0, float e1, float x) {
     return t * t * (3.f - 2.f * t);
 }
 
-const sf::Texture& glowTexture() {
+}  // namespace
+
+const sf::Texture& sharedGlowTexture() {
     static sf::Texture tex = [] {
         sf::Image img;
         img.resize({kGlowTexSize, kGlowTexSize}, sf::Color::Transparent);
@@ -107,7 +109,6 @@ const sf::Texture& glowTexture() {
     }();
     return tex;
 }
-} // namespace
 
 // ============================================================
 // 渲染 — 单批次加法光晕
@@ -132,7 +133,7 @@ void ParticleSystem::draw(sf::RenderTarget& target) const {
     const float cullT = vc.y - viewSize.y * 0.5f - margin;
     const float cullB = vc.y + viewSize.y * 0.5f + margin;
 
-    const sf::Texture& gtex = glowTexture();
+    const sf::Texture& gtex = sharedGlowTexture();
     const float uMax = static_cast<float>(gtex.getSize().x);
     const float vMax = static_cast<float>(gtex.getSize().y);
 

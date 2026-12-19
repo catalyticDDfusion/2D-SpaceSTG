@@ -37,6 +37,15 @@ public:
     void bindModule(ArmorSystem* a, int moduleId) { m_module.bind(a, moduleId); }
 
     bool isAlive() const { return m_module.alive(); }
+    bool canTake(const char* missileId) const {
+        return isAlive() && canFire() && hasAmmoFor(missileId);
+    }
+    // 只判断弹种/余量，不看冷却：首选垂发冷却时应等待，而不是改投备选。
+    bool hasAmmoFor(const char* missileId) const {
+        return findCell(missileId) >= 0;
+    }
+    // 发射面法向（单位向量，世界坐标）。
+    sf::Vector2f launchDirectionWorld() const { return worldDir(); }
 
     int   cellsAcross() const { return m_cfg.cellsAcross; }
     int   cellsDeep()   const { return m_cfg.cellsDeep; }
@@ -59,8 +68,6 @@ public:
 
     // 第一个装填该弹种且有余量的坑位（-1 = 无）。
     int findCell(const char* missileId) const;
-    // 接单前判据：剩余总弹药数 > 0 且存在符合的坑位。
-    bool canTake(const char* missileId) const;
 
     // 发射一发：从该坑位出筒（初速 = 母舰速度 + 法线 × 弹射初速），扣坑位与总数。
     bool fire(const LaunchCommand& cmd, Body* target, sf::Vector2f hostVel,
