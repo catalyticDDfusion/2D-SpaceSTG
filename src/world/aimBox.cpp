@@ -5,6 +5,7 @@
 #include "../entity/ShipEntity.h"
 #include "../entity/ShipEnemy.h"
 #include "../entities/Missile.h"
+#include "FireControl.h"
 #include "core/Nagv.h"
 #include <cmath>
 #include <cstdint>
@@ -123,22 +124,6 @@ Lead computeLead(const ShipEntity& player, sf::Vector2f tPos, sf::Vector2f tVel)
     return L;
 }
 
-void drawHollowPoly(sf::RenderTarget& w, sf::Vector2f center, int sides,
-                    float radius, float rotDeg, sf::Color color, float zoom, float thickness,
-                    const sf::RenderStates& rs = {}) {
-    sf::ConvexShape p;
-    p.setPointCount(sides);
-    for (int i = 0; i < sides; ++i) {
-        float a = (rotDeg + i * 360.f / sides) * Const::PI / 180.f;
-        p.setPoint(i, sf::Vector2f(std::cos(a), std::sin(a)) * (radius * zoom));
-    }
-    p.setPosition(center);
-    p.setFillColor(sf::Color::Transparent);
-    p.setOutlineColor(color);
-    p.setOutlineThickness(thickness * zoom);
-    w.draw(p, rs);
-}
-
 void drawEdgeMarker(sf::RenderTarget& w, sf::Vector2f edgePos, sf::Vector2f dir,
                     sf::Color color, float zoom, const sf::RenderStates& rs = {}) {
     sf::RectangleShape r(sf::Vector2f(18.f * zoom, 9.f * zoom));
@@ -182,6 +167,23 @@ void drawRegionCorners(sf::RenderTarget& w, sf::Vector2f center,
             w.draw(vArm);
         }
     }
+}
+
+// 主力舰角标几何：贴合目标装甲包围盒，外扩 pad 并保证最小边长。
+sf::FloatRect shipMarkRect(const Body* targetBody, sf::Vector2f targetPos, float zoom) {
+    sf::FloatRect hull = targetBody ? targetBody->getBounds()
+        : sf::FloatRect({targetPos.x - 18.f * zoom, targetPos.y - 18.f * zoom},
+                        {36.f * zoom, 36.f * zoom});
+    if (!(hull.size.x > 0.f) || !(hull.size.y > 0.f))
+        hull = sf::FloatRect({targetPos.x - 18.f * zoom, targetPos.y - 18.f * zoom},
+                             {36.f * zoom, 36.f * zoom});
+    const float pad = kShipBracketPadPx * zoom;
+    const sf::Vector2f hullCenter(hull.position.x + hull.size.x * 0.5f,
+                                  hull.position.y + hull.size.y * 0.5f);
+    const float markW = std::max(hull.size.x + 2.f * pad, kShipBracketMinExtentPx * zoom);
+    const float markH = std::max(hull.size.y + 2.f * pad, kShipBracketMinExtentPx * zoom);
+    return sf::FloatRect({hullCenter.x - markW * 0.5f, hullCenter.y - markH * 0.5f},
+                         {markW, markH});
 }
 
 // ── 相对速度箭头：自 origin 沿 dir(单位向量) 画箭头 ──
@@ -258,12 +260,21 @@ void drawFourStrokes(sf::RenderTarget& w, sf::Vector2f center,
 
 sf::Color threatMarkColor(ThreatMark m) {
     switch (m) {
-        case ThreatMark::Tracked:       return Palette::alpha(Palette::THREAT_TRACKED, 196);        // 橙
-        case ThreatMark::CiwsCandidate: return Palette::alpha(Palette::THREAT_CIWS_CANDIDATE, 196); // 紫
-        case ThreatMark::Intercepted:   return Palette::alpha(Palette::THREAT_INTERCEPTED, 196);    // 青
-        case ThreatMark::CiwsTarget:    return Palette::alpha(Palette::THREAT_CIWS_TARGET, 255);    // 品红
-        case ThreatMark::None: default: return Palette::alpha(Palette::ENEMY_MISSILE, 128);         // 黄(现状)
+        case ThreatMark::Tracked:       return Palette::alpha(Palette::THREAT_TRACKED, 196);        // 暗红
+        case ThreatMark::CiwsCandidate: return Palette::alpha(Palette::THREAT_CIWS_CANDIDATE, 196); // 中红
+        case ThreatMark::Intercepted:   return Palette::alpha(Palette::THREAT_INTERCEPTED, 196);    // 亮红
+        case ThreatMark::CiwsTarget:    return Palette::alpha(Palette::THREAT_CIWS_TARGET, 255);    // 高亮红
+        case ThreatMark::None: default: return Palette::alpha(Palette::ENEMY_MISSILE, 128);         // 基础敌色
     }
+}
+
+ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
+    const SensorTrack* tr = fc.trackFor(m.getId());
+    if (!tr)                                return ThreatMark::None;
+    if (tr->ciwsTarget)                     return ThreatMark::CiwsTarget;
+    if (fc.interceptorCount(m.getId()) > 0) return ThreatMark::Intercepted;
+    if (tr->ciwsCandidate)                  return ThreatMark::CiwsCandidate;
+    return ThreatMark::Tracked;
 }
 
 bool AimBox::isOffScreen(const sf::View& view, float zoom) const {
@@ -279,19 +290,9 @@ void enemyAimBox::drawTarget(sf::RenderTarget& window, float zoom, const ShipEnt
     const bool locked = (player.fireControl().lockedShip() == targetBody);
 
     // 框住实际装甲投影包围盒，而不是所有舰船共用一个固定点框。
-    sf::FloatRect hull = targetBody ? targetBody->getBounds()
-        : sf::FloatRect({targetPos.x - 18.f * zoom, targetPos.y - 18.f * zoom},
-                        {36.f * zoom, 36.f * zoom});
-    if (!(hull.size.x > 0.f) || !(hull.size.y > 0.f))
-        hull = sf::FloatRect({targetPos.x - 18.f * zoom, targetPos.y - 18.f * zoom},
-                             {36.f * zoom, 36.f * zoom});
-    const float pad = kShipBracketPadPx * zoom;
-    const sf::Vector2f hullCenter(hull.position.x + hull.size.x * 0.5f,
-                                  hull.position.y + hull.size.y * 0.5f);
-    const float markW = std::max(hull.size.x + 2.f * pad, kShipBracketMinExtentPx * zoom);
-    const float markH = std::max(hull.size.y + 2.f * pad, kShipBracketMinExtentPx * zoom);
-    const sf::FloatRect markRect(
-        {hullCenter.x - markW * 0.5f, hullCenter.y - markH * 0.5f}, {markW, markH});
+    const sf::FloatRect markRect = shipMarkRect(targetBody, targetPos, zoom);
+    const sf::Vector2f hullCenter(markRect.position.x + markRect.size.x * 0.5f,
+                                  markRect.position.y + markRect.size.y * 0.5f);
     const bool hovered = markRect.contains(mouseWorldPos);
 
     const std::uint8_t alpha = locked ? kShipBracketAlphaLocked
@@ -374,7 +375,7 @@ void enemyMissileAimBox::draw(sf::RenderTarget& window, float zoom,
                                          : fade(threatMarkColor(m_threatMark), transparency);
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
-        drawEdgeMarker(window, edgePos, dir, col, zoom);
+        drawShipEdgeArrow(window, edgePos, dir, col, zoom);
     }
 }
 
@@ -404,10 +405,17 @@ void debrisBox::draw(sf::RenderTarget& window, float zoom,
     const sf::Color col = fade(Palette::WRECK, transparency);
 
     if (getOffScreenEdge(window.getView(), edgePos, dir, 20.f * zoom)) {
-        drawEdgeMarker(window, edgePos, dir, col, zoom);
+        drawShipEdgeArrow(window, edgePos, dir, col, zoom);
     } else {
-        drawHollowPoly(window, targetPos, /*sides*/4, /*radius*/20.f,
-                       /*rotDeg*/0.f, col, zoom, /*thickness*/5.f);  // 与玩家准心同厚
+        const sf::FloatRect markRect = shipMarkRect(m_owner, targetPos, zoom);
+        const sf::Vector2f center(markRect.position.x + markRect.size.x * 0.5f,
+                                  markRect.position.y + markRect.size.y * 0.5f);
+        const float halfW = markRect.size.x * 0.5f;
+        const float halfH = markRect.size.y * 0.5f;
+        const float maxArm = std::min(halfW, halfH) - kShipBracketMinGapPx * 0.5f * zoom;
+        const float arm = std::max(0.f, std::min(kShipBracketArmPx * zoom, maxArm));
+        drawRegionCorners(window, center, halfW, halfH, arm,
+                          kShipBracketThicknessPx * zoom, col);
     }
 }
 
@@ -415,10 +423,11 @@ void debrisBox::draw(sf::RenderTarget& window, float zoom,
 namespace {
 // 拖尾：Catmull-Rom 每段细分数（越大越圆滑；2 s / 16 点下两点间距仅百余米，2 份足够）
 constexpr int kTrailSubdiv = 2;
-}  // namespace
 
-void missileTrailMark::appendTrail(const Missile& m, sf::VertexArray& va,
-                                   sf::Color color, sf::Vector2f playerPos) {
+// 采样与透明度渐变共用：对每个曲线细分段回调 (a, ca, b, cb)。
+template <typename Emit>
+void forEachTrailSegment(const Missile& m, sf::Color color, sf::Vector2f playerPos,
+                         Emit&& emit) {
     const int n = m.trailCount();
     if (n < 2) return;   // 不足两点画不出线
 
@@ -441,8 +450,7 @@ void missileTrailMark::appendTrail(const Missile& m, sf::VertexArray& va,
         sf::Color ca = color, cb = color;
         ca.a = static_cast<std::uint8_t>(static_cast<float>(color.a) * ga);
         cb.a = static_cast<std::uint8_t>(static_cast<float>(color.a) * gb);
-        va.append(sf::Vertex{a, ca});
-        va.append(sf::Vertex{b, cb});
+        emit(a, ca, b, cb);
     };
 
     for (int i = 0; i + 1 < n; ++i) {
@@ -476,9 +484,42 @@ void missileTrailMark::appendTrail(const Missile& m, sf::VertexArray& va,
     pushSeg(pts[n - 1], ageOf(n - 1), m.getPosition() - playerPos, 0.f);
 }
 
+}  // namespace
+
+void missileTrailMark::appendTrail(const Missile& m, sf::VertexArray& va,
+                                   sf::Color color, sf::Vector2f playerPos) {
+    forEachTrailSegment(m, color, playerPos, [&](sf::Vector2f a, sf::Color ca,
+                                                 sf::Vector2f b, sf::Color cb) {
+        va.append(sf::Vertex{a, ca});
+        va.append(sf::Vertex{b, cb});
+    });
+}
+
+void missileTrailMark::appendWideTrail(const Missile& m, sf::VertexArray& va,
+                                       sf::Color color, sf::Vector2f playerPos,
+                                       float halfWidth) {
+    if (!(halfWidth > 0.f)) return;
+    forEachTrailSegment(m, color, playerPos, [&](sf::Vector2f a, sf::Color ca,
+                                                 sf::Vector2f b, sf::Color cb) {
+        const sf::Vector2f d = b - a;
+        const float len2 = d.x * d.x + d.y * d.y;
+        if (len2 < 1e-12f) return;
+        const float invLen = 1.f / std::sqrt(len2);
+        const sf::Vector2f n{-d.y * invLen * halfWidth, d.x * invLen * halfWidth};
+        const sf::Vector2f a0 = a + n, a1 = a - n;
+        const sf::Vector2f b0 = b + n, b1 = b - n;
+        va.append(sf::Vertex{a0, ca});
+        va.append(sf::Vertex{b0, cb});
+        va.append(sf::Vertex{b1, cb});
+        va.append(sf::Vertex{a0, ca});
+        va.append(sf::Vertex{b1, cb});
+        va.append(sf::Vertex{a1, ca});
+    });
+}
+
 namespace {
 constexpr int   kSectorSegs       = 24;      // 扇形角度分段数
-constexpr float kSectorNarrowDeg  = 4.f;     // 窄扇形宽度（指向指示 / 终点棒共用），alpha 不衰减
+constexpr float kSectorNarrowDeg  = 4.f;     // 张开角低于此值 → 指向/终点棒改画窄直线
 constexpr float kSectorInnerScale = 1.f;     // 内径 = 指向线起点(radius)
 constexpr float kSectorOuterScale = 2.f;     // 外径 = 指向线末端(2×radius)
 constexpr int   kSectorAlphaStart = 255;     // 渐变起点 alpha（满）
@@ -490,7 +531,7 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
                   const ShipEntity& player, sf::Vector2f mouseWorldPos) {
     const sf::Color col = fade(Palette::PLAYER_BLUE, transparency);
     float radius = 30.f * zoom;
-    float thickness = 5.f * zoom;
+    float thickness = kShipBracketThicknessPx * zoom;   // 与主力舰角标线宽对齐
     float length = 20.f * zoom;
 
     drawFourStrokes(window, targetPos, thickness, length, 15.f * zoom, 45.f, col);
@@ -551,15 +592,28 @@ void playerBox::draw(sf::RenderTarget& window, float zoom,
         window.draw(fan);
     };
 
+    auto drawAngleLine = [&](float angleDeg) {
+        const float rIn  = radius * kSectorInnerScale;
+        const float rOut = radius * kSectorOuterScale;
+        const float rad  = angleDeg * Const::PI / 180.f;
+        const sf::Vector2f dir(std::cos(rad), std::sin(rad));
+        sf::RectangleShape line(sf::Vector2f(rOut - rIn, thickness));
+        line.setOrigin({0.f, thickness * 0.5f});
+        line.setPosition(targetPos + dir * rIn);
+        line.setRotation(sf::degrees(angleDeg));
+        line.setFillColor(col);   // 与玩家 aimbox 四撇/指向线同透明度
+        window.draw(line);
+    };
+
     const float startDeg = heading - dirSign * (kSectorNarrowDeg * 0.5f);
 
     if (spanAbs < kSectorNarrowDeg)
-        drawSector(startDeg, kSectorNarrowDeg, kSectorAlphaStart, kSectorAlphaStart);  // 窄扇形（对称，兼作指向）
+        drawAngleLine(heading);                                                        // 角速度低：窄直线指向
     else
         drawSector(startDeg, spanAbs, kSectorAlphaStart, kSectorAlphaEnd);             // 渐变近程扇形
 
     if (m_showEndLine)
-        drawSector(m_brakeAngleDeg, kSectorNarrowDeg, kSectorAlphaStart, kSectorAlphaStart);
+        drawAngleLine(m_brakeAngleDeg);
 }
 
 

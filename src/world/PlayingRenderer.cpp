@@ -26,20 +26,18 @@ constexpr float kGroupEvictMargin = 1.25f;   // 剔除阈值 = 并入阈值 × �
 constexpr float kGroupZoomRebuildEps = 0.002f;  // zoom 增长超过此比例 → 判定为“拉远”并重建
 constexpr float kGroupBoxHideZoom = 1.f;    // zoom < 此值（拉近）→ 单枚已可分辨：不画组框
 
-// ── 导弹本体：白色三角，与装甲的三角甲片【同形同尺寸】，全部硬编码。
-//   ★ 本地坐标与装甲一致（见 Missile 构造的 AddHullPlate）：y 轴朝后，
-//     弹尖 = (0, -HalfLen)、弹底两角 = (±HalfW, +HalfLen)；交模型变换时旋转角 = angle + 90°。
-//   ★ 不读弹种参数（各型弹长/弹宽不同，这里统一成默认型）。
-constexpr float kMissileTriHalfLen = 1.0f;   // 弹尖到弹底中点 (m)：默认弹长 2 m 的一半
-constexpr float kMissileTriHalfW   = 0.1f;   // 弹底半宽 (m)：默认弹宽 0.2 m 的一半
+// ── 反舰弹尾迹宽度（屏幕像素；× camera.zoom() 换算成世界半宽）──
+constexpr float kAllyAntiShipTrailWidthPx = 4.f;   // 我方反舰弹固定宽尾迹
 
-ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m) {
-    const SensorTrack* tr = fc.trackFor(m.getId());
-    if (!tr)                                return ThreatMark::None;
-    if (tr->ciwsTarget)                     return ThreatMark::CiwsTarget;
-    if (fc.interceptorCount(m.getId()) > 0) return ThreatMark::Intercepted;
-    if (tr->ciwsCandidate)                  return ThreatMark::CiwsCandidate;
-    return ThreatMark::Tracked;
+float antiShipTrailWidthPx(bool enemy, ThreatMark mark) {
+    if (!enemy) return kAllyAntiShipTrailWidthPx;
+    switch (mark) {
+    case ThreatMark::Tracked:       return 3.f;
+    case ThreatMark::CiwsCandidate: return 4.f;
+    case ThreatMark::Intercepted:   return 5.f;
+    case ThreatMark::CiwsTarget:    return 6.f;
+    case ThreatMark::None: default: return 2.f;
+    }
 }
 
 }  // namespace
@@ -192,34 +190,6 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
     fx.exhaust.drawBatch(window);
     fx.exhaust.clear();
 
-    // ══ 导弹本体：白色三角（与装甲三角甲片同形同尺寸、同一套变换）══
-    // ★ 全部导弹合进【一个】顶点数组、一帧一次 draw：枚数再多也只是顶点数线性增长，
-    //   没有每枚的 VertexArray / 临时 vector / 装甲带重建（那是掉帧的根源）。
-    {
-        const std::size_t n = world.missiles.size();
-        if (n > 0) {
-            sf::VertexArray& tris = m_missileBodyVerts;
-            tris.clear();
-            tris.resize(n * 3);
-            std::size_t v = 0;
-            for (const auto& m : world.missiles) {
-                // 与 m_armor 完全相同的变换（ArmorSystem 的旋转角就是 angle + 90°）：
-                // 本地 → 世界 = position + R(angle+90°) · local
-                const float rad = (m.angle + 90.f) * Const::PI / 180.f;
-                const float c   = std::cos(rad), s = std::sin(rad);
-                const sf::Vector2f p = m.getPosition();
-                auto local = [&](float lx, float ly) {
-                    return sf::Vector2f(p.x + lx * c - ly * s,
-                                        p.y + lx * s + ly * c);
-                };
-                tris[v++] = sf::Vertex{local(0.f, -kMissileTriHalfLen),             Palette::WHITE};
-                tris[v++] = sf::Vertex{local(-kMissileTriHalfW, kMissileTriHalfLen), Palette::WHITE};
-                tris[v++] = sf::Vertex{local( kMissileTriHalfW, kMissileTriHalfLen), Palette::WHITE};
-            }
-            window.draw(tris);
-        }
-    }
-
     // ══ 瞄准层 — 瞄准框/锁定标记/己方位置/准星（世界最上层）══
     // ★ AimBox::draw 用单目标 targetPos/targetVel（update 设置，非命中缓存），
     //   因此每帧绘制前必须重设目标，否则所有框会叠在最后遍历的敌人/导弹上。
@@ -254,9 +224,10 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
 
     const sf::View worldView = camera.worldView();
 
-    // 导弹标记：屏幕内 = 1px 轨迹拖尾（整批一次 draw）；屏幕外 = 边缘方向标记。
-    //   颜色：我方固定蓝；敌方按威胁状态。
+    // 导弹标记：弹体不画，只画轨迹；屏幕外另画边缘方向标记。
+    //   拦截弹走原 1px 线；反舰弹走随火控威胁档位加宽的三角带。
     m_missileTrails.clear();
+    m_missileWideTrails.clear();
     const sf::Vector2f playerNow = world.player->getPosition();
     for (const auto& m : world.missiles) {
         const bool enemy = (m.ownerType == 1);
@@ -271,15 +242,22 @@ void PlayingRenderer::drawWorldLayers(sf::RenderWindow& window, Camera& camera,
             m_enemyMissileAimBox.draw(window, camera.zoom(), *world.player, fx.mouseWorld);
         }
         // 主视图与 Tab 遥感共用同一批拖尾顶点；主视图只裁出屏内部分。
-        missileTrailMark::appendTrail(m, m_missileTrails, col, playerNow);
+        if (m.isInterceptor()) {
+            missileTrailMark::appendTrail(m, m_missileTrails, col, playerNow);
+        } else {
+            const float widthPx = antiShipTrailWidthPx(enemy, mk);
+            const float halfWidth = 0.5f * widthPx * camera.zoom();
+            missileTrailMark::appendWideTrail(m, m_missileWideTrails, col, playerNow, halfWidth);
+        }
     }
 
-    if (m_missileTrails.getVertexCount() > 0) {
+    if (m_missileTrails.getVertexCount() > 0 || m_missileWideTrails.getVertexCount() > 0) {
         // ★ 拖尾顶点是玩家相对坐标 ⇒ 视图中心也减去玩家位置，两者相消，画面与绝对坐标一致。
         sf::View relView = worldView;
         relView.setCenter(worldView.getCenter() - playerNow);
         window.setView(relView);
-        window.draw(m_missileTrails);
+        if (m_missileWideTrails.getVertexCount() > 0) window.draw(m_missileWideTrails);
+        if (m_missileTrails.getVertexCount() > 0) window.draw(m_missileTrails);
         window.setView(worldView);
     }
     m_playerBox.update(world.player->getPosition(), world.player->getVelocity());

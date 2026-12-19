@@ -237,6 +237,7 @@ void PlayingState::destroyWorld() {
     m_hitFlashes.clear();
     NuclearExplosionSystem::getInstance().clear();
     HitCameraSystem::getInstance().clear();
+    m_missileAlert.reset();
 
     m_enemyFleets.clear();   // 舰队编组随世界重建清空（决策者保留）
 
@@ -682,6 +683,7 @@ void PlayingState::update(float deltaTime) {
     entityCleanup::run(m_world);
 
     const auto tCleanDone = std::chrono::steady_clock::now(); // 回收段结束
+    m_missileAlert.update(deltaTime, m_world);
 
     // 曳光参考原点 = 玩家位姿 —— ★ 第二轮同步（物理后）：本帧新生成的投射物
     //   （玩家/敌舰开火、物理阶段的蜕皮/破片）没赶上函数开头那一轮。若不补，

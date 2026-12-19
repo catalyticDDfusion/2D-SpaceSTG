@@ -93,7 +93,6 @@ public:
     bool minimapClick(const sf::Vector2i& pixel);
 
 private:
-    sf::VertexArray m_missileBodyVerts{sf::PrimitiveType::Triangles};  // 导弹本体批次（复用，避免每帧分配）
     void drawWorldLayers(sf::RenderWindow& window, Camera& camera,
                          BattleWorld& world,
                          const Levels::LevelSession& level,
@@ -145,7 +144,8 @@ private:
     enemyAimBox        m_enemyAimBox;
     enemyMissileAimBox m_enemyMissileAimBox;
     missileGroupBox    m_missileGroupBox;   // ★ 分组：组框（中性色矩形）
-    sf::VertexArray m_missileTrails{sf::PrimitiveType::Lines};  // 我方导弹拖尾批次（1px，一次 draw）
+    sf::VertexArray m_missileTrails{sf::PrimitiveType::Lines};  // 拦截弹拖尾批次（1px）
+    sf::VertexArray m_missileWideTrails{sf::PrimitiveType::Triangles};  // 反舰弹宽拖尾批次
     playerBox          m_playerBox;
     debrisBox          m_debrisBox;          // 残骸(敌舰死后中立目标)
     levelTargetBox     m_levelTargetBox;     // 关卡目标空域(∟ 角标矩形 + ↓ 箭头)

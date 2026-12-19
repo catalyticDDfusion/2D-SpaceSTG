@@ -331,8 +331,13 @@ void run(World& w, float dt, HitFlashSystem& hitFlashes) {
     cs.ProcessFrameFiltered(m_bullets, enemyArmors, playerBulletFilter, dt, allHits);
     const std::size_t beginEnemyToPlayer = allHits.size();
     cs.ProcessFrameFiltered(m_bullets, playerArmors, enemyBulletFilter, dt, allHits);
-    for (std::size_t i = beginEnemyToPlayer; i < allHits.size(); ++i)
-        SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
+    for (std::size_t i = beginEnemyToPlayer; i < allHits.size(); ++i) {
+        const ArmorSystem* armor = allHits[i].armor;
+        // playerArmors 还含玩家导弹装甲；受击音仅对玩家本体舰船装甲生效。
+        if (armor && std::find(w.playerShipArmors.begin(), w.playerShipArmors.end(), armor)
+                         != w.playerShipArmors.end())
+            SoundEffectPlayer::getInstance().play("hit", 5.f, 5.f);
+    }
     cs.ProcessFrameFiltered(m_bullets, wreckArmors, playerBulletFilter, dt, allHits);
     cs.ProcessFrameFiltered(m_bullets, wreckArmors, enemyBulletFilter, dt, allHits);
     emitHitFlashes(allHits, hitFlashes);

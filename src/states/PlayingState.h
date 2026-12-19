@@ -17,6 +17,7 @@
 #include "../world/ExhaustImpingement.h"
 #include "../world/effects.h"
 #include "../world/HitFlash.h"
+#include "../world/MissileAlertSystem.h"
 #include "../cmd/PlayerCmd.h"
 #include "../cmd/EnemyCmd.h"
 #include "../fleet/FleetForce.h"
@@ -90,6 +91,7 @@ private:
 
     BloomRenderer         m_bloom;
     HitFlashSystem        m_hitFlashes;
+    MissileAlertSystem    m_missileAlert;
     ParticleSystem        m_particles;
     SimpleExhaustRenderer m_simpleExhaust;
     ExhaustImpingement    m_impingement;

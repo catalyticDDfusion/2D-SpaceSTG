@@ -35,10 +35,10 @@ inline const sf::Color ENEMY_MISSILE = RED;   // 敌方导弹（基色）
 inline const sf::Color WRECK(196, 199, 205);  // 残骸 / 中立：比纸白低一档的冷灰
 inline const sf::Color LEVEL_TARGET = BLUE;   // 关卡目标空域
 inline const sf::Color GROUP_BOX = RED;       // 导弹分组框（敌方反舰弹）
-inline const sf::Color THREAT_TRACKED = RED;          // 仅在威胁名单
-inline const sf::Color THREAT_CIWS_CANDIDATE = RED;   // 近防炮候选
-inline const sf::Color THREAT_INTERCEPTED = RED;      // 已派拦截弹
-inline const sf::Color THREAT_CIWS_TARGET = RED;      // 近防炮当前目标
+inline const sf::Color THREAT_TRACKED = {150, 44, 40};           // 仅在威胁名单（暗红）
+inline const sf::Color THREAT_CIWS_CANDIDATE = {196, 58, 50};    // 近防炮候选（中红）
+inline const sf::Color THREAT_INTERCEPTED = {232, 74, 64};       // 已派拦截弹（亮红）
+inline const sf::Color THREAT_CIWS_TARGET = {255, 96, 82};       // 近防炮当前目标（高亮红）
 
 inline const sf::Color OK = BLUE;
 inline const sf::Color DANGER = RED;        // 警示（损坏模块播报 / 弹种"关闭"按钮）

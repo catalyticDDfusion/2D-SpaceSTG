@@ -3,6 +3,7 @@
 #include "core/Palette.h"   // 配色引导（非 GCC 回退用）
 #include "core/RedNoise.h"   // 引擎推力音：程序生成红噪声（不走 assets/thrust.ogg）
 #include "core/audio/CiwsSound.h"   // CIWS 近防炮：程序生成单发炮声
+#include "core/audio/MissileWarningSound.h"   // 来袭告警 beep：程序生成
 #include "core/audio/music.h"
 #include "core/audio/UiSound.h"   // 界面点击 / 切换音
 #include <SFML/Graphics.hpp>
@@ -111,6 +112,7 @@ int main(int argc, char **argv) {
   // ★ 引擎推力音使用程序生成的红噪声（1/f²），不加载 assets/thrust.ogg。
   sfx.registerBuffer("thrust", RedNoise::makeBuffer());
   sfx.registerBuffer("ciws", CiwsSound::makeBuffer());
+  sfx.registerBuffer("missile_warning", MissileWarningSound::makeBuffer());
   sfx.registerBuffer("ui_click", UiSound::makeClickBuffer());
   sfx.registerBuffer("ui_switch", UiSound::makeSwitchBuffer());
 

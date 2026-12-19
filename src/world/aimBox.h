@@ -4,6 +4,7 @@
 class ShipEntity;
 class Body;
 class Missile;
+class FireControl;
 
 // ============================================================
 // ThreatMark — 敌方来袭弹的「处置状态」
@@ -16,6 +17,9 @@ enum class ThreatMark {
     Intercepted,   // 已派拦截弹（interceptorCount > 0）
     CiwsTarget,    // 近防炮当前的分配目标
 };
+
+// 渲染与来袭告警共用的敌方导弹威胁档位（按火控当前分配状态）。
+ThreatMark enemyMissileMark(const FireControl& fc, const Missile& m);
 
 class AimBox {
 protected:
@@ -103,13 +107,16 @@ private:
     sf::Vector2f m_halfSize{0.f, 0.f};
 };
 
-// 导弹的标记：1px 轨迹拖尾（敌我通用）。颜色由调用方给：我方固定蓝，敌方按威胁状态。
+// 导弹的标记：拖尾（敌我通用）。颜色由调用方给：我方固定蓝，敌方按威胁状态。
+// 拦截弹走 1px 线批次；反舰弹走带世界半宽的三角带批次。
 // ★ 不再逐枚 draw —— 所有导弹的拖尾追加进同一个顶点数组，整批一次提交。
 // ★ 顶点是【玩家相对坐标】（调用方须用"中心减去玩家位置"的视图绘制），数值小、精度好。
 class missileTrailMark {
 public:
     static void appendTrail(const Missile& m, sf::VertexArray& va,
                             sf::Color color, sf::Vector2f playerPos);
+    static void appendWideTrail(const Missile& m, sf::VertexArray& va,
+                                sf::Color color, sf::Vector2f playerPos, float halfWidth);
 };
 
 // 残骸（中立目标, ownerType −1, 敌舰死亡后永久保留）：空心白色正方形

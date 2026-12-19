@@ -393,14 +393,13 @@ void PlayingRenderer::drawRemoteScope(sf::RenderWindow& window, const Camera& ca
     m_remoteScopeRT.setView(view);
     m_remoteScopeRT.clear(sf::Color(0, 0, 0, 255));
     drawViewfinderScene(m_remoteScopeRT, world, fx, visible);
-    // 框内导弹与拖尾：复用主视图本帧已构建的顶点批次，由离屏纹理裁出取景范围。
-    if (m_missileBodyVerts.getVertexCount() > 0)
-        m_remoteScopeRT.draw(m_missileBodyVerts);
-    if (m_missileTrails.getVertexCount() > 0) {
+    // 框内导弹拖尾：复用主视图本帧已构建的顶点批次，由离屏纹理裁出取景范围。
+    if (m_missileTrails.getVertexCount() > 0 || m_missileWideTrails.getVertexCount() > 0) {
         sf::View relView = view;
         relView.setCenter(view.getCenter() - world.player->getPosition());
         m_remoteScopeRT.setView(relView);
-        m_remoteScopeRT.draw(m_missileTrails);
+        if (m_missileWideTrails.getVertexCount() > 0) m_remoteScopeRT.draw(m_missileWideTrails);
+        if (m_missileTrails.getVertexCount() > 0) m_remoteScopeRT.draw(m_missileTrails);
         m_remoteScopeRT.setView(view);
     }
     // 遥感画面内复用同一套敌舰角标；舰体包围盒进入取景框就画，不画屏外箭头。
