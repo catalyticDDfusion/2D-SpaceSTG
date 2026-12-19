@@ -63,6 +63,7 @@ public:
   float contentWidth() const;
   bool reactorOpen() const { return m_expanded == Tab::Reactor; }
   bool reactorHovered() const { return m_hover == Tab::Reactor; }
+  bool showsHoverPreview() const { return m_expanded == Tab::None && m_hover != Tab::None; }
   bool takeEquilTempRequest(float& keV);
   CommandQueue& modeQueue() { return m_modeQueue; }
 
@@ -91,7 +92,7 @@ private:
   NumberRow m_numRows[kNumberRows];
   TextRender m_tabText;
 
-  // 反应堆模式列：REACTOR 栏位展开时画在折线图右侧；命令先入本地队列，GameUI 再并入总队列
+  // 反应堆模式列：REACTOR 栏位预览/展开时画在折线图右侧；命令先入本地队列，GameUI 再并入总队列
   ReactorTelegraphControl m_mode;
   CommandQueue           m_modeQueue;
 
@@ -116,6 +117,8 @@ public:
 
   void update(float deltaTime, const TelemetrySnapshot &snap);
   void render(sf::RenderWindow &window);
+  void updateHover(const sf::RenderWindow &window);  // 随指针更新悬停态（绘制前调用）
+  bool hidesCrosshairReadout() const;                 // 指针悬停在展开态左上/左下卡片上时隐藏快捷读数
   void renderFps(sf::RenderWindow &window);          // 帧率 + 可开关的调试统计条（F3）
   bool handleEvent(const sf::Event &event, const sf::RenderWindow &window);
 

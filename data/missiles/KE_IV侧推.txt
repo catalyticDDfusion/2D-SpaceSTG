@@ -1,6 +1,6 @@
 [missile]
-id = KE_IV
-name = "KEIV侧推"
+id = 动能弹
+name = "动能弹"
 dryMass = 100
 propellantMass = 200
 thrust = 40000

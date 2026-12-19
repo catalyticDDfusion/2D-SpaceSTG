@@ -1,5 +1,5 @@
 # Space STG module definition (written by ModuleDefIO::save)
-version = 9
+version = 11
 [module]
 id = "newmodule_3"
 name = "3kps25mmCIWS"
@@ -32,7 +32,7 @@ radius = 0.013
 length = 0.025
 speed = 3000
 spreadParallel = 0
-spreadPerp = 0
+spreadPerp = 0.003
 color = 255,255,0
 ammoPerShot = 1
 tracerWidth = 6

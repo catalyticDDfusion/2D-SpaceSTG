@@ -36,12 +36,15 @@ const std::vector<LevelDef> &allLevels() {
             "武器操作",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_target", sf::Vector2f(1000.f, 400.f), sf::Vector2f(0.f, 0.f),
+                {"enemy_target", sf::Vector2f(2000.f, 400.f), sf::Vector2f(0.f, 0.f),
                  0.f},
             },
             {
                 {CondType::FireGun, "左键开火", {}, {}},
                 {CondType::LockTarget, "右键锁定目标", {}, {}},
+                {CondType::HoldTab, "按住 Tab 预览遥感画面", {}, {}},
+                {CondType::AssistAim, "按 Alt 循环到辅助瞄准模式", {}, {}},
+                {CondType::CycleWeapon, "按 1 / 2 / 3 切换主炮 / 反舰弹 / 拦截弹首选弹药", {}, {}},
                 {CondType::LaunchMissile, "c发射导弹\nv发射鼠标制导;空格引爆", {}, {}},
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
@@ -57,8 +60,8 @@ const std::vector<LevelDef> &allLevels() {
             "交战",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_remake", sf::Vector2f(2000.f, 600.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(2000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(4000.f, 600.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(4000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
 
             },
             {
@@ -67,7 +70,7 @@ const std::vector<LevelDef> &allLevels() {
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}},
             },
-            {},
+            {true},
             {{1, FleetRole::Flag}},
         },
         {
@@ -76,10 +79,11 @@ const std::vector<LevelDef> &allLevels() {
             "高难度交战",
             {kPlayerShip, sf::Vector2f(800.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f},
             {
-                {"enemy_remake", sf::Vector2f(20000.f, 800.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(20000.f, 400.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
-                {"enemy_remake", sf::Vector2f(20000.f, 200.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
-                {"enemy_gunship", sf::Vector2f(20000.f, 300.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_remake", sf::Vector2f(20000.f, -6000.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(20000.f, -4000.f), sf::Vector2f(0.f, 0.f), 0.f, 1},
+                {"enemy_remake", sf::Vector2f(20000.f, -400.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_gunship", sf::Vector2f(20000.f, 0.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
+                {"enemy_gunship", sf::Vector2f(20000.f, -5000.f), sf::Vector2f(0.f, 0.f), 0.f, 2},
             },
             {
                 {CondType::Annihilate, "消灭所有敌舰", {}, {}},

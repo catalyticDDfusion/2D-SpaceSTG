@@ -16,9 +16,10 @@ struct AmmoType {
     float projLength_m  = 0.0255f;   // 长度 (m)
 
     float bulletSpeed    = 20000.f;   // 初速 (m/s)
-    // 出膛散布（炮管负责）：两条独立正态误差的 1σ，无量纲比例 = 实际 1σ / bulletSpeed。
-    float spreadParallel = 0.f;
-    float spreadPerp     = 0.f;
+    // 出膛散布：两路独立正态速度误差的 1σ，无截断；数值为对应速度 1σ / bulletSpeed。
+    // spreadPerp 即垂直速度的 1σ；小角近似下等于弹道偏角 1σ（rad）。0 = 无散布。
+    float spreadParallel = 0.f;   // 沿瞄准方向的速度误差比例
+    float spreadPerp     = 0.f;   // 垂直瞄准方向的速度误差比例（等价于 1σ 角，rad）
     sf::Color color      = sf::Color::Green;
     int   ammoPerShot    = 1;        // 每次开火消耗几发
     float tracerWidth    = 8.f;      // ★ 当前无效：Bullet 构造内按弹丸半径重算覆盖（口径待定）

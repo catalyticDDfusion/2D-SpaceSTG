@@ -1,5 +1,6 @@
 #include "ModuleEditor.h"
 #include "EditorLayout.h"
+#include "core/audio/UiSound.h"
 #include "../ui/UiTheme.h"
 #include "../shipyard/ModuleRegistry.h"
 #include "../shipyard/ValueParse.h"
@@ -174,7 +175,7 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
             addModInput((p + " length").c_str(),  mi, ModField::GunSlotLength, s);
             addModInput((p + " speed").c_str(),   mi, ModField::GunSlotSpeed, s);
             addModInput((p + " sprdPar").c_str(), mi, ModField::GunSlotSpreadPar, s);
-            addModInput((p + " sprdPrp").c_str(), mi, ModField::GunSlotSpreadPerp, s);
+            addModInput((p + " sprdAng(rad)").c_str(), mi, ModField::GunSlotSpreadPerp, s);
             addModInput((p + " color").c_str(),   mi, ModField::GunSlotColor, s);
             addModInput((p + " perShot").c_str(), mi, ModField::GunSlotAmmoPerShot, s);
             addModInput((p + " tracer").c_str(),  mi, ModField::GunSlotTracerWidth, s);
@@ -210,7 +211,7 @@ void ModuleEditor::buildDefRows(ShipModule& M, int mi) {
         addModInput("length",      mi, ModField::CiwsLength, -1);
         addModInput("speed",       mi, ModField::CiwsSpeed, -1);
         addModInput("sprdPar",     mi, ModField::CiwsSpreadPar, -1);
-        addModInput("sprdPrp",     mi, ModField::CiwsSpreadPerp, -1);
+        addModInput("sprdAng(rad)", mi, ModField::CiwsSpreadPerp, -1);
         addModInput("color",       mi, ModField::CiwsColor, -1);
         addModInput("perShot",     mi, ModField::CiwsPerShot, -1);
         addModInput("tracerWidth", mi, ModField::CiwsTracerWidth, -1);
@@ -560,6 +561,7 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
 
     if (key.field == ModField::MountDef) {
         if (item == enumCurrentIndex(*M, ModField::MountDef, -1, magCand())) return true;
+        UiSound::playClick();
         applyMountDef(key.module, item);
         m_modRebuildPending = true;
         m_needsPreview = true;
@@ -567,6 +569,7 @@ bool ModuleEditor::handleDropdownEvent(const sf::Event& event) {
     }
 
     if (item == enumCurrentIndex(*M, key.field, key.extra, magCand())) return true;
+    UiSound::playClick();
     if (m_onBeforeChange) m_onBeforeChange();
     const bool structural = enumApplyIndex(*M, key.field, key.extra, item, magCand());
     syncDerivedModule(*M);
@@ -940,6 +943,7 @@ void ModuleEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window)
                 bool headerHit = false;
                 for (int i = 0; i < static_cast<int>(m_headerRects.size()); ++i) {
                     if (m_headerRects[static_cast<size_t>(i)].contains(p)) {
+                        UiSound::playClick();
                         selectFromList(i);
                         headerHit = true;
                         break;

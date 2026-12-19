@@ -48,7 +48,7 @@ struct TelemetrySnapshot {
     struct SlotStatus {
         float ammo     = 0.f;   // 当前槽弹量
         float capacity = 0.f;   // 槽容量（算填充比）
-        const char* name = "";  // 弹种名（AmmoType::name，如 "AP"/"Nuke"）——切换显示用
+        const char* name = "";  // 弹种名（AmmoType::name，如 "撞击裂变"/"动能"）——切换显示用
     };
     struct TurretStatus {
         bool  alive = false;              // 炮塔存活（含模块摧毁判定）
@@ -126,5 +126,9 @@ struct TelemetrySnapshot {
     // ★ 只表示"本帧锁着"这一个状态量，不表示"曾经锁过" —— 要不要锁存由
     //   LevelDirector 按轨道决定（教学步骤锁存 / 结束判定每帧重算），与 lastFeedbacks 同理。
     bool hasLockTarget = false;
+    const char* aimModeLabel = "MANUAL";   // 主炮瞄准模式：MANUAL / ASSIST / REMOTE
+    bool aimAssistActive = false;          // 本帧主炮处于辅助瞄准模式（教学用）
+    bool remoteScopeActive = false;        // 本帧正在按住 Tab 遥感预览（教学用）
+    bool weaponSwitched = false;           // 本帧成功用 1/2/3 切过首选弹药（教学用）
 
 };

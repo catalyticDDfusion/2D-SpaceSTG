@@ -62,12 +62,15 @@ bool Gun::tryFire(float dt,
     float bulletSpeed = ammo->bulletSpeed;
     sf::Color color   = ammo->color;
 
-    // 出膛散布：两条独立正态误差（1σ = 比例 × 初速），平行沿 aimDir、垂直垂直于它。
+    // 出膛散布：两条独立正态速度误差（1σ = 比例 × 初速），平行沿 aimDir、垂直垂直于它。
+    // 小角近似下 spreadPerp × bulletSpeed 直接作为垂直速度 1σ，不经过三角函数。
     sf::Vector2f bulletVel = aimDir * bulletSpeed + hostVel;
-    if (ammo->spreadParallel != 0.f || ammo->spreadPerp != 0.f) {
+    const float spreadParallel = std::max(0.f, ammo->spreadParallel);
+    const float spreadPerp     = std::max(0.f, ammo->spreadPerp);
+    if (spreadParallel > 0.f || spreadPerp > 0.f) {
         static std::mt19937 rng;
-        std::normal_distribution<float> distPar (0.f, ammo->spreadParallel * bulletSpeed);
-        std::normal_distribution<float> distPerp(0.f, ammo->spreadPerp     * bulletSpeed);
+        std::normal_distribution<float> distPar (0.f, spreadParallel * bulletSpeed);
+        std::normal_distribution<float> distPerp(0.f, spreadPerp     * bulletSpeed);
         const sf::Vector2f perpDir(-aimDir.y, aimDir.x);   // 逆时针 90°
         bulletVel += aimDir * distPar(rng) + perpDir * distPerp(rng);
     }

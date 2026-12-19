@@ -134,6 +134,8 @@ struct ShipHardware {
     // id 指向注册表驻留字符串；内部改存该候选自身的 id 指针（不保存调用方指针）。
     void selectAsmAmmo(const char* id);           // 反舰弹
     void selectInterceptorAmmo(const char* id);   // 拦截弹
+    // 循环到该任务下一个仍有弹可用的候选弹种；实际选中变化才返回 true。
+    bool cycleAmmo(Mission mission);
 
     EngageMode weaponModes[kWeaponGroupCount] = {
         EngageMode::Auto, EngageMode::Auto, EngageMode::Auto, EngageMode::Auto };

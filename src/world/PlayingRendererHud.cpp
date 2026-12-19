@@ -353,8 +353,7 @@ bool PlayingRenderer::minimapClick(const sf::Vector2i& pixel) {
 // ============================================================
 
 void PlayingRenderer::drawReadout(sf::RenderWindow& window,
-                                  const BattleWorld& world,
-                                  const TelemetrySnapshot& snap) {
+                                  const BattleWorld& world) {
     using namespace ReadoutLayout;
     if (!world.player) return;
 
@@ -362,13 +361,6 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
     if (ws.x == 0u || ws.y == 0u) return;
 
     constexpr float kInf = std::numeric_limits<float>::infinity();
-
-    // ── 本舰 ──
-    //   加速度：快照存的是 g（ShipPlayer 里 /9.8f），此处换回 m/s²。
-    //   功率 = 【反应堆聚变功率】（snap.fusionPower_MW 存 MW，换回 W）。
-    //   ★ 不是喷射功率 ½·T·Ve —— 那只是推力侧的一个切面，不是反应堆输出。
-    const float accel_mps2 = snap.accel_gees * 9.8f;
-    const float power_W    = snap.fusionPower_MW * 1e6f;
 
     // ── 锁定目标：连线(LOS)正交分解 ──
     //   r = 目标 − 玩家（连线）；u = r/|r|；v_rel = 目标速度 − 玩家速度
@@ -378,7 +370,7 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
     float dist_m = kInf, vrel_mps = kInf, closing_mps = kInf;
     float lateral_mps = kInf, tCpa_s = kInf, dCpa_m = kInf;
 
-    // ★ 没锁定目标就【不显示目标参数】：本舰那 2 行照画，目标那 6 行整段不出。
+    // 没锁定目标时无目标运动学行可显示；本舰数据由左上角栏位负责。
     const Body* tgt = world.player->fireControl().lockedShip();
     if (tgt) {
         const sf::Vector2f r  = tgt->getPosition() - world.player->getPosition();
@@ -409,8 +401,6 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
         return outputFormat::numFormat(v, unit, st);
     };
     const std::string values[ROW_COUNT] = {
-        fmt(accel_mps2,  "m/s²", outputFormat::Style::Prefix),
-        fmt(power_W,     "W",    outputFormat::Style::Prefix),
         fmt(dist_m,      "m",    outputFormat::Style::Prefix),
         fmt(vrel_mps,    "m/s",  outputFormat::Style::Prefix),
         fmt(closing_mps, "m/s",  outputFormat::Style::Prefix),
@@ -426,7 +416,7 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
     const float top   = MinimapLayout::CARD_TOP + MinimapLayout::CARD_HEADER
                       + MinimapLayout::CARD_PAD * 2.f + curR * 2.f
                       + HUDLayout::PANEL_GAP;
-    const int   rows  = m_readoutOpen ? (tgt ? ROW_COUNT : ROW_SELF) : 0;
+    const int   rows  = (m_readoutOpen && tgt) ? ROW_COUNT : 0;
     const float cardH = HUDLayout::PANEL_HEADER_H
                       + (rows > 0 ? TOP_GAP + ROW_H * static_cast<float>(rows)
                                         + HUDLayout::PANEL_PAD : 0.f);
@@ -475,12 +465,10 @@ void PlayingRenderer::drawReadout(sf::RenderWindow& window,
 
         // 字号/颜色/静态标签只写一次
         if (!row.init) {
-            // 行 0-1 = 本舰（自家仪表）；行 2+ = 锁定敌舰（威胁信息：红）
-            const bool isTarget = (i >= ROW_SELF);
             row.label.setCharacterSize(FONT);
             row.value.setCharacterSize(FONT);
-            row.label.setColor(isTarget ? TARGET_LABEL : LABEL);
-            row.value.setColor(isTarget ? TARGET_VALUE : VALUE);
+            row.label.setColor(TARGET_LABEL);
+            row.value.setColor(TARGET_VALUE);
             row.label.setText(LABELS[i]);
             row.init = true;
         }

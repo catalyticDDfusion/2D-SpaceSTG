@@ -18,6 +18,7 @@ private:
     void drawLines(sf::RenderWindow& window, sf::Vector2f topLeft);
 
     TextRender m_lines[3];
+    TextRender m_aim;
     float m_ratio[3] = {0.f, 0.f, 0.f};
     float m_prefixW = 0.f;
 };

@@ -2,7 +2,9 @@
 #include "core/GameSettings.h"
 #include "core/Palette.h"   // 配色引导（非 GCC 回退用）
 #include "core/RedNoise.h"   // 引擎推力音：程序生成红噪声（不走 assets/thrust.ogg）
+#include "core/audio/CiwsSound.h"   // CIWS 近防炮：程序生成单发炮声
 #include "core/audio/music.h"
+#include "core/audio/UiSound.h"   // 界面点击 / 切换音
 #include <SFML/Graphics.hpp>
 #include <SFML/Window.hpp>
 #include <cstdio>
@@ -55,8 +57,10 @@ void printHelp(const char *exeName) {
       "  鼠标移动        炮塔指向鼠标（不改变船头朝向）\n"
       "  鼠标左键        按住开火\n"
       "  鼠标右键        锁定 / 解锁光标下的敌舰\n"
-      "  鼠标滚轮        缩放视野；按住 Tab 时切换主炮弹药槽\n"
-      "  按住 Tab        遥感瞄准；右键锁定画面中心最近敌舰\n"
+      "  鼠标滚轮        缩放视野（Tab 遥感期间同样可用）\n"
+      "  按住 Tab        遥感瞄准；鼠标移动灵敏度 ×4；右键锁定画面中心最近敌舰\n"
+      "  1 / 2 / 3       循环切换主炮 / 反舰弹 / 拦截弹首选弹药\n"
+      "  LAlt / RAlt     循环切换主炮瞄准模式：手动 / 辅助 / 遥控\n"
       "\n"
       "武器:\n"
       "  C               发射对舰导弹\n"
@@ -106,6 +110,9 @@ int main(int argc, char **argv) {
   sfx.loadSound("nuke", "assets/nuke.ogg");
   // ★ 引擎推力音使用程序生成的红噪声（1/f²），不加载 assets/thrust.ogg。
   sfx.registerBuffer("thrust", RedNoise::makeBuffer());
+  sfx.registerBuffer("ciws", CiwsSound::makeBuffer());
+  sfx.registerBuffer("ui_click", UiSound::makeClickBuffer());
+  sfx.registerBuffer("ui_switch", UiSound::makeSwitchBuffer());
 
   // ★ 窗口模式（设置项 window_mode，重启生效）：先读设置再建窗。
   GameSettings& settings = GameSettings::getInstance();

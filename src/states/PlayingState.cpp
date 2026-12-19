@@ -1,5 +1,6 @@
 #include "PlayingState.h"
 #include "core/audio/music.h"
+#include "core/audio/UiSound.h"
 #include "GameSettings.h"
 #include "../world/effects.h"
 #include "../world/EntityCleanup.h"
@@ -25,6 +26,9 @@
 #include <cstdio>
 
 namespace {
+
+// 辅助瞄准：光标屏幕半径（像素）；只影响主炮 aimPos。
+constexpr float kAssistAimRadiusPx = 80.f;
 
 // ── 按文件名 key 加载一份舰船文档（玩家/敌舰共用）──
 // doc 必须由调用方长期持有：cfg 内的 const char*（层名/弹种名）指向 doc.strings，
@@ -68,6 +72,15 @@ void PlayingState::onEnter() {
     initWorld();
 }
 
+void PlayingState::onResume() {
+    m_altHeld = false;
+    for (bool& held : m_ammoCycleHeld) held = false;
+}
+
+void PlayingState::cycleAimMode() {
+    m_aimMode = static_cast<AimMode>((static_cast<int>(m_aimMode) + 1) % 3);
+}
+
 void PlayingState::onExit() {
     leaveRemoteScope();
     destroyWorld();
@@ -86,19 +99,19 @@ void PlayingState::leaveRemoteScope() {
     }
 }
 
-void PlayingState::cycleMainGunSlot(int direction) {
-    if (!m_world.player || m_world.player->isDead()) return;
+bool PlayingState::cycleMainGunSlot() {
+    if (!m_world.player || m_world.player->isDead()) return false;
     ShipHardware& hardware = m_world.player->hardware();
     const Gun* primary = hardware.primaryGun();
-    if (!primary) return;
+    if (!primary) return false;
     const int count = primary->getSlotCount();
-    if (count <= 1) return;
+    if (count <= 1) return false;
 
-    int next = (primary->currentSlot() + direction) % count;
-    if (next < 0) next += count;
+    const int next = (primary->currentSlot() + 1) % count;
     for (Gun& gun : hardware.guns) {
         if (next < gun.getSlotCount()) gun.selectSlot(next);
     }
+    return true;
 }
 
 
@@ -247,7 +260,11 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         m_ui.layoutForWindow(window);
         m_endPanel.layoutForWindow(window);
     }
-    if (event.is<sf::Event::FocusGained>()) m_uiMouseCaptured = false;
+    if (event.is<sf::Event::FocusGained>()) {
+        m_uiMouseCaptured = false;
+        m_altHeld = false;
+        for (bool& held : m_ammoCycleHeld) held = false;
+    }
 
     if (m_level.frozen()) {
         if (event.is<sf::Event::KeyPressed>()) {
@@ -290,10 +307,55 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
         }
     }
 
+    if (event.is<sf::Event::KeyReleased>()) {
+        const auto& key = event.getIf<sf::Event::KeyReleased>();
+        if (key->code == sf::Keyboard::Key::LAlt ||
+            key->code == sf::Keyboard::Key::RAlt)
+            m_altHeld = false;
+        if (key->code == sf::Keyboard::Key::Num1 || key->code == sf::Keyboard::Key::Numpad1)
+            m_ammoCycleHeld[0] = false;
+        if (key->code == sf::Keyboard::Key::Num2 || key->code == sf::Keyboard::Key::Numpad2)
+            m_ammoCycleHeld[1] = false;
+        if (key->code == sf::Keyboard::Key::Num3 || key->code == sf::Keyboard::Key::Numpad3)
+            m_ammoCycleHeld[2] = false;
+    }
+
     // Esc → 暂停。★ 循环音先停再切栈：切栈后本状态可能已被 pop，
     //   而 m_thrustHandle 是玩家的成员，届时无法再访问。
     if (event.is<sf::Event::KeyPressed>()) {
         const auto& key = event.getIf<sf::Event::KeyPressed>();
+        if ((key->code == sf::Keyboard::Key::LAlt ||
+             key->code == sf::Keyboard::Key::RAlt) && !m_altHeld) {
+            m_altHeld = true;
+            cycleAimMode();
+            UiSound::playSwitch();
+        }
+        if ((key->code == sf::Keyboard::Key::Num1 ||
+             key->code == sf::Keyboard::Key::Numpad1) && !m_ammoCycleHeld[0]) {
+            m_ammoCycleHeld[0] = true;
+            if (cycleMainGunSlot()) {
+                m_weaponSwitchedThisFrame = true;
+                UiSound::playSwitch();
+            }
+        }
+        if ((key->code == sf::Keyboard::Key::Num2 ||
+             key->code == sf::Keyboard::Key::Numpad2) && !m_ammoCycleHeld[1]) {
+            m_ammoCycleHeld[1] = true;
+            if (m_world.player &&
+                m_world.player->hardware().cycleAmmo(Mission::AntiShip)) {
+                m_weaponSwitchedThisFrame = true;
+                UiSound::playSwitch();
+            }
+        }
+        if ((key->code == sf::Keyboard::Key::Num3 ||
+             key->code == sf::Keyboard::Key::Numpad3) && !m_ammoCycleHeld[2]) {
+            m_ammoCycleHeld[2] = true;
+            if (m_world.player &&
+                m_world.player->hardware().cycleAmmo(Mission::AntiMissile)) {
+                m_weaponSwitchedThisFrame = true;
+                UiSound::playSwitch();
+            }
+        }
         if (key->code == sf::Keyboard::Key::F3) {
             m_ui.toggleStats();
             std::cout << "[Perf] debug stats " << (m_ui.statsVisible() ? "ON" : "OFF") << "\n";
@@ -312,12 +374,7 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 
     if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
         if (mw->wheel == sf::Mouse::Wheel::Vertical && mw->delta != 0.f) {
-            if (m_remoteScopeActive) {
-                // 滚轮上 = 上一槽、滚轮下 = 下一槽（与列表滚动方向一致），循环。
-                cycleMainGunSlot((mw->delta > 0.f) ? -1 : 1);
-            } else {
-                m_camera.zoomBy((mw->delta > 0.f) ? 0.9f : 1.1f);   // 限幅在 Camera 内
-            }
+            m_camera.zoomBy((mw->delta > 0.f) ? 0.9f : 1.1f);   // 限幅在 Camera 内
         }
     }
 
@@ -364,8 +421,10 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
             if (mb->button == sf::Mouse::Button::Left) {
                 const sf::Vector2i px(mb->position.x, mb->position.y);
                 if (!m_remoteScopeActive && m_renderer.minimapClick(px)) {
+                    UiSound::playClick();
                     m_uiMouseCaptured = true;
                 } else if (m_renderer.toggleReadout(px)) {
+                    UiSound::playClick();
                     m_uiMouseCaptured = true;
                 }
             }
@@ -377,6 +436,8 @@ void PlayingState::handleEvent(const sf::Event& event, sf::RenderWindow& window)
 void PlayingState::update(float deltaTime) {
     if (!m_world.player) return;
     if (!m_window) return;
+    const bool weaponSwitchedThisFrame = m_weaponSwitchedThisFrame;
+    m_weaponSwitchedThisFrame = false;
     const bool wantRemoteScope = !m_level.frozen() && m_window->hasFocus()
         && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Tab);
     if (m_remoteScopeActive && !wantRemoteScope) leaveRemoteScope();
@@ -452,6 +513,8 @@ void PlayingState::update(float deltaTime) {
     m_window->setView(m_camera.worldView());
 
     std::vector<UICommand> uiCmds = m_ui.getCommandQueue().drain();
+    for (const UICommand& cmd : uiCmds)
+        if (cmd.type == UICommandType::CycleAimMode) cycleAimMode();
 
     // 鼠标世界坐标：本 tick 只换算一次，供 setNukeAim / gun.aimPos / 预瞄框 / 准星共用
     //   —— 相机与本帧渲染读的是同一状态，不需要（也不允许）第二次换算。
@@ -468,11 +531,67 @@ void PlayingState::update(float deltaTime) {
 
     m_world.player->fireControl().setNukeAim(m_mouseWorld);
 
-    // 主炮：火控开，炮塔直指本帧鼠标世界坐标；扳机由 PlayerCmd 填入。
+    // 主炮：手动直指鼠标；辅助瞄准光标附近敌舰；遥控使用当前锁定/最近敌舰。
     playerCmd.gun.fireControl = true;
     playerCmd.gun.mode        = 0;
     playerCmd.gun.aimPos      = m_mouseWorld;
     playerCmd.gun.targetVel   = {};
+    Body* autoTarget = nullptr;
+    if (m_aimMode == AimMode::Assist && !m_remoteScopeActive) {
+        const float r2 = kAssistAimRadiusPx * kAssistAimRadiusPx;
+        auto screenD2 = [&](const Body& b) {
+            const sf::Vector2i sp = m_window->mapCoordsToPixel(
+                b.getPosition(), m_camera.worldView());
+            const float dx = static_cast<float>(sp.x - input.mousePixel.x);
+            const float dy = static_cast<float>(sp.y - input.mousePixel.y);
+            return dx * dx + dy * dy;
+        };
+        Body* locked = m_world.player->fireControl().lockedShip();
+        if (locked) {
+            for (auto& e : m_world.enemies) {
+                if (&e == locked) {
+                    if (!e.isDead() && !e.isWreck() && screenD2(e) <= r2)
+                        autoTarget = locked;
+                    break;
+                }
+            }
+        }
+        if (!autoTarget) {
+            float best = r2;
+            for (auto& e : m_world.enemies) {
+                if (e.isDead() || e.isWreck()) continue;
+                const float d2 = screenD2(e);
+                if (d2 <= best) { best = d2; autoTarget = &e; }
+            }
+        }
+    } else if (m_aimMode == AimMode::Remote) {
+        auto isLiveEnemy = [&](const Body* b) {
+            if (!b || b->isDead()) return false;
+            for (const ShipEnemy& e : m_world.enemies)
+                if (&e == b) return !e.isWreck();
+            return false;
+        };
+        Body* locked = m_world.player->fireControl().lockedShip();
+        if (isLiveEnemy(locked)) {
+            autoTarget = locked;
+        } else {
+            const sf::Vector2f playerPos = m_world.player->getPosition();
+            float best = std::numeric_limits<float>::max();
+            for (ShipEnemy& e : m_world.enemies) {
+                if (e.isDead() || e.isWreck()) continue;
+                const sf::Vector2f d = e.getPosition() - playerPos;
+                const float d2 = d.x * d.x + d.y * d.y;
+                if (d2 < best) { best = d2; autoTarget = &e; }
+            }
+            if (autoTarget && m_world.player->fireControl().lockedShip() != autoTarget)
+                m_world.player->fireControl().lockShip(autoTarget);
+        }
+    }
+    if (autoTarget) {
+        playerCmd.gun.mode      = 1;
+        playerCmd.gun.aimPos    = autoTarget->getPosition();
+        playerCmd.gun.targetVel = autoTarget->getVelocity();
+    }
     // 3. 玩家: 存活 → 意图 → 物理阶段准备 → 开火; 死亡 → 残骸(停指令/开火)。
     //    残骸的位姿惯性漂移由帧末 updateKinematics 照常推进。
     std::vector<TelemetrySnapshot::Feedback> results;
@@ -643,6 +762,11 @@ void PlayingState::update(float deltaTime) {
         if (!e.isDead()) ++snap.aliveEnemies;
     }
     snap.hasLockTarget = (m_world.player->fireControl().lockedShip() != nullptr);
+    snap.aimModeLabel = (m_aimMode == AimMode::Assist) ? "ASSIST"
+                      : (m_aimMode == AimMode::Remote) ? "REMOTE" : "MANUAL";
+    snap.aimAssistActive = (m_aimMode == AimMode::Assist);
+    snap.remoteScopeActive = m_remoteScopeActive;
+    snap.weaponSwitched = weaponSwitchedThisFrame;
     m_ui.update(deltaTime, snap);
     m_snap = snap;   // 供 render 用（小地图圆缘角度盘）
 

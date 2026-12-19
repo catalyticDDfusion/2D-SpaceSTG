@@ -30,7 +30,6 @@ private:
 
     sf::RectangleShape m_overlay;
     sf::FloatRect m_cardRect;
-    float m_colX[2]{0.f, 0.f};       // 两列标签左缘
     float m_valRight[2]{0.f, 0.f};   // 两列数值右缘
     float m_timeRight = 0.f;         // 用时右缘
 
@@ -38,7 +37,7 @@ private:
     TextRender m_time;
     TextRender m_status;      // 小标：RESULT / ELAPSED
     TextRender m_colTitle[2]; // PLAYER / ENEMY
-    TextRender m_rowLabel[2][4];
+    TextRender m_rowLabel[4]; // 单列指标名，两方共用
     TextRender m_rowValue[2][4];
 
     MenuList m_menu;          // 单行 RETURN TO MENU

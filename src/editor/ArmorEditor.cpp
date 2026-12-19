@@ -1,6 +1,7 @@
 #include "ArmorEditor.h"
 #include "EditorLayout.h"
 #include "ModFields.h"
+#include "core/audio/UiSound.h"
 #include "../ui/UiTheme.h"
 #include "../shipyard/ValueParse.h"
 #include <algorithm>
@@ -287,7 +288,11 @@ void ArmorEditor::handleEvent(const sf::Event& event, sf::RenderWindow& window) 
                 const sf::Vector2f p(static_cast<float>(mb->position.x),
                                      static_cast<float>(mb->position.y));
                 for (int li = 0; li < static_cast<int>(m_layerRowRects.size()); ++li)
-                    if (m_layerRowRects[li].contains(p)) { selectLayer(li); break; }
+                    if (m_layerRowRects[li].contains(p)) {
+                        UiSound::playClick();
+                        selectLayer(li);
+                        break;
+                    }
             }
         }
     }

@@ -339,25 +339,30 @@ void PlayingRenderer::drawOverlay(sf::RenderWindow& window, Camera& camera,
     camera.syncUiView(window.getSize());
     window.setView(camera.uiView());
 
-    // 准心快捷读数：垫在所有 HUD 卡片之下（鼠标压到卡片上时被卡片盖住，不抢内容）
-    if (!fx.remoteScopeActive || level.frozen())
-        m_crosshairReadout.draw(window, fx.snap);
+    if (!level.frozen()) {
+        fx.ui.updateHover(window);
+        // 准心快捷读数：垫在所有 HUD 卡片之下（鼠标压到卡片上时被卡片盖住，不抢内容）
+        if (!fx.remoteScopeActive && !fx.ui.hidesCrosshairReadout())
+            m_crosshairReadout.draw(window, fx.snap);
 
-    fx.ui.render(window);
+        fx.ui.render(window);
 
-    if (fx.remoteScopeActive && !level.frozen()) {
-        drawRemoteScope(window, camera, world, fx);
-    } else {
-        drawMinimap(window, world, camera.zoom());
-        if (!level.frozen()) drawHitCamera(window, world, fx);
+        if (fx.remoteScopeActive) {
+            drawRemoteScope(window, camera, world, fx);
+        } else {
+            drawMinimap(window, world, camera.zoom());
+            drawHitCamera(window, world, fx);
+        }
+
+        drawReadout(window, world);
     }
-
-    drawReadout(window, world, fx.snap);
 
     drawLevelOverlay(window, level, fx);
 
-    // 右下角损伤示意图：与主视图同渲染器、不同意图（全套换色、不压暗）。
-    drawDamagePreview(window, world);
+    if (!level.frozen()) {
+        // 右下角损伤示意图：与主视图同渲染器、不同意图（全套换色、不压暗）。
+        drawDamagePreview(window, world);
+    }
 
     // ── 自绘准星（OS 光标已隐藏）：全场景最上层 ──
     // ★ 必须在 UI/结算面板之后画，指针是交互主体、不能被面板盖住。

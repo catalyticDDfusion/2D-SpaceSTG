@@ -2,6 +2,7 @@
 #include "layout/DefaultLayout.h"  // 滑条/刻度配色统一在此
 #include "outputFormat.h"
 #include "Utility.h"  // getSharedFont()
+#include "core/audio/UiSound.h"
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
@@ -170,6 +171,7 @@ bool Button::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     if (event.is<sf::Event::MouseButtonPressed>()) {
         const auto& mb = event.getIf<sf::Event::MouseButtonPressed>();
         if (mb->button == sf::Mouse::Button::Left && hovered) {
+            if (onClick) UiSound::playClick();
             pressed = true;
             background.setFillColor(colorPressed);
             return true;
@@ -179,9 +181,7 @@ bool Button::handleEvent(const sf::Event& event, const sf::RenderWindow& window)
     if (event.is<sf::Event::MouseButtonReleased>()) {
         const auto& mb = event.getIf<sf::Event::MouseButtonReleased>();
         if (mb->button == sf::Mouse::Button::Left) {
-            if (pressed && hovered && onClick) {
-                onClick();
-            }
+            if (pressed && hovered && onClick) onClick();
             pressed = false;
             background.setFillColor(hovered ? colorHover : colorIdle);
             return true;
@@ -271,6 +271,7 @@ bool Dropdown::handleEvent(const sf::Event& event, const sf::RenderWindow& windo
         if (m_open) {
             const int it = itemAt(mouse);
             if (it >= 0) {
+                UiSound::playClick();
                 m_index = it;
                 refreshLabel();
                 if (m_onPick) m_onPick(it);
@@ -278,7 +279,12 @@ bool Dropdown::handleEvent(const sf::Event& event, const sf::RenderWindow& windo
             m_open = false;
             return true;
         }
-        if (btnRect().contains(mouse)) { m_open = true; m_hover = -1; return true; }
+        if (btnRect().contains(mouse)) {
+            UiSound::playClick();
+            m_open = true;
+            m_hover = -1;
+            return true;
+        }
         return false;
     }
     if (event.is<sf::Event::KeyPressed>()) {
@@ -364,6 +370,7 @@ bool slider::handleEvent(const sf::Event& event, const sf::Vector2f& mouse) {
 
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left && hitRect().contains(mouse)) {
+            UiSound::playClick();
             m_dragging = true;
             if (m_onChange) m_onChange(valueAt(mouse.x));
             return true;
@@ -559,7 +566,11 @@ bool TextInput::handleEvent(const sf::Event& event, const sf::RenderWindow& wind
         const auto& mb = event.getIf<sf::Event::MouseButtonPressed>();
         if (mb->button == sf::Mouse::Button::Left) {
             const bool over = isMouseOver(window);
-            if (over && !m_focused) { setFocused(true);  return true; }
+            if (over && !m_focused) {
+                UiSound::playClick();
+                setFocused(true);
+                return true;
+            }
             if (!over && m_focused) { setFocused(false); return true; }
             return false;
         }

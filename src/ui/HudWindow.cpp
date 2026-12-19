@@ -1,8 +1,7 @@
 #include "HudWindow.h"
 #include "UiTheme.h"
 #include "layout/DefaultLayout.h"
-#include <algorithm>
-#include <cmath>
+#include "core/audio/UiSound.h"
 
 using namespace HUDLayout;
 
@@ -24,8 +23,8 @@ sf::FloatRect HudWindow::boxRect() const {
     const float openH = m_base.size.y + kPad * 2.f + HUD_TITLE_H;
     const float h = openH * (1.f - m_foldT) + HUD_TITLE_H * m_foldT;
     return sf::FloatRect(
-        {m_base.position.x - kPad + m_offset.x,
-         m_base.position.y - kPad - HUD_TITLE_H + m_offset.y},
+        {m_base.position.x - kPad,
+         m_base.position.y - kPad - HUD_TITLE_H},
         {m_base.size.x + kPad * 2.f, h});
 }
 
@@ -42,15 +41,6 @@ sf::FloatRect HudWindow::arrowRect() const {
         {HUD_ARROW_W, HUD_ARROW_H});
 }
 
-sf::FloatRect HudWindow::lockRect() const {
-    const sf::FloatRect ar = arrowRect();   // 锁位于三角左侧
-    return sf::FloatRect(
-        {ar.position.x - HUD_LOCK_GAP - HUD_LOCK_W,
-         ar.position.y + (ar.size.y - HUD_LOCK_H) * 0.5f},
-        {HUD_LOCK_W, HUD_LOCK_H});
-}
-
-
 void HudWindow::update(float dt) {
     const float target = m_collapsed ? 1.f : 0.f;
     const float step = (HUD_FOLD_SECONDS > 0.f) ? dt / HUD_FOLD_SECONDS : 1.f;
@@ -60,101 +50,23 @@ void HudWindow::update(float dt) {
         m_foldT = std::max(target, m_foldT - step);
 }
 
-void HudWindow::snapToEdges(const sf::RenderWindow& window) {
-    const sf::FloatRect box = boxRect();
-    const sf::Vector2f ws(static_cast<float>(window.getSize().x),
-                          static_cast<float>(window.getSize().y));
-
-    const float targetXL = 0.f;
-    const float targetXR = ws.x - box.size.x;
-    const float dxL = std::abs(box.position.x - targetXL);
-    const float dxR = std::abs(box.position.x - targetXR);
-    if (std::min(dxL, dxR) < HUD_SNAP_DISTANCE) {
-        const float target = (dxL <= dxR) ? targetXL : targetXR;
-        m_offset.x += target - box.position.x;
-    }
-
-    const float targetYT = HUD_SNAP_MARGIN_TOP;
-    const float targetYB = ws.y - box.size.y;
-    const float dyT = std::abs(box.position.y - targetYT);
-    const float dyB = std::abs(box.position.y - targetYB);
-    if (std::min(dyT, dyB) < HUD_SNAP_DISTANCE) {
-        const float target = (dyT <= dyB) ? targetYT : targetYB;
-        m_offset.y += target - box.position.y;
-    }
-}
-
-
 bool HudWindow::handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
     const sf::Vector2i mp = sf::Mouse::getPosition(window);
     const sf::Vector2f mouse(static_cast<float>(mp.x), static_cast<float>(mp.y));
 
-    if (m_contentSink && m_foldT < 0.5f && m_contentSink(event, mouse - m_offset))
+    if (m_contentSink && m_foldT < 0.5f && m_contentSink(event, mouse))
         return true;
 
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left) {
             if (arrowRect().contains(mouse)) {
+                UiSound::playClick();
                 m_collapsed = !m_collapsed;
-                return true;
-            }
-            if (lockRect().contains(mouse)) {
-                m_locked = !m_locked;
-                return true;
-            }
-            if (!m_locked && boxRect().contains(mouse)) {
-                m_dragging = true;
-                m_dragMouse = mouse;
-                return true;
-            }
-        }
-    }
-    if (m_dragging) {
-        if (event.is<sf::Event::MouseMoved>()) {
-            m_offset += mouse - m_dragMouse;
-            m_dragMouse = mouse;
-            return true;
-        }
-        if (const auto* mr = event.getIf<sf::Event::MouseButtonReleased>()) {
-            if (mr->button == sf::Mouse::Button::Left) {
-                m_dragging = false;
-                snapToEdges(window);
                 return true;
             }
         }
     }
     return false;
-}
-
-
-void HudWindow::drawLock(sf::RenderWindow& window) const {
-    const sf::FloatRect lr = lockRect();
-    const sf::Color col = m_locked ? HUD_LOCK_ON : HUD_LOCK_OFF;
-
-    const float ringR = HUD_LOCK_W * 0.26f;
-    sf::CircleShape shackle(ringR);
-    shackle.setOrigin({ringR, ringR});
-    shackle.setPosition({lr.position.x + lr.size.x * 0.5f,
-                         lr.position.y + lr.size.y * 0.40f});
-    shackle.setFillColor(sf::Color::Transparent);
-    shackle.setOutlineThickness(1.f);
-    shackle.setOutlineColor(col);
-    window.draw(shackle);
-
-    const float bodyW = HUD_LOCK_W * 0.62f;
-    const float bodyH = HUD_LOCK_H * 0.42f;
-    sf::RectangleShape body({bodyW, bodyH});
-    body.setPosition({lr.position.x + (lr.size.x - bodyW) * 0.5f,
-                      lr.position.y + lr.size.y - bodyH - 1.f});
-    if (m_locked) {
-        body.setFillColor(col);
-        body.setOutlineThickness(0.f);
-    } else {
-        body.setFillColor(sf::Color::Transparent);
-        body.setOutlineThickness(1.f);
-        body.setOutlineColor(col);
-    }
-    window.draw(body);
 }
 
 void HudWindow::render(sf::RenderWindow& window) {
@@ -173,7 +85,7 @@ void HudWindow::render(sf::RenderWindow& window) {
             {box.position.x / winSize.x, box.position.y / winSize.y},
             {box.size.x / winSize.x, box.size.y / winSize.y}));
         v.setSize(box.size);
-        v.setCenter(box.position + box.size * 0.5f - m_offset);
+        v.setCenter(box.position + box.size * 0.5f);
         window.setView(v);
         m_panel.render(window);
         window.setView(saved);
@@ -206,5 +118,4 @@ void HudWindow::render(sf::RenderWindow& window) {
     }
     window.draw(chevron);
 
-    drawLock(window);
 }

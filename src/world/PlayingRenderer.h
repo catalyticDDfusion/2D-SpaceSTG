@@ -73,12 +73,13 @@ public:
     bool toggleReadout(sf::Vector2i screenPos);
 
     static constexpr float kRemoteScopeBaseMagnification = 15.f;   // zoom=1 时的遥感倍率
+    static constexpr float kRemoteScopeMouseGain = 16.f;            // 遥感鼠标增益（原 4 的 4 倍）
     // 非线性倍率：主视野拉远 4× → 遥感世界视野只拉远 2×，倍率按 √zoom 增长。
     static float remoteScopeMagnification(float cameraZoom) {
         return kRemoteScopeBaseMagnification * std::sqrt(cameraZoom);
     }
     static float remoteScopeMouseGain(float cameraZoom) {          // 遥感相对鼠标灵敏度
-        return 4.f / remoteScopeMagnification(cameraZoom);
+        return kRemoteScopeMouseGain / remoteScopeMagnification(cameraZoom);
     }
     // 遥感画面是填满小地图方框的正方形：边长按主视图宽度 ÷ 倍率取，不再按窗口宽高比拉长。
     static sf::Vector2f remoteScopeWorldSize(const sf::Vector2f& mainViewSize, float cameraZoom) {
@@ -118,10 +119,9 @@ private:
                              const RenderSystems& fx, const sf::FloatRect& visible);
     float        minimapRadius() const;                            // 当前显示半边长
     sf::Vector2f minimapCenter(const sf::Vector2f& winSize) const; // 当前中心（右上角，放大时向左下扩）
-    // 右上角 TELEMETRY 卡片（贴在小地图下方）：本舰加速度/引擎功率 + 锁定目标的运动学（连线正交分解）。
+    // 右上角 TELEMETRY 卡片（贴在小地图下方）：仅锁定目标的运动学（连线正交分解）。
     // ★ 点标题行折叠/展开；卡片宽度与小地图卡片一致。
-    void drawReadout(sf::RenderWindow& window, const BattleWorld& world,
-                     const TelemetrySnapshot& snap);
+    void drawReadout(sf::RenderWindow& window, const BattleWorld& world);
     // 右下角 HULL 卡片：换 ShipRenderStyle::DamageSchematic 重画玩家舰船。
     // ★ 损坏模块卡片在左侧、底边与 HULL 卡片对齐；没有损坏模块就不出现。
     // ★ 画完会留下【预览视图】——调用方随后自行还原 uiView。

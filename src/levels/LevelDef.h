@@ -46,6 +46,9 @@ enum class CondType {
     MoveTo,           // 进入 point 为中心、size 为长宽的矩形内
     Annihilate,       // 敌方全灭
     OutOfArea,        // 离开 point 为中心、size 为长宽的矩形
+    HoldTab,          // 按住 Tab 遥感预览
+    AssistAim,        // 主炮切到辅助瞄准模式
+    CycleWeapon,      // 用 1/2/3 成功切换首选弹药
 };
 
 // ── 一个条件 = 类型 + 显示文字 + 参数 ──

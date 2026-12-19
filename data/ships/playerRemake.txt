@@ -236,13 +236,13 @@ cx = -0
 cy = 10.96
 rotation = 0
 [mount.slot]
-missile = "N_ASV"
+missile = "NASV"
 count = 128
 [mount.slot]
-missile = "KE_IV"
+missile = "KEIV"
 count = 1024
 [mount.slot]
-missile = "FRG_ASV"
+missile = "破片弹"
 count = 512
 [mount]
 module = "launcher_pPR"

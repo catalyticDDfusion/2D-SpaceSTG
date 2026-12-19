@@ -19,7 +19,7 @@ float wrapDeg180(float d) {
 
 constexpr float kSideDeadband_mps = 0.1f;   // 侧推换向死区：|v_perp| 小于此值不点火
 
-// 发射装订时的导引比随机幅度：实际值在基础 navGain 的 [80%, 120%] 内均匀取值。
+// 发射装订时的目标导引比随机幅度：目标值在基础 navGain 的 [80%, 120%] 内均匀取值。
 constexpr float kNavGainSpread = 0.20f;
 
 // ── 尾焰（临时模型）：挂在弹底、短边 = 弹短边的一半 ──
@@ -67,7 +67,9 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
     angularVelocity = 0.f;
 
     const float u = static_cast<float>(rand()) / static_cast<float>(RAND_MAX);
-    m_navGain = ammo.navGain * (1.f + kNavGainSpread * (2.f * u - 1.f));
+    m_targetNavGain = ammo.navGain * (1.f + kNavGainSpread * (2.f * u - 1.f));
+    m_initialPropellantMass_kg = ammo.propellantMass_kg;
+    m_navGain = (m_mission == Mission::AntiShip) ? 0.f : m_targetNavGain;
 
     float hl = ammo.bodyLength * 0.5f;
     float hw = ammo.bodyWidth  * 0.5f;
@@ -81,6 +83,8 @@ Missile::Missile(sf::Vector2f pos, sf::Vector2f vel, int ownerType,
 
 void Missile::update(float deltaTime, sf::Vector2f playerPos) {
     if (m_destroyed) return;
+    m_engineIgnitionDelay_s = std::max(0.f, m_engineIgnitionDelay_s - deltaTime);
+    const bool engineOn = (m_engineIgnitionDelay_s <= 0.f);
     sf::Vector2f targetPos(0.f, 0.f);
     sf::Vector2f targetVel(0.f, 0.f);
     bool hasTarget = false;
@@ -94,6 +98,16 @@ void Missile::update(float deltaTime, sf::Vector2f playerPos) {
     const bool rcsActive = m_rcsAngAccel_dps2 > 0.f;
     const bool hasSide   = m_sideThrust_N >= 0.f;
     const bool hasFuel   = getPropellantMass() > 0.f;
+
+    // 反舰弹：剩余燃料 100%→50% 时导引率从 0 线性升至目标值，之后保持目标值。
+    // 拦截弹不参与该 ramp，继续使用发射时确定的恒定目标值。
+    if (m_mission == Mission::AntiShip) {
+        const float fuelUsed = (m_initialPropellantMass_kg > 0.f)
+            ? std::clamp(1.f - getPropellantMass() / m_initialPropellantMass_kg, 0.f, 1.f)
+            : 1.f;
+        const float gainRatio = std::clamp(fuelUsed / kAntiShipFullGainFuelUsed, 0.f, 1.f);
+        m_navGain = m_targetNavGain * gainRatio;
+    }
 
     // 制导只给"意图方向"（想指向哪），不直接作为推力方向。
     sf::Vector2f intentDir(0.f, 0.f);
@@ -122,7 +136,7 @@ void Missile::update(float deltaTime, sf::Vector2f playerPos) {
     const float bodyRad = angle * Const::PI / 180.f;
     const sf::Vector2f bodyDir{ std::cos(bodyRad), std::sin(bodyRad) };
 
-    if (hasFuel && hasDir) {
+    if (engineOn && hasFuel && hasDir) {
         auto result = thrust(deltaTime, 1.0f, bodyDir);
         if (result.active && m_exhaust) {
             SimpleExhaustState es;
@@ -140,7 +154,7 @@ void Missile::update(float deltaTime, sf::Vector2f playerPos) {
 
     // 侧推导弹：主推力只朝目标，横向由弹体实际法向的侧推负责。
     // 取目标相对速度的 LOS 垂直分量 v_perp；满侧推朝 +v_perp（减小它），死区 0.1 m/s。
-    if (hasSide && hasTarget && m_sideThrust_N > 0.f && hasDir) {
+    if (engineOn && hasSide && hasTarget && m_sideThrust_N > 0.f && hasDir) {
         const float invLen = 1.f / std::sqrt(dirLen2);
         const sf::Vector2f u{ intentDir.x * invLen, intentDir.y * invLen };
         const sf::Vector2f vRel{ targetVel.x - velocity.x, targetVel.y - velocity.y };

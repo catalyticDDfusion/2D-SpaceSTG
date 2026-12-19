@@ -1,6 +1,7 @@
 #include "ReactorTelegraph.h"
 #include "UiTheme.h"
 #include "layout/TelegraphLayout.h"
+#include "core/audio/UiSound.h"
 #include <cmath>
 #include <cstring>
 
@@ -74,6 +75,7 @@ bool ReactorTelegraphControl::handleAt(const sf::Event& event, sf::Vector2f mous
         if (mb->button != sf::Mouse::Button::Left) return false;
         const int slot = slotAtPixel(mouse);
         if (slot < 0) return false;
+        UiSound::playClick();
         m_targetSlot = slot;
         m_targetSet  = true;
         cmdQueue.push(kSlots[slot].cmd);

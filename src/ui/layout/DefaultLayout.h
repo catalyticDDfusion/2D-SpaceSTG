@@ -68,20 +68,12 @@ inline const sf::Color SLIDER_LIMIT            = Palette::alpha(Palette::WHITE, 
 inline const sf::Color SLIDER_LABEL  = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 滑动条标签（小标）
 
 
-constexpr float HUD_SNAP_DISTANCE = 40.f;   // 拖动松手时距目标位置多近自动吸附
-// 吸附目标的顶部留白 = 标题栏高度：默认外框顶边就在这个位置，拖动松手不会跳成贴顶
-constexpr float HUD_SNAP_MARGIN_TOP = HUD_TITLE_H;
 constexpr unsigned int HUD_TITLE_FONT = PANEL_TITLE_FONT;
 constexpr float HUD_TITLE_TEXT_DX = 14.f;
 constexpr float HUD_FOLD_SECONDS = 0.18f;
 constexpr float HUD_ARROW_W = 16.f;
 constexpr float HUD_ARROW_H = 16.f;
 constexpr float HUD_ARROW_MARGIN = 10.f;
-constexpr float HUD_LOCK_W = 16.f;
-constexpr float HUD_LOCK_H = 16.f;
-constexpr float HUD_LOCK_GAP = 10.f;
-inline const sf::Color HUD_LOCK_ON     = Palette::alpha(Palette::WHITE, Palette::A_EMPH); // 锁定（白）
-inline const sf::Color HUD_LOCK_OFF    = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 解锁（暗）
 inline const sf::Color HUD_TITLE_TEXT  = Palette::alpha(Palette::WHITE, Palette::A_LABEL); // 标题文字
 inline const sf::Color HUD_ARROW       = Palette::alpha(Palette::WHITE, Palette::A_TRACE); // 折叠箭头
 // 信息窗背景：与菜单卡片同一套近黑底
@@ -199,21 +191,17 @@ inline const sf::Color LIMIT  = Palette::alpha(Palette::WHITE, Palette::A_TRACE)
 // ============================================================
 namespace ReadoutLayout {
 
-constexpr int      ROW_COUNT = 8;      // ★ 行数（须与 LABELS 长度一致）
-constexpr int      ROW_SELF  = 2;      // 前 2 行 = 本舰（无锁定目标时【只画这 2 行】）
+constexpr int      ROW_COUNT = 6;      // ★ 目标读数行数（须与 LABELS 长度一致）
 constexpr float    ROW_H     = 28.f;   // 行高
 constexpr float    TOP_GAP   = 8.f;    // 标题行下缘到首行的间距
 constexpr unsigned FONT      = 18;
 constexpr unsigned TITLE_FONT = HUDLayout::PANEL_TITLE_FONT;
 
-// 行序：0-1 = 本舰（加速度 / 引擎功率）；2+ = 锁定目标的运动学（连线正交分解）
+// 行序：锁定目标的运动学（连线正交分解）；本舰数据在左上角面板查看
 inline const char* const LABELS[ROW_COUNT] = {
-    "ACCEL", "ENGINE", "DIST", "V-REL",
-    "CLOSING", "LATERAL", "T-CPA", "D-CPA",
+    "DIST", "V-REL", "CLOSING", "LATERAL", "T-CPA", "D-CPA",
 };
 
-inline const sf::Color LABEL(MinimapLayout::crtGreen(Palette::A_LABEL));
-inline const sf::Color VALUE(MinimapLayout::crtGreen(Palette::A_EMPH));
 inline const sf::Color TARGET_LABEL(Palette::alpha(Palette::DANGER, Palette::A_LABEL));
 inline const sf::Color TARGET_VALUE(Palette::alpha(Palette::DANGER, Palette::A_EMPH));
 
@@ -231,6 +219,7 @@ constexpr float    DY     =  18.f;    // 第一行顶 = 鼠标 y + DY
 constexpr float    BAR_GAP = 10.f;    // 弹药名与备弹条之间的间距
 constexpr float    BAR_W   = 132.f;   // 三条备弹条等宽
 constexpr float    BAR_H   = 5.f;
+constexpr float    AIM_GAP = 10.f;    // 主炮备弹条与瞄准模式读数之间
 inline const sf::Color COLOR(MinimapLayout::crtGreen(Palette::A_EMPH));
 inline const sf::Color BAR_TRACK(MinimapLayout::crtGreen(Palette::A_TRACE));
 

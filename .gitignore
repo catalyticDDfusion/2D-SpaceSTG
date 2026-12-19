@@ -10,11 +10,11 @@
 !.gitignore
 !CMakeLists.txt
 !README.md
-!AGENTS.md
 !build.sh
 !build.bat
 !Makefile
 !ARCHITECTURE.md
+!LICENSE
 
 # --- 第三步：白名单：源代码目录 ---
 !src/

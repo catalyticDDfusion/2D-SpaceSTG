@@ -43,6 +43,7 @@ public:
     void render(sf::RenderWindow& window) override;
     void updateKinematics(float deltaTime) override;
     void onEnter() override;
+    void onResume() override;
     void onExit() override;
 
     void setWindow(sf::RenderWindow* w) { m_window = w; }
@@ -112,6 +113,11 @@ private:
     sf::Vector2f m_mouseWorld;    // 本帧鼠标世界坐标（每帧算一次，不反复问 OS）
     bool m_remoteScopeActive = false;   // 按住 Tab：小地图卡片临时改为遥感镜头
     sf::Vector2f m_remoteScopeVirtualPx; // 遥感瞄准的等效鼠标像素（不随系统回中而改变）
+    enum class AimMode { Manual, Assist, Remote };
+    AimMode m_aimMode = AimMode::Manual;
+    bool m_altHeld = false;             // Alt 按下沿锁存：按住不重复切模式
+    bool m_ammoCycleHeld[3] = {};       // 1/2/3 按下沿锁存：按住不连续切弹
+    bool m_weaponSwitchedThisFrame = false; // 本帧成功循环切过首选弹药
 
     // 左键被 UI 占用（消费按下→置真，抬起→清假；跨帧保持到松手）
     bool m_uiMouseCaptured = false;
@@ -129,10 +135,11 @@ private:
     int          m_peakFragSpawned = 0;     // 刷新周期内单帧最多生成子破片数
 
     void initWorld();
+    void cycleAimMode();                               // 手动 → 辅助 → 遥控 → 手动
     bool spawnPlayer(const Levels::LevelDef& level);   // 载文档 → 构造 → 出生朝向 → 挂依赖
     void spawnEnemies(const Levels::LevelDef& level);  // 按关卡表逐条生成（空表 = 空场）
     void leaveRemoteScope();
-    void cycleMainGunSlot(int direction);              // 滚轮切换主炮塔弹药槽（遥感模式）
+    bool cycleMainGunSlot();                           // 主炮塔循环到下一个弹药槽
     void destroyWorld();
     void rebuildUiView();  // 相机视图对齐窗口 + 重建模糊 RT
 

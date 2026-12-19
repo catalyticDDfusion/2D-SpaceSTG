@@ -33,21 +33,22 @@ LevelEndPanel::LevelEndPanel() {
     for (int s = 0; s < 2; ++s) {
         m_colTitle[s].setCharacterSize(COL_SIZE);
         m_colTitle[s].setLetterSpacing(2.0f);
-        m_colTitle[s].setColor(s == 0 ? UiTheme::paper(150) : UiTheme::danger(190));
+        m_colTitle[s].setColor(s == 0 ? UiTheme::paper(164) : UiTheme::danger(196));
         m_colTitle[s].setText(s == 0 ? "PLAYER" : "ENEMY");
         for (int r = 0; r < 4; ++r) {
-            m_rowLabel[s][r].setCharacterSize(ROW_SIZE);
-            m_rowLabel[s][r].setLetterSpacing(1.25f);
-            m_rowLabel[s][r].setColor(UiTheme::paper(104));
             m_rowValue[s][r].setCharacterSize(ROW_SIZE);
             m_rowValue[s][r].setLetterSpacing(1.0f);
-            m_rowValue[s][r].setColor(s == 0 ? UiTheme::paper(228) : UiTheme::danger(210));
+            m_rowValue[s][r].setColor(s == 0 ? UiTheme::paper(232) : UiTheme::danger(214));
         }
     }
 
     static const char* const kLabels[4] = {"PLATES", "MODULES", "ROUNDS", "MISSILES"};
-    for (int s = 0; s < 2; ++s)
-        for (int r = 0; r < 4; ++r) m_rowLabel[s][r].setText(kLabels[r]);
+    for (int r = 0; r < 4; ++r) {
+        m_rowLabel[r].setText(kLabels[r]);
+        m_rowLabel[r].setCharacterSize(ROW_SIZE);
+        m_rowLabel[r].setLetterSpacing(1.25f);
+        m_rowLabel[r].setColor(UiTheme::paper(112));
+    }
 
     m_menu.addItem("RETURN TO MENU", [this]() {
         if (m_onReturnToMenu) m_onReturnToMenu();
@@ -71,18 +72,19 @@ void LevelEndPanel::layoutForWindow(const sf::RenderWindow& window) {
     const float cx = m_cardRect.position.x;
     const float cy = m_cardRect.position.y;
 
-    m_status.setLeftCentered({cx + CARD_PAD, cy + 38.f});
+    m_status.setLeftCentered({cx + CARD_PAD, cy + STATUS_DY});
     m_title.setLeftCentered({cx + CARD_PAD, cy + TITLE_DY});
     m_timeRight = cx + cardW - CARD_PAD;
+    m_valRight[0] = cx + cardW * 0.62f;
+    m_valRight[1] = m_timeRight;
 
     for (int s = 0; s < 2; ++s) {
-        m_colX[s] = cx + CARD_PAD + static_cast<float>(s) * (cardW * 0.46f);
-        m_valRight[s] = m_colX[s] + cardW * 0.38f;
-        m_colTitle[s].setLeftCentered({m_colX[s], cy + COL_DY});
-        for (int r = 0; r < 4; ++r) {
-            const float rowY = cy + ROW0_DY + static_cast<float>(r) * ROW_H;
-            m_rowLabel[s][r].setLeftCentered({m_colX[s], rowY});
-        }
+        const float titleW = m_colTitle[s].getLocalBounds().size.x;
+        m_colTitle[s].setLeftCentered({m_valRight[s] - titleW, cy + COL_DY});
+    }
+    for (int r = 0; r < 4; ++r) {
+        const float rowY = cy + ROW0_DY + static_cast<float>(r) * ROW_H;
+        m_rowLabel[r].setLeftCentered({cx + CARD_PAD, rowY});
     }
 
     m_menu.setGeometry({cx + CARD_PAD, cy + MENU_DY}, cardW - CARD_PAD * 2.f, MENU_ROW_H);
@@ -95,6 +97,7 @@ void LevelEndPanel::show(const Levels::LevelResult& result, bool playerLost) {
 
     m_title.setText(playerLost ? "MISSION FAILED" : "LEVEL COMPLETE");
     m_title.setColor(playerLost ? UiTheme::danger(236) : UiTheme::paper(240));
+    m_status.setColor(playerLost ? UiTheme::danger(158) : UiTheme::paper(108));
 
     fillStats(result);
 
@@ -135,7 +138,7 @@ void LevelEndPanel::update(float dt) {
 
 void LevelEndPanel::drawCard(sf::RenderWindow& window) {
     const sf::FloatRect& r = m_cardRect;
-    UiTheme::drawPanel(window, r, HUDLayout::PANEL_FILL, UiTheme::paper(52), 1.f);
+    UiTheme::drawPanel(window, r, sf::Color(9, 10, 13, 242), UiTheme::paper(58), 1.f);
     UiTheme::drawVLine(window, r.position.x + 1.f, r.position.y, r.position.y + r.size.y,
                        m_win ? UiTheme::paper(210) : UiTheme::danger(210), 2.f);
 
@@ -147,18 +150,23 @@ void LevelEndPanel::drawCard(sf::RenderWindow& window) {
 
     UiTheme::drawHLine(window, r.position.x + CARD_PAD, r.position.x + r.size.x - CARD_PAD,
                        r.position.y + RULE_DY, UiTheme::paper(40), 1.f);
-    UiTheme::drawVLine(window, r.position.x + r.size.x * 0.5f, r.position.y + COL_DY + 30.f,
-                       r.position.y + ROW0_DY + ROW_H * 3.f + 10.f, UiTheme::paper(24), 1.f);
+    UiTheme::drawHLine(window, r.position.x + CARD_PAD, r.position.x + r.size.x - CARD_PAD,
+                       r.position.y + COL_RULE_DY, UiTheme::paper(28), 1.f);
 
     for (int s = 0; s < 2; ++s) {
         m_colTitle[s].draw(window);
         for (int r2 = 0; r2 < 4; ++r2) {
             const float rowY = r.position.y + ROW0_DY + static_cast<float>(r2) * ROW_H;
-            m_rowLabel[s][r2].draw(window);
             m_rowValue[s][r2].setLeftCentered(
                 {m_valRight[s] - m_rowValue[s][r2].getLocalBounds().size.x, rowY});
             m_rowValue[s][r2].draw(window);
         }
+    }
+    for (int r2 = 0; r2 < 4; ++r2) {
+        const float rowY = r.position.y + ROW0_DY + static_cast<float>(r2) * ROW_H;
+        m_rowLabel[r2].draw(window);
+        UiTheme::drawHLine(window, r.position.x + CARD_PAD, r.position.x + r.size.x - CARD_PAD,
+                           rowY + ROW_H * 0.5f, UiTheme::paper(18), 1.f);
     }
 
     UiTheme::drawHLine(window, r.position.x + CARD_PAD, r.position.x + r.size.x - CARD_PAD,
@@ -170,7 +178,7 @@ void LevelEndPanel::render(sf::RenderWindow& window) {
     if (!m_active) return;
 
     const float in = 1.f - std::pow(1.f - m_introT, 3.f);   // easeOutCubic
-    m_overlay.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(196.f * in)));
+    m_overlay.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(214.f * in)));
     window.draw(m_overlay);
 
     const float slip = (1.f - in) * INTRO_SLIDE_PX;

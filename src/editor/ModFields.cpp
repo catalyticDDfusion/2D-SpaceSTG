@@ -588,8 +588,8 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
         case ModField::GunSlotRadius: return P.f(s->ammo.projRadius_m, "radius", true);
         case ModField::GunSlotLength: return P.f(s->ammo.projLength_m, "length", true);
         case ModField::GunSlotSpeed:  return P.f(s->ammo.bulletSpeed, "speed", true);
-        case ModField::GunSlotSpreadPar:  return P.f(s->ammo.spreadParallel, "spreadParallel", false);
-        case ModField::GunSlotSpreadPerp: return P.f(s->ammo.spreadPerp,     "spreadPerp",     false);
+        case ModField::GunSlotSpreadPar:  return P.f(s->ammo.spreadParallel, "spreadParallel", true);
+        case ModField::GunSlotSpreadPerp: return P.f(s->ammo.spreadPerp,     "spreadPerp",     true);
         case ModField::GunSlotColor:  return P.c(s->ammo.color);
         case ModField::GunSlotAmmoPerShot: return P.i(s->ammo.ammoPerShot, "ammoPerShot", 1);
         case ModField::GunSlotTracerWidth: return P.f(s->ammo.tracerWidth, "tracerWidth", true);
@@ -609,8 +609,8 @@ bool applyModField(ShipConfigIO::ShipDocument& doc, int mi, ModField f, int extr
     case ModField::CiwsRadius:     return P.f(M->ciws.ammo.projRadius_m, "radius", true);
     case ModField::CiwsLength:     return P.f(M->ciws.ammo.projLength_m, "length", true);
     case ModField::CiwsSpeed:      return P.f(M->ciws.ammo.bulletSpeed, "speed", true);
-    case ModField::CiwsSpreadPar:  return P.f(M->ciws.ammo.spreadParallel, "spreadParallel", false);
-    case ModField::CiwsSpreadPerp: return P.f(M->ciws.ammo.spreadPerp,     "spreadPerp",     false);
+    case ModField::CiwsSpreadPar:  return P.f(M->ciws.ammo.spreadParallel, "spreadParallel", true);
+    case ModField::CiwsSpreadPerp: return P.f(M->ciws.ammo.spreadPerp,     "spreadPerp",     true);
     case ModField::CiwsColor:      return P.c(M->ciws.ammo.color);
     case ModField::CiwsPerShot:    return P.i(M->ciws.ammo.ammoPerShot, "ammoPerShot", 1);
     case ModField::CiwsTracerWidth: return P.f(M->ciws.ammo.tracerWidth, "tracerWidth", true);

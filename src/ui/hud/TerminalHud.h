@@ -25,6 +25,8 @@ inline constexpr float MODE_BTN_W = 44.f;
 inline constexpr float MODE_BTN_H = 22.f;
 inline constexpr float MODE_GROUP_GAP = 12.f;   // 模式切换与启停切换两个按钮之间的间距
 inline constexpr float MODE_GROUP_W = 2.f * MODE_BTN_W + MODE_GROUP_GAP;
+inline constexpr float AIM_BTN_W = 108.f;      // 主炮瞄准模式标签/按钮宽度
+inline constexpr float AIM_BTN_GAP = 10.f;     // 瞄准模式按钮与 MAN/AUTO 控件之间的间距
 inline constexpr float COMPACT_CONTENT_W = CONTENT_W - MODE_GROUP_W;  // 收起右侧按钮后的内容宽
 inline constexpr float COMPACT_PANEL_W = PANEL_W - MODE_GROUP_W;      // 收起右侧按钮后的卡片宽
 inline constexpr float COL_RACK_NUM_R = 68.f;   // 剩余架数（右对齐）
@@ -76,6 +78,7 @@ public:
     void update(float dt, const TelemetrySnapshot &snap); // 快照 → 版面（含 hitbox）
     void setAnchor(sf::Vector2f bottomLeft);              // 屏幕坐标：卡片左下角
     float panelHeight() const { return m_height; }        // 供 HUD 编排判断是否与左上卡片相撞
+    bool isHovered() const { return m_hovered; }          // 鼠标正悬停在卡片上（控制区已展开）
     void updateHover(const sf::RenderWindow& window);      // 按当前卡片矩形刷新悬停/压缩态
     void render(sf::RenderWindow &window);
 
@@ -118,8 +121,9 @@ private:
     //   AmmoRow     id = 弹种，a/b = 该弹是否可反舰/可拦截
     //               整行：左键点名反舰，右键点名拦截；不可用的角色不点名但仍吃掉点击
     //   GunRow      a = 槽号
+    //   AimMode     无载荷：主炮瞄准模式循环（手动 / 辅助 / 遥控）
     struct Hit {
-        enum class Kind { WeaponMode, WeaponEnable, RailToggle, AmmoRow, GunRow };
+        enum class Kind { WeaponMode, WeaponEnable, RailToggle, AmmoRow, GunRow, AimMode };
         Kind          kind = Kind::WeaponMode;
         int           a = -1, b = -1;
         std::string   id;

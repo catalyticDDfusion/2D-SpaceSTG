@@ -1,5 +1,5 @@
 [missile]
-id = KE_IV
+id = KEIV侧推
 name = "KEIV侧推"
 dryMass = 100
 propellantMass = 200

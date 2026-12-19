@@ -57,7 +57,13 @@ float CrosshairReadout::prepareLines(const TelemetrySnapshot& snap) {
         m_lines[i].setText(buf[i]);
         m_prefixW = std::max(m_prefixW, m_lines[i].getLocalBounds().size.x);
     }
-    return m_prefixW + BAR_GAP + BAR_W;
+    char aimBuf[32];
+    std::snprintf(aimBuf, sizeof aimBuf, "AIM %s",
+                  snap.aimModeLabel ? snap.aimModeLabel : "MANUAL");
+    m_aim.setCharacterSize(FONT);
+    m_aim.setText(aimBuf);
+    const float aimW = m_aim.getLocalBounds().size.x;
+    return m_prefixW + BAR_GAP + BAR_W + AIM_GAP + aimW;
 }
 
 void CrosshairReadout::drawLines(sf::RenderWindow& window, sf::Vector2f topLeft) {
@@ -81,6 +87,9 @@ void CrosshairReadout::drawLines(sf::RenderWindow& window, sf::Vector2f topLeft)
             window.draw(fill);
         }
     }
+    m_aim.setColor(COLOR);
+    m_aim.setLeftCentered({barX + BAR_W + AIM_GAP, topLeft.y + LINE_H * 0.5f});
+    m_aim.draw(window);
 }
 
 void CrosshairReadout::draw(sf::RenderWindow& window, const TelemetrySnapshot& snap) {

@@ -70,7 +70,8 @@ struct MissileAmmoType {
     // ★ 不声明某 Mission = 该任务选不到这枚弹（硬过滤，见 ShipHardware::pickAmmo）。
     std::vector<MissileRole> roles;
 
-    float    navGain  = 2.f;                 // 导引率（PN 增益；0 = 纯追踪）
+    // 目标导引率（PN 增益；0 = 纯追踪）。拦截弹恒定使用；反舰弹随燃料消耗从 0 线性升至该值。
+    float    navGain  = 2.f;
     float    rcsAngAccel_dps2 = 0.f;         // ★ 定义文件必填（rcsAngAccel）；此 0 仅为临时/未绑定对象占位
     float    sideThrust_N = -1.f;            // 侧推推力 (N)；-1 = 无侧推（走普通 nagv 逻辑）
     FuzeMode fuze     = FuzeMode::Contact;   // 引信模式：只有 Proximity 才近炸

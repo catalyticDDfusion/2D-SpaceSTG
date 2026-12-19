@@ -1,5 +1,5 @@
 [missile]
-id = N_ASV
+id = NASV
 name = "NASV"
 dryMass = 100
 propellantMass = 200

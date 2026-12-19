@@ -1,5 +1,6 @@
 #include "Ui.h"
 #include "UiTheme.h"
+#include "core/audio/UiSound.h"
 #include "layout/DefaultLayout.h"
 #include "../core/Palette.h"   // 配色真源
 #include "../core/Constants.h" // Const::E_D_FUSION_Jpkg（聚变放能率）
@@ -156,6 +157,7 @@ bool ReactorKinematicsPanel::handleContentEvent(const sf::Event& event, sf::Vect
     }
     if (const auto* mb = event.getIf<sf::Event::MouseButtonPressed>()) {
         if (mb->button == sf::Mouse::Button::Left && hit != Tab::None) {
+            UiSound::playClick();
             m_expanded = (m_expanded == hit) ? Tab::None : hit;
             m_hover    = hit;
             if (m_expanded != Tab::Kinematics) m_schematic.clearHover();
@@ -252,6 +254,11 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
         y += m_share.contentHeight() + RKP_CHART_GAP;
         m_fusionPower.setPosition(cx, y);
         m_fusionPower.render(window);
+        // 预览与展开共用同一个模式列，原样显示当前档位。
+        m_mode.layoutAt(sf::Vector2f(
+            RKP_CONTENT_X + RKP_MODE_DX,
+            m_topY + RKP_TAB_H + RKP_TAB_GAP_Y + RKP_FIRST_DY_REACTOR));
+        m_mode.render(window);
         if (full == Tab::Reactor) {
             y += m_fusionPower.contentHeight() + RKP_CHART_GAP;
             m_pressure.setPosition(cx, y);
@@ -270,11 +277,6 @@ void ReactorKinematicsPanel::render(sf::RenderWindow& window) {
             m_equilTemp.setPosition(sf::Vector2f(cx, y));
             m_equilTemp.render(window, m_equilTempVal, 0.f, m_equilTempVal, "keV");
 
-            // 反应堆模式列：折线图右侧，与首张图顶部对齐（只在展开的 REACTOR 栏位出现）
-            m_mode.layoutAt(sf::Vector2f(
-                RKP_CONTENT_X + RKP_MODE_DX,
-                m_topY + RKP_TAB_H + RKP_TAB_GAP_Y + RKP_FIRST_DY_REACTOR));
-            m_mode.render(window);
         }
     } else if (full == Tab::Kinematics || preview == Tab::Kinematics) {
         y += RKP_FIRST_DY_KINEM;
@@ -341,9 +343,19 @@ void GameUI::render(sf::RenderWindow& window) {
     m_reactorKinWin->render(window);
     m_gauge.draw(window);
     // 左上卡片展开后若会盖到左下武器卡片，则武器卡片让位；不重叠时两块都在
-    m_termHud.updateHover(window);   // 先按悬停更新实际高度，再判断是否让位
     if (!armamentHidden()) m_termHud.render(window);
     renderFps(window);
+}
+
+void GameUI::updateHover(const sf::RenderWindow& window) {
+    m_termHud.updateHover(window);
+}
+
+bool GameUI::hidesCrosshairReadout() const {
+    if (m_tabPanelObs && m_reactorKinWin && !m_reactorKinWin->isCollapsed()
+        && m_tabPanelObs->showsHoverPreview())
+        return true;
+    return !armamentHidden() && m_termHud.isHovered();
 }
 
 // 画帧率与顶部调试条：调试条由 F3 开关。

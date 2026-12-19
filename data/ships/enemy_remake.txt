@@ -77,14 +77,11 @@ cx = 0
 cy = -11
 rotation = 0
 [mount.slot]
-missile = "N_ASV"
+missile = "NASV"
 count = 64
 [mount.slot]
-missile = "KE_IV"
+missile = "KEIV"
 count = 256
-[mount.slot]
-missile = "FRG_ASV"
-count = 128
 [mount]
 module = "launcher_fast_eER"
 cx = -9.01

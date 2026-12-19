@@ -46,6 +46,15 @@ bool evalCondition(const Condition& c, const TelemetrySnapshot& snap) {
 
         case CondType::LockTarget:
             return snap.hasLockTarget;
+
+        case CondType::HoldTab:
+            return snap.remoteScopeActive;
+
+        case CondType::AssistAim:
+            return snap.aimAssistActive;
+
+        case CondType::CycleWeapon:
+            return snap.weaponSwitched;
     }
     return false;
 }

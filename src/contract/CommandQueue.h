@@ -20,6 +20,7 @@ enum class UICommandType {
     SetWeaponMode,         // 武器组交战模式：intParam = WeaponGroup，intParam2 = EngageMode
     SetRailGroupEnabled,   // 斜发分组开关：intParam = 组下标，intParam2 = 0 关 / 1 开
     SetReactorEquilTemp,   // 反应堆平衡温度（可拖动条）：floatParam = 温度 (keV)
+    CycleAimMode,          // 主炮瞄准模式循环：手动 / 辅助 / 遥控
 };
 
 struct UICommand {

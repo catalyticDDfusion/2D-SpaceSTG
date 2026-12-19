@@ -1,6 +1,6 @@
 [missile]
-id = FRG_ASV
-name = "FRGV"
+id = 破片弹
+name = "破片弹"
 dryMass = 100
 propellantMass = 200
 thrust = 300000

@@ -1,5 +1,6 @@
 #include "EditorSession.h"
 #include "EditorTheme.h"
+#include "core/audio/UiSound.h"
 #include "../ui/UiTheme.h"
 #include "../editor/ModFields.h"
 #include "../shipyard/ModuleDefIO.h"
@@ -428,7 +429,10 @@ void EditorSession::handleEvent(const sf::Event& event, sf::RenderWindow& window
         if (mb->button == sf::Mouse::Button::Left && m_listVisible) {
             sf::Vector2i pixel(mb->position.x, mb->position.y);
             int idx = hitTestFileList(pixel);
-            if (idx >= 0) loadFromList(static_cast<size_t>(idx));
+            if (idx >= 0) {
+                UiSound::playClick();
+                loadFromList(static_cast<size_t>(idx));
+            }
         }
     }
 

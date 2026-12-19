@@ -15,7 +15,7 @@ struct ExhaustState {
     float waterFlow     = 0.f;     // 注水质量流率 kg/s (= m_W)
     float R_exit        = 0.f;     // 喷口半径 m (= R_e)
     float T_mix_K       = 0.f;     // 混合气滞止温度 K (用于扩张角计算)
-    bool  active        = false;
+    bool  active        = false;   // 引擎运行中；基础尾流只受此门控，不随加力关闭
 };
 
 // ============================================================
@@ -52,6 +52,12 @@ public:
 
     float L_min         = 2.f;      // 最短可见长度
     float L_max         = 20000.f;   // 最长可见长度
+
+    // 基础纯氘等离子体尾流（不依赖加力/注水）：初版可调美术参数。
+    float baseAlpha       = 0.24f;          // 基础层喷口核心 alpha
+    float baseLength_m    = 8.f;            // 基础层轴向亮度特征长度 (m，非硬截断)
+    float baseMinHalfPx   = 1.25f;          // 缩远时基础层的最小屏幕半宽 (px)
+    sf::Color baseCore{165, 205, 255, 255}; // 冷蓝白；与加力水层的暖/彩谱线区分
 
 
     sf::Color bremCore{200, 220, 255, 255};

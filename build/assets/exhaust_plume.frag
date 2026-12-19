@@ -1,5 +1,5 @@
 // exhaust_plume.frag — 连续函数尾焰着色器
-// 三层各自不同发散角 + 二次反比轴向衰减
+// 基础纯氘层 + 三层随注水变化的发光层，各自不同发散角 + 二次反比轴向衰减
 // 横向衰减: (1-(d/σ)²)⁴（核不变，边缘更快收束）
 // GLSL 1.20 兼容 (SFML)
 
@@ -22,6 +22,11 @@ uniform vec4  core_O;
 uniform float k_tan_H, invL2_H, alpha_H;
 uniform vec4  core_H;
 
+// 基础纯氘等离子体层（不依赖加力/注水）；R_Base 含屏幕空间最小宽度
+uniform float R_Base;
+uniform float k_tan_Base, invL2_Base, alpha_Base;
+uniform vec4  core_Base;
+
 // 紫色辉光 (远端补光)
 uniform float purpleAlpha, purpleThresh;
 uniform vec4  purpleCore, purpleTip;
@@ -43,14 +48,26 @@ void main()
     vec2 perp = vec2(-exhaustDir.y, exhaustDir.x);
     float d   = abs(dot(toPixel, perp));
 
-    // ---- early exit: 连最宽的 H 层锥都够不着 ----
-    if (d >= R_e + z * kTanWidest) { gl_FragColor = vec4(0.0); return; }
+    float R_widest = max(R_e, R_Base);
+    if (d >= R_widest + z * kTanWidest) { gl_FragColor = vec4(0.0); return; }
 
     float z2 = z * z;
 
     // ---- 三层各自独立: 轴向二次反比 + 横向(1-(d/σ)²)² ----
     vec3 final_rgb = vec3(0.0);
     float final_alpha = 0.0;
+
+    // Base：引擎运行时始终可见的稀薄冷色等离子尾流
+    {
+        float axial  = 1.0 / (1.0 + z2 * invL2_Base);
+        float sigma  = R_Base + z * k_tan_Base;
+        float ratio  = d / sigma;
+        float t      = max(1.0 - ratio * ratio, 0.0);
+        float lateral = t * t * t * t;
+        float contrib = alpha_Base * axial * lateral;
+        final_rgb   += contrib * core_Base.rgb;
+        final_alpha += contrib;
+    }
 
     // Brem
     {

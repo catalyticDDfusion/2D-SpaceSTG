@@ -20,7 +20,7 @@ structureOffset = 0.5
 structureMaterial = Titanium
 structureThickness = 0.02
 [module.rail]
-missile = "KE_IV"
+missile = "KEIV"
 cooldown = 0.05
 launchSpeed = 500
 reloadTime = 5

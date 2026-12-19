@@ -31,6 +31,8 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     float m_W   = std::max(m_state.waterFlow, 0.f);
     float f     = m_state.frozenness;
     float T_mix = std::max(m_state.T_mix_K, 1.f);
+    const float baseAlpha = std::clamp(this->baseAlpha, 0.f, 1.f);
+    const float baseL     = std::max(0.001f, baseLength_m);
 
     // ==========================================================
     // 相对摩尔流量 (质量数归一化, 防溢出)
@@ -77,6 +79,12 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     m_alpha_O  = std::clamp(kAlpha * std::log10(1.f + m_I0_O),  0.f, 1.f);
     m_alpha_Br = std::clamp(kAlpha * std::log10(1.f + m_I0_Br), 0.f, 1.f);
 
+    // 基础纯氘尾流：引擎运行时始终有一层冷色等离子体可见，不依赖加力/注水。
+    // 屏幕空间下限让缩远时细羽流仍至少占 baseMinHalfPx 像素，不会提前消失。
+    const float worldPerPx = (target.getSize().x > 0)
+        ? target.getView().getSize().x / static_cast<float>(target.getSize().x) : 0.f;
+    const float baseRadius = std::max(R_e, baseMinHalfPx * worldPerPx);
+
     float totalA = m_alpha_Br + m_alpha_H + m_alpha_O;
     float purpleAlpha = 0.f;
     if (totalA < purpleDarkThresh && v_ex > 1000.f) {
@@ -97,10 +105,11 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     float z_Br = calcVisibleZ(m_L_Br, m_alpha_Br);
     float z_O  = calcVisibleZ(m_L_O, m_alpha_O);
     float z_H  = calcVisibleZ(m_L_H, m_alpha_H);
+    float z_Base = calcVisibleZ(baseL, baseAlpha);
 
     float kTanWidest  = std::max({m_k_tan_H, m_k_tan_O, m_k_tan_Br});
-    float localMaxL    = std::max({z_Br, z_O, z_H}) + R_e + 80.f;
-    float localMaxHalf = localMaxL * kTanWidest + R_e + 60.f;
+    float localMaxL    = std::max({z_Br, z_O, z_H, z_Base}) + std::max(R_e, baseRadius) + 80.f;
+    float localMaxHalf = localMaxL * kTanWidest + std::max(R_e, baseRadius) + 60.f;
 
     auto savedPos = m_state.nozzlePos;
     auto savedDir = m_state.direction;
@@ -170,6 +179,12 @@ void JetExhaust::draw(sf::RenderTarget& target) {
     m_plumeShader.setUniform("core_Br", toVec4(bremCore));
     m_plumeShader.setUniform("core_O",  toVec4(oCore));
     m_plumeShader.setUniform("core_H",  toVec4(hCore));
+
+    m_plumeShader.setUniform("R_Base",    baseRadius);
+    m_plumeShader.setUniform("k_tan_Base", m_k_tan_Br);
+    m_plumeShader.setUniform("invL2_Base", safeInvL2(baseL));
+    m_plumeShader.setUniform("alpha_Base", baseAlpha);
+    m_plumeShader.setUniform("core_Base",  toVec4(baseCore));
 
     m_plumeShader.setUniform("purpleAlpha",  purpleAlpha);
     m_plumeShader.setUniform("purpleThresh", purpleDarkThresh);

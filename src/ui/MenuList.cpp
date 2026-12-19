@@ -1,5 +1,6 @@
 #include "MenuList.h"
 #include "UiTheme.h"
+#include "core/audio/UiSound.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -85,7 +86,10 @@ int MenuList::hitTest(const sf::Vector2f& point) const {
 void MenuList::activate(int index) {
     if (index < 0 || index >= static_cast<int>(m_items.size())) return;
     auto callback = m_items[static_cast<std::size_t>(index)].onActivate;   // 回调可能切状态
-    if (callback) callback();
+    if (callback) {
+        UiSound::playClick();
+        callback();
+    }
 }
 
 void MenuList::update(float dt) {

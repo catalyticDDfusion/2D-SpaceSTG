@@ -752,6 +752,41 @@ void ShipHardware::selectAmmo(Mission mission, const char* id) {
 void ShipHardware::selectAsmAmmo(const char* id)         { selectAmmo(Mission::AntiShip, id); }
 void ShipHardware::selectInterceptorAmmo(const char* id) { selectAmmo(Mission::AntiMissile, id); }
 
+bool ShipHardware::cycleAmmo(Mission mission) {
+    const std::vector<AmmoCand> cands = collectCandidates(magazines, vlsLaunchers, mission);
+    std::vector<const char*> usableIds;
+    for (const AmmoCand& c : cands) {
+        if (!candUsable(magazines, vlsLaunchers, c, 1)) continue;
+        const MissileAmmoType* a = candAmmo(magazines, vlsLaunchers, c);
+        if (!a || !a->id) continue;
+        bool seen = false;
+        for (const char* id : usableIds) {
+            if (id && std::strcmp(id, a->id) == 0) { seen = true; break; }
+        }
+        if (!seen) usableIds.push_back(a->id);
+    }
+    if (usableIds.empty()) return false;
+
+    const MissileAmmoType* current = selectedAmmo(mission);
+    const char* currentId = current ? current->id : nullptr;
+    int currentPos = -1;
+    if (currentId) {
+        for (int i = 0; i < static_cast<int>(usableIds.size()); ++i) {
+            if (std::strcmp(usableIds[static_cast<std::size_t>(i)], currentId) == 0) {
+                currentPos = i;
+                break;
+            }
+        }
+    }
+    const char* nextId = usableIds[static_cast<std::size_t>(
+        (currentPos < 0) ? 0 : (currentPos + 1) % static_cast<int>(usableIds.size()))];
+    if (currentId && std::strcmp(currentId, nextId) == 0) return false;
+
+    if (mission == Mission::AntiMissile) m_interceptorSelectedId = nextId;
+    else                                 m_asmSelectedId         = nextId;
+    return true;
+}
+
 const Gun* ShipHardware::primaryGun() const {
     for (const auto& g : guns)
         if (g.isAlive()) return &g;

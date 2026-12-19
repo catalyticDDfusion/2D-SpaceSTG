@@ -42,7 +42,7 @@ struct WarheadDef {
 // ★ 名字 = 文本引用键，改名字等于改引用（弹种 txt 里写的就是它）。
 namespace Warheads {
 
-// 动能弹头（导弹 KE_IV）：弹体蜕皮成等宽铁柱
+// 动能弹头（导弹 动能弹 / KEIV）：弹体蜕皮成等宽铁柱
 inline const WarheadDef KINETIC_5KG = {
     .name = "5kg动能", .kind = WarheadDef::Kind::Kinetic,
     .burstHeight_m = 0.f,
@@ -50,7 +50,7 @@ inline const WarheadDef KINETIC_5KG = {
     .usableOnShell = false,
 };
 
-// 核弹头（导弹 N_ASV / 炮弹）：音效 + 白屏 + 面积杀伤
+// 核弹头（导弹 核反舰弹 / NASV / 炮弹）：音效 + 白屏 + 面积杀伤
 // ★ mass_kg = 弹头质量，同时充当等离子体质量（ProcessNuke 冲量 I=√(2Eηm)）。
 inline const WarheadDef NUKE_0_5KT = {
     .name = "0.5kt核", .kind = WarheadDef::Kind::Nuclear,
@@ -80,7 +80,7 @@ inline const WarheadDef FRAG_TUNGSTEN = {
     .fragmentSpeedSigma_mps = 250.f, .fragmentSpreadSigma_deg = 8.f,
 };
 
-// 重破片弹头（导弹 FRG_ASV）：大质量慢速片（单片 2 kg）
+// 重破片弹头（导弹 破片弹）：大质量慢速片（单片 2 kg）
 inline const WarheadDef FRAG_HEAVY = {
     .name = "100kg*50破片", .kind = WarheadDef::Kind::Fragmentation,
     .burstHeight_m = 100.f,

@@ -115,14 +115,11 @@ cx = 0
 cy = -7
 rotation = 0
 [mount.slot]
-missile = "N_ASV"
-count = 256
-[mount.slot]
-missile = "KE_IV"
+missile = "NASV"
 count = 512
 [mount.slot]
-missile = "FRG_ASV"
-count = 256
+missile = "KEIV"
+count = 1024
 [mount]
 module = "launcher_eEG"
 cx = 12.51

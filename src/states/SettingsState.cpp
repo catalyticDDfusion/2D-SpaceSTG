@@ -3,6 +3,7 @@
 #include "ui/layout/DefaultLayout.h"
 #include "GameSettings.h"
 #include "core/audio/music.h"
+#include "core/audio/UiSound.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -221,6 +222,7 @@ void SettingsState::handleEvent(const sf::Event& event, sf::RenderWindow& window
                 if (trackHit(rows[i]->track).contains(mouse)) {
                     m_dragSlider = i;
                     applySliderFromMouse(i, mouse.x);
+                    UiSound::playClick();
                     break;
                 }
             }

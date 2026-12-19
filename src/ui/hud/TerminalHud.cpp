@@ -1,4 +1,5 @@
 #include "TerminalHud.h"
+#include "core/audio/UiSound.h"
 #include "../../core/Palette.h"
 #include "../UiTheme.h"
 #include "../layout/DefaultLayout.h"
@@ -377,7 +378,24 @@ void TerminalHud::build(const TelemetrySnapshot& snap) {
                                  t.currentSlot < static_cast<int>(t.slots.size());
         if (m_hovered || (gunOn && hasSelected)) {
             beginSection();
+            const float headerYc = m_y + S::SECTION_H * 0.5f;
             sectionLabel("MAIN GUN", true, WeaponGroup::Gun);
+            std::string aimText = "AIM ";
+            aimText += (snap.aimModeLabel && *snap.aimModeLabel)
+                           ? snap.aimModeLabel : "MANUAL";
+            if (m_hovered) {
+                const float aimRight = x0 + S::CONTENT_W - S::MODE_GROUP_W - S::AIM_BTN_GAP;
+                const sf::FloatRect aimRect(
+                    {aimRight - S::AIM_BTN_W, headerYc - S::MODE_BTN_H * 0.5f},
+                    {S::AIM_BTN_W, S::MODE_BTN_H});
+                m_boxes.push_back({aimRect, buttonFillC()});
+                addText(aimText, aimRect.position.x + aimRect.size.x * 0.5f, headerYc,
+                        buttonInkC(), S::BTN_FONT, TextItem::Align::Center, S::TEXT_TRACKING);
+                addHit(Hit::Kind::AimMode, 0, 0, aimRect);
+            } else {
+                addText(aimText, x0 + S::COMPACT_CONTENT_W, headerYc,
+                        valueC(), S::SECTION_FONT, TextItem::Align::Right, S::TEXT_TRACKING);
+            }
             const auto tone = [&](sf::Color c) {
                 return gunOn ? c : dimmedC(c);
             };
@@ -601,14 +619,21 @@ bool TerminalHud::handleEvent(const sf::Event& event, const sf::RenderWindow& wi
         if (h.rect.contains({mouse.x - off.x, mouse.y - off.y})) { hit = i; break; }
     }
     if (hit < 0) return false;
-
-    // ★ 按下沿也消费：命中 HUD 的点击不许穿透成开火或锁定（PlayingState 靠返回值拦截）。
-    //   命令只在抬起沿发出，两态都算消费。
-    if (press) return true;
-
     const Hit& h = m_hits[static_cast<std::size_t>(hit)];
-    // 右键只用于弹种行；模式、开关、主炮行仍只响应左键（右键按下已消费，不再穿透去锁定）
     if (rightButton && h.kind != Hit::Kind::AmmoRow) return true;
+
+    // ★ 按下沿消费并立即给点击反馈：命中 HUD 的点击不许穿透成开火或锁定。
+    //   实际命令仍在抬起沿发出，两态都算消费。
+    if (press) {
+        bool actionable = true;
+        if (h.kind == Hit::Kind::AmmoRow)
+            actionable = h.id != "" && (rightButton ? h.b != 0 : h.a != 0);
+        else if (h.kind == Hit::Kind::WeaponMode || h.kind == Hit::Kind::WeaponEnable)
+            actionable = (h.a >= 0 && h.a < kWeaponGroupCount);
+        if (actionable) UiSound::playClick();
+        return true;
+    }
+
     switch (h.kind) {
     case Hit::Kind::WeaponMode: {
         if (h.a < 0 || h.a >= kWeaponGroupCount) break;
@@ -631,13 +656,17 @@ bool TerminalHud::handleEvent(const sf::Event& event, const sf::RenderWindow& wi
         break;
     case Hit::Kind::AmmoRow:
         if (h.id.empty()) break;
-        if (rightButton && h.b != 0)
+        if (rightButton && h.b != 0) {
             out.push(UICommandType::InterceptorSelectAmmo, 0, 0.f, h.id.c_str());
-        else if (!rightButton && h.a != 0)
+        } else if (!rightButton && h.a != 0) {
             out.push(UICommandType::MissileSelectAmmo, 0, 0.f, h.id.c_str());
+        }
         break;
     case Hit::Kind::GunRow:
         out.push(UICommandType::GunSelectSlot, h.a);
+        break;
+    case Hit::Kind::AimMode:
+        out.push(UICommandType::CycleAimMode);
         break;
     }
     return true;

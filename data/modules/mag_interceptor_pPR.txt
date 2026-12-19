@@ -15,4 +15,4 @@ type = Ammo
 canCookoff = false
 [module.magazine]
 canBeamRiding = true
-candidates = "KE_IV", "N_ASV", "FRG_ASV"
+candidates = "KEIV", "NASV", "破片弹"

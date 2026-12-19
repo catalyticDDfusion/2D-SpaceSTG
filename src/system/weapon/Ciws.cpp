@@ -1,14 +1,17 @@
 #include "Ciws.h"
 #include "../../entities/Missile.h"
 #include "../../entities/Bullet.h"
+#include "core/Constants.h"   // Const::PI
 #include "core/Nagv.h"        // perpPropUnitVector (比例导引) / predictiveInterceptVector
-#include "core/audio/music.h"
+#include "core/audio/CiwsSound.h"
 #include <cmath>
 #include <algorithm>
 
 namespace {
 // CIWS 定时引信提前量 (s)：装订时间 = 预计命中时间 − 本值（用户定）。
 constexpr float kCiwsFuseLead_s = 0.2f;
+// CIWS 开火门限：炮口指向与预判拦截点的夹角误差不超过 2° 才允许开火。
+constexpr float kCiwsFireAlignDeg = 2.f;
 }  // namespace
 
 Ciws::Ciws(const AmmoType& ammo, int capacity, float cooldown,
@@ -51,7 +54,9 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
 
     // —— 炮塔步进（射界随船头转 → 各向异性）；门控通过才开火 ——
     float targetAng = std::atan2(aimDir.y, aimDir.x);
-    if (!gun.trackTurret(deltaTime, shipWorldAngleRad, targetAng)) return;  // ±15° 门控
+    if (!gun.trackTurret(deltaTime, shipWorldAngleRad, targetAng,
+                         kCiwsFireAlignDeg * Const::PI / 180.f))
+        return;
 
     // —— 开火：沿炮口实际世界指向（跟踪已使炮口对准拦截点）——
     sf::Vector2f fireDir = gun.barrelWorldDir(shipWorldAngleRad);
@@ -69,7 +74,7 @@ void Ciws::update(float deltaTime, sf::Vector2f hostPos, sf::Vector2f hostVel,
 
     if (gun.tryFire(deltaTime, hostPos, hostVel, fireDir, bullets, bulletId, fuseT)) {
         if (ownerType == 0) {
-            SoundEffectPlayer::getInstance().play("shoot", 20.f, 1.f);
+            CiwsSound::playRound();
         }
     }
 }

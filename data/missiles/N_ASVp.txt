@@ -1,6 +1,6 @@
 [missile]
-id = N_ASV
-name = "NASVp"
+id = 核反舰弹
+name = "核反舰弹"
 dryMass = 100
 propellantMass = 300
 thrust = 300000
@@ -17,4 +17,4 @@ rcsAngAccel = 1200
 sideThrust = -1
 fuze = Contact
 proxDist = 400
-warhead = "100kt核"
+warhead = "10kt核"

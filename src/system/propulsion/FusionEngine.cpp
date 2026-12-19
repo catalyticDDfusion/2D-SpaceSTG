@@ -302,7 +302,8 @@ void FusionEngine::fillExhaustState(ExhaustState& s) const {
     s.R_exit     = static_cast<float>(nozzle->getExitRadius()) * kPlumeRadiusScale;
     s.T_mix_K    = static_cast<float>(nozzle->getMixtureTemperature());
 
-    s.active = (cachedThrust > 0.01f);
+    // 尾焰基础层只看引擎是否开机；推力/加力只增强，不再决定羽流是否存在。
+    s.active = true;
 }
 
 
