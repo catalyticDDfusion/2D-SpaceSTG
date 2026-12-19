@@ -12,7 +12,6 @@
 !README.md
 !Makefile
 !LICENSE
-!AGENTS.md
 !idea.md
 !传感器.md
 
@@ -39,8 +38,12 @@
 # --- 仅本地保留的素材（不随仓库分发）---
 # bgm 有独立版权；MusicPlayer 打开失败时静默跳过，缺少该文件不影响运行。
 assets/bgm.ogg
+# AGENTS.md 是本地协作规则，不纳入仓库；它此前若已被跟踪，需用 git rm --cached 解除。
+AGENTS.md
 
 # --- 构建产物目录 ---
+# 显式忽略整个构建目录（包括 sync_content 复制生成的 build/assets/）。
+/build/
 #   build/ 整体不进仓库 —— 里面除 settings.txt 外都是产物：
 #     main.exe / libmain.dll.a / CMakeCache.txt / Makefile / CMakeFiles/ / buildBackups/
 #     data/ 与 assets/ — 由 CMake 从仓库根同步而来，勿在此编辑
